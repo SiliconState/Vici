@@ -87,7 +87,7 @@ if (process.argv[2] === 'box') {
         if (crash?.includes('send')) { const n = +crash[0]; await wait(s, '_job:a', 'asking', n); assert.equal(s.state.get(`_step:a-${n}`).state, 'begun'); await tell(s, '_job:a', n, a.on); }
         if (!crash) { await wait(s, '_job:a', 'done'); child.send('close'); }
         const [code, signal] = await exit; children.delete(child); l?.close();
-        if (crash) assert.equal(signal, 'SIGKILL'); else assert.equal(code, 0); was = crash;
+        if (crash) assert(signal === 'SIGKILL' || (process.platform === 'win32' && code !== 0), `${code} ${signal}`); else assert.equal(code, 0); was = crash;
       }
       assert.deepEqual(count, ['a', 'b']); assert.equal(s.state.get('_job:a').says, 'Paid');
       assert.equal(s.state.get('place:a').$by, written(s.state, '_job:a', 'state').by);
