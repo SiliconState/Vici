@@ -1,0 +1,29 @@
+// Finds the other copies of a workspace: tabs of this browser, machines that hold it, and members' computers directly.
+import { direct, holder, tabs } from './links.mjs';
+export const wsOf = (url) => url.replace(/^http/, 'ws').replace(/\/+$/, '') + '/';
+/** The machines that hold this workspace: written down in it, so everyone knows them. */
+export const homesOf = (space) => space.state.list('canvas').filter((r) => r.id.startsWith('canvas:home-') && Array.isArray(r.urls)).map((r) => ({ id: r.id, name: String(r.name ?? 'Machine').slice(0, 60), urls: r.urls.filter((u) => typeof u === 'string' && /^https?:\/\/[^\s/]+$/.test(u)).slice(0, 6) }));
+
+/** In the extension a hidden page holds the connections, so they outlive the tab. The tab hears from it how they are. */
+function mirror(space, near) {
+  const line = new BroadcastChannel('space-keeper'), net = { homes: new Map(), count: 0, near, tell: (m) => line.postMessage(m), close() { line.close(); near.close(); } };
+  line.onmessage = ({ data: d }) => { if (d?.ready) return line.postMessage({ open: space.address }); if (d?.address !== space.address) return; net.homes = new Map(d.homes.map((h) => [h.id, h])); net.count = d.direct; space.tell('links'); };
+  line.postMessage({ open: space.address }); return net;
+}
+
+/** `here` is a machine this browser knows to be near: { id, url }. Machines are known by who they are, not by their address, so one that can be
+ * reached in several ways is still reached once. */
+export function connect(space, { here = null, network = true, secure = false } = {}) {
+  const near = tabs(space), homes = new Map(); let straight = null;
+  if (!network) return mirror(space, near);
+  const fine = (u) => !secure || u.startsWith('https:') || /^http:\/\/(localhost|127\.)/.test(u); // a page that came over https may not call a plain address
+  const look = () => {
+    const want = new Map(); if (here) want.set('canvas:home-' + here.id, [here.url]);
+    for (const h of [...homesOf(space), ...(Array.isArray(space.link.hints.homes) ? [{ id: 'link', urls: space.link.hints.homes.filter((u) => typeof u === 'string' && /^https?:\/\/[^\s/]+$/.test(u)) }] : [])]) { const urls = h.urls.filter(fine), now = want.get(h.id) ?? []; if (h.id === 'link' && [...want.values()].flat().some((u) => urls.includes(u))) continue; if (urls.length) want.set(h.id, [...new Set([...now, ...urls])]); }
+    for (const [id, link] of homes) if (!want.has(id) || String(want.get(id)) !== String(link.urls)) { link.close(); homes.delete(id); }
+    for (const [id, urls] of want) if (!homes.has(id) && homes.size < 6) homes.set(id, Object.assign(holder(space, urls.map(wsOf)), { urls }));
+    if (!straight) straight = direct(space, { stun: [...want.values()].flat().slice(0, 4).map((u) => { const x = new URL(u); return `stun:${x.hostname}:${x.port || (x.protocol === 'https:' ? 443 : 80)}`; }) });
+  };
+  look(); const off = space.on('change', (ids) => { if ([...ids].some((id) => id.startsWith('canvas:home-'))) look(); });
+  return { homes, near, get direct() { return straight; }, get count() { return straight?.count() ?? 0; }, tell() {}, close() { off(); near.close(); straight?.close(); for (const l of homes.values()) l.close(); homes.clear(); } };
+}

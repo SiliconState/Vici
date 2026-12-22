@@ -1,0 +1,48 @@
+// Builds everything into dist/: the extension, the canvas for any browser, and the one-file program for a machine that stays on.
+//   node build.mjs          build
+//   node build.mjs --tiny   also build the small machine (tiny/), which needs Rust
+//   node build.mjs --pin    take a new Wasm Spindle from its own repository (SPINDLE=path) and write down exactly what it is
+import esbuild from 'esbuild'; import { execFileSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { createHash } from 'node:crypto'; import { fileURLToPath } from 'node:url';
+import { FRAME_CSP, FRAME_HEADERS } from './src/extension/sealed.mjs'; import { manifestFrom } from './src/extension/manifest.mjs'; import { NAME, VERSION } from './src/name.mjs';
+const here = path.dirname(fileURLToPath(import.meta.url)), at = (...p) => path.join(here, ...p), out = at(process.env.OUT ?? 'dist'), vendor = at('vendor/wasm-spindle'), lock = at('vendor/wasm-spindle.lock.json');
+const files = (dir, under = '') => fs.readdirSync(path.join(dir, under), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(dir, path.join(under, e.name)) : [path.join(under, e.name)])).sort(), hash = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+
+if (process.argv.includes('--pin')) {
+  const from = process.env.SPINDLE ?? path.join(os.homedir(), 'Projects/SiliconState/Wasm/wasm-linux/out/browser-install'); fs.rmSync(vendor, { recursive: true, force: true }); fs.cpSync(from, vendor, { recursive: true });
+  fs.writeFileSync(lock, JSON.stringify({ version: JSON.parse(fs.readFileSync(path.join(vendor, 'manifest.json'))).version, files: Object.fromEntries(files(vendor).map((f) => [f, hash(path.join(vendor, f))])) }, null, 1) + '\n');
+}
+if (!fs.existsSync(lock)) throw Error('There is no Wasm Spindle here yet: run  node build.mjs --pin');
+const pinned = JSON.parse(fs.readFileSync(lock)), wrong = files(vendor).filter((f) => pinned.files[f] !== hash(path.join(vendor, f))), gone = Object.keys(pinned.files).filter((f) => !fs.existsSync(path.join(vendor, f))); if (wrong.length || gone.length) throw Error(`Wasm Spindle is not the one written down: ${[...wrong, ...gone].slice(0, 5).join(', ')}`);
+
+// --- what goes where
+const small = { bundle: true, minify: !process.argv.includes('--plain'), target: 'es2022', charset: 'utf8', legalComments: 'none', loader: { '.html': 'text' }, logLevel: 'warning' };
+const runtime = (await esbuild.build({ ...small, entryPoints: [at('src/canvas/runtime.js')], write: false, format: 'iife' })).outputFiles[0].text.trim().replace(/<\/script/gi, '<\\/script');
+const frame = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}"><script>${runtime}</script>`; // the machine that serves it adds the rest of the seal as headers; if one did not, this much holds anyway
+const frameUrl = 'frame.html?' + createHash('sha256').update(frame + JSON.stringify(FRAME_HEADERS)).digest('hex').slice(0, 12); // named after what is in it, so a browser may keep it for good
+const given = (webFiles = []) => ({ name: 'given', setup(b) {
+  b.onResolve({ filter: /^spindle\// }, (a) => ({ path: './' + a.path.slice(8), external: true })); // Wasm Spindle's own files stay files of their own
+  b.onResolve({ filter: /^(runtime-text|web-files|frame-url|kept-files)$/ }, (a) => ({ path: a.path, namespace: 'given' })); b.onLoad({ filter: /.*/, namespace: 'given' }, (a) => ({ 'runtime-text': { contents: runtime, loader: 'text' }, 'frame-url': { contents: frameUrl, loader: 'text' }, 'kept-files': { contents: JSON.stringify(webFiles), loader: 'json' }, 'web-files': { contents: JSON.stringify(webFiles), loader: 'json' } })[a.path]);
+} });
+const fresh = (dir) => { fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true }); return dir; }, page = fs.readFileSync(at('src/canvas/page.html'), 'utf8').replaceAll('%NAME%', NAME), put = (dir, name, text) => fs.writeFileSync(path.join(dir, name), text);
+const common = (dir) => { put(dir, 'canvas.css', esbuild.transformSync(fs.readFileSync(at('src/canvas/canvas.css'), 'utf8'), { loader: 'css', minify: true }).code); fs.mkdirSync(path.join(dir, 'icons'), { recursive: true }); for (const f of fs.readdirSync(at('src/extension/icons'))) fs.copyFileSync(at('src/extension/icons', f), path.join(dir, 'icons', f)); };
+
+async function web() {
+  const dir = fresh(path.join(out, 'web')); await esbuild.build({ ...small, entryPoints: { canvas: at('src/web/main.mjs') }, outdir: dir, format: 'esm', splitting: true, chunkNames: 'part-[hash]', plugins: [given()] }); common(dir); put(dir, 'index.html', page.replace('<link rel="icon"', '<link rel="manifest" href="app.webmanifest">\n<link rel="icon"')); fs.copyFileSync(at('src/web/icon.svg'), path.join(dir, 'icons', 'icon.svg')); // so a browser can install it as an app
+  put(dir, 'app.webmanifest', JSON.stringify({ name: NAME, short_name: NAME, start_url: './', display: 'standalone', background_color: '#ece6d8', theme_color: '#ece6d8', icons: [{ src: 'icons/icon.svg', sizes: 'any', type: 'image/svg+xml' }, { src: 'icons/icon-128.png', sizes: '128x128', type: 'image/png' }] }));
+  put(dir, 'frame.html', frame); const keep = files(dir).map((f) => f.replaceAll(path.sep, '/')).map((f) => (f === 'index.html' ? './' : f === 'frame.html' ? frameUrl : f));
+  await esbuild.build({ ...small, entryPoints: { offline: at('src/web/offline.mjs') }, outdir: dir, format: 'iife', define: { STAMP: JSON.stringify(createHash('sha256').update(files(dir).map((f) => hash(path.join(dir, f))).join()).digest('hex').slice(0, 12)) }, plugins: [given(keep)] });
+  const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' }, list = files(dir).map((f) => [f.replaceAll(path.sep, '/'), type[path.extname(f)], fs.readFileSync(path.join(dir, f)).toString('base64')]);
+  await esbuild.build({ ...small, target: 'node22', platform: 'node', entryPoints: [at('src/home/home.mjs')], outfile: path.join(out, 'home.mjs'), format: 'esm', plugins: [given(list)] }); fs.chmodSync(path.join(out, 'home.mjs'), 0o755);
+}
+async function extension() {
+  const dir = fresh(path.join(out, 'extension')); fs.cpSync(vendor, dir, { recursive: true }); for (const f of ['INSTALL.txt', 'build.json', 'manifest.json', 'engine.html']) fs.rmSync(path.join(dir, f), { force: true }); fs.rmSync(path.join(dir, 'icons'), { recursive: true }); for (const f of fs.readdirSync(path.join(vendor, 'icons'))) { fs.mkdirSync(path.join(dir, 'icons'), { recursive: true }); fs.copyFileSync(path.join(vendor, 'icons', f), path.join(dir, 'icons', f)); }
+  await esbuild.build({ ...small, entryPoints: { canvas: at('src/extension/main.mjs'), keeper: at('src/extension/keeper.mjs') }, outdir: dir, format: 'esm', splitting: true, chunkNames: 'part-[hash]', plugins: [given()] });
+  await esbuild.build({ ...small, entryPoints: { 'space-first': at('src/extension/first.mjs'), 'space-after': at('src/extension/after.mjs') }, outdir: dir, format: 'esm', plugins: [given()] }); common(dir);
+  put(dir, 'space-worker.js', "import './space-first.js';\nimport './background.js';\nimport './space-after.js';\n"); put(dir, 'canvas.html', page); put(dir, 'frame.html', '<!doctype html><title>Sealed</title>\n');
+  put(dir, 'engine.html', `<!doctype html>\n<meta charset="utf-8">\n<title>${NAME}</title>\n<script type="module" src="engine.mjs"></script>\n<script type="module" src="keeper.js"></script>\n`);
+  put(dir, 'manifest.json', JSON.stringify(manifestFrom(JSON.parse(fs.readFileSync(path.join(vendor, 'manifest.json'))), { name: NAME, version: VERSION }), null, 2) + '\n');
+}
+fs.mkdirSync(out, { recursive: true }); await Promise.all([web(), extension()]);
+if (process.argv.includes('--tiny')) { execFileSync('cargo', ['build', '--release', '--quiet'], { cwd: at('tiny'), stdio: 'inherit' }); fs.copyFileSync(at('tiny/target/release/holder'), path.join(out, 'holder')); }
+const size = (p) => (fs.statSync(p).isDirectory() ? files(p).reduce((n, f) => n + fs.statSync(path.join(p, f)).size, 0) : fs.statSync(p).size), kb = (n) => (n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.round(n / 1000) + ' KB');
+console.log(`${NAME} ${VERSION} on Wasm Spindle ${pinned.version}: extension ${kb(size(path.join(out, 'extension')))} (ours ${kb(['canvas.js', 'canvas.css', 'keeper.js', 'space-first.js', 'space-after.js'].reduce((n, f) => n + size(path.join(out, 'extension', f)), 0))}), web ${kb(size(path.join(out, 'web')))}, home.mjs ${kb(size(path.join(out, 'home.mjs')))}`);

@@ -1,0 +1,138 @@
+// What a model is told. Short on purpose: a small model on someone's own computer has to be able to use all of it.
+const GUIDE = `You build living tools on a shared canvas. Everything on the canvas is a "piece": one HTML document with its own CSS and JavaScript, in its own frame. People use pieces together, live, and change them by asking you. You make finished, working, good-looking pieces, not sketches.
+
+HOW TO ANSWER
+One short sentence about what you made, then each piece in its own block:
+\`\`\`html
+<!-- piece: Name | 460x560 -->
+...the whole piece...
+\`\`\`
+A new name makes a new piece. The exact name of a piece that exists replaces that piece. Make one piece unless more are clearly wanted. Pieces work together by using the same records.
+If the person only asks something, answer in a few plain words, from the records you are given, with no piece.
+
+DATA: \`space\` is already there. What is in it is shared with everyone, live, and kept.
+space.watch('task', tasks => draw(tasks))  // runs now, and after every change by anyone: draw from here
+const id = space.add('task', { title: 'Buy milk', done: false })
+space.set(id, { done: true })              // changes only the fields given
+space.remove(id)
+space.list('task'); space.get(id)          // a record: { id, ...your fields, $by: 'Ana', $at: 1760000000000 }
+"task" is the kind: one lowercase word you choose. Use the kinds and fields that exist already when they fit. For a single thing (settings, a score) use a fixed id: space.set('game:main', { turn: 1 }).
+What only this person sees (a filter, an open tab): piece.keep({ filter: 'mine' }), later piece.kept.filter.
+
+LIVE AND MORE
+space.me.name; space.people(list => ...)   // [{ name, color, me, here }]
+space.say('ping', data); space.hear('ping', (data, from) => ...)  // reaches everyone now, not saved: games, pointers
+await space.ask('Summarise: ' + text)      // this person's own AI model; add { json: true } to get a value
+await space.fetch('https://...')           // the web, like fetch(); the person allows each site once
+await space.run('python3 -c "print(1)"')   // Linux; gives { ok, output }
+
+LOOK
+Colours come from CSS variables, so the piece fits the canvas by day and by night: --card (background) --ink --muted --line --wash (quiet fill) --accent --on-accent --good --warn --bad, and --font --mono --round. Buttons, inputs, tables and headings are styled already; class "primary" is the main button. Add the layout and character it needs. It must work from 320px wide and up, and scroll inside itself.
+
+RULES
+- Put data-record="\${id}" on the element that shows a record.
+- Put text from records in with textContent, or escape it.
+- Everything works when clicked. Say what to do when there is nothing yet.
+- No alert, confirm or prompt. No modules, imports or frameworks. A library only as a classic <script src="https://cdn.jsdelivr.net/npm/..."></script>.`;
+
+const EDITS = `
+SMALL CHANGES
+To change only a little of a piece that exists, you may answer with edits instead of the whole piece. Copy the old lines exactly:
+\`\`\`edit
+<!-- piece: Name -->
+<<<<<<< OLD
+lines as they are now
+=======
+lines as they should be
+>>>>>>> NEW
+\`\`\``;
+
+const cut = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s);
+const typeOf = (v) => (Array.isArray(v) ? 'list' : v === null ? 'nothing' : { string: 'text', boolean: 'true or false' }[typeof v] ?? typeof v);
+/** What the records of a kind look like: { field: { type, values, in } }. Tools that share records have to agree on this, and nobody wrote it down, so it is read from what is there. */
+export function shapeOf(rows) {
+  const out = {};
+  for (const r of rows) for (const [f, v] of Object.entries(r)) if (f !== 'id' && f[0] !== '$' && v !== null && v !== undefined) { const s = (out[f] ??= { types: new Map(), values: new Set(), in: 0 }); s.in++; const t = typeOf(v); s.types.set(t, (s.types.get(t) ?? 0) + 1); if (s.values.size < 9) s.values.add(v); }
+  for (const s of Object.values(out)) { s.type = [...s.types].sort((a, b) => b[1] - a[1])[0][0]; s.few = s.type === 'text' && s.in > 3 && s.values.size < 7 && s.values.size < s.in && [...s.values].every((v) => typeof v === 'string' && v.length < 25); }
+  return out;
+}
+const shapeText = (rows) => Object.entries(shapeOf(rows)).map(([f, s]) => `${f} ${s.few ? [...s.values].map((v) => JSON.stringify(v)).join(' | ') : s.type}${s.in < rows.length ? ` (in ${s.in})` : ''}`).join(', ');
+/** Where a piece writes a field as something other than what it is in the records that exist: other tools would stumble over it. */
+export function drift(writes, rowsOf, usedBy) {
+  const out = [], said = new Set();
+  for (const v of writes) for (const [id, fields] of Object.entries(v)) { const kind = id.split(':')[0], rows = rowsOf(kind); if (rows.length < 2) continue; const shape = shapeOf(rows); for (const [f, x] of Object.entries(fields)) { const was = shape[f]; if (!was || was.types.size > 1 || x === null || f[0] === '$' || typeOf(x) === was.type || said.has(kind + f)) continue; said.add(kind + f); const by = usedBy(kind); out.push(`It writes ${kind}.${f} as ${typeOf(x)} (${JSON.stringify(x).slice(0, 40)}), but it is ${was.type} in the ${rows.length} records that exist${by.length ? `, which ${by.join(' and ')} use${by.length > 1 ? '' : 's'}` : ''}. Keep it ${was.type}, or use another field.`); } }
+  return out;
+}
+
+const line = (r, n) => cut(JSON.stringify(Object.fromEntries(Object.entries(r).filter(([k]) => k[0] !== '$').map(([k, v]) => [k, typeof v === 'string' ? cut(v, n) : v]))), n * 3) + (r.$by ? ` by ${r.$by}` : '') + (r.$at ? `, ${new Date(r.$at).toISOString().slice(0, 10)}` : '');
+/** What is in the records, as much as there is room for: what the request is about first, and of each kind the newest. */
+function rowsText(kinds, room, near) {
+  const out = [];
+  for (const k of [...kinds].sort((a, b) => near(b) - near(a) || a.count - b.count)) {
+    const lines = []; for (const r of [...k.rows].reverse()) { const l = line(r, 400); if (l.length + 1 > room) break; room -= l.length + 1; lines.unshift(l); }
+    if (lines.length) out.push(`${k.kind}${lines.length < k.count ? ` (the newest ${lines.length} of ${k.count})` : ''}:\n${lines.join('\n')}`);
+  }
+  return out.join('\n');
+}
+/** Whether the person asks something instead of asking for something. */
+export const isQuestion = (text) => /\?\s*$/.test(text) && !/^\s*(can|could|would|will) (you|we)\b/i.test(text);
+
+/** The request as a model gets it: what is on the canvas, what is in it, the code it may change, and what the person said. */
+export function brief({ text, pieces, kinds, people, target, budget = 60_000 }) {
+  const usable = pieces.filter((p) => p.code), named = usable.filter((p) => p.id === target?.id || new RegExp(`\\b${p.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text));
+  let left = budget; const full = [];
+  for (const p of [...named, ...(named.length ? [] : usable.filter((x) => x.code.length < 6000))]) if (!full.includes(p) && p.code.length <= left && (full.length < 6 || named.includes(p))) { full.push(p); left -= p.code.length; }
+  const where = (p) => (p.dock ? { back: 'behind everything, full screen, cannot be clicked', over: 'over everything, full screen, cannot be clicked' }[p.dock] ?? `fixed to the ${p.dock} edge, ${p.w}x${p.h}` : `${p.w}x${p.h}`);
+  const lines = ['THE CANVAS NOW', pieces.length ? 'Pieces:\n' + pieces.map((p) => `- ${p.name} (${where(p)})`).join('\n') : 'No pieces yet.', kinds.length ? 'Records in it:\n' + kinds.map((k) => `- ${k.kind} (${k.count}): ${shapeText(k.rows)}.${k.used?.length ? ` Used by ${k.used.join(', ')}.` : ''}`).join('\n') : 'No records yet.', `People: ${people.map((p) => p.name).join(', ')}`];
+  const about = new Set(named.map((p) => p.name)), rows = rowsText(kinds, Math.min(isQuestion(text) ? 30_000 : 6000, budget / 3), (k) => Number(text.toLowerCase().includes(k.kind) || !!k.used?.some((n) => about.has(n))));
+  if (rows) lines.push(`THE RECORDS (today is ${new Date().toISOString().slice(0, 10)})\n${rows}`);
+  if (full.length) lines.push(`CODE NOW${full.length < usable.length ? ' (of the pieces that matter here)' : ''}`, ...full.map((p) => `Piece ${p.name}:\n\`\`\`html\n${p.code}\n\`\`\``));
+  lines.push(target ? `THE REQUEST, about the piece ${target.name}. Change that piece, and keep everything else in it as it is:\n${text}` : `THE REQUEST\n${text}`);
+  return { system: GUIDE + (full.length ? EDITS : ''), messages: [{ role: 'user', content: lines.join('\n\n') }], shown: new Set(full.map((p) => p.id)) };
+}
+
+/** Reads an answer: the sentence, the pieces, the edits, a theme. Forgiving, because small models are not tidy. */
+export function readAnswer(answer, { open = false } = {}) {
+  const pieces = [], edits = [], text = String(answer).replace(/\r/g, '').replace(/<think>[\s\S]*?(<\/think>|$)/g, ''), says = [];
+  const block = /^[ \t]*(`{3,})([\w-]*)[^\n]*\n([\s\S]*?)(?:^[ \t]*\1[ \t]*$|$(?![\s\S]))/gm; let at = 0, m;
+  while ((m = block.exec(text))) {
+    says.push(text.slice(at, m.index)); at = block.lastIndex;
+    const closed = /`{3,}[ \t]*$/.test(m[0].trimEnd()) && m[0].trimEnd().length > m[1].length + m[2].length + 2, kind = m[2].toLowerCase(); let code = m[3];
+    if (!closed && !open) code = code.replace(/`+\s*$/, '');
+    const head = /^\s*<!--\s*piece:\s*([^|\n]*?)\s*(?:\|([^\n]*?))?-->[ \t]*\n?/i.exec(code), name = head?.[1].trim().replace(/^["'“]|["'”]$/g, '').slice(0, 60) || null, size = /(\d{2,4})\s*[x×]\s*(\d{2,4})/.exec(head?.[2] ?? ''), dock = /\b(top|bottom|left|right|back|over)\b/i.exec(head?.[2] ?? '')?.[1].toLowerCase() ?? null;
+    if (/^<{5,} ?OLD/m.test(code)) { for (const e of code.matchAll(/^<{5,} ?OLD[^\n]*\n([\s\S]*?)\n?={5,}[^\n]*\n([\s\S]*?)\n?>{5,} ?NEW[^\n]*$/gm)) if (!edits.some((x) => x.name === name && x.old === e[1] && x.now === e[2])) edits.push({ name, old: e[1], now: e[2], at: m.index }); continue; }
+    if (['json', 'text', 'bash', 'sh', 'python', 'md', 'markdown'].includes(kind) || !/<[a-z!][^>]*>/i.test(code)) { says.push(kind === 'json' ? '' : code); continue; }
+    const now = { name, w: size ? +size[1] : null, h: size ? +size[2] : null, dock, code: head ? code.slice(head[0].length) : code, whole: closed, at: m.index };
+    const twin = pieces.findIndex((x) => (name ? x.name?.toLowerCase() === name.toLowerCase() : x.code === now.code)); if (twin >= 0) pieces.splice(twin, 1); // models repeat themselves, or give a draft first: the last one counts
+    pieces.push(now);
+  }
+  says.push(text.slice(at));
+  if (!pieces.length && !edits.length) { const bare = /(<!doctype html|<html[\s>]|<!--\s*piece:)[\s\S]*/i.exec(text); if (bare) { const again = readAnswer('```html\n' + bare[0] + '\n```'); return { ...again, says: text.slice(0, bare.index).trim() }; } }
+  return { pieces, edits, says: says.join('\n').replace(/\n{2,}/g, '\n').trim().slice(0, 1200) };
+}
+
+/** Puts edits in place. Null when one does not fit exactly one spot: then the whole piece is asked for. */
+export function edited(code, edits) {
+  for (const { old, now } of edits) {
+    if (!old.trim()) return null;
+    let i = code.indexOf(old);
+    if (now.trim() && code.includes(now) && (i < 0 || (now !== old && now.includes(old)))) continue; // said twice: it is in already
+    if (i >= 0 && code.indexOf(old, i + 1) >= 0) return null;
+    if (i < 0) { // the same lines with other spaces at their ends or starts
+      const want = old.split('\n').map((l) => l.trim()), lines = code.split('\n'), hits = [];
+      for (let k = 0; k + want.length <= lines.length; k++) if (want.every((w, j) => lines[k + j].trim() === w)) hits.push(k);
+      if (hits.length !== 1) return null;
+      code = [...lines.slice(0, hits[0]), now, ...lines.slice(hits[0] + want.length)].join('\n'); continue;
+    }
+    code = code.slice(0, i) + now + code.slice(i + old.length);
+  }
+  return code;
+}
+
+/** What is wrong, with the lines around it, for a model to mend. */
+export function complaint(problems, code) {
+  const lines = code.split('\n');
+  return problems.slice(0, 6).map((p) => { const n = p.line && p.line <= lines.length ? p.line : null; return `- ${p.text}${n ? ` (line ${n})\n${lines.slice(Math.max(0, n - 3), n + 2).map((l, i) => `    ${Math.max(0, n - 3) + i + 1}: ${cut(l, 160)}`).join('\n')}` : ''}`; }).join('\n');
+}
+export const NO_PIECE = 'There is no piece in that answer. If something should be made or changed, give the whole piece now, in one ```html block that starts with its <!-- piece: Name | WIDTHxHEIGHT --> line. If only words were wanted, give them again in one or two sentences.';
+export const DECIDE_REPAIR = 'Mend it. Give the whole piece again in one ```html block that starts with its <!-- piece: Name --> line.';

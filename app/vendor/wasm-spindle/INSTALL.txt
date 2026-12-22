@@ -1,0 +1,16 @@
+Wasm Spindle — unpacked extension
+
+Extract Wasm-Spindle-Chrome.zip before loading. There is no automatic updater.
+Source and build guide: https://github.com/SiliconState/WASM_Spindle
+
+1. Keep the finished extension folder in a stable location. It must contain
+   manifest.json, build.json, web/ and wasm-linux/.
+2. In a dedicated Chrome profile, open chrome://extensions, enable Developer
+   mode and choose Load unpacked. Select that folder, not the repository.
+3. Open Wasm Spindle and check Settings > About for the Linux image identity.
+   Model replies require a configured provider. Guest networking is separate.
+
+To update, finish work and use Settings > Storage > Back up first. Keep the
+backup private. Build and check the new version in a different folder, replace
+all files at the installed path, then click Reload. Do not uninstall to update:
+removing the extension can erase its local data. Different profiles do not sync.

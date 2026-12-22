@@ -1,0 +1,91 @@
+<style>
+  body { padding: 0; display: flex; flex-direction: column; height: 100vh; }
+  header { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px; }
+  header h1 { font-size: 17px; margin: 0; flex: 1; } header small { font: 11.5px var(--mono); } #mine { font-size: 12.5px; padding: 3px 11px; }
+  #cols { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(210px, 1fr); gap: 10px; padding: 0 12px 12px; overflow: auto; min-height: 0; }
+  .col { background: var(--wash); border-radius: 9px; display: flex; flex-direction: column; min-height: 0; border: 1px solid transparent; transition: border-color .12s; }
+  .col.over { border-color: var(--accent); }
+  .col h2 { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0; padding: 11px 12px 8px; display: flex; justify-content: space-between; }
+  .list { flex: 1; overflow: auto; padding: 0 8px 4px; min-height: 30px; }
+  .task { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 7px; padding: 8px 9px; margin-bottom: 7px; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; cursor: grab; touch-action: none; user-select: none; }
+  .task:hover { border-color: var(--muted); } .task.held { opacity: .35; }
+  .task b { font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; } .task[data-done] b { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line); }
+  .task small { grid-column: 1; line-height: 1.35; } .task button { position: absolute; right: 7px; bottom: 5px; border: 0; background: none; padding: 0 4px; line-height: 1.2; color: var(--muted); opacity: 0; } .task:is(:hover, :focus-within) button { opacity: 1; }
+  .who { width: 22px; height: 22px; border-radius: 50%; font: 650 10.5px/22px var(--font); text-align: center; color: #fff; cursor: pointer; } .who.no { background: none !important; border: 1px dashed var(--line); color: transparent; }
+  .add { border: 0; background: none; width: 100%; padding: 8px 12px 11px; } .add:focus { outline: none; }
+  #ghost { position: fixed; pointer-events: none; z-index: 9; transform: rotate(2deg); box-shadow: 0 8px 22px var(--shade); }
+  .task input { grid-column: 1 / -1; width: 100%; }
+</style>
+<header><h1 data-grab></h1><small></small><button id="mine">Mine</button></header>
+<div id="cols"></div>
+<script>
+  const COLS = [['idea', 'Ideas'], ['next', 'Next'], ['doing', 'Doing'], ['done', 'Done']];
+  const cols = document.getElementById('cols'), mine = document.getElementById('mine');
+  let people = [], editing = null, held = null;
+  document.querySelector('h1').textContent = piece.name;
+
+  const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+  const colour = (name) => people.find((p) => p.name === name)?.color || 'var(--accent)';
+
+  // One column for each state, built once. Tasks are drawn into them again after every change.
+  for (const [state, title] of COLS) {
+    const add = make('input', { className: 'add', placeholder: '+ Add', ariaLabel: `Add to ${title}` });
+    add.onkeydown = (e) => { if (e.key === 'Enter' && add.value.trim()) { space.add('task', { title: add.value.trim(), state, rank: Date.now() }); add.value = ''; } };
+    const col = make('section', { className: 'col' }, make('h2', {}, make('span', { textContent: title }), make('span', { className: 'n' })), make('div', { className: 'list' }), add);
+    col.dataset.state = state; cols.append(col);
+  }
+
+  function card(t) {
+    const who = make('div', { className: 'who' + (t.who ? '' : ' no'), textContent: (t.who || '?').slice(0, 1).toUpperCase(), title: t.who ? `${t.who} has it. Click to pass it on.` : 'Nobody has it. Click to take it.' });
+    who.style.background = t.who ? colour(t.who) : '';
+    who.onclick = () => { const names = [space.me.name, ...people.filter((p) => !p.me && !p.machine).map((p) => p.name), '']; space.set(t.id, { who: names[(names.indexOf(t.who ?? '') + 1) % names.length] }); };
+    const el = make('div', { className: 'task' }, make('b', { textContent: t.title }), who, make('small', { textContent: t.note ?? '' }), make('button', { textContent: '×', title: 'Remove', onclick: () => space.remove(t.id) }));
+    el.dataset.record = t.id; if (t.state === 'done') el.dataset.done = '';
+    el.ondblclick = (e) => { if (e.target !== who) { editing = t.id; draw(space.list('task')); } };
+    if (editing === t.id) {
+      const input = make('input', { value: t.title }), end = (save) => { if (editing !== t.id) return; editing = null; if (save && input.value.trim()) space.set(t.id, { title: input.value.trim() }); draw(space.list('task')); };
+      input.onblur = () => end(true); input.onkeydown = (e) => { if (e.key === 'Enter') end(true); if (e.key === 'Escape') end(false); };
+      el.replaceChildren(input); setTimeout(() => input.focus());
+    } else el.onpointerdown = (e) => { if (e.button === 0 && !e.target.closest('button, .who')) lift(e, t, el); };
+    return el;
+  }
+
+  function draw(tasks) {
+    const before = new Map([...cols.querySelectorAll('.task')].map((e) => [e.dataset.record, e.getBoundingClientRect()])), only = piece.kept.mine;
+    mine.classList.toggle('primary', !!only);
+    const shown = tasks.filter((t) => !only || t.who === space.me.name);
+    for (const col of cols.children) {
+      const here = shown.filter((t) => (COLS.some(([s]) => s === t.state) ? t.state : 'next') === col.dataset.state).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
+      col.querySelector('.n').textContent = here.length || ''; col.querySelector('.list').replaceChildren(...here.map(card));
+    }
+    document.querySelector('header small').textContent = `${tasks.filter((t) => t.state === 'done').length} of ${tasks.length} done`;
+    for (const e of cols.querySelectorAll('.task')) { // whatever moved, by anyone's hand, is seen to move
+      const was = before.get(e.dataset.record), now = e.getBoundingClientRect();
+      if (was && (Math.abs(was.x - now.x) > 2 || Math.abs(was.y - now.y) > 2)) e.animate([{ transform: `translate(${was.x - now.x}px, ${was.y - now.y}px)` }, { transform: 'none' }], { duration: 220, easing: 'ease-out' });
+      else if (!was && before.size) e.animate([{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 180 });
+    }
+  }
+
+  function lift(e, t, el) {
+    const from = [e.clientX, e.clientY], box = el.getBoundingClientRect(); let ghost = null, spot = null;
+    const move = (x) => {
+      if (!ghost && Math.hypot(x.clientX - from[0], x.clientY - from[1]) < 5) return;
+      if (!ghost) { ghost = el.cloneNode(true); ghost.id = 'ghost'; ghost.style.width = box.width + 'px'; document.body.append(ghost); el.classList.add('held'); held = t.id; }
+      ghost.style.left = box.x + x.clientX - from[0] + 'px'; ghost.style.top = box.y + x.clientY - from[1] + 'px';
+      const col = document.elementFromPoint(x.clientX, x.clientY)?.closest('.col'); for (const c of cols.children) c.classList.toggle('over', c === col);
+      spot = col && { state: col.dataset.state, after: [...col.querySelectorAll('.task:not(.held)')].filter((c) => { const r = c.getBoundingClientRect(); return r.y + r.height / 2 < x.clientY; }).at(-1)?.dataset.record ?? null };
+    };
+    const up = () => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); held = null;
+      if (!ghost) return; ghost.remove(); for (const c of cols.children) c.classList.remove('over');
+      if (!spot) return draw(space.list('task'));
+      const rest = space.list('task').filter((x) => x.id !== t.id && x.state === spot.state).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0)), i = rest.findIndex((x) => x.id === spot.after), a = rest[i]?.rank, b = rest[i + 1]?.rank;
+      space.set(t.id, { state: spot.state, rank: a === undefined ? (b ?? Date.now()) - 1000 : b === undefined ? a + 1000 : (a + b) / 2 });
+    };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  }
+
+  mine.onclick = () => { piece.keep({ mine: !piece.kept.mine }); draw(space.list('task')); };
+  space.people((list) => { people = list; draw(space.list('task')); });
+  space.watch('task', (tasks) => { if (!held) draw(tasks); });
+</script>

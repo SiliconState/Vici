@@ -1,0 +1,60 @@
+<style>
+  html { background: transparent; height: auto; } body { padding: 0 2px 2px; min-height: 0; overflow: hidden; }
+  #bar { background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 34px var(--shade), 0 1px 3px var(--shade); overflow: hidden; }
+  #says { padding: 11px 16px 10px; border-bottom: 1px solid var(--line); font-size: 14px; display: flex; gap: 12px; align-items: baseline; max-height: 170px; overflow: auto; }
+  #says p { margin: 0; flex: 1; white-space: pre-wrap; } #says small { white-space: nowrap; font: 11px var(--mono); }
+  #says.bad p { color: var(--bad); } #says button { padding: 1px 8px; font-size: 12px; }
+  #live { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-right: 9px; animation: beat 1.1s ease-in-out infinite; } @keyframes beat { 50% { transform: scale(.45); opacity: .5; } }
+  form { display: flex; align-items: flex-end; gap: 8px; padding: 8px; margin: 0; }
+  textarea { flex: 1; border: 0; background: none; resize: none; padding: 7px 8px; font-size: 15.5px; line-height: 1.4; height: 36px; max-height: 150px; outline: none; }
+  #about { align-self: center; display: flex; gap: 5px; align-items: center; background: var(--wash); border: 1px solid var(--line); border-radius: 99px; padding: 3px 5px 3px 11px; font-size: 13px; max-width: 230px; white-space: nowrap; }
+  #about span { overflow: hidden; text-overflow: ellipsis; } #about button { border: 0; background: none; padding: 0 5px; color: var(--muted); } #about #who { border-left: 1px solid var(--line); border-radius: 0; font-size: 12px; padding: 0 7px; } #who.me { color: var(--accent); font-weight: 650; }
+  form > button { border-radius: 9px; height: 36px; padding: 0 16px; }
+  #ideas { display: flex; gap: 6px; padding: 0 10px 10px; flex-wrap: wrap; } #ideas button { font-size: 13px; border-radius: 99px; padding: 3px 12px; }
+  [hidden] { display: none !important; }
+</style>
+<div id="bar">
+  <div id="says" hidden><p></p><small></small><button hidden>Stop</button></div>
+  <form>
+    <div id="about" hidden><span></span><button type="button" id="who" title="Who gets the change">for all</button><button type="button" title="Ask for something new instead">×</button></div>
+    <textarea rows="1" placeholder="What do you want here?" aria-label="What do you want here?"></textarea>
+    <button type="submit" class="primary">Make</button>
+  </form>
+  <div id="ideas" hidden></div>
+</div>
+<script>
+  const $ = (s) => document.querySelector(s), text = $('textarea'), says = $('#says'), about = $('#about'), ideas = $('#ideas');
+  let target = null, skipped = null, work = { list: [] }, shut = 0;
+  const fit = () => { text.style.height = '36px'; text.style.height = Math.min(text.scrollHeight, 150) + 'px'; piece.size(660, $('#bar').offsetHeight + 4); };
+
+  space.pieces((list) => {
+    const on = list.find((p) => p.focused && !p.dock);
+    if (on?.id !== skipped) skipped = null;
+    target = on && on.id !== skipped ? on : null;
+    about.hidden = !target; if (target) about.querySelector('span').textContent = target.name;
+    $('form > button').textContent = target ? 'Change' : 'Make';
+    text.placeholder = target ? `What should ${target.name} do differently?` : 'What do you want here?';
+    ideas.hidden = list.some((p) => !p.dock) || text.value !== ''; fit();
+  });
+  const who = $('#who'); let mine = false; who.onclick = () => { mine = !mine; who.textContent = mine ? 'only for me' : 'for all'; who.classList.toggle('me', mine); };
+  about.querySelector('button:last-child').onclick = () => { skipped = target.id; target = null; about.hidden = true; $('form > button').textContent = 'Make'; text.placeholder = 'What do you want here?'; text.focus(); fit(); };
+
+  space.work((w) => {
+    work = w; const now = w.list.find((x) => x.on) ?? w.list[0], line = says.querySelector('p'), side = says.querySelector('small'), stop = says.querySelector('button');
+    says.hidden = !now ? w.ready : !now.on && now.id === shut;
+    if (!now) { line.textContent = 'No model yet. Start Ollama, LM Studio or llama.cpp on this computer, or choose one.'; side.textContent = ''; stop.hidden = false; stop.textContent = 'Choose a model'; stop.onclick = () => space.panel('model'); return fit(); }
+    says.className = now.on || now.ok ? '' : 'bad';
+    line.replaceChildren(...(now.on ? [Object.assign(document.createElement('span'), { id: 'live' })] : []), now.on ? `${now.state}…` : now.says || now.state);
+    side.textContent = now.on ? (now.words ? `${now.words.toLocaleString()} characters` : now.model) : `${now.took ? (now.took / 1000).toFixed(now.took < 10000 ? 1 : 0) + ' s · ' : ''}${now.model}`;
+    stop.hidden = false; stop.textContent = now.on ? 'Stop' : '×'; stop.onclick = () => { if (now.on) space.stop(now.id); else { shut = now.id; says.hidden = true; fit(); } };
+    fit();
+  });
+
+  const go = () => { const v = text.value.trim(); if (!v) return; text.value = ''; piece.keep({ draft: '' }); fit(); space.build(v, { piece: target?.id ?? null, mine: mine && !!target }); };
+  $('form').onsubmit = (e) => { e.preventDefault(); go(); };
+  text.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } };
+  text.oninput = () => { piece.keep({ draft: text.value }); if (text.value) ideas.hidden = true; fit(); };
+  text.value = piece.kept.draft ?? '';
+  for (const idea of ['A list for tonight’s dinner', 'A timer we all see', 'A whiteboard to draw on together', 'A tiny game for two']) ideas.append(Object.assign(document.createElement('button'), { type: 'button', textContent: idea, onclick: () => { text.value = idea; go(); } }));
+  space.hear('focus', () => text.focus()); addEventListener('resize', fit); fit(); // a phone that is turned breaks the lines elsewhere
+</script>

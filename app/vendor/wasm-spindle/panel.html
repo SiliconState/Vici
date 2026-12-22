@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en" data-theme="paper">
+<head>
+<meta charset="utf-8">
+<script src="boot.js"></script>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f6f2e9">
+<title>Wasm Spindle</title>
+<link rel="stylesheet" href="panel.css">
+<script src="theme.js"></script>
+</head>
+<body data-view="home">
+<header id="top">
+  <button id="home" type="button" class="brand" aria-label="Spindle"><span class="brand-mark" aria-hidden="true">S<span class="brand-dot">_</span></span></button>
+  <div class="heading">
+    <div class="title-line"><h1 id="title">Spindle</h1><span id="title-caret" data-icon="down" data-size="12"></span></div>
+    <p id="subtitle"></p>
+    <button id="title-button" type="button" aria-label="Thread menu" title="Rename, files, move or delete this thread" hidden></button>
+  </div>
+  <button id="spend" type="button" hidden></button>
+  <button id="settings" type="button" class="head-icon" aria-label="Settings" title="Settings"></button>
+</header>
+<div id="spend-bar" aria-hidden="true"><div id="spend-fill"></div></div>
+<nav id="view-tabs" class="view-tabs" aria-label="Views" hidden>
+  <button type="button" data-tab="chat" aria-selected="true">Chat</button>
+  <button type="button" data-tab="files" aria-selected="false">Files</button>
+  <button type="button" data-tab="changes" aria-selected="false">Changes</button>
+  <button type="button" data-tab="preview" aria-selected="false">Preview</button>
+  <button type="button" data-tab="terminal" aria-selected="false">Terminal</button>
+</nav>
+<div id="banner" role="alert" hidden><span id="banner-text"></span><span id="banner-actions"></span></div>
+<main id="main">
+  <section id="welcome">
+    <div id="intro">
+      <p class="eyebrow">Wasm Spindle</p>
+      <h2>Work that keeps going.</h2>
+      <p>Write below to start a thread. It runs here in your browser, on your own provider account, and keeps going
+      while this panel is closed. Turn on page reading in Settings and it can read the tabs you are on; turn on a
+      thread's network and its commands reach the web.</p>
+      <div id="start" hidden>
+        <p class="start-lead" id="start-lead">First, give it a model to work with:</p>
+        <nav class="menu" aria-labelledby="start-lead">
+          <button id="start-signin" type="button" hidden><span data-icon="signin"></span><span><span id="start-signin-label"></span><small id="start-signin-note"></small></span></button>
+          <button id="start-local" type="button"><span data-icon="monitor"></span><span>Use a model on this computer<small>Ollama, LM Studio or llama.cpp, when one is running</small></span></button>
+          <button id="start-key" type="button"><span data-icon="lock"></span><span>Add a provider's key<small>kept sealed in this browser; pick the provider in Settings</small></span></button>
+        </nav>
+        <p>Used Wasm Spindle before? <button type="button" class="link-like" id="start-restore">Restore a backup</button></p>
+      </div>
+      <div id="starters" hidden>
+        <p class="start-lead" id="starters-lead">Something to try (it goes in the box below, to change or send):</p>
+        <nav class="menu" aria-labelledby="starters-lead">
+          <button type="button" class="starter" data-prompt="Write a Python script that generates sample sales data, analyzes it, and builds a clean self-contained HTML dashboard report with inline SVG charts."><span data-icon="command"></span><span>Analyze data with Python + Report<small>runs in browser Wasm Linux; preview beside the chat</small></span></button>
+          <button type="button" class="starter" data-prompt="Build an interactive single-page Pomodoro + task tracker web app in `/workspace/app/index.html`, start a live dev server with `bg_start` on port 8000, and verify it loads cleanly."><span data-icon="code"></span><span>Build a web app with live dev server<small>preview live in DevTools with console &amp; viewport sizes</small></span></button>
+          <button type="button" class="starter" data-prompt="Read the tab I am on and summarize the key takeaways in five lines, extract any tables into CSV files in `/workspace/captured/`, and list the top links worth following."><span data-icon="globe"></span><span>Capture &amp; analyze the tab I am on<small>with page reading on, or use + Capture tab data</small></span></button>
+        </nav>
+      </div>
+    </div>
+    <div id="search-box" class="search" hidden>
+      <span data-icon="search" data-size="16"></span>
+      <label for="thread-search" class="sr-only">Search threads</label>
+      <input id="thread-search" type="search" placeholder="Search threads" autocomplete="off" spellcheck="false">
+    </div>
+    <nav id="threads" aria-label="Threads"></nav>
+    <label class="import-row"><input id="import-file" type="file" accept=".spindle" class="sr-only"><span data-icon="upload" data-size="14"></span><span>Import a .spindle thread</span></label>
+  </section>
+  <section id="thread" hidden aria-label="Conversation">
+    <div id="history"></div>
+    <div id="notice" class="notice state" hidden></div>
+    <div id="halted" class="halted-actions" hidden>
+      <button id="resume" type="button" class="primary" hidden title="Pick up where it left off">Continue</button>
+      <button id="resume-free" type="button" hidden title="Continue, and let this thread's turns run without pausing at a number of model requests (the model page, under Spend limit, sets one again)">Continue, and don’t pause again</button>
+      <button id="retry" type="button" hidden title="Send the last model request again">Retry</button>
+      <button id="takeback" type="button" hidden title="Take this unfinished turn back: your message returns to the box below">Take back</button>
+    </div>
+  </section>
+  <section id="workspace" hidden aria-labelledby="ws-heading">
+    <div class="ws-bar page-head">
+      <button id="ws-done" type="button" class="head-icon" aria-label="Back to the conversation" title="Back to the conversation"></button>
+      <div class="page-title"><h2 id="ws-heading" class="ws-heading" tabindex="-1">Workspace</h2><p id="ws-sub" class="page-sub"></p></div>
+      <div class="ws-bar-actions">
+        <button id="ws-new-file" type="button" class="ws-tool-btn" title="New file">+ File</button>
+        <button id="ws-new-dir" type="button" class="ws-tool-btn" title="New folder">+ Dir</button>
+        <button id="ws-import-dir" type="button" class="ws-tool-btn" title="Import a local folder into this workspace" hidden>Import</button>
+        <button id="ws-sync-dir" type="button" class="ws-tool-btn" title="Diff and sync workspace changes to local folder" hidden>Sync</button>
+        <button id="files-zip" type="button" class="head-icon" aria-label="Download all files as a .zip" title="Download all files as a .zip"></button>
+      </div>
+    </div>
+    <nav id="ws-tabs" class="ws-tabs" aria-label="Workspace panels">
+      <button type="button" data-ws-tab="files" aria-selected="true">Files</button>
+      <button type="button" data-ws-tab="changes" aria-selected="false">Changes</button>
+      <button type="button" data-ws-tab="preview" aria-selected="false">Preview</button>
+      <button type="button" data-ws-tab="terminal" aria-selected="false">Terminal</button>
+    </nav>
+    <div id="ws-list">
+      <div class="ws-tools">
+        <div class="search"><span data-icon="search" data-size="14"></span><input id="ws-filter" type="search" placeholder="Filter files" aria-label="Filter files" autocomplete="off" spellcheck="false"></div>
+        <button id="ws-scratch" type="button" role="switch" class="mini-switch" aria-checked="false" title="Show scratch files (.txt, .py, tests/)">Scratch</button>
+      </div>
+      <p id="ws-note" class="note"></p>
+      <div id="file-list"></div>
+    </div>
+    <div id="ws-file" hidden>
+      <nav class="ws-crumbs" aria-label="Where this file is">
+        <button id="ws-files" type="button" class="link-like">Files</button><span id="ws-path" tabindex="-1"></span>
+      </nav>
+      <div class="ws-file-bar">
+        <button id="ws-prev" type="button" class="icon-button" aria-label="Previous file" title="Previous file (←)"></button>
+        <button id="ws-next" type="button" class="icon-button" aria-label="Next file" title="Next file (→)"></button>
+        <span id="ws-meta" class="file-meta"></span>
+        <span id="ws-actions" class="file-actions"></span>
+      </div>
+      <div id="ws-preview"></div>
+    </div>
+    <div id="ws-changes" class="ws-pane" hidden></div>
+    <div id="ws-preview-tab" class="ws-pane" hidden></div>
+    <div id="ws-terminal" class="ws-pane" hidden></div>
+  </section>
+</main>
+<div id="toast" role="status" popover="manual" hidden><span id="toast-text"></span><button id="toast-action" type="button" hidden></button></div>
+<footer id="dock">
+  <button id="jump" type="button" hidden aria-label="Jump to the latest" title="Jump to the latest"></button>
+  <div id="box" class="composer-box">
+    <div id="bar">
+      <span id="status-mark" aria-hidden="true"></span>
+      <span id="phase" role="status"></span>
+      <span id="elapsed" class="mono" aria-hidden="true"></span>
+      <button id="task-chip" type="button" hidden></button>
+      <button id="status-go" type="button" class="link-like" hidden></button>
+      <span class="grow"></span>
+      <button id="context-chip" type="button" aria-haspopup="dialog" hidden><span class="context-ring" aria-hidden="true"></span><span id="context-words"></span></button>
+      <button id="model-chip" type="button" aria-haspopup="dialog"><span id="model-words"></span></button>
+    </div>
+    <div id="asking" role="status" aria-live="polite" hidden></div>
+    <div id="carry" class="box-line" hidden><span id="carry-text"></span><button id="carry-drop" type="button" class="line-icon" aria-label="Start without those files" title="Start without those files"></button></div>
+    <div id="queued" class="box-line" hidden><span id="queued-text"></span><button id="queued-back" type="button" class="link-like" title="Put it back in the box, to change or send it">Take back</button></div>
+    <div id="attached" hidden></div>
+    <form id="composer">
+      <button id="add" type="button" class="box-icon" aria-expanded="false" aria-controls="add-menu" aria-label="Add: upload a file, capture this tab, or a saved message" title="Add: upload a file, capture this tab, or a saved message"></button>
+      <span id="add-menu" hidden>
+        <button id="attach" type="button" class="box-icon" aria-label="Upload a file" title="Upload a file (it goes into the thread's workspace)"></button>
+        <button id="shoot" type="button" class="box-icon" aria-label="Capture this tab screenshot" title="Capture a screenshot of the tab you are on"></button>
+        <button id="capture-data" type="button" class="box-icon" aria-label="Capture tab text and tables" title="Capture active tab text, HTML tables (CSV) and links into /workspace/captured/"></button>
+        <button id="saved" type="button" class="box-icon" aria-haspopup="dialog" aria-label="Saved messages &amp; Playbooks" title="Saved messages &amp; Playbooks"></button>
+        <span class="box-divider" aria-hidden="true"></span>
+      </span>
+      <input id="attach-file" type="file" multiple hidden>
+      <textarea id="prompt" rows="1" placeholder="Start a new thread…" aria-label="Message"></textarea>
+      <button id="send" type="submit" class="primary" aria-label="Send"></button>
+    </form>
+  </div>
+</footer>
+
+<dialog id="model-dialog" class="page" aria-labelledby="model-heading">
+  <div class="page-head">
+    <button type="button" class="head-icon" data-close="model-dialog" aria-label="Back without saving" title="Back without saving"></button>
+    <div class="page-title"><h2 id="model-heading">Model</h2><p class="page-sub" id="model-label" hidden></p></div>
+  </div>
+  <div class="page-body">
+    <p id="model-halted" class="note attention" hidden>Its last turn stopped before it finished. A change goes on with it from the request that stopped (its work so far stays), or, where it cannot, starts that turn over (your message is sent again). Earlier turns are never lost.</p>
+    <fieldset id="model-scope" class="seg seg-2" role="radiogroup" aria-labelledby="scope-heading">
+      <legend id="scope-heading" class="sr-only">Apply to</legend>
+      <button type="button" role="radio" data-scope="thread">This thread</button><button type="button" role="radio" data-scope="new">New threads</button>
+    </fieldset>
+    <div class="card pick-card">
+      <div class="pick-row" id="provider-row"><span class="pick-label" id="provider-heading">Provider</span><div class="picker" id="model-provider"></div></div>
+      <p id="model-plan" class="note" hidden>Using your ChatGPT plan · <button id="model-usage" type="button" class="link-like">Manage usage</button></p>
+      <div class="pick-row" id="name-row"><span class="pick-label" id="name-heading">Model</span><div class="picker" id="model-name"></div></div>
+    </div>
+    <div class="field" id="effort-field">
+      <span class="field-label" id="effort-heading">Effort</span>
+      <div id="model-effort" class="seg" role="radiogroup" aria-labelledby="effort-heading"></div>
+      <p id="effort-note" class="field-note"></p>
+    </div>
+    <div class="field">
+      <span class="field-label" id="runner-heading">Commands run in</span>
+      <div id="model-runner" class="seg seg-2" role="radiogroup" aria-labelledby="runner-heading">
+        <button type="button" role="radio" data-value="app" data-icon="browser">Browser</button><button type="button" role="radio" data-value="none" data-icon="ban">None</button>
+      </div>
+      <p id="runner-note" class="field-note"></p>
+    </div>
+    <div class="card switch-card">
+      <div class="switch-row">
+        <div><strong id="network-heading">Network for commands</strong><small id="network-note"></small></div>
+        <button id="model-network" type="button" role="switch" class="switch" aria-labelledby="network-heading" aria-describedby="network-note"></button>
+      </div>
+      <div class="switch-row">
+        <div><strong id="tasks-heading">Tasks</strong><small id="tasks-note"></small></div>
+        <button id="model-tasks" type="button" role="switch" class="switch" aria-labelledby="tasks-heading" aria-describedby="tasks-note"></button>
+      </div>
+      <div class="switch-row" id="budget-field">
+        <div><label for="model-budget" id="budget-heading">Spend limit</label><small id="budget-note"></small>
+          <small id="time-line" hidden></small>
+          <details id="steps-fold" class="row-fold">
+            <summary id="steps-summary"></summary>
+            <span class="row-fold-body"><span id="steps-heading">Pause a turn after</span><input id="model-steps" type="number" min="0" step="1" inputmode="numeric" placeholder="1000" autocomplete="off" aria-labelledby="steps-heading" aria-describedby="steps-note"><span id="steps-note">model requests (0: never). Nothing fails at a pause: Continue goes on.</span></span>
+          </details>
+        </div>
+        <span class="money-input"><span aria-hidden="true">$</span><input id="model-budget" type="number" min="0" step="0.01" inputmode="decimal" placeholder="None" autocomplete="off" aria-describedby="budget-note"></span>
+      </div>
+      <div class="switch-row" id="compact-field">
+        <div><label for="model-compact" id="compact-heading">Compact history past</label><small id="compact-note">Thousand tokens; empty: the model's whole window. Past it, old tool results are cleared or earlier messages summarized; past half of it, and after a long pause, earlier turns' long results are cleared. The thread keeps everything.</small>
+          <small id="context-line" hidden><span class="context-ring" aria-hidden="true"></span><span id="context-now"></span><button id="compact-now" type="button" class="link-like" hidden>Compact now</button></small>
+          <small id="request-line" hidden></small></div>
+        <span class="money-input"><input id="model-compact" type="number" min="16" step="any" inputmode="decimal" placeholder="Window" autocomplete="off" aria-describedby="compact-note"><span aria-hidden="true">K</span></span>
+      </div>
+    </div>
+    <p id="model-note" class="note"></p>
+  </div>
+  <div class="page-foot"><button id="model-apply" type="button" class="primary wide">Save</button></div>
+</dialog>
+
+<dialog id="settings-dialog" class="page" aria-labelledby="settings-heading">
+  <div class="page-head">
+    <button type="button" class="head-icon" data-close="settings-dialog" aria-label="Back" title="Back"></button>
+    <div class="page-title"><h2 id="settings-heading">Settings</h2></div>
+  </div>
+  <div class="page-body flush">
+    <p id="settings-note" class="note attention" hidden></p>
+    <details class="fold" data-fold="providers">
+      <summary><span class="fold-title">Providers</span><span class="fold-state" id="providers-summary"></span></summary>
+      <div class="fold-body">
+        <p class="fold-note">Keys stay in this browser, encrypted, and go only to their provider.</p>
+        <ul id="providers" class="list-card" aria-label="Providers"></ul>
+        <p id="models-state" class="fold-note models-state"></p>
+        <p class="fold-note local-heading" title="Model servers on this computer"><strong>Local</strong> Ollama, LM Studio, llama.cpp: their models, no key unless the server asks for one; Spindle sends nothing elsewhere.</p>
+        <ul id="local-servers" class="list-card" aria-label="Local model servers (on this computer)"></ul>
+        <div class="fold-actions"><button id="local-look" type="button" title="Look for Ollama, LM Studio and llama.cpp on this computer">Look for local models</button></div>
+        <div class="list-card sub-rows">
+          <details class="subfold" data-fold="vault">
+            <summary><span class="sub-icon" data-icon="lock"></span><span class="fold-title">Passphrase</span><span class="fold-state" id="vault-summary"></span></summary>
+            <div id="vault" class="vault"></div>
+          </details>
+          <details class="subfold" data-fold="custom-provider">
+            <summary><span class="sub-icon" data-icon="plus"></span><span class="fold-title">Add custom provider</span><span class="fold-state" id="custom-provider-summary"></span></summary>
+            <div class="sub-body">
+              <p class="note">Add any OpenAI-compatible or Anthropic-compatible API endpoint without editing JSON.</p>
+              <form id="custom-provider-form" autocomplete="off">
+                <label>Name<input id="cp-name" placeholder="Together, Fireworks, vLLM…" required spellcheck="false"></label>
+                <label>Base URL<input id="cp-url" placeholder="https://api.together.xyz/v1" required spellcheck="false"></label>
+                <label>Default model<input id="cp-model" placeholder="Qwen/Qwen3-Coder-480B" required spellcheck="false"></label>
+                <div class="pair">
+                  <label>API format
+                    <select id="cp-contract">
+                      <option value="openai-chat-completions">OpenAI Chat</option>
+                      <option value="openai-responses">OpenAI Responses</option>
+                      <option value="anthropic-messages">Anthropic Messages</option>
+                    </select>
+                  </label>
+                  <label>API key (optional)<input id="cp-key" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false"></label>
+                </div>
+                <div class="confirm-actions"><button type="submit" class="primary">Add provider</button></div>
+              </form>
+              <ul id="custom-providers-list" class="list-card" aria-label="Custom providers"></ul>
+            </div>
+          </details>
+          <details class="subfold" data-fold="catalog">
+            <summary><span class="sub-icon" data-icon="list"></span><span class="fold-title">Provider list</span><span class="fold-state" id="catalog-summary"></span></summary>
+            <div class="sub-body">
+              <p id="catalog-state" class="note"></p>
+              <div class="confirm-actions">
+                <label class="button-like"><input id="catalog-file" type="file" accept=".json,application/json" class="sr-only"><span>Import providers.json</span></label>
+                <button id="catalog-builtin" type="button">Use the built-ins</button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </div>
+    </details>
+    <details class="fold" data-fold="pages">
+      <summary><span class="fold-title">Pages</span><span class="fold-state" id="pages-summary"></span></summary>
+      <div class="fold-body padded">
+        <div class="switch-row">
+          <div><strong id="page-reading-label">Read pages</strong><small>Tabs, page text, parts and HTML; what a thread reads goes to its model provider</small></div>
+          <button id="page-reading" type="button" role="switch" class="switch" aria-labelledby="page-reading-label"></button>
+        </div>
+        <div class="switch-row">
+          <div><strong id="page-actions-label">Act on pages</strong><small title="Go to addresses, click, type, choose, press keys, scroll, wait, picture pages, close tabs and watch a tab's network. Chrome shows that Spindle is debugging a tab while it acts on it; closing that bar stops it there.">Open, click, type, scroll, picture, network</small></div>
+          <button id="page-actions" type="button" role="switch" class="switch" aria-labelledby="page-actions-label"></button>
+        </div>
+        <div class="field act-confirm-field"><span class="field-label" id="act-confirm-heading">Before acting</span>
+          <div id="act-confirm" class="seg seg-3" role="radiogroup" aria-labelledby="act-confirm-heading"><button type="button" role="radio" data-value="full" aria-checked="false">Full</button><button type="button" role="radio" data-value="auto" aria-checked="true">Auto</button><button type="button" role="radio" data-value="ask" aria-checked="false">Ask</button></div>
+          <p class="field-note" id="act-confirm-note"></p></div>
+        <p class="warn-note" role="note"><span class="warn-icon" data-icon="warning"></span><span>Acting threads are signed in as you, and a page's text can try to steer them.</span></p>
+        <div id="site-rules" hidden></div>
+        <p class="note" id="pages-policy" hidden>Your organisation sets some of this: what it sets cannot be changed here.</p>
+        <p class="note" id="site-access"></p>
+        <button id="site-access-remove" type="button" class="danger-line" hidden><span data-icon="ban"></span>Remove Chrome's site access</button>
+      </div>
+    </details>
+    <details class="fold" data-fold="commands">
+      <summary><span class="fold-title">Commands</span><span class="fold-state" id="commands-summary"></span></summary>
+      <div class="fold-body padded">
+        <p class="fold-note tight">Threads run commands in browser Linux (BusyBox hush, Python, QuickJS, Git, curl), isolated from
+        your computer and from Spindle's keys. It starts with the first command; a thread's commands reach the web only
+        once you turn its network on.</p>
+        <dl class="facts"><dt>Linux</dt><dd id="linux-state"></dd><dt>Network</dt><dd id="network-state"></dd></dl>
+      </div>
+    </details>
+    <details class="fold" data-fold="relay">
+      <summary><span class="fold-title">Relay</span><span class="fold-state" id="relay-summary"></span></summary>
+      <div class="fold-body padded">
+        <p class="fold-note tight">Without one, a thread with network reaches websites through Chrome (HTTP and HTTPS; no
+        cookies). With a relay you run (a WISP server, such as wisp-js or epoxy-server), its commands reach any
+        address through HTTP CONNECT and SOCKS5h with end-to-end TLS and remote DNS resolution on the relay.
+        Spindle runs no relay of its own.</p>
+        <form id="relay-form" autocomplete="off">
+          <label>Relay address<input id="relay-url" placeholder="wisps://relay.example.com/" spellcheck="false"></label>
+          <div class="confirm-actions"><button id="relay-off" type="button" class="danger">Stop using it</button><button class="primary">Use it</button></div>
+        </form>
+      </div>
+    </details>
+    <details class="fold" data-fold="mcp">
+      <summary><span class="fold-title">MCP Servers</span><span class="fold-state" id="mcp-summary"></span></summary>
+      <div class="fold-body padded">
+        <p class="fold-note tight">Connect browser-native Streamable HTTP MCP servers. Discovered tools are offered as <code>mcp__server__tool</code>; mutating tools ask your confirmation before running, and tokens stay sealed in your vault.</p>
+        <ul id="mcp-list" class="list-card" aria-label="MCP Servers"></ul>
+        <form id="mcp-form" autocomplete="off">
+          <label>Name<input id="mcp-name" placeholder="GitHub, Linear, Local Docs…" required spellcheck="false"></label>
+          <label>Endpoint URL<input id="mcp-url" placeholder="https://mcp.example.com/mcp or http://127.0.0.1:8787/mcp" required spellcheck="false"></label>
+          <label>Bearer token (optional)<input id="mcp-token" type="password" placeholder="mcp_…" autocomplete="off" spellcheck="false"></label>
+          <div class="confirm-actions"><button type="submit" class="primary">Add &amp; discover</button></div>
+        </form>
+      </div>
+    </details>
+    <details class="fold" data-fold="sites">
+      <summary><span class="fold-title">Sites scripts may call</span><span class="fold-state" id="sites-summary"></span></summary>
+      <div class="fold-body padded">
+        <p class="fold-note tight">A script can call a site you list here with <code>spindle http URL</code>, whatever its
+        thread's network: journaled like every Spindle call, sent without your cookies. Chrome asks once for each.</p>
+        <div id="sites" class="list-card"></div>
+        <form id="site-form" autocomplete="off">
+          <label>Address<input id="site-url" placeholder="https://api.example.com/v1/" spellcheck="false"></label>
+          <div class="field"><span class="field-label" id="site-access-heading">Scripts may</span>
+            <div id="site-access-kind" class="seg seg-2" role="radiogroup" aria-labelledby="site-access-heading"><button type="button" role="radio" data-value="read" aria-checked="true" title="GET, HEAD">Read it</button><button type="button" role="radio" data-value="write" aria-checked="false" title="GET, HEAD, POST, PUT, PATCH, DELETE">Read and change it</button></div>
+            <p class="field-note" id="site-access-note">GET and HEAD requests only.</p></div>
+          <div class="field site-secret-field"><span class="field-label">Secret header (optional)</span>
+            <div class="pair">
+              <label>Header<input id="site-header" placeholder="Authorization" spellcheck="false" autocomplete="off"></label>
+              <label>Value<input id="site-secret" type="password" placeholder="Bearer …" spellcheck="false" autocomplete="off"></label>
+            </div>
+            <p class="field-note">Sealed with your keys, and sent only over HTTPS (or to this computer). Spindle adds it to
+            each request scripts make here and takes it out of what comes back, so scripts never see it. Adding a listed
+            address again updates it.</p></div>
+          <div class="confirm-actions"><button class="primary">Add site</button></div>
+        </form>
+      </div>
+    </details>
+    <details class="fold" data-fold="instructions">
+      <summary><span class="fold-title">Your instructions</span><span class="fold-state" id="instructions-summary"></span></summary>
+      <div class="fold-body padded">
+        <p class="fold-note tight">What every thread should know or keep to, such as how you like pages and reports made.
+        New threads start with them; others take them before their next message.</p>
+        <form id="standing-form">
+          <textarea id="standing" rows="4" maxlength="8000" placeholder="Make pages follow the light or dark setting of the browser…" aria-label="Your instructions for every thread"></textarea>
+          <div class="confirm-actions"><button class="primary">Save</button></div>
+        </form>
+        <div class="switch-row">
+          <div><strong id="resend-label">Send a cut-off request again</strong><small>When a reply is cut off while a model writes (the connection drops, or the provider breaks off, overloaded say), its request goes again by itself (up to three times) rather than the turn stopping; a request sent again may be billed twice</small></div>
+          <button id="resend" type="button" role="switch" class="switch" aria-labelledby="resend-label" aria-describedby="resend-error"></button>
+        </div>
+        <p id="resend-error" class="note" role="status" hidden></p>
+        <div class="switch-row">
+          <div><strong id="carry-label">Go on after a restart</strong><small id="carry-note">A thread that was running when the browser or Spindle's engine stopped goes on by itself when it starts again: what it did stays, and the request that was cut off goes again only if you chose that above (else it waits for you). Off, the thread waits for your Continue.</small></div>
+          <button id="carry-on" type="button" role="switch" class="switch" aria-labelledby="carry-label" aria-describedby="carry-note"></button>
+        </div>
+      </div>
+    </details>
+    <details class="fold" data-fold="appearance">
+      <summary><span class="fold-title">Appearance</span><span class="fold-state" id="appearance-summary"></span></summary>
+      <div class="fold-body padded">
+        <p class="field-label" id="theme-heading">Theme</p>
+        <div id="theme-choice" class="seg" role="group" aria-labelledby="theme-heading">
+          <button type="button" data-mode="paper">Paper</button><button type="button" data-mode="light">Light</button><button type="button" data-mode="dim">Dim</button><button type="button" data-mode="dark">Dark</button><button type="button" data-mode="system">System</button>
+        </div>
+        <p class="field-label" id="texture-heading">Background</p>
+        <div id="texture-choice" class="seg seg-2" role="group" aria-labelledby="texture-heading">
+          <button type="button" data-texture="textured">Textured</button><button type="button" data-texture="plain">Plain</button>
+        </div>
+      </div>
+    </details>
+    <details class="fold" data-fold="storage">
+      <summary><span class="fold-title">Storage</span><span class="fold-state" id="storage-summary"></span></summary>
+      <div class="fold-body">
+        <p class="fold-note">What Spindle keeps in this browser, largest first. Freeing space leaves every thread as it is.</p>
+        <ul id="storage" class="list-card" aria-label="Storage"></ul>
+        <p id="storage-note" class="fold-note" role="status" hidden></p>
+        <div class="confirm-actions storage-actions"><button id="storage-free-all" type="button" class="primary" hidden>Free all</button></div>
+        <p class="fold-note" id="backup-lead">Back up before updating the unpacked extension or changing profiles. If you move to a new installation, restore there and check your threads before removing this one.</p>
+        <p class="fold-note" id="backup-privacy">Let work finish first. Keep the folder private: local threads and settings are readable. Only keys and sign-ins are encrypted, and without a passphrase they stay out of the backup.</p>
+        <div class="fold-actions backup-row">
+          <label for="backup-passphrase" class="sr-only">A passphrase for the keys in a backup</label>
+          <input id="backup-passphrase" type="password" placeholder="Passphrase for keys (optional)" autocomplete="new-password" spellcheck="false" aria-describedby="backup-privacy">
+          <button id="backup-make" type="button" title="Save idle local threads and settings to a private folder">Back up…</button>
+          <button id="backup-restore" type="button" title="Bring back the threads and settings of a backup folder">Restore…</button>
+        </div>
+        <p id="backup-note" class="fold-note" role="status" hidden></p>
+      </div>
+    </details>
+    <details class="fold" data-fold="about">
+      <summary><span class="fold-title">About</span><span class="fold-state mono" id="about-summary"></span></summary>
+      <div class="fold-body padded">
+        <dl id="about" class="facts"></dl>
+        <div class="confirm-actions"><button id="open-tab" type="button">Open in a tab</button><button id="restart-engine" type="button">Restart engine</button></div>
+      </div>
+    </details>
+  </div>
+</dialog>
+
+<dialog id="thread-dialog" aria-labelledby="thread-label">
+  <div class="sheet-head"><div class="menu-title"><p class="eyebrow" id="thread-label">This thread</p>
+    <form id="rename-form" class="title-form"><input id="rename" maxlength="80" required autocomplete="off" aria-label="Thread name"></form></div>
+    <button type="button" class="head-icon" data-close="thread-dialog" aria-label="Close" title="Close"></button></div>
+  <p id="thread-facts" class="note"></p>
+  <nav class="menu" aria-label="Thread actions">
+    <button id="menu-files" type="button"><span data-icon="workspace"></span><span>Workspace<small>the thread's files: browse, preview, download</small></span></button>
+    <button id="menu-fresh" type="button"><span data-icon="plus"></span><span>New thread with these files<small>its workspace, without the conversation</small></span></button>
+    <button id="menu-export" type="button"><span data-icon="download"></span><span>Move to a file<small>.spindle; import it in another browser profile</small></span></button>
+    <button id="menu-copy" type="button"><span data-icon="copy"></span><span>Export a copy<small>.spindle; this thread stays here</small></span></button>
+    <button id="menu-transcript" type="button" hidden><span data-icon="file"></span><span>Save the transcript<small>.md; everything asked, said, run and read</small></span></button>
+    <button id="menu-thinking" type="button" aria-pressed="false" hidden><span data-icon="eye"></span><span><span id="menu-thinking-label">Show thinking</span><small id="menu-thinking-note"></small></span></button>
+  </nav>
+  <button id="menu-delete" type="button" class="danger-line"><span data-icon="trash"></span>Delete this thread</button>
+</dialog>
+
+<dialog id="saved-dialog" aria-labelledby="saved-title">
+  <div class="sheet-head"><div class="menu-title"><p class="eyebrow">Reusable workflows &amp; messages</p><h2 id="saved-title">Saved messages &amp; Playbooks</h2></div>
+    <button type="button" class="head-icon" data-close="saved-dialog" aria-label="Close" title="Close"></button></div>
+  <p id="saved-note" role="status" class="note"></p>
+  <button id="saved-undo" type="button" class="link-like" hidden>Undo removal</button>
+  <button id="saved-keep" type="button" class="link-like" hidden></button>
+  <div id="saved-list" class="menu" role="list"></div>
+  <p class="eyebrow playbooks-heading">Playbooks</p>
+  <div id="playbooks-list" class="menu" role="list"></div>
+</dialog>
+
+<dialog id="confirm-dialog">
+  <form id="confirm-form" method="dialog">
+    <p class="eyebrow">You are in control</p>
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-text"></p>
+    <div class="confirm-actions"><button value="no" type="submit">Cancel</button><button id="confirm-yes" value="yes" type="submit" class="primary">Confirm</button></div>
+  </form>
+</dialog>
+<dialog id="plan-dialog" aria-labelledby="plan-title" aria-describedby="plan-text">
+  <form method="dialog">
+    <p class="eyebrow">Sign in with ChatGPT</p>
+    <h2 id="plan-title">You're using your ChatGPT plan</h2>
+    <p id="plan-text">Threads on ChatGPT now use your ChatGPT plan for their requests. You can review that use, and set a limit for Spindle, in ChatGPT's settings.</p>
+    <div class="confirm-actions"><button id="plan-usage" type="button">Manage usage</button><button value="ok" type="submit" class="primary">Got it</button></div>
+  </form>
+</dialog>
+<div id="row-menu" class="row-menu" popover="auto" role="menu" aria-label="Thread actions"></div>
+<script type="module" src="panel.mjs"></script>
+</body>
+</html>

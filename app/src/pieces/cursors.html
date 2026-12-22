@@ -1,0 +1,27 @@
+<style>
+  /* Where the others are pointing. Clicks go through it. */
+  html, body { background: transparent; margin: 0; padding: 0; overflow: hidden; }
+  .at { position: fixed; left: 0; top: 0; transition: transform 90ms linear, opacity .4s; pointer-events: none; font: 550 12px/1 var(--font); }
+  .at svg { display: block; filter: drop-shadow(0 1px 1px #0004); }
+  .at span { position: absolute; left: 13px; top: 15px; padding: 4px 7px; border-radius: 3px 9px 9px 9px; color: #fff; white-space: nowrap; }
+</style>
+<script>
+  const all = new Map(); let view = { x: 0, y: 0, k: 1 };
+  const place = (c) => { c.el.style.transform = `translate(${view.x + c.x * view.k}px, ${view.y + c.y * view.k}px)`; };
+  const drop = (sid) => { all.get(sid)?.el.remove(); all.delete(sid); };
+  space.camera((v) => { view = v; all.forEach(place); });
+  space.hear('cursor', (d, from) => {
+    if (d.gone) return drop(d.sid);
+    let c = all.get(d.sid);
+    if (!c) {
+      const el = document.createElement('div'), tag = document.createElement('span'), color = from.color || '#3e5a2b';
+      el.className = 'at';
+      el.innerHTML = '<svg width="18" height="20" viewBox="0 0 18 20"><path d="M1 1l5.5 16 2.6-6.6L16 8z" stroke="#fff" stroke-width="1.5"/></svg>';
+      el.querySelector('path').setAttribute('fill', color);
+      tag.textContent = from.name; tag.style.background = color; el.append(tag); document.body.append(el);
+      all.set(d.sid, c = { el });
+    }
+    c.x = d.x; c.y = d.y; c.el.style.opacity = 1; place(c);
+    clearTimeout(c.rest); c.rest = setTimeout(() => { c.el.style.opacity = .25; }, 6000);
+  });
+</script>

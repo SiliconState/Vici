@@ -1,0 +1,12 @@
+{
+  "version": "0.2.0",
+  "spindle": "989a226ee4c2",
+  "engine": "989a226ee4c2",
+  "wasm_bindgen": "0.2.129",
+  "wasm_opt": "134",
+  "rustc": "1.96.1",
+  "wasm": "e2b7af09c4705927753fc61e2735ba91fc4500e3ea50d349c44f46cf13ca80ce",
+  "linux": null,
+  "wasm_linux": "1d3693066ad5d4392a3b050aa742b57e1e67fa964e635dbf680954f5970d9068",
+  "edition": "source"
+}

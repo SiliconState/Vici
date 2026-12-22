@@ -1,0 +1,133 @@
+<!-- piece: Decide | 500x580 -->
+<style>
+body,main,.sec,.list,.bar-box,.res-row{display:flex;flex-direction:column}
+body{padding:0;height:100vh;overflow:hidden}
+header,.vbar,.add,.res-hd,.res-top,footer{display:flex;align-items:center}
+header{gap:8px;padding:11px 13px 9px;border-bottom:1px solid var(--line)}
+#ttl{flex:1;border:0;background:none;padding:2px 4px;font-size:16.5px;font-weight:650}#ttl:focus{background:var(--wash);outline:none}
+.rd{font:11px var(--mono);color:var(--muted);white-space:nowrap}
+main{flex:1;min-height:0;overflow:auto;padding:11px 13px;gap:12px}
+.sec{gap:6px}.lbl{font:600 11px var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--muted);display:flex;justify-content:space-between;gap:8px}
+.add{gap:6px}.add input{flex:1}.list{gap:6px}
+.opt{display:grid;grid-template-columns:20px 1fr auto;align-items:center;gap:8px;padding:7px 9px;background:var(--card);border:1px solid var(--line);border-radius:8px;cursor:grab;touch-action:none;user-select:none}
+.opt:hover{border-color:var(--muted)}.opt.held{opacity:.35}
+.rk{font:700 12px var(--mono);color:var(--muted);text-align:center}.opt b{font-weight:520;overflow-wrap:anywhere;line-height:1.35}
+.acts{display:flex;gap:2px}.acts button{border:0;background:none;padding:2px 5px;color:var(--muted);font-size:13px;line-height:1}
+.acts button:hover{color:var(--ink)}.acts .rm:hover{color:var(--bad)}
+#ghost{position:fixed;pointer-events:none;z-index:9;transform:rotate(1.2deg);box-shadow:0 8px 20px color-mix(in srgb,var(--ink) 16%,transparent);border-color:var(--accent)}
+.bar-box{background:var(--wash);border:1px solid var(--line);border-radius:10px;padding:10px 11px;gap:7px}
+.win{background:color-mix(in srgb,var(--good) 12%,var(--card));border-color:color-mix(in srgb,var(--good) 40%,var(--line))}
+.res-hd,.res-top{justify-content:space-between;gap:8px;flex-wrap:wrap}
+.res-row{gap:3px}.res-top{font-size:13.5px}.res-top b{font-weight:600}.res-top span{font:12px var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
+.track{height:7px;border-radius:99px;background:var(--card);overflow:hidden;border:1px solid var(--line)}
+.fill{height:100%;border-radius:99px;background:var(--accent);transition:width .24s ease-out}.top .fill{background:var(--good)}
+.exp{font-size:12px;color:var(--muted);margin:0}.vbar{gap:6px;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:99px;font-size:12px;border:1px solid var(--line);background:var(--card)}
+.pill.in{border-color:var(--good)}.pill.wait{border-style:dashed;color:var(--muted)}.pill i{width:8px;height:8px;border-radius:50%}.pill small{font:11px var(--mono);color:var(--muted)}
+.emp{border:1px dashed var(--line);border-radius:10px;padding:20px 14px;text-align:center;color:var(--muted);background:var(--wash)}.emp b{display:block;color:var(--ink);margin-bottom:4px}
+footer{padding:8px 13px;border-top:1px solid var(--line);gap:8px;flex-wrap:wrap}.sp{flex:1}.sm{padding:5px 10px;font-size:13px}[hidden]{display:none!important}
+</style>
+<header data-record="poll:main"><input id=ttl placeholder="What are we deciding?" aria-label="Decision title" data-grab><span class=rd id=rd>Round 1</span></header>
+<main>
+  <section class=sec>
+    <div class=lbl><span>Your order (drag or ↑/↓)</span><span id=mySt></span></div>
+    <form class=add id=addF><input id=addI placeholder="Add an option…"><button class=primary type=submit>Add</button></form>
+    <div class=emp id=emp><b>Nothing to decide yet</b>Add 2+ options above, then drag them into your favourite order.</div>
+    <div class=list id=list></div>
+  </section>
+  <section class=bar-box id=resBox hidden>
+    <div class=res-hd><b id=resTtl></b><span class=rd id=resSub></span></div>
+    <div id=bars class=sec></div><p class=exp id=exp></p>
+  </section>
+  <section class=sec id=votSec hidden>
+    <div class=lbl><span>Who has voted</span><span id=votNote></span></div>
+    <div class=vbar id=vbar></div>
+  </section>
+</main>
+<footer><button id=cast class="primary sm" hidden>Cast my order</button><button id=reopen class=sm hidden>Reopen &amp; add options</button><span class=sp></span><small id=foot></small></footer>
+<script>
+const D=document,S=space,P=piece,$=s=>D.querySelector(s),el=(t,p={},...k)=>{const e=Object.assign(D.createElement(t),p);e.append(...k);return e};
+let poll={title:'',round:1},opts=[],votes=[],ppl=[],held=0,draft=P.kept.order||[];
+const pCol=n=>ppl.find(p=>p.name===n)?.color||'var(--accent)',me=()=>S.me.name,myId=()=>'vote:'+me().replace(/:/g,'_'),rd=()=>+(poll?.round)||1;
+
+function myOrd(){
+  const ids=opts.map(o=>o.id),v=votes.find(x=>x.id===myId()),b=v?.order?.length?v.order:draft,c=b.filter(id=>ids.includes(id));
+  ids.forEach(id=>c.includes(id)||c.push(id));return c;
+}
+function saveOrd(ord,cast){
+  draft=ord;P.keep({order:ord});
+  if(cast||votes.some(v=>v.id===myId()&&v.round===rd()))S.set(myId(),{order:ord,round:rd(),by:me()});
+  draw();
+}
+function mvBy(id,d){const o=myOrd(),i=o.indexOf(id),j=i+d;if(i>=0&&j>=0&&j<o.length)[o[i],o[j]]=[o[j],o[i]],saveOrd(o,1)}
+function lift(e,id,card){
+  const f=[e.clientX,e.clientY],bx=card.getBoundingClientRect();let g=0,ix=-1;
+  const mv=x=>{
+    if(!g&&Math.hypot(x.clientX-f[0],x.clientY-f[1])<5)return;
+    if(!g){g=card.cloneNode(true);g.id='ghost';g.style.width=bx.width+'px';D.body.append(g);card.classList.add('held');held=id}
+    g.style.left=bx.x+x.clientX-f[0]+'px';g.style.top=bx.y+x.clientY-f[1]+'px';
+    ix=[...$('#list').children].filter(c=>c!==card&&c.getBoundingClientRect().y+c.offsetHeight/2<x.clientY).length;
+  };
+  const up=()=>{
+    removeEventListener('pointermove',mv);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);held=0;
+    if(!g)return;g.remove();card.classList.remove('held');if(ix<0)return draw();
+    const o=myOrd().filter(x=>x!==id);o.splice(ix,0,id);saveOrd(o,1);
+  };
+  addEventListener('pointermove',mv);addEventListener('pointerup',up);addEventListener('pointercancel',up);
+}
+
+function draw(){
+  const r=rd(),ttl=$('#ttl');D.activeElement!==ttl&&ttl.value!==(poll?.title||'')&&(ttl.value=poll?.title||'');
+  $('#rd').textContent='Round '+r;
+  const ord=myOrd(),oMap=new Map(opts.map(o=>[o.id,o])),cV=votes.filter(v=>v.round===r),myV=cV.find(v=>v.id===myId());
+  const ros=new Map(ppl.filter(x=>!x.machine&&x.here!==false).map(p=>[p.name,p]));
+  cV.forEach(v=>{const n=v.by||v.$by||v.id.slice(5);ros.has(n)||ros.set(n,{name:n,color:pCol(n)})});
+  const all=[...ros.values()],vBy=new Map(cV.map(v=>[v.by||v.$by||v.id.slice(5),v]));
+  const rev=!!(opts.length&&cV.length&&all.length&&all.every(p=>vBy.has(p.name)));
+
+  const list=$('#list'),bef=new Map([...list.children].map(c=>[c.dataset.record,c.getBoundingClientRect()]));
+  $('#emp').hidden=opts.length>0;
+  list.replaceChildren(...ord.map((id,i)=>{
+    const o=oMap.get(id);if(!o)return'';
+    const card=el('div',{className:'opt'},el('span',{className:'rk',textContent:i+1}),el('b',{textContent:o.text||''}),
+      el('div',{className:'acts'},el('button',{textContent:'↑',title:'Up',disabled:!i,onclick:()=>mvBy(id,-1)}),
+        el('button',{textContent:'↓',title:'Down',disabled:i===ord.length-1,onclick:()=>mvBy(id,1)}),
+        el('button',{className:'rm',textContent:'×',title:'Remove',onclick:()=>S.remove(id)})));
+    card.dataset.record=id;card.onpointerdown=e=>!e.button&&!e.target.closest('button')&&lift(e,id,card);return card;
+  }));
+  for(const c of list.children){const w=bef.get(c.dataset.record),n=c.getBoundingClientRect();w&&Math.abs(w.y-n.y)>2&&c.animate([{transform:`translateY(${w.y-n.y}px)`},{transform:'none'}],{duration:190,easing:'ease-out'})}
+  $('#mySt').textContent=opts.length?(myV?'Voted · drag to adjust':'Not cast yet'):'';
+
+  const N=opts.length,sc=new Map(opts.map(o=>[o.id,0]));
+  for(const v of cV){const seen=new Set();let k=0;for(const id of v.order||[])if(sc.has(id)&&!seen.has(id))seen.add(id),sc.set(id,sc.get(id)+N-1-k++)}
+  const rk=opts.map(o=>({o,p:sc.get(o.id)||0})).sort((a,b)=>b.p-a.p||(a.o.$n||0)-(b.o.$n||0));
+  const mx=Math.max(1,rk[0]?.p||0),tp=rk[0]?.p||0,win=cV.length?rk.filter(x=>x.p===tp):[];
+  const rb=$('#resBox');rb.hidden=!N;rb.classList.toggle('win',rev);
+  $('#resTtl').textContent=cV.length?(rev?(win.length>1?'Tie: ':'Winner: ')+win.map(x=>x.o.text).join(' & '):'Live combined result'):'Waiting for first vote';
+  $('#resSub').textContent=`${cV.length} of ${Math.max(all.length,cV.length)} voted`;
+  $('#bars').replaceChildren(...rk.map((x,i)=>{
+    const fl=el('div',{className:'fill'});fl.style.width=(cV.length?Math.round(x.p/mx*100):0)+'%';
+    return el('div',{className:'res-row'+(cV.length&&x.p===tp?' top':'')},el('div',{className:'res-top'},el('b',{textContent:`${i+1}. ${x.o.text||''}`}),el('span',{textContent:`${x.p} pt${x.p===1?'':'s'}`})),el('div',{className:'track'},fl));
+  }));
+  $('#exp').textContent=`Borda count: with ${N} option${N===1?'':'s'}, 1st gets ${Math.max(0,N-1)} pts down to 0 — highest total wins.`;
+
+  $('#votSec').hidden=!N;
+  $('#votNote').textContent=rev?'Everyone voted · names revealed':'Names hidden until everyone votes';
+  $('#vbar').replaceChildren(...all.map(p=>{
+    const v=vBy.get(p.name),dot=el('i');dot.style.background=v?(rev?p.color||'var(--accent)':'var(--good)'):'var(--line)';
+    const topId=v?.order?.find(id=>oMap.has(id)),pill=el('span',{className:'pill '+(v?'in':'wait')},dot,rev?p.name:v?'Voted':'Waiting');
+    rev&&topId&&pill.append(el('small',{textContent:'· #1 '+oMap.get(topId).text}));
+    if(v)pill.dataset.record=v.id;return pill;
+  }));
+  $('#cast').hidden=!N||!!myV;$('#reopen').hidden=!N||!cV.length;
+  $('#foot').textContent=rev?'Reopen to start a new round with new options.':N?'Drag any option to vote, or click Cast.':'';
+}
+
+$('#addF').onsubmit=e=>{e.preventDefault();const i=$('#addI'),t=i.value.trim();if(!t)return;S.add('opt',{text:t,round:rd()});i.value='';i.focus()};
+let tt=0;const svT=()=>{clearTimeout(tt);const v=$('#ttl').value.trim();v!==(poll?.title||'')&&S.set('poll:main',{title:v,round:rd()})};
+$('#ttl').oninput=()=>{clearTimeout(tt);tt=setTimeout(svT,220)};$('#ttl').onblur=svT;
+$('#cast').onclick=()=>saveOrd(myOrd(),1);
+$('#reopen').onclick=()=>{S.set('poll:main',{title:poll?.title||'',round:rd()+1});$('#addI').focus()};
+S.people(l=>{ppl=l;draw()});S.watch('poll:main',r=>{poll=r||{title:'',round:1};held||draw()});
+S.watch('opt',l=>{opts=l;held||draw()});S.watch('vote',l=>{votes=l;held||draw()});
+</script>

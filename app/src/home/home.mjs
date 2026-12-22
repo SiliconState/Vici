@@ -1,0 +1,133 @@
+#!/usr/bin/env node
+// One computer that stays on: a PC at home, a cloud machine, a small device. It holds copies of your canvases so they can always
+// be reached, serves the canvas to any browser, introduces people to each other, and lends you the models it can run.
+import fs from 'node:fs'; import http from 'node:http'; import https from 'node:https'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+import { NAME, VERSION } from '../name.mjs';
+import { newKey, random } from '../core/crypto.mjs'; import { b64, unb64 } from '../core/bytes.mjs';
+import { doorOf, readLink } from '../core/invite.mjs'; import { Space } from '../core/space.mjs'; import { holder } from '../core/links.mjs'; import { homesOf, wsOf } from '../core/connect.mjs'; import { box, pairLine, unbox } from '../core/pair.mjs';
+import { Holder } from './holder.mjs'; import { accept } from './ws.mjs'; import { stun } from './stun.mjs'; import { Lend } from './lend.mjs'; import { openWindow } from './window.mjs';
+import { FRAME_HEADERS as FRAME } from '../extension/sealed.mjs';
+import FILES from 'web-files'; // the canvas itself: [path, type, base64], put in by build.mjs
+import FRAME_URL from 'frame-url';
+
+const HELP = `${NAME} ${VERSION}, on a computer that stays on.
+
+  node home.mjs [options]
+
+  --port N        where to listen (default 4747)
+  --name TEXT     what this machine is called (default: its own name)
+  --url URL       an address it can be reached at from elsewhere, such as a tunnel's; may be given more than once
+  --dir FOLDER    where it keeps things (default ~/.${NAME.toLowerCase()})
+  --model WHICH   one more model to lend: a server's address, or dext, or dext:PROVIDER; may be given more than once
+  --lend          lend its models to everyone in your canvases, not only to you; the terms of paid ones may forbid it
+  --no-models     lend no models
+  --open          let anyone on the internet keep canvases here
+  --cert, --key   files for https of its own
+  --quiet         say nothing but errors
+  --window        open the canvas in a window of its own
+
+Models found on this computer (Ollama, LM Studio, llama.cpp, vLLM, Jan) are used as they are. For others, write FOLDER/models.json:
+  ["dext", { "base": "https://api.example.com/v1", "key": "...", "model": "..." }, { "name": "Mine", "command": ["any", "program"] }]
+A command reads the question from its input and prints the answer. If it prints JSON, add where the words are, "answer": "data.text",
+if they come bit by bit, which lines have them, "when": { "event": "text_delta" }, and which line ends the answer, "end": { "event": "done" }.
+If it can also use tools, say which lines mean that, "never": { "event": "tool_*" }: then it is stopped, because what others write in a
+canvas could ask it for your files. Dext is lent this way by itself.
+`;
+export function options(argv) {
+  const o = { port: 4747, name: null, urls: [], dir: null, lend: false, model: [], models: true, open: false, cert: null, key: null, quiet: false, window: false }, a = [...argv];
+  while (a.length) { const x = a.shift(), v = () => { if (!a.length) throw Error(`${x} needs a value.`); return a.shift(); }; switch (x) { case '--port': o.port = +v(); if (!(o.port >= 0 && o.port < 65536)) throw Error('--port needs a number.'); break; case '--name': o.name = v(); break; case '--url': o.urls.push(new URL(v()).origin); break; case '--dir': o.dir = v(); break; case '--lend': o.lend = true; break; case '--model': { const m = v(), d = /^dext(?::(.+))?$/i.exec(m); o.model.push(d ? (d[1] ? { dext: d[1] } : 'dext') : { base: new URL(m).href.replace(/\/$/, '') }); break; } case '--no-models': o.models = false; break; case '--open': o.open = true; break; case '--cert': o.cert = v(); break; case '--key': o.key = v(); break; case '--quiet': o.quiet = true; break; case '--window': o.window = true; break; case '--help': case '-h': o.help = true; break; default: throw Error(`There is no option ${x}. Try --help.`); } }
+  return o;
+}
+const HOST_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src * data: blob:; frame-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'";
+/** From this computer, or from its own network: not through a tunnel or a proxy, which speak from here for others. */
+export function near(req) {
+  if (['x-forwarded-for', 'forwarded', 'cf-connecting-ip', 'x-real-ip', 'via'].some((h) => h in req.headers)) return null;
+  const ip = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''); if (/^127\.|^::1$/.test(ip)) return 'here'; return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|f[cd]|fe80:)/i.test(ip) ? 'network' : null;
+}
+
+/** A connection that never leaves this program: to the copies on its own disk. */
+const inner = (hold) => class {
+  readyState = 1;
+  constructor() { this.far = { send: (data) => setImmediate(() => this.readyState === 1 && this.onmessage?.({ data })), trust() {}, close: () => this.close() }; hold.visit(this.far, { near: 'here' }); }
+  send(text) { setImmediate(() => this.readyState === 1 && this.far.onmessage?.(text)); }
+  close() { if (this.readyState === 3) return; this.readyState = 3; this.far.onclose?.(); setImmediate(() => this.onclose?.()); }
+};
+
+export async function start(o = {}) {
+  o = { ...options([]), ...o }; const say = o.quiet ? () => {} : o.say ?? ((...a) => console.log(...a)), dir = o.dir ?? path.join(os.homedir(), '.' + NAME.toLowerCase()), file = path.join(dir, 'home.json');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); let me; try { me = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw Error(`${file} cannot be read: ${e.message}`); }
+  const save = () => { const t = file + '.new'; fs.writeFileSync(t, JSON.stringify(me, null, 1), { mode: 0o600 }); fs.renameSync(t, file); };
+  if (!me) { me = { ...(await newKey()), secret: b64(random(32)), canvases: [] }; save(); } if (o.name) me.name = o.name; me.name ??= os.hostname().split('.')[0] || 'Home';
+  let list = []; try { list = JSON.parse(fs.readFileSync(path.join(dir, 'models.json'), 'utf8')); } catch (e) { if (e.code !== 'ENOENT') say(`models.json was not used: ${e.message}`); }
+  const lend = new Lend({ list: o.models ? [...o.model, ...list] : [], knock: o.models, all: o.lend }), spaces = new Map(), secret = unb64(me.secret);
+
+  const last = path.join(dir, 'running.json'); try { const at = JSON.parse(fs.readFileSync(last, 'utf8')).port, told = await fetch(`http://127.0.0.1:${at}/health`, { signal: AbortSignal.timeout(1500) }).then((r) => r.json()); if (told.id === me.pub.slice(0, 10)) throw Object.assign(Error(`${NAME} is already running with this folder, on port ${at}.`), { twice: true, at }); } catch (e) { if (e.twice) throw e; } // two programs may not write to one disk
+
+  // --- what it keeps, and for whom
+  const hold = new Holder({ dir: path.join(dir, 'canvases'), name: me.name, id: me.pub.slice(0, 10), may: (address, who) => o.open || who.near !== null || me.canvases.some((c) => c.address === address) }); let port = o.port, up = false;
+  hold.adopt = async (sealed, nonce) => { const m = await unbox(secret, sealed); if (m.nonce !== nonce) throw Error('old'); const c = await take(m.link); return box(secret, { name: me.name, urls: urls(), pub: me.pub, address: c }); };
+  const urls = () => [...o.urls, ...Object.values(os.networkInterfaces()).flat().filter((i) => i && !i.internal && i.family === 'IPv4' && !i.address.startsWith('169.254.')).map((i) => `${o.cert ? 'https' : 'http'}://${i.address}:${port}`)].slice(0, 6);
+  async function take(link) { const l = readLink(link), { address } = await doorOf(l.key), old = me.canvases.find((c) => c.address === address); if (old) old.link = link; else me.canvases.push({ address, link }); save(); if (!spaces.has(address)) await join({ address, link }); else await spaces.get(address).come(); return address; }
+
+  /** This machine as a member: it can lend what it runs. The history is on its own disk already, with the holder. */
+  async function join({ address, link }) {
+    const space = await Space.open({ link, me: { pub: me.pub, seed: me.seed, name: me.name, color: '#5c6052' }, offers: lend.offers() }), id = 'canvas:home-' + me.pub.slice(0, 10), others = new Map(); let settled = false, clock = null;
+    space.bridge = true; lend.serve(space, () => space.link.by); spaces.set(address, space);
+    /** Other machines that hold this canvas. We call them, so that a PC behind a router and a box in the cloud keep each other up to
+     * date, and pass on what is said, with nobody there. At first also whoever is at the address this machine had before. */
+    const reach = () => {
+      const here = new Set([...urls(), `http://127.0.0.1:${port}`, `http://localhost:${port}`]), want = new Map();
+      for (const h of homesOf(space)) { const to = h.urls.filter((u) => !here.has(u)); if (to.length && (h.id !== id || !settled)) want.set(h.id, to); }
+      for (const [k, l] of others) if (String(want.get(k) ?? '') !== String(l.urls)) { l.close(); others.delete(k); }
+      for (const [k, to] of want) if (!others.has(k) && others.size < 6) others.set(k, Object.assign(holder(space, to.map(wsOf)), { urls: to }));
+    };
+    /** Writes down where it can be found now: at home that may change overnight. Not before it is clear that nobody else is there under its name. */
+    const settle = async () => { if (settled || space.closed) return; settled = true; const now = space.state.get(id), at = urls(); if (now && (JSON.stringify(now.urls) !== JSON.stringify(at) || now.name !== me.name)) await space.set({ [id]: { urls: at, name: me.name } }, `${me.name} moved to a new address`, false).catch(() => {}); reach(); };
+    space.come = async () => {
+      if (!space.member || space.people.get(me.pub)?.name !== me.name) await space.join(); if (!space.member) return; reach();
+      const was = space.state.get(id); if (!was || JSON.stringify(was.urls) === JSON.stringify(urls())) await settle(); else clock ??= setTimeout(settle, 5000);
+    };
+    space.on('ready', space.come); space.on('change', (ids) => {
+      if (!space.member) return void space.come(); if ([...ids].some((x) => x.startsWith('canvas:home-'))) reach();
+      const w = settled && ids.has(id) && space.state.records.get(id).fields.get('urls')?.[0]; if (w && w.e.by === me.pub && !space.own.has(w.e.id)) split(); // written with our key, but not by us
+    });
+    // The same key somewhere else means this machine was copied, from a snapshot or an image. Both carry on, as two machines.
+    space.on('met', (sid) => { if (space.sessions.get(sid)?.by === me.pub) space.say('twin?', { x: (space.x ??= b64(random(9))) }, sid).catch(() => {}); }); space.on('say:twin?', (d, f) => { if (f.by === me.pub) space.say('twin', { x: d?.x }, f.sid).catch(() => {}); });
+    space.on('say:twin', (d, f) => { if (f.by === me.pub && d?.x === space.x && space.sid > f.sid) split(); });
+    space.leave = async () => { space.closed = true; clearTimeout(clock); await space.close(); }; space.home = holder(space, 'here', { Socket: inner(hold) }); return space;
+  }
+  /** Goes on under a key and a name of its own, in every canvas it holds. */
+  let splitting = null, splitAt = 0;
+  function split() {
+    if (!splitting && Date.now() - splitAt < 60_000) return null; // once is enough; whatever else is wrong, it must not go on making machines
+    return splitting ??= (async () => {
+      splitAt = Date.now();
+      say('This machine is a copy of another one that is running. It goes on under a name of its own.'); const n = / (\d+)$/.exec(me.name); Object.assign(me, await newKey(), { name: n ? me.name.replace(/\d+$/, +n[1] + 1) : `${me.name} 2` }); save(); Object.assign(hold, { name: me.name, id: me.pub.slice(0, 10) });
+      const all = [...spaces]; spaces.clear(); for (const [address, s] of all) { await s.leave(); const it = await join(me.canvases.find((c) => c.address === address)); it.on('ready', () => it.member && !it.state.get('canvas:home-' + me.pub.slice(0, 10)) && it.set({ ['canvas:home-' + me.pub.slice(0, 10)]: { name: me.name, urls: urls() } }, `${me.name} holds this canvas now`, false).catch(() => {})); }
+    })().finally(() => { splitting = null; });
+  }
+
+  // --- what it serves
+  const pages = new Map(FILES.map(([p, type, data]) => ['/' + p, { type, body: Buffer.from(data, 'base64') }]));
+  function serve(req, res) {
+    const url = req.url.split('?')[0], send = (code, body, head = {}) => { res.writeHead(code, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-opener-policy': 'same-origin', ...head }); res.end(req.method === 'HEAD' ? undefined : body); };
+    if (!['GET', 'HEAD'].includes(req.method)) return send(405, '{}');
+    if (url === '/health') return send(200, JSON.stringify({ ok: true, holds: true, id: me.pub.slice(0, 10), name: me.name, version: VERSION }), { 'access-control-allow-origin': '*' });
+    if (url === '/pair') return near(req) === 'here' && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? '') ? send(200, JSON.stringify({ line: pairLine(`http://127.0.0.1:${port}`, me.secret) }), { 'cache-control': 'no-store' }) : send(403, '{}'); // only to this computer, and only by its own name
+    const page = pages.get(url === '/' ? '/index.html' : url); if (!page) return send(404, '{}');
+    send(200, page.body, { 'content-type': page.type, 'cache-control': req.url === '/' + FRAME_URL ? 'public, max-age=31536000, immutable' : 'no-cache', ...(url === '/frame.html' ? FRAME : page.type.startsWith('text/html') ? { 'content-security-policy': HOST_CSP } : {}) });
+  }
+  const make = () => (o.cert ? https.createServer({ cert: fs.readFileSync(o.cert), key: fs.readFileSync(o.key ?? o.cert) }, serve) : http.createServer(serve)), server = make(); Object.assign(server, { headersTimeout: 10_000, requestTimeout: 15_000, keepAliveTimeout: 5000, maxHeadersCount: 60 }); server.maxConnections = 5000;
+  server.on('upgrade', (req, socket, head) => { const ws = accept(req, socket, head); if (ws) hold.visit(ws, { near: near(req) }); }); server.on('clientError', (e, socket) => { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); else socket.destroy(); });
+  await new Promise((ok, no) => { server.once('error', (e) => no(e.code === 'EADDRINUSE' ? Error(`Port ${port} is in use. Is ${NAME} running already? Choose another with --port.`) : e)); server.listen(port, ok); }); port = server.address().port; const udp = stun(port, { taken: () => say(`Another program uses UDP port ${port}, so this machine cannot help browsers find a direct way to each other. Everything else works.`) }); up = true; fs.writeFileSync(last, JSON.stringify({ port }));
+  if (o.models) await lend.look(); for (const c of me.canvases) await join(c).catch((e) => say(`One canvas could not be opened: ${e.message}`));
+  const again = setInterval(async () => { if (!o.models) return; const was = JSON.stringify(lend.offers()), now = await lend.look(); if (JSON.stringify(now) !== was) for (const s of spaces.values()) { s.offers = now; s.here(); } }, 30_000); again.unref();
+  const line = pairLine(o.urls[0] ?? urls().at(-1) ?? `http://127.0.0.1:${port}`, me.secret);
+  say(`${NAME} ${VERSION} is running on ${me.name}.\n\n  On this computer:   http://localhost:${port}\n  To add it elsewhere, paste this line under Machines:\n                      ${line}\n${lend.routes.size ? `\n  Models it lends ${o.lend ? 'to everyone' : 'you'}:  ${[...lend.routes.values()].map((r) => r.name).join(', ')}\n` : ''}`);
+  return { port, me, hold, spaces, lend, line, urls, get up() { return up; }, async close() { if (!up) return; up = false; clearInterval(again); await splitting; for (const s of spaces.values()) await s.leave(); hold.close(); udp.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); } };
+}
+
+const run = (() => { try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } })(); // started, and not just taken in by another program
+if (run) {
+  try { const o = options(process.argv.slice(2)); if (o.help) console.log(HELP); else { let h; try { h = await start(o); } catch (e) { if (!e.twice || !o.window) throw e; openWindow(`http://localhost:${e.at}/`); process.exit(0); } if (o.window) openWindow(`http://localhost:${h.port}/`); for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => h.close().finally(() => process.exit(0))); } } catch (e) { console.error(e.message); process.exit(1); }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "space-canvas",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "A shared canvas that can change itself, on the computers of the people using it.",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/all.mjs",
+    "home": "node dist/home.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@noble/ciphers": "2.5.0",
+    "@noble/ed25519": "3.3.0",
+    "@noble/hashes": "2.5.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

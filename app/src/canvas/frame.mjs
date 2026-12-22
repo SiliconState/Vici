@@ -1,0 +1,121 @@
+// One running piece, seen from outside: a sealed frame, a private line to it, and nothing else. What it asks for goes through the host.
+import { BASE } from './theme.mjs';
+const kindOf = (id) => { const i = id.indexOf(':'); return i < 0 ? id : id.slice(0, i); };
+
+export class Frame {
+  /** `piece` is { id, name, code, libs }. A trial is a hidden copy: what it writes is held back until it is accepted. */
+  constructor(host, piece, { trial = false, poke = false } = {}) {
+    Object.assign(this, { host, id: piece.id, name: piece.name, code: piece.code, trial, poke, problems: [], held: [], feeds: new Set(), kinds: new Set(), doing: null, contained: null, dead: false, out: {}, timer: null, wrote: [], lastInput: 0, looks: new Map(), n: 0, back: (n) => n });
+    this.made = Date.now(); this.shown = new Promise((ok) => { this.show = ok; });
+    this.el = document.createElement('iframe');
+    Object.assign(this.el, { title: piece.name, src: host.frameUrl, allow: 'fullscreen *; autoplay *; gamepad *; clipboard-write *' });
+    if (host.boxed) this.el.setAttribute('sandbox', 'allow-scripts allow-forms');
+    this.start = (e) => { if (e.source !== this.el.contentWindow || !e.data?.sealed || this.port) return; const c = new MessageChannel(); this.port = c.port1; this.heard = Date.now(); this.port.onmessage = ({ data }) => { try { this.hear(data); } catch (x) { console.error(x); } }; this.el.contentWindow.postMessage({ piece: true }, '*', [c.port2]); };
+    addEventListener('message', this.start);
+    this.heard = Date.now(); this.tries = 0; this.began = new Promise((ok) => { this.begin = ok; }); this.again();
+  }
+  /** The page that makes frames may still be waking up, and then an error is loaded in its place: that is tried again soon. One that is still loading is
+   * left alone, because starting over would throw away what has arrived. Each try is a frame of its own, so a late word from an earlier one is not taken for its. */
+  again() {
+    const el = this.el, next = () => {
+      if (this.port || this.dead || this.el !== el) return; if (++this.tries > 4) { this.trouble('This browser could not start it in a sealed frame.'); return this.show(null); }
+      this.el = el.cloneNode(); el.replaceWith(this.el); this.again();
+    };
+    el.addEventListener('load', () => { if (this.el !== el) return; clearTimeout(this.watch); this.watch = setTimeout(next, 1000 * 2 ** this.tries); }); this.watch = setTimeout(next, 20_000);
+  }
+  /** What it drew, or nothing once it has had its code for this long. The time it waits to be started is not held against it. */
+  drawn(ms) { return Promise.race([this.shown, this.began.then(() => new Promise((r) => setTimeout(r, ms, null)))]); }
+  post(m) { this.port?.postMessage(m); }
+  trouble(text, line = null) { const p = { text: String(text).slice(0, 500), line: line ? this.back(line) : null, doing: this.doing }; if (this.problems.length < 30) this.problems.push(p); this.host.trouble(this, p); }
+  close() { clearTimeout(this.timer); this.timer = -1; if (!this.trial && !this.dead) this.flush(); this.dead = true; // what it wrote last is still saved
+    clearTimeout(this.watch); removeEventListener('message', this.start); this.port?.close(); this.el.remove(); this.show(null); }
+
+  async become() {
+    this.begin(); const { host } = this, ready = await host.dressed(this); // libraries put in, or a reason why not
+    if (this.dead) return;
+    for (const p of ready.problems) this.trouble(p);
+    const records = {};
+    for (const kind of host.state.kinds().keys()) if (!host.hidden(kind) && this.names(kind)) { records[kind] = host.rows(kind); this.kinds.add(kind); }
+    this.post({ become: { code: ready.code, base: BASE, id: this.id, name: this.name, me: host.meFor(), records, kept: host.keptFor(this.id), theme: host.theme, trial: this.trial } });
+  }
+  /** Whether the code speaks of this kind: then its records are there from the first line. Others come when asked for. */
+  names(kind) { return ["'", '"', '`'].some((q) => this.code.includes(q + kind)); }
+
+  hear(m) {
+    const { host } = this; this.heard = Date.now(); if (m.pong) return;
+    if (m.hello) { this.contained = m.hello.contained === true; return host.mayRun(this).then((yes) => { if (yes) this.become(); }); }
+    if (m.shown) { this.seen = m.shown; if (!this.trial) host.suspect = this.id; return this.show(m.shown); }
+    if ('doing' in m) { this.doing = m.doing; return; }
+    if (m.trouble) return this.trouble(m.trouble, m.line);
+    if (m.answer) { this.looks.get(m.answer)?.(m.value); return this.looks.delete(m.answer); }
+    if (this.poke) return this.pretend(m);
+    if (m.at) return host.pointer(this, m.at);
+    if (m.down) { this.lastInput = Date.now(); host.suspect = this.id; return host.focus(this.id); }
+    if (m.typing) { this.lastInput = Date.now(); return; }
+    if (m.wheel) return host.wheel(this, m.wheel);
+    if (m.key) return host.key(m.key, this);
+    if (m.grab || m.drag || m.drop) return host.grab(this, m);
+    if (m.do) return this.does(m);
+  }
+  /** In a copy that is only being tried out, everything a person would be asked for is answered with something harmless. */
+  pretend(m) {
+    if (m.do === 'need') return this.need(m.args[0]);
+    if (m.do === 'feed') return this.feed(m.args[0]);
+    if (m.do === 'ask') return this.post({ answer: m.id, value: m.args[1]?.json ? '{}' : 'Words from the model.' });
+    if (m.do === 'run') return this.post({ answer: m.id, value: { ok: true, output: '' } });
+    if (m.do === 'fetch') return this.post({ answer: m.id, value: { status: 200, headers: { 'content-type': 'application/json' }, body: '{}' } });
+    if (m.id && m.do !== 'set') this.post({ answer: m.id, value: null });
+  }
+
+  does(m) {
+    const a = Array.isArray(m.args) ? m.args : [], { host } = this, answer = (run) => Promise.resolve().then(run).then((value) => this.post({ answer: m.id, value }), (e) => this.post({ answer: m.id, error: String(e?.message ?? e), name: e?.name }));
+    switch (m.do) {
+      case 'set': return this.write(m.id, a[0]);
+      case 'need': return this.need(a[0]);
+      case 'feed': return this.feed(a[0]);
+      case 'keep': return this.trial ? (this.keptHere = a[0]) : host.keepFor(this.id, a[0]);
+      case 'say': return host.sayFor(this, a[0], a[1]);
+      case 'ask': return answer(() => host.askFor(this, String(a[0]), a[1] ?? {}, (part) => this.post({ answer: m.id, part })));
+      case 'run': return answer(() => host.runFor(this, String(a[0])));
+      case 'fetch': return answer(() => host.fetchFor(this, String(a[0]), a[1] ?? {}));
+      case 'open': return host.openFor(this, String(a[0]));
+      case 'build': return answer(() => host.buildFor(this, String(a[0]), a[1], a[2] === true));
+      case 'stop': return host.stopWork(a[0]);
+      case 'panel': return host.panel(a[0]);
+      case 'place': return answer(() => host.placeFor(this, String(a[0]), a[1]));
+      case 'close': return answer(() => host.closeFor(this, String(a[0])));
+      case 'show': return answer(() => host.show(String(a[0])));
+      case 'style': return answer(() => host.styleFor(this, a[0]));
+      case 'rename': return answer(() => host.renameFor(this, String(a[0])));
+    }
+  }
+  need(kind) { if (typeof kind !== 'string' || this.kinds.has(kind)) return; this.kinds.add(kind); this.post({ kind: [kind, this.host.hidden(kind) ? [] : this.host.rows(kind)] }); }
+  feed(what) { if (typeof what !== 'string') return; this.feeds.add(what); this.post({ feed: [what, this.host.feedOf(what)] }); }
+
+  /** The first write goes at once; a run of them goes together a few times a second, as one change. */
+  write(n, v) {
+    const { host } = this, bad = host.wrongWrite(v);
+    if (bad) { this.trouble(bad); return this.post({ saved: n, records: Object.keys(Object(v)).map((id) => [id, host.row(id)]) }); }
+    if (this.trial) return void this.held.push(v);
+    if (host.looking) return this.post({ saved: n, records: Object.keys(v).map((id) => [id, host.row(id)]) });
+    for (const [id, fields] of Object.entries(v)) this.out[id] = { ...this.out[id], ...fields };
+    this.upto = n;
+    if (!this.timer) { this.flush(); this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 300); }
+  }
+  async flush() {
+    const v = this.out, n = this.upto; if (!Object.keys(v).length) return; this.out = {};
+    const now = Date.now(); this.wrote = this.wrote.filter((t) => now - t < 20_000); this.wrote.push(now);
+    if (this.wrote.length > 50 && now - this.lastInput > 20_000) { this.trouble('It keeps changing records by itself, over and over, so its changes are no longer saved. Do not call space.set, add or remove inside space.watch.'); this.stuck = true; }
+    if (this.stuck) return;
+    if (!this.timer) this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 300);
+    const done = await this.host.space.set(v, this.name).catch((e) => { this.trouble('Not saved: ' + e.message); return null; });
+    this.post({ saved: n, ...(done === null && { records: Object.keys(v).map((id) => [id, this.host.row(id)]) }) });
+  }
+  /** Records changed, by anyone. */
+  tell(ids) { const list = ids.filter((id) => this.kinds.has(kindOf(id))).map((id) => [id, this.host.row(id)]); if (list.length) this.post({ records: list }); }
+  whole() { const out = {}; for (const kind of this.kinds) out[kind] = this.host.hidden(kind) ? [] : this.host.rows(kind); this.post({ whole: out }); }
+  request(what, most = 3000) { const n = 'q' + ++this.n; return new Promise((ok) => { this.looks.set(n, ok); this.post({ [what]: n }); setTimeout(() => { if (this.looks.delete(n)) ok(null); }, most); }); }
+  look() { return this.request('look'); }
+  /** The trial went well: it is the real piece now, and what it wrote while being tried is written. */
+  accept() { this.trial = false; for (const v of this.held.splice(0)) this.write(++this.n + 1e9, v); if (this.keptHere) this.host.keepFor(this.id, this.keptHere); }
+}
