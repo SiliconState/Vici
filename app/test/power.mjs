@@ -1,5 +1,5 @@
 // The browser without a window: going to rest, closing just as it is asked to start, and holding the ends of lines to other places.
-import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { start } from '../dist/home.mjs'; import { check, done } from './check.mjs'; import { sleep } from './crowd.mjs'; import { peers } from '../src/home/lines.mjs';
+import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawn } from 'node:child_process'; import { start } from '../dist/home.mjs'; import { check, done } from './check.mjs'; import { sleep } from './crowd.mjs'; import { peers } from '../src/home/lines.mjs';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'power-')), home = await start({ dir, models: false, local: true, port: 0, quiet: true }), { power } = home;
 try {
   await check('idle tells everyone who was waiting, and the engine can work again', async () => {
@@ -36,6 +36,14 @@ try {
     await check('the browser dies in the middle of it: the line has ended, and the next one gets a new browser', async () => { const l = await pair(peers(one), peers(one)), { pid } = one.now; let state = null; l.a.onconnectionstatechange = () => { state = l.a.connectionState; }; process.kill(pid, 'SIGKILL'); await wait('both ends know', () => l.lost.includes('a') && l.lost.includes('b')); assert.equal(state, 'failed'); await assert.rejects(l.a.createOffer(), /closed|stopped/); const again = await pair(peers(one), peers(one)); assert.notEqual(one.now.pid, pid); again.a.close(); again.b.close(); });
     await check('a line that was given up before the browser was there leaves nothing behind', async () => { const P = peers(other), a = new P({}); a.createDataChannel('space'); const offer = a.createOffer(); a.close(); await assert.rejects(offer, /closed/); await (await other.open()); await wait('nothing is left', () => other.all.size === 0); });
   }
+  if (one.there) await check('closing at any moment of a start leaves nothing behind', async () => {
+    for (const ms of [30, 120, 300, 700]) { const x = new power.constructor({ dir: path.join(dir, 'quick' + ms) }), opens = x.open().catch(() => null); await sleep(ms); await x.close(); await opens; await sleep(400); assert(!fs.existsSync(x.dir), `after ${ms} ms: ${fs.existsSync(x.dir) && fs.readdirSync(x.dir, { recursive: true }).slice(0, 5)}`); }
+  });
+  if (one.there && process.platform !== 'win32') await check('the program is killed, with no time for a last word: its browser goes too', async () => {
+    const js = `import { start } from ${JSON.stringify(new URL('../dist/home.mjs', import.meta.url).href)}; const h = await start({ dir: ${JSON.stringify(path.join(dir, 'killed'))}, models: false, local: true, port: 0, quiet: true }); await h.browser.open(); console.log(h.browser.now.pid); setInterval(() => {}, 1000);`;
+    const p = spawn(process.execPath, ['--input-type=module', '-e', js], { stdio: ['ignore', 'pipe', 'ignore'] }), pid = Number(await new Promise((ok, no) => { p.stdout.once('data', (d) => ok(String(d))); p.once('exit', () => no(Error('it did not start'))); setTimeout(no, 20_000, Error('no browser after 20 s')).unref(); })), alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    assert(pid > 1 && alive()); p.kill('SIGKILL'); const t = Date.now(); while (alive() && Date.now() - t < 9000) await sleep(50); assert(!alive(), 'the browser is still there'); return `gone after ${Date.now() - t} ms`;
+  });
   await one.close(); await other.close();
 } finally { await home.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 done();

@@ -1,7 +1,7 @@
 // A meeting place of our own for the tests: what a WebTorrent tracker does with an announcement, and a note of all it gets to see.
-// `strict`: like some of them, it passes an answer on only for an offer it remembers, and once.
+// `strict`: like some of them, it passes an answer on only for an offer it remembers, and once. `loses`: this part of what is said goes nowhere.
 import http from 'node:http'; import { accept } from '../src/home/ws.mjs'; import { stun } from '../src/home/stun.mjs';
-export async function tracker({ port = 0, host = '127.0.0.1', strict = false, mirror = false, interval = 120 } = {}) {
+export async function tracker({ port = 0, host = '127.0.0.1', strict = false, mirror = false, interval = 120, loses = 0 } = {}) {
   const rooms = new Map(), saw = [], live = new Set(), server = http.createServer((q, r) => r.end('ok')); let n = 0;
   server.on('upgrade', (q, socket, head) => {
     const ws = accept(q, socket, head, { most: 70_000, first: 70_000 }); if (!ws) return; live.add(ws); const mine = new Map(); // a frame over 64 KB is more than real ones take
@@ -9,10 +9,10 @@ export async function tracker({ port = 0, host = '127.0.0.1', strict = false, mi
       saw.push(text); n++; let m; try { m = JSON.parse(text); } catch { return ws.close(); } if (m.action !== 'announce' || typeof m.info_hash !== 'string' || m.info_hash.length !== 20 || typeof m.peer_id !== 'string' || m.peer_id.length !== 20) return ws.send(JSON.stringify({ action: 'announce', 'failure reason': 'invalid' }));
       const room = rooms.get(m.info_hash) ?? new Map(); rooms.set(m.info_hash, room); mine.set(m.info_hash, m.peer_id);
       if (m.event === 'stopped') { room.delete(m.peer_id); return; } const me = room.get(m.peer_id) ?? { ws, offers: new Set() }; me.ws = ws; room.set(m.peer_id, me);
-      if (m.answer) { const to = room.get(m.to_peer_id); if (!to || (strict && !to.offers.delete(m.offer_id))) return ws.send(JSON.stringify({ action: 'announce', info_hash: m.info_hash, 'failure reason': 'Could not find the offer corresponding to your answer.' })); return to.ws.send(JSON.stringify({ action: 'announce', info_hash: m.info_hash, peer_id: m.peer_id, offer_id: m.offer_id, answer: m.answer })); }
+      if (m.answer) { const to = room.get(m.to_peer_id); if (!to || (strict && !to.offers.delete(m.offer_id))) return ws.send(JSON.stringify({ action: 'announce', info_hash: m.info_hash, 'failure reason': 'Could not find the offer corresponding to your answer.' })); return Math.random() < loses ? null : to.ws.send(JSON.stringify({ action: 'announce', info_hash: m.info_hash, peer_id: m.peer_id, offer_id: m.offer_id, answer: m.answer })); }
       ws.send(JSON.stringify({ action: 'announce', info_hash: m.info_hash, interval, complete: 0, incomplete: room.size }));
       const others = [...room].filter(([id]) => id !== m.peer_id).sort(() => Math.random() - 0.5).slice(0, Math.min(m.numwant ?? 10, m.offers?.length ?? 0, 10));
-      others.forEach(([, o], i) => { me.offers.add(m.offers[i].offer_id); o.ws.send(JSON.stringify({ action: 'announce', info_hash: m.info_hash, peer_id: m.peer_id, offer_id: m.offers[i].offer_id, offer: m.offers[i].offer })); });
+      others.forEach(([, o], i) => { me.offers.add(m.offers[i].offer_id); if (Math.random() >= loses) o.ws.send(JSON.stringify({ action: 'announce', info_hash: m.info_hash, peer_id: m.peer_id, offer_id: m.offers[i].offer_id, offer: m.offers[i].offer })); });
     };
     ws.onclose = () => { live.delete(ws); for (const [r, id] of mine) if (rooms.get(r)?.get(id)?.ws === ws) rooms.get(r).delete(id); };
   });

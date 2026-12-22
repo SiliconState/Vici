@@ -106,9 +106,9 @@ export function direct(space, { stun = () => [], Peer = globalThis.RTCPeerConnec
   if (!Peer) return { close() {}, again() {}, busy: () => false, count: () => 0, calls: new Map() };
   const calls = new Map(), offs = [], tries = new Map(), strays = new Map(), knocks = new Set(); let over = false;
   /** Ends one line and whatever hangs on it, also when another has taken its place meanwhile: a link nobody owns would swallow what is sent to it. */
-  const end = (sid, c, tried = false) => { if (calls.get(sid) === c) calls.delete(sid); clearTimeout(c.limit); if (c.over) return; c.over = true; if (c.link) { space.detach(c.link); c.link = null; tries.delete(sid); } else if (tried && c.pc.remoteDescription) { space.blocked = true; space.tell('links'); } /* both have answered, and still nothing gets through */ try { c.pc.close(); } catch { /* already */ } if (c.first) later(sid); };
+  const end = (sid, c, tried = false) => { if (calls.get(sid) === c) calls.delete(sid); clearTimeout(c.limit); if (c.over) return; c.over = true; if (c.link) { space.detach(c.link); c.link = null; tries.delete(sid); } else if (tried && !c.pc.remoteDescription) space.say('call', { no: c.no, end: true }, sid).catch(() => {}); /* no answer came: perhaps it was lost on the way */ else if (tried) { space.blocked = true; space.tell('links'); } /* both have answered, and still nothing gets through */ try { c.pc.close(); } catch { /* already */ } if (c.first || space.sid < sid) later(sid); };
   /** Tried again soon, and then less and less often: between some routers no line comes about, however often one calls. */
-  const later = (sid) => { if (over || calls.has(sid)) return; const t = tries.get(sid) ?? { n: 0, clock: null }; tries.set(sid, t); clearTimeout(t.clock); t.at = Date.now() + 1000 * Math.min(600, 4 ** t.n++); t.clock = setTimeout(() => { if (space.sessions.has(sid)) meet(sid); else tries.delete(sid); }, t.at - Date.now() + 5); t.clock.unref?.(); };
+  const later = (sid) => { if (over || calls.has(sid)) return; const t = tries.get(sid) ?? { n: 0, clock: null }; tries.set(sid, t); clearTimeout(t.clock); t.at = Date.now() + 1000 * Math.min(600, 4 ** t.n++); t.clock = setTimeout(() => { if (space.sessions.has(sid)) meet(sid); else if (space.guests.has(sid)) { if (!calls.has(sid)) call(sid, true); } else tries.delete(sid); }, t.at - Date.now() + 5); t.clock.unref?.(); };
   const drop = (sid) => { const c = calls.get(sid); if (c) end(sid, c); };
   /** Each call has a number. Its parts may take different ways, so one can come before the call it belongs to, or long after it was given up. */
   function call(sid, first, no = Math.random().toString(36).slice(2, 12)) {
@@ -133,14 +133,14 @@ export function direct(space, { stun = () => [], Peer = globalThis.RTCPeerConnec
     };
     const found = []; let soon = null; pc.onicecandidate = (e) => { if (!e.candidate) return; found.push(e.candidate.toJSON?.() ?? e.candidate); soon ??= setTimeout(() => { soon = null; if (calls.get(sid) === c) space.say('call', { no, c: found.splice(0) }, sid).catch(() => {}); }, 60); }; // several come at once
     pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(pc.connectionState)) end(sid, c, pc.connectionState === 'failed'); };
-    if (first) { wire(pc.createDataChannel('space')); pc.createOffer().then((o) => pc.setLocalDescription(o)).then(() => space.say('call', { no, d: pc.localDescription.toJSON?.() ?? { type: pc.localDescription.type, sdp: pc.localDescription.sdp } }, sid)).then(() => { if (!pc.remoteDescription) wait(8000); /* an answer comes quickly, or not at all */ }).catch(() => end(sid, c)); }
+    if (first) { wire(pc.createDataChannel('space')); pc.createOffer().then((o) => pc.setLocalDescription(o)).then(() => space.say('call', { no, d: pc.localDescription.toJSON?.() ?? { type: pc.localDescription.type, sdp: pc.localDescription.sdp } }, sid)).then(() => { if (!pc.remoteDescription) wait(12_000); /* a machine at home may have to start its browser first */ }).catch(() => end(sid, c)); }
     else pc.ondatachannel = (e) => wire(e.channel);
     return c;
   }
   let line = Promise.resolve(); // one handshake step at a time, in order
   offs.push(space.on('say:call', (d, { sid }) => { line = line.then(async () => {
     if (over) return; let c = calls.get(sid); // closed while this waited its turn
-    if (typeof d?.no !== 'string' || d.no.length > 20) return; if (d.d?.type === 'offer') { if (c?.first && space.sid < sid) return; /* both called, because one was still knocking a moment ago: then the one whose name sorts first is the caller */ c = call(sid, false, d.no); }
+    if (typeof d?.no !== 'string' || d.no.length > 20) return; if (d.end === true) { if (c?.no === d.no && !c.link) end(sid, c); return; } if (d.d?.type === 'offer') { if (c?.first && space.sid < sid) return; /* both called, because one was still knocking a moment ago: then the one whose name sorts first is the caller */ c = call(sid, false, d.no); }
     if (c?.no !== d.no) { if (d.c) { if (strays.size > 50) strays.clear(); strays.set(sid + d.no, [...(strays.get(sid + d.no) ?? []), d.c].flat().slice(0, 40)); } return; }
     if (d.d) {
       await c.pc.setRemoteDescription(d.d); if (!c.link) c.heard();
@@ -149,11 +149,11 @@ export function direct(space, { stun = () => [], Peer = globalThis.RTCPeerConnec
     } else if (d.c) for (const x of [d.c].flat().slice(0, 40)) { if (c.pc.remoteDescription) await c.pc.addIceCandidate(x).catch(() => {}); else if (c.early.length < 100) c.early.push(x); }
   }).catch(() => {}); }));
   /** Of two that meet, the one whose name sorts first calls. Tabs of one browser need no call. A program at home (`far`) goes to some trouble
-   * for a line, so it has one only with those who do not hear it otherwise. */
-  const meet = (sid) => { const s = space.sessions.get(sid); if (!s || s.kind === 'tab' || space.sid > sid || calls.has(sid) || calls.size >= MOST || tries.get(sid)?.at > Date.now() || s.offers?.direct === false || space.offers?.direct === false) return; if ((s.offers?.direct === 'far' || space.offers?.direct === 'far') && space.near(sid)) return; call(sid, true); };
+   * for a line, so it has one only with those who still do not hear it otherwise after a moment. */
+  const meet = (sid) => { const s = space.sessions.get(sid); if (!s || s.kind === 'tab' || space.sid > sid || calls.has(sid) || calls.size >= MOST || tries.get(sid)?.at > Date.now() || s.offers?.direct === false || space.offers?.direct === false) return; if (s.offers?.direct === 'far' || space.offers?.direct === 'far') { const wait = s.met + 2500 - Date.now(); if (space.near(sid)) return; if (wait > 0) { setTimeout(meet, wait + 50, sid).unref?.(); return; } } call(sid, true); };
   const guest = (sid) => { if (over || space.offers?.direct === false) return; knocks.add(sid); setTimeout(() => { knocks.delete(sid); if (!over && !calls.has(sid)) call(sid, true); }, Math.random() * 300); }; // somebody who has only a link is always called, and never calls
-  /** Somebody turned up, perhaps by another way than the one by which they were called in vain. */
-  const met = (sid) => { const c = calls.get(sid); if (c?.first && !c.link && !c.pc.remoteDescription && Date.now() - c.at > 500) { drop(sid); tries.delete(sid); } meet(sid); };
+  /** Somebody turned up, perhaps by another way than the one by which they were called in vain. Who does not call again waits for the answer. */
+  const met = (sid) => { const c = calls.get(sid); if (space.sid < sid && c?.first && !c.link && !c.pc.remoteDescription && Date.now() - c.at > 500) { drop(sid); tries.delete(sid); } meet(sid); };
   offs.push(space.on('met', met), space.on('left', (sid) => { drop(sid); clearTimeout(tries.get(sid)?.clock); tries.delete(sid); }), space.on('knock', guest));
   const all = () => { for (const sid of space.sessions.keys()) meet(sid); }, again = setInterval(all, 30_000), back = () => { for (const t of tries.values()) { t.n = 0; t.at = 0; } all(); }; again.unref?.();
   globalThis.addEventListener?.('online', back); offs.push(() => globalThis.removeEventListener?.('online', back)); // on another network it may work

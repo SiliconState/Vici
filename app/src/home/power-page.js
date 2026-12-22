@@ -2,6 +2,7 @@
 // of the lines to people in other places.
 import { Engine } from '../canvas/crew.mjs'; import { End } from './lines.mjs'; import { pack, unpack } from '../core/crew.mjs';
 const all = new Map(), line = new WebSocket(`ws://${location.host}/${location.hash.slice(1)}`), say = (x) => line.send(pack(x));
+line.onclose = () => close(); // the program that started this browser is gone, however that happened
 line.onmessage = ({ data }) => {
   const { e, what, x } = unpack(data), it = all.get(e);
   if (what === 'work') { if (it) it.load(x); else all.set(e, new Engine({ frameUrl: 'frame.html', boxed: true }, x)); }
