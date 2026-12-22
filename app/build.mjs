@@ -5,7 +5,7 @@
 //   node build.mjs --tiny=all   and for every kind of Linux device, each as one file that needs nothing else
 //   node build.mjs --pin    take a new Wasm Spindle from its own repository (SPINDLE=path) and write down exactly what it is
 import esbuild from 'esbuild'; import { execFileSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { createHash } from 'node:crypto'; import { fileURLToPath } from 'node:url';
-import { FRAME_CSP, FRAME_HEADERS, HOST_FILE, PAGE_CSP, vercelFile } from './src/extension/sealed.mjs'; import { manifestFrom } from './src/extension/manifest.mjs'; import { GET, HOUSE, NAME, SITE, SOURCE, VERSION } from './src/name.mjs'; import { DOWNLOADS, RELEASE, SEALED, at as fileAt } from './src/web/downloads.mjs'; import { FONTS, facesOf } from './src/canvas/fonts.mjs'; import { dressOf, varsOf } from './src/canvas/theme.mjs';
+import { FRAME_CSP, FRAME_HEADERS, HOST_FILE, PAGE_CSP, vercelFile } from './src/extension/sealed.mjs'; import { manifestFrom } from './src/extension/manifest.mjs'; import { GET, HOUSE, NAME, SITE, SOURCE, VERSION } from './src/name.mjs'; import { DOWNLOADS, RELEASE, SEALED, at as fileAt } from './src/web/downloads.mjs'; import { FONTS, facesOf } from './src/canvas/fonts.mjs'; import { inNode, inPage, inTiny, licenses } from './licenses.mjs'; import { nodeLicense, version as nodeVersion } from './desktop/node.mjs'; import { dressOf, varsOf } from './src/canvas/theme.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), at = (...p) => path.join(here, ...p), out = at(process.env.OUT ?? 'dist'), vendor = at('vendor/wasm-spindle'), lock = at('vendor/wasm-spindle.lock.json');
 const files = (dir, under = '') => fs.readdirSync(path.join(dir, under), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(dir, path.join(under, e.name)) : [path.join(under, e.name)])).sort(), hash = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 
@@ -44,13 +44,15 @@ const DESK = dressOf(null, false).desk;
 async function web() {
   const dir = fresh(path.join(out, 'web')); await bundle({ ...small, entryPoints: { canvas: at('src/web/main.mjs') }, outdir: dir, format: 'esm', splitting: true, chunkNames: 'part-[hash]', plugins: [given()] }); await common(dir); put(dir, 'index.html', page.replace('<title>', `${about}\n<title>`).replace('<meta name="viewport"', `<meta http-equiv="Content-Security-Policy" content="${PAGE_CSP.replace(" frame-ancestors 'none';", '')}">\n<meta name="viewport"`).replace('<link rel="icon"', '<link rel="manifest" href="app.webmanifest">\n<link rel="icon"')); for (const f of ['icon.svg', 'touch.png']) fs.copyFileSync(at('src/web', f), path.join(dir, 'icons', f)); // so a browser can install it as an app
   put(dir, 'app.webmanifest', JSON.stringify({ name: NAME, short_name: NAME, start_url: './', display: 'standalone', background_color: DESK, theme_color: DESK, icons: [{ src: 'icons/icon.svg', sizes: 'any', type: 'image/svg+xml' }, { src: 'icons/icon-128.png', sizes: '128x128', type: 'image/png' }] }));
-  put(dir, 'frame.html', frame); const keep = files(dir).filter((f) => !f.endsWith('.txt')).map((f) => f.replaceAll(path.sep, '/')).map((f) => (f === 'index.html' ? './' : f === 'frame.html' ? frameUrl : f));
+  put(dir, 'licenses.txt', licenses([['In the page', inPage()]])); put(dir, 'frame.html', frame); const keep = files(dir).filter((f) => !f.endsWith('.txt')).map((f) => f.replaceAll(path.sep, '/')).map((f) => (f === 'index.html' ? './' : f === 'frame.html' ? frameUrl : f));
   await bundle({ ...small, entryPoints: { offline: at('src/web/offline.mjs') }, outdir: dir, format: 'iife', define: { STAMP: JSON.stringify(createHash('sha256').update(files(dir).map((f) => hash(path.join(dir, f))).join()).digest('hex').slice(0, 12)) }, plugins: [given(keep)] });
   const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' }, list = files(dir).map((f) => [f.replaceAll(path.sep, '/'), type[path.extname(f)], fs.readFileSync(path.join(dir, f)).toString('base64')]);
   await bundle({ ...small, target: 'node22', platform: 'node', entryPoints: [at('src/home/home.mjs')], outfile: path.join(out, 'home.mjs'), format: 'esm', plugins: [given(list)] }); fs.chmodSync(path.join(out, 'home.mjs'), 0o755);
   put(dir, '_headers', HOST_FILE); put(dir, 'vercel.json', vercelFile(SITE)); fs.copyFileSync(at('src/web/card.jpg'), path.join(dir, 'card.jpg')); await downloads(path.join(dir, 'get')); // for whoever puts this folder on the web
-  if (process.argv.includes('--desktop')) await (await import('./desktop/build.mjs')).desktop(out, { ...small, plugins: [given(list)] });
+  if (process.argv.includes('--desktop')) { const whole = licenses([['In the page', inPage()], ['In the program', await node()]]); await (await import('./desktop/build.mjs')).desktop(out, { ...small, plugins: [given(list.map(([f, t, b]) => [f, t, f === 'licenses.txt' ? Buffer.from(whole).toString('base64') : b]))] }); }
 }
+/** The Node that the one-file programs are made from. */
+const node = async () => inNode(nodeVersion, await nodeLicense(path.join(out, 'node')));
 /** The page with the downloads. The rows stand in it from the start, so it also works where nothing runs. Its files are named from the top, because it is opened as /get as well as /get/. */
 async function downloads(dir) {
   fs.mkdirSync(dir); const says = { '%CSP%': PAGE_CSP.replace(" frame-ancestors 'none';", ''), '%ABOUT%': aboutOf(`${NAME} for your computer`, 'One file, with nothing else to install. For Windows, Mac and Linux, and as an extension for Chrome.', GET, '/'), '%NAME%': NAME, '%HOUSE%': HOUSE.name, '%SITE%': HOUSE.site, '%GET%': GET, '%SOURCE%': SOURCE, '%RELEASE%': RELEASE, '%VERSION%': VERSION, '%SUMS%': fileAt('SHA256SUMS.txt'),
@@ -63,15 +65,19 @@ async function extension() {
   await bundle({ ...small, entryPoints: { 'space-first': at('src/extension/first.mjs'), 'space-after': at('src/extension/after.mjs') }, outdir: dir, format: 'esm', plugins: [given()] }); await common(dir);
   put(dir, 'space-worker.js', "import './space-first.js';\nimport './background.js';\nimport './space-after.js';\n"); put(dir, 'canvas.html', page); put(dir, 'frame.html', '<!doctype html><title>Sealed</title>\n');
   put(dir, 'engine.html', `<!doctype html>\n<meta charset="utf-8">\n<title>${NAME}</title>\n<script type="module" src="engine.mjs"></script>\n<script type="module" src="keeper.js"></script>\n`);
+  put(dir, 'licenses.txt', licenses([['In the canvas', inPage()]], 'Wasm Spindle, which is in this extension too, has a list of its own: THIRD-PARTY.md and the folder “licenses”.'));
   put(dir, 'manifest.json', JSON.stringify(manifestFrom(JSON.parse(fs.readFileSync(path.join(vendor, 'manifest.json'))), { name: NAME, version: VERSION }), null, 2) + '\n');
 }
 fs.mkdirSync(out, { recursive: true }); await Promise.all([web(), extension()]);
+const TINY = [['x64', 'x86_64-unknown-linux-musl'], ['arm64', 'aarch64-unknown-linux-musl'], ['armv7', 'armv7-unknown-linux-musleabihf']];
 if (process.argv.some((x) => /^--tiny(=all)?$/.test(x))) {
   const cargo = (more = [], env = {}) => execFileSync('cargo', ['build', '--release', '--quiet', ...more], { cwd: at('tiny'), stdio: 'inherit', env: { ...process.env, ...env } }); cargo(); fs.copyFileSync(at('tiny/target/release/holder'), path.join(out, 'holder'));
-  if (process.argv.includes('--tiny=all')) for (const [name, target] of [['x64', 'x86_64-unknown-linux-musl'], ['arm64', 'aarch64-unknown-linux-musl'], ['armv7', 'armv7-unknown-linux-musleabihf']]) { // Rust's own linker does for all of them: no other compiler is needed
+  if (process.argv.includes('--tiny=all')) for (const [name, target] of TINY) { // Rust's own linker does for all of them: no other compiler is needed
     try { cargo(['--target', target], { RUSTFLAGS: '-C linker=rust-lld -C target-feature=+crt-static' }); } catch { throw Error(`Could not build for ${name}. Is it there? rustup target add ${target}`); }
     fs.copyFileSync(at(`tiny/target/${target}/release/holder`), path.join(out, 'holder-linux-' + name));
   }
 }
+/** With everything that can be handed out, the list for all of it. */
+if (process.argv.includes('--desktop') && process.argv.includes('--tiny=all')) put(out, 'licenses.txt', licenses([['In the page, the programs and the extension', inPage()], ['In the desktop programs', await node()], ['In the sealed machine', inTiny(TINY.map(([, target]) => target))]], 'The extension also has Wasm Spindle inside, with a list of its own: THIRD-PARTY.md and the folder “licenses” in it.'));
 const size = (p) => (fs.statSync(p).isDirectory() ? files(p).reduce((n, f) => n + fs.statSync(path.join(p, f)).size, 0) : fs.statSync(p).size), kb = (n) => (n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.round(n / 1000) + ' KB');
 console.log(`${NAME} ${VERSION} on Wasm Spindle ${pinned.version}: extension ${kb(size(path.join(out, 'extension')))} (ours ${kb(['canvas.js', 'canvas.css', 'keeper.js', 'space-first.js', 'space-after.js'].reduce((n, f) => n + size(path.join(out, 'extension', f)), 0))}), web ${kb(size(path.join(out, 'web')))}, home.mjs ${kb(size(path.join(out, 'home.mjs')))}`);

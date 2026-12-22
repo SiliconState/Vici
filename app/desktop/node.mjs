@@ -10,6 +10,13 @@ const FROM = `https://nodejs.org/dist/${version}/`, SUMS = { // its SHASUMS256.t
   'darwin-x64': '07b13722d558790fca20bb1ecf61bde24b7a4863111f7be77fc57251a407359a',
 };
 
+/** What Node is made of asks to be named wherever it goes. Its list lies beside its source. */
+export async function nodeLicense(dir) {
+  const file = path.join(dir, `LICENSE-${version}`), url = `https://raw.githubusercontent.com/nodejs/node/${version}/LICENSE`; if (fs.existsSync(file)) return fs.readFileSync(file, 'utf8');
+  const r = await fetch(url).catch((e) => { throw Error(`${url} cannot be reached (${e.cause?.code ?? e.message}).`); }), text = await r.text(); if (!r.ok || createHash('sha256').update(text).digest('hex') !== 'c738ae413cf561f174e34f6961f8ca458aae2369a73640dda6234c629b98bcc4') throw Error(`${url} is not the file that is written down.`);
+  fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file, text); return text;
+}
+
 /** One file out of a tar archive. */
 export function pick(tar, name) {
   for (let i = 0; i + 512 <= tar.length;) {
