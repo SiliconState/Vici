@@ -36,7 +36,7 @@ Without options it opens a window. `install` puts it in the menu and starts it w
 - **When that is not enough:** some office and phone networks allow no direct line. Then it takes one machine that both of you can reach, such as a small cloud server or a PC behind a tunnel, started with `--url` and that address, or a third person whom you can both reach. Vicus passes things on by itself, and tells you when nobody can.
 - **Files:** drop them on the canvas, up to 2 GB each. Tools can read them, and run a WebAssembly engine that lies there as a `.wasm` file, sealed off like everything else.
 - **On a phone:** the tools stand one under another, and a swipe scrolls through them. Hold a card on the board for a moment to drag it.
-- **From the keyboard:** `Ctrl+K` goes to the bar, `Ctrl+Z` takes back your last change, and `Escape` closes what was opened last. Holding `Escape` opens the panel, whatever a tool may be doing.
+- **From the keyboard:** `Ctrl+K` goes to the bar, `Ctrl+Z` takes back your last change, and `Escape` closes what was opened last. Holding `Escape` opens the panel. The name at the top left does so too, and no tool can cover it.
 - **Light or dark:** it follows your device. Under Look in the panel you can fix it to one of the two, for this browser only.
 - **Heavy work:** a tool with a lot to work out shares it among your own devices. Someone else's computer joins in after they say yes. Two ready-made tools show it: "Deep zoom", and "Studio", where you build a 3D scene together and every computer helps to photograph it.
 

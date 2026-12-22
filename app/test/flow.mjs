@@ -123,6 +123,14 @@ sections.keys = async () => {
   await check('notices are said, too', async () => { await p.run(() => app.canvas.note('Removed Notes.')); assert.equal(await p.run(() => document.querySelector('.voice[role=status]').textContent), 'Removed Notes.'); });
   await x.end();
 };
+sections.back = async () => {
+  const main = await house('<!doctype html><title>House</title><p>House</p>'), a = await visit('back', { flags: flagsFor([]), ...size }), joined = () => a.p.run(() => [...app.space.links].some((l) => l.kind === 'holder' && l.state === 'open')).catch(() => false);
+  await check('whoever goes to another page and presses Back is with the others again, and finds what they had begun to write', async () => {
+    await until('with the machine', joined); await a.p.click(...(await a.p.find('Bar', 'textarea'))); await sleep(150); await a.p.type('a list for'); await a.p.run((u) => { location.href = u; }, main.url); await until('away', () => a.p.run(() => document.title === 'House').catch(() => false)); await sleep(300);
+    await a.p.run(() => history.back()).catch(() => {}); await until('here again', () => a.p.run(() => globalThis.app?.canvas.frames.size >= 5 && performance.getEntriesByType('navigation')[0].type).catch(() => false), 15_000); await until('with the machine again', joined);
+    assert.equal(await a.p.run(() => performance.getEntriesByType('navigation')[0].type), 'reload', 'the browser had kept the page, or this proves nothing'); await until('the words', async () => (await bar(a.p)) === 'a list for'); await a.p.run(() => app.space.set({ 'task:back': { title: 'after Back', state: 'next' } })); const address = await a.p.run(() => app.address); await until('the machine has it', () => a.home.spaces.get(address)?.state.get('task:back')?.title === 'after Back');
+  }); await a.end(); await main.stop();
+};
 sections.boxes = async () => {
   const x = await from('boxes', ''), { p } = x, wide = (width, height) => p.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 640 });
   await check('no pills on the way in, in the panel, or in what it opens', async () => {
