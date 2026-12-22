@@ -66,6 +66,7 @@ export class Frame {
     if (m.do === 'run') return this.post({ answer: m.id, value: { ok: true, output: '' } });
     if (m.do === 'fetch') return this.post({ answer: m.id, value: { status: 200, headers: { 'content-type': 'application/json' }, body: '{}' } });
     if (m.do === 'file') return this.post({ answer: m.id, value: 'file:try' });
+    if (m.do === 'type') return this.post({ answer: m.id, value: { text: String(m.args?.[2] ?? ''), wait: 300 } });
     if (m.do === 'bytes' && this.host.state.get(String(m.args?.[0]))) return this.does(m); // only looked at
     if (m.id && m.do !== 'set') this.post({ answer: m.id, value: null });
   }
@@ -74,6 +75,9 @@ export class Frame {
     const a = Array.isArray(m.args) ? m.args : [], { host } = this, answer = (run) => Promise.resolve().then(run).then((value) => this.post({ answer: m.id, value }), (e) => this.post({ answer: m.id, error: String(e?.message ?? e), name: e?.name }));
     switch (m.do) {
       case 'set': return this.write(m.id, a[0]);
+      case 'type': return void this.type(m.id, ...a);
+      case 'caret': return this.trial ? null : host.caretFor(this, ...a);
+      case 'untype': return this.trial ? null : host.untypeFor(this, String(a[0]), String(a[1]), a[2] === true);
       case 'need': return this.need(a[0]);
       case 'feed': return this.feed(a[0]);
       case 'keep': return this.trial ? (this.keptHere = a[0]) : host.keepFor(this.id, a[0]);
@@ -111,12 +115,23 @@ export class Frame {
   }
   async flush() {
     const v = this.out, n = this.upto; if (!Object.keys(v).length) return; this.out = {};
-    const now = Date.now(); this.wrote = this.wrote.filter((t) => now - t < 20_000); this.wrote.push(now);
-    if (this.wrote.length > 50 && now - this.lastInput > 20_000) { this.trouble('It keeps changing records by itself, over and over, so its changes are no longer saved. Do not call space.set, add or remove inside space.watch.'); this.stuck = true; }
-    if (this.stuck) return;
+    if (!this.calm()) return;
     if (!this.timer) this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 300);
     const done = await this.host.space.set(v, this.name).catch((e) => { this.trouble('Not saved: ' + e.message); if (!this.host.space.may('set', v)) this.host.refused(e.message); return null; });
     this.post({ saved: n, ...(done === null && { records: Object.keys(v).map((id) => [id, this.host.row(id)]) }) });
+  }
+  /** Whether it may go on writing. One that writes and writes while nobody touches it may not. */
+  calm() {
+    const now = Date.now(); this.wrote = this.wrote.filter((t) => now - t < 20_000); this.wrote.push(now);
+    if (this.wrote.length > 50 && now - this.lastInput > 20_000) { this.trouble('It keeps changing records by itself, over and over, so its changes are no longer saved. Do not call space.set, add or remove inside space.watch.'); this.stuck = true; }
+    return !this.stuck;
+  }
+  /** Something was typed in a text that others may be typing in too. The answer is the text as it is by then. */
+  async type(n, id, f, text, was, caret) {
+    const { host } = this; if (typeof id !== 'string' || typeof f !== 'string' || typeof text !== 'string') return; const bad = f[0] === '$' || f === 'id' ? 'That is not a field.' : host.wrongWrite({ [id]: { [f]: text } });
+    if (this.trial && !bad) { this.held.push({ [id]: { [f]: text } }); return this.post({ answer: n, value: { text, wait: 300 } }); }
+    try { if (bad) throw Error(bad); if (!this.calm()) throw Error('stuck'); if (!host.looking) await host.space.type(id, f, text, { was: typeof was === 'string' ? was : null, caret: Number.isInteger(caret) ? caret : null, why: this.name }); this.post({ answer: n, value: { text: host.textOf(id, f), wait: host.company() ? 300 : 900 } }); }
+    catch (e) { if (e.message !== 'stuck') this.trouble('Not saved: ' + e.message); if (!host.space.may('set', { [id]: {} })) host.refused(e.message); this.post({ records: [[id, host.row(id)]] }); this.post({ answer: n, error: e.message }); }
   }
   /** Records changed, by anyone. */
   tell(ids) { const list = ids.filter((id) => this.kinds.has(kindOf(id))).map((id) => [id, this.host.row(id)]); if (list.length) this.post({ records: list }); }

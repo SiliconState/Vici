@@ -35,9 +35,9 @@ export async function make(host, { text, target = null, near = null, just = fals
         if (pick === 'keep') { drop(); return { ok: false, says: `Kept ${t.name} as it was.`, pieces: [] }; }
         if (pick === 'mend' && round < ROUNDS + 2) { again(`It works, but it no longer shows ${t.lost.length} of the ${t.had} records it showed before: ${t.lost.slice(0, 12).map((x) => `${x.id} (${x.name})`).join(', ')}. Show them all again. ${DECIDE_REPAIR}`); drop(); continue; }
       }
-      const v = {}, worn = [], libs = host.space.state.list('lib');
+      const v = {}, worn = [], libs = host.space.state.list('_lib');
       for (const t of live) {
-        if (host.shapes) for (const l of t.frame.brought ?? []) if (!libs.some((x) => x.url === l.url)) v['lib:' + l.hash] = { url: l.url, text: l.text };
+        if (host.shapes) for (const l of t.frame.brought ?? []) if (!libs.some((x) => x.url === l.url)) v['_lib:' + l.hash] = { url: l.url, text: l.text };
         if (just && t.was) { worn.push(t); continue; }
         v[t.id] = t.was ? { code: t.code, ...(t.w && t.sized && { w: t.w, h: t.h }), ...(t.dock !== undefined && t.dock !== t.was.dock && { dock: t.dock }) } : { name: t.name, code: t.code, x: t.x, y: t.y, w: t.w, h: t.h, ...(t.dock && { dock: t.dock }) };
       }
@@ -67,7 +67,7 @@ function plan_(host, read, { target, pieces, box }) {
     const was = find(r.name) ?? (target && read.pieces.length === 1 ? target : null);
     if (was) { const twin = out.findIndex((x) => x.id === was.id); if (twin >= 0) out.splice(twin, 1); out.push({ ...was, was, code: r.code, dock: r.dock ?? was.dock, sized: !!r.w && !was.dock && (r.w > was.w || r.h > was.h), w: r.w ? Math.max(r.w, was.w) : was.w, h: r.h ? Math.max(r.h, was.h) : was.h }); continue; }
     const w = Math.min(Math.max(r.w ?? 440, 200), 1600), h = Math.min(Math.max(r.h ?? 520, 100), 1200), dock = r.dock, [x, y] = shift || w > box.w || h > box.h ? host.spot(w, h, [box.x + shift, box.y]) : [box.x, box.y]; shift += w + 24;
-    out.push({ id: 'piece:' + shortId(), name: r.name ?? 'New piece', code: r.code, was: null, x, y, w, h, z: 0, dock });
+    out.push({ id: '_piece:' + shortId(), name: r.name ?? 'New piece', code: r.code, was: null, x, y, w, h, z: 0, dock });
   }
   return out;
 }

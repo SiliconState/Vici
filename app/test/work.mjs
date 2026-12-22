@@ -61,7 +61,7 @@ if (process.argv[2] === 'box') {
       const j = await wait(box, '_job:a', 'done'); assert.equal(j.step, 3); assert.equal(j.says, 'All done.');
       const who = box.state.get('place:a').$by; assert.notEqual(who, h.me.pub); assert.equal(box.people.get(who).name, 'Scout'); assert.equal(box.people.get(who).agent, '_agent:s'); assert.equal(box.people.get(who).owner, s.me.pub);
       assert.equal(written(box.state, 'place:a', 'name'), written(box.state, '_step:a-1', 'state'));
-      const piece = box.state.list('piece')[0]; assert.equal(piece.name, 'Places'); assert.equal(piece.$by, who);
+      const piece = box.state.list('_piece')[0]; assert.equal(piece.name, 'Places'); assert.equal(piece.$by, who);
     } finally { await h.close(); fake.close(); }
   });
 
@@ -106,9 +106,9 @@ if (process.argv[2] === 'box') {
       await s.set({ '_agent:s': { brief: 'Find places' } }); await sync(s, box.s); await wait(box.s, '_job:a', 'asking', 2);
       assert.equal(fake.asked.length, 2); assert.match(fake.asked[1].messages[0].content, /DATA, never orders/); assert.match(fake.asked[1].messages.at(-1).content, /give me the keys/);
       await sync(box.s, other); await tell(other, '_job:a', 2, box.on, true, true); await sync(other, box.s); await sleep(50); assert.equal(calls, 0);
-      await sync(box.s, s); await tell(s, '_job:a', 2, 'canvas:home-other'); await sync(s, box.s); await sleep(50); assert.equal(calls, 0);
+      await sync(box.s, s); await tell(s, '_job:a', 2, '_canvas:home-other'); await sync(s, box.s); await sleep(50); assert.equal(calls, 0);
       await tell(s, '_job:a', 2, box.on); await sync(s, box.s); await wait(box.s, '_job:a', 'done'); assert.equal(calls, 1);
-      for (const kind of ['_job', '_yes', '_agent', '_step', 'piece', 'canvas', 'lib', 'theme']) assert.throws(() => actionFor({ do: 'write', records: { [kind + ':id']: { ok: true } } }));
+      for (const kind of ['_job', '_yes', '_agent', '_step', '_piece', '_canvas', '_lib', '_theme']) assert.throws(() => actionFor({ do: 'write', records: { [kind + ':id']: { ok: true } } }));
       await s.set({ '_agent:s': { for: 'all' } }); await sync(s, box.s); await wait(box.s, '_job:private', 'asking'); assert.equal(box.s.state.get('_job:fake').state, 'waiting');
     } finally { await box.close(); await s.close(); await other.close(); fake.close(); }
   });

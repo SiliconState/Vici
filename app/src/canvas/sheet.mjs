@@ -3,7 +3,7 @@
 import { NAME, VERSION } from '../name.mjs';
 import { linkOf, newInvite, newSpace, proveInvite, readLink } from '../core/invite.mjs';
 import { b64, unb64 } from '../core/bytes.mjs'; import { boxKey, sha256 } from '../core/crypto.mjs'; import { isPart, partsOf } from '../core/files.mjs';
-import { homesOf } from '../core/connect.mjs';
+import { homesOf } from '../core/connect.mjs'; import { homeOf } from '../core/jobs.mjs';
 import { greet, handOver, readPair } from '../core/pair.mjs';
 import { shortId } from '../core/space.mjs';
 import { later } from '../core/state.mjs';
@@ -24,7 +24,7 @@ export class Sheet {
     canvas.work = new Work(this);
     const again = () => { this.light(); if (!this.el.hidden && !this.busy) this.draw(); }; let clock = null; const soon = () => { clearTimeout(clock); clock = setTimeout(again, 150); };
     space.on('links', soon); space.on('people', () => { const p = this.inviting && this.passes?.get(this.pass); if (p?.id && !space.history.who.invites().some((i) => i.id === p.id)) this.inviting = null; soon(); }); // the link on show has just ended: nobody should copy that one
-    space.on('change', (ids) => { if ([...ids].some((id) => /^(canvas|piece|theme|_)/.test(id))) soon(); this.count(); }); models.on('change', soon); this.light();
+    space.on('change', (ids) => { if ([...ids].some((id) => id[0] === '_')) soon(); this.count(); }); models.on('change', soon); this.light();
     addEventListener('pointerdown', (e) => { if (!this.el.hidden && !canvas.looking && !this.el.contains(e.target) && !this.dot.contains(e.target) && !canvas.cards.contains(e.target)) this.toggle(false); });
   }
   toggle(on = this.el.hidden) { this.el.hidden = !on; this.dot.classList.toggle('open', on); if (on) { this.models.look(); this.draw(); } else if (this.canvas.looking) this.canvas.look(null); }
@@ -37,8 +37,8 @@ export class Sheet {
   field(place, label, run, value = '') { const i = el('input', { placeholder: place, value, spellcheck: false }), why = el('p', { className: 'small bad' }), go = this.button(label, async () => { if (!i.value.trim()) return i.focus(); why.textContent = ''; go.disabled = true; try { await run(i.value.trim()); i.value = ''; } catch (e) { why.textContent = e.message; } go.disabled = false; }, 'primary'); i.onkeydown = (e) => { if (e.key === 'Enter') go.click(); }; i.onfocus = () => { this.busy = true; }; i.onblur = () => { this.busy = false; }; return el('div', {}, this.row(i, go), why); }
 
   draw() {
-    const { space, canvas, models } = this, scroll = this.el.scrollTop, main = space.state.get('canvas:main'), homes = homesOf(space), held = [...this.net.homes.values()], may = space.may('set', { 'piece:x': 1 }), boss = space.role === 'admin';
-    const name = el('input', { className: 'title', value: main?.name ?? 'Canvas', maxLength: 60, readOnly: !may, ariaLabel: 'Name of this canvas', onchange: () => space.set({ 'canvas:main': { name: name.value.trim() || 'Canvas' } }, 'Renamed the canvas') });
+    const { space, canvas, models } = this, scroll = this.el.scrollTop, main = space.state.get('_canvas:main'), homes = homesOf(space), held = [...this.net.homes.values()], may = space.may('set', { '_piece:x': 1 }), boss = space.role === 'admin';
+    const name = el('input', { className: 'title', value: main?.name ?? 'Canvas', maxLength: 60, readOnly: !may, ariaLabel: 'Name of this canvas', onchange: () => space.set({ '_canvas:main': { name: name.value.trim() || 'Canvas' } }, 'Renamed the canvas') });
     const kept = held.filter((h) => h.state === 'open' && h.saved).map((h) => h.name ?? 'a machine'), state = kept.length ? `Kept here and on ${kept.join(' and ')}.` : held.some((h) => h.state === 'open') ? 'Saving to your machine…' : homes.length ? 'Kept here. Your machine cannot be reached now; it will catch up.' : 'Kept on this computer.';
     this.el.replaceChildren(...[el('header', {}, name, this.button('×', () => this.toggle(false), 'plain')), el('p', { className: 'small', textContent: state }),
       this.part('people', 'People', ...this.crowd(boss), this.inviting ?? (may ? this.row(this.button('Invite someone', () => this.invite(), 'primary')) : null)),
@@ -46,7 +46,7 @@ export class Sheet {
       canvas.work.part(),
       this.back(),
       this.part('model', 'Model', this.route(null, 'Nearest that is ready', models.all[0] ? `now ${models.all[0].name}` : 'none found yet'), ...models.all.slice(0, 14).map((r) => this.route(r.id, r.name, r.where ?? '')), this.addingModel ?? this.row(this.button('Add one by address', () => { this.addingModel = this.field('http://127.0.0.1:8080/v1', 'Add', (v) => this.addModel(v)); this.draw(); }), ...(this.extras.models ?? []).map((x) => this.button(x.text, x.run)))),
-      this.part('machines', 'Machines', ...homes.map((h) => { const l = held.find((x) => x.urls?.some((u) => h.urls.includes(u))) ?? held.find((x) => x.url && h.urls.some((u) => x.url.includes(new URL(u).host))); return this.row(el('span', { className: 'grow' }, el('i', { className: 'light ' + (l?.state === 'open' ? 'on' : '') }), h.name), el('small', { textContent: l?.no ?? (l?.state === 'open' ? (l.left ? 'taking in files' : l.full ? 'has no room for more files' : l.saved ? 'has everything' : 'saving') + ([...space.people.keys()].some((k) => k.startsWith(h.id.slice(12))) ? '' : ', sealed') : 'away') }), may ? this.button('×', () => this.dropMachine(h), 'plain') : null); }), homes.length ? null : el('p', { className: 'small', textContent: 'A machine that stays on keeps the canvas reachable when everyone else is away: a PC at home, a cheap cloud box, a Raspberry Pi. It can also lend you its models.' }), !may ? null : this.extras.pair && !homes.length ? this.row(this.button('Use this computer', () => this.pair(this.extras.pair), 'primary')) : this.addingMachine ?? this.row(this.button('Add a machine', () => { this.addingMachine = el('div', {}, el('p', { className: 'small', textContent: `Start ${NAME} on it with “node home.mjs” and paste the line it shows. One that should only keep a sealed copy, and read nothing, is added by its address alone:` }), this.field('http://192.168.1.20:4747/#pair=…', 'Add', (v) => this.pair(v))); this.draw(); }))),
+      this.part('machines', 'Machines', ...homes.map((h) => { const l = held.find((x) => x.urls?.some((u) => h.urls.includes(u))) ?? held.find((x) => x.url && h.urls.some((u) => x.url.includes(new URL(u).host))); return this.row(el('span', { className: 'grow' }, el('i', { className: 'light ' + (l?.state === 'open' ? 'on' : '') }), h.name), el('small', { textContent: l?.no ?? (l?.state === 'open' ? (l.left ? 'taking in files' : l.full ? 'has no room for more files' : l.saved ? 'has everything' : 'saving') + ([...space.people.keys()].some((k) => k.startsWith(homeOf(h.id))) ? '' : ', sealed') : 'away') }), may ? this.button('×', () => this.dropMachine(h), 'plain') : null); }), homes.length ? null : el('p', { className: 'small', textContent: 'A machine that stays on keeps the canvas reachable when everyone else is away: a PC at home, a cheap cloud box, a Raspberry Pi. It can also lend you its models.' }), !may ? null : this.extras.pair && !homes.length ? this.row(this.button('Use this computer', () => this.pair(this.extras.pair), 'primary')) : this.addingMachine ?? this.row(this.button('Add a machine', () => { this.addingMachine = el('div', {}, el('p', { className: 'small', textContent: `Start ${NAME} on it with “node home.mjs” and paste the line it shows. One that should only keep a sealed copy, and read nothing, is added by its address alone:` }), this.field('http://192.168.1.20:4747/#pair=…', 'Add', (v) => this.pair(v))); this.draw(); }))),
       this.part('canvas', 'This canvas', this.row(this.button('New canvas', () => this.create()), this.button('Open one', () => { this.opening = this.field('Paste an invite', 'Open', async (v) => { readLink(v); this.open(v.replace(/^.*#/s, '')); }); this.draw(); }), this.button('Switch', () => this.pick())), this.opening ?? null, this.row(this.button('Save a copy', () => this.save()), this.button('Load a copy', () => this.load()), may ? this.button('Plain bar and background', () => space.set(SHELL, 'Put back the plain bar and background')) : null), this.row(this.button('Leave this canvas', () => this.leave())), el('p', { className: 'small', textContent: `${NAME} ${VERSION} · ${space.history.log.size} changes · you are ${space.me.name}, ${ROLE[space.role] ?? 'no longer in it'}` }))].filter(Boolean));
     this.el.scrollTop = scroll;
   }
@@ -61,7 +61,7 @@ export class Sheet {
     const { link } = this.passes.get(who), text = base ? `${base}/#${link}` : link, b = this.button('Copy', () => copy(text, b), 'primary'), pick = el('select', { ariaLabel: 'Whom the link is for', onchange: () => { this.pass = pick.value; this.invite(); } }, Object.entries(PASS).map(([k, [t]]) => el('option', { value: k, textContent: t, selected: k === who })));
     this.inviting = el('div', {}, this.row(pick), el('p', { className: 'small', textContent: `${base ? `This link opens the canvas in any browser${/^http:\/\/(10|192|172|169)\./.test(base) ? ' on the same network' : ''}.` : `Paste this into ${NAME} there, under “Open one”. Add a machine and it becomes a link that opens in any browser.`} ${PASS[who][1]}` }), this.row(el('input', { value: text, readOnly: true, onfocus: (e) => e.target.select() }), b)); this.draw();
   }
-  get title() { return this.space.state.get('canvas:main')?.name ?? 'Canvas'; }
+  get title() { return this.space.state.get('_canvas:main')?.name ?? 'Canvas'; }
 
   // --- who is in, and what they may do
   /** One line for each person; their other devices belong to it. Admins also see who waits outside and which links still work. */
@@ -82,10 +82,10 @@ export class Sheet {
   }
   /** A machine that has the key is taken out for good, by an admin or by its owner. One that only keeps a sealed copy is simply no longer used. */
   async dropMachine(h) {
-    const { space } = this, p = [...space.people.values()].find((x) => x.role !== 'out' && x.machine && x.pub.startsWith(h.id.slice(12))), gone = () => space.set({ [h.id]: { $gone: true } }, `Stopped using ${h.name}`, false);
+    const { space } = this, p = [...space.people.values()].find((x) => x.role !== 'out' && x.machine && x.pub.startsWith(homeOf(h.id))), gone = () => space.set({ [h.id]: { $gone: true } }, `Stopped using ${h.name}`, false);
     if (p && this.pressed !== h.id) { this.pressed = h.id; setTimeout(() => { this.pressed = null; }, 5000); return this.canvas.note(`${h.name} would no longer hold this canvas, and could not read it from then on.`, 'Take it out', () => { this.pressed = h.id; this.dropMachine(h); }); }
     if (p && space.role === 'admin') await space.turn({ out: [p.pub] }, `Took out ${h.name}`); else if (p) { if (space.self(space.me.pub) !== p.owner) return this.canvas.note(`Only ${this.canvas.nameOf(p.owner)} or an admin can take ${h.name} out.`); const on = [...space.sessions.values()].filter((s) => s.by === p.pub); if (!on.length) return this.canvas.note(`${h.name} is not there now. An admin can take it out all the same.`); for (const s of on) await space.say('leave?', {}, s.sid); }
-    await gone(); if ((await this.kv.get('near'))?.id === h.id.slice(12)) await this.kv.set('near', null);
+    await gone(); if ((await this.kv.get('near'))?.id === homeOf(h.id)) await this.kv.set('near', null);
   }
   /** Goes. If nobody else could look after the canvas then, someone has to be named first. */
   leave() {
@@ -105,15 +105,15 @@ export class Sheet {
     function space_(p) { return p.me || p.machine; }
   }
   /** Puts a ready-made tool on the canvas. */
-  async add({ name, w, h, code }) { const { canvas, space } = this, id = 'piece:' + shortId(), [x, y] = canvas.spot(w, h); await space.set({ [id]: { name, code, x, y, w, h } }, `Added ${name}`); this.toggle(false); canvas.focus(id); canvas.reveal({ x, y, w, h }); }
+  async add({ name, w, h, code }) { const { canvas, space } = this, id = '_piece:' + shortId(), [x, y] = canvas.spot(w, h); await space.set({ [id]: { name, code, x, y, w, h } }, `Added ${name}`); this.toggle(false); canvas.focus(id); canvas.reveal({ x, y, w, h }); }
   async pair(line, quiet = false) {
     if (!line.includes('#')) return this.keepAt(line); const { space } = this, link = await space.invite({ kind: 'machine', hints: { name: this.title } }), got = await handOver(line, link); if (/^\s*http:\/\/(localhost|127\.)/.test(line)) await this.kv.set('near', { id: got.pub.slice(0, 10), url: readPair(line).url }); // on this very computer: tried first, and only by this browser
-    await space.set({ ['canvas:home-' + got.pub.slice(0, 10)]: { name: got.name, urls: got.urls } }, `${got.name} holds this canvas now`, false); this.net.tell({ again: space.address }); this.addingMachine = null; this.busy = false; if (!quiet) this.canvas.note(`${got.name} holds this canvas now.`); this.draw();
+    await space.set({ ['_canvas:home-' + got.pub.slice(0, 10)]: { name: got.name, urls: got.urls } }, `${got.name} holds this canvas now`, false); this.net.tell({ again: space.address }); this.addingMachine = null; this.busy = false; if (!quiet) this.canvas.note(`${got.name} holds this canvas now.`); this.draw();
   }
   /** A machine that is told nothing but where the sealed changes go. */
   async keepAt(text) {
     let url; try { url = new URL(/^https?:\/\//.test(text) ? text : 'http://' + text).origin; } catch { throw Error('That is not an address. It looks like http://192.168.1.20:4747'); }
-    const got = await greet(url), id = 'canvas:home-' + got.id; await this.space.set({ [id]: { name: got.name, urls: [url] } }, `${got.name} keeps a sealed copy now`, false); this.addingMachine = null; this.busy = false; this.canvas.note(`${got.name} keeps a sealed copy now. It cannot read it.`); this.draw();
+    const got = await greet(url), id = '_canvas:home-' + got.id; await this.space.set({ [id]: { name: got.name, urls: [url] } }, `${got.name} keeps a sealed copy now`, false); this.addingMachine = null; this.busy = false; this.canvas.note(`${got.name} keeps a sealed copy now. It cannot read it.`); this.draw();
   }
   async create() { const link = await newSpace(this.space.me, { name: 'New canvas' }); this.open(link); }
   async pick() { const all = (await this.spaces.all()).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)), d = this.dialog('Your canvases', el('div', { className: 'list' }, all.map((s) => el('div', { className: 'item' }, el('button', { className: 'item grow', onclick: () => this.open(s.address.slice(0, 12)) }, el('b', { textContent: s.name ?? 'Canvas' }), el('small', { textContent: s.address === this.address ? 'open now' : s.at ? when(s.at) : '' })), this.button('Delete', () => { d.remove(); this.forget(s); }))))); }
@@ -123,7 +123,7 @@ export class Sheet {
     const { space, canvas } = this, order = space.history.order(), n = canvas.looking ? order.findIndex((e) => e.id === canvas.looking.last) + 1 : order.length, range = el('input', { type: 'range', min: 1, max: order.length, value: n, ariaLabel: 'Look back' }), said = el('p', { className: 'small' });
     const tell = (k) => { const e = order[k - 1]; said.textContent = k >= order.length ? `Now. ${order.length} changes so far.` : `${when(e.at)} · ${space.people.get(e.by)?.name ?? 'Someone'}: ${e.why || (e.do === 'join' ? 'came in' : 'a change')}`; }; tell(n);
     range.oninput = () => { this.busy = true; tell(+range.value); clearTimeout(this.sliding); this.sliding = setTimeout(() => { canvas.look(+range.value >= order.length ? null : +range.value, order); this.acts.hidden = !canvas.looking; }, 90); }; range.onchange = () => { this.busy = false; };
-    const may = space.may('set', { 'piece:x': 1 }), boss = space.role === 'admin'; const acts = this.row(may && this.button('Bring all of it back', () => canvas.bringBack(canvas.looking.n).then(() => this.draw())), may && this.button('Only the tools', () => canvas.bringBack(canvas.looking.n, ['piece', 'theme']).then(() => this.draw())), boss && this.button('Erase this for good…', () => this.erase(order[canvas.looking.n - 1])), this.button('Back to now', () => { canvas.look(null); this.draw(); }, 'primary')); this.acts = acts; /* it may be drawn anew while the slider is still settling */ acts.hidden = !canvas.looking;
+    const may = space.may('set', { '_piece:x': 1 }), boss = space.role === 'admin'; const acts = this.row(may && this.button('Bring all of it back', () => canvas.bringBack(canvas.looking.n).then(() => this.draw())), may && this.button('Only the tools', () => canvas.bringBack(canvas.looking.n, ['_piece', '_theme']).then(() => this.draw())), boss && this.button('Erase this for good…', () => this.erase(order[canvas.looking.n - 1])), this.button('Back to now', () => { canvas.look(null); this.draw(); }, 'primary')); this.acts = acts; /* it may be drawn anew while the slider is still settling */ acts.hidden = !canvas.looking;
     return this.part('back', 'Look back', range, said, acts, this.row(this.button('Undo', () => space.undo()), this.button('Redo', () => space.redo())));
   }
   /** What one change wrote, with everything that was ever in the same records, is erased from every copy. */

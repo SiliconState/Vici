@@ -10,15 +10,14 @@ Answer with exactly ONE action in a fenced JSON block, like this:
 {"do":"look","kind":"task","find":""}
 \`\`\`
 Actions and fields:
-look: kind, find (text, optional). Use kind "piece" to read code.
-write: records, e.g. {"task:one":{"title":"Go"}}. No canvas, theme, lib or piece.
+look: kind, find (text, optional). Use kind "_piece" to read the code of the tools.
+write: records, e.g. {"task:one":{"title":"Go"}}. Not the kinds that begin with _.
 make: follow the JSON block with one \`\`\`html block, first line <!-- piece: Name | 460x560 --> then the full HTML, CSS and JS. Same name replaces it. Use space.watch('task', rows => ...) and space.add('task', fields), space.set(id, fields), space.remove(id). Use textContent for data. No imports.
 get: url. Read a public page. send: url, method, headers (object), body (text). Requires permission. Never repeat a send already made.
 ask: question. wait: minutes. done: says (your answer). Finish with done.`;
 const object = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 const text = (x, n = 4000) => typeof x === 'string' && x.trim() && x.length <= n;
 const cut = (s, n) => s.length <= n ? s : s.slice(0, n) + '…';
-const protectedKind = (k) => ownKind(k) || ['piece', 'theme', 'canvas', 'lib'].includes(k);
 export const repeated = (s, what) => s.do === 'send' && s.what.url === what.url && s.what.method === what.method && s.what.body === what.body;
 
 function read(text) {
@@ -45,7 +44,7 @@ export function actionFor(x) {
     case 'write': {
       if (!object(x.records) || !Object.keys(x.records).length || JSON.stringify(x.records).length > 120000) throw Error('Give a small object of records by id.');
       for (const [id, fields] of Object.entries(x.records)) {
-        if (!/^[a-z][\w-]{0,59}:[^\n]{1,140}$/.test(id) || protectedKind(id.split(':')[0]) || !object(fields)) throw Error('Write ordinary records only, by "kind:id".');
+        if (!/^[a-z][\w-]{0,59}:[^\n]{1,140}$/.test(id) || ownKind(id.split(':')[0]) || !object(fields)) throw Error('Write ordinary records only, by "kind:id".');
       }
       return { records: x.records };
     }
@@ -99,10 +98,10 @@ export function local(state, { do: act, what }) {
   }
   if (act === 'write') return { changes: what.records, out: Object.keys(what.records) };
   if (act === 'make') {
-    const pieces = state.list('piece'), was = pieces.find((p) => typeof p.name === 'string' && p.name.toLowerCase() === what.name.toLowerCase());
+    const pieces = state.list('_piece'), was = pieces.find((p) => typeof p.name === 'string' && p.name.toLowerCase() === what.name.toLowerCase());
     if (was?.dock) throw Error('Choose a name other than a fixed piece.');
     const x = Math.max(-24, ...pieces.filter((p) => !p.dock && Number.isFinite(p.x + p.w)).map((p) => p.x + p.w)) + 24;
-    const id = was?.id ?? 'piece:' + shortId();
+    const id = was?.id ?? '_piece:' + shortId();
     return { changes: { [id]: was ? { code: what.code } : { ...what, x, y: 0 } }, out: { id, name: what.name } };
   }
   if (act === 'wait') return { out: 'Waited.' };

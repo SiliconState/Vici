@@ -32,7 +32,7 @@ export class Work {
       }
       canvas.tellAll('work'); this.questions();
     };
-    space.on('change', (ids) => { if ([...ids].some((id) => /^(_\w+|canvas):/.test(id))) update(); });
+    space.on('change', (ids) => { if ([...ids].some((id) => id[0] === '_')) update(); });
     space.on('people', () => this.questions()); this.questions();
   }
   /** Who this is as a person, also on a phone of theirs. */
@@ -44,7 +44,7 @@ export class Work {
     try {
       const rest = text.slice(1), match = names(this.space.state).filter((a) => rest.toLowerCase().startsWith(a.name.toLowerCase()) && /^\s/.test(rest.slice(a.name.length))).sort((a, b) => b.name.length - a.name.length)[0];
       if (!match) throw Error('Start with @, an agent’s name and a job. Add an agent in canvas settings.');
-      const stock = frame.id === 'piece:bar' && this.canvas.starters.has(frame.code) && Date.now() - frame.lastInput < 5000;
+      const stock = frame.id === '_piece:bar' && this.canvas.starters.has(frame.code) && Date.now() - frame.lastInput < 5000;
       const id = await this.hand(frame, match.name, rest.slice(match.name.length).trim(), stock);
       const w = { id, text, job: true, frame, state: 'Waiting', on: true, model: match.name, stop: { abort: () => this.stop(id) } };
       this.canvas.works.unshift(w); this.canvas.works.splice(30); this.canvas.tellAll('work');

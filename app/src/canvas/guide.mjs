@@ -17,6 +17,7 @@ space.set(id, { done: true })              // changes only the fields given
 space.remove(id)
 space.list('task'); space.get(id)          // a record: { id, ...your fields, $by: 'Ana', $at: 1760000000000 }
 "task" is the kind: one lowercase word you choose. Use the kinds and fields that exist already when they fit. For a single thing (settings, a score) use a fixed id: space.set('game:main', { turn: 1 }).
+Long text: <textarea data-text="note:1.body"></textarea> fills and saves itself, and several people can type in it at once.
 What only this person sees (a filter, an open tab): piece.keep({ filter: 'mine' }), later piece.kept.filter.
 
 LIVE AND MORE

@@ -10,8 +10,9 @@ import { b64, toBytes } from '../core/bytes.mjs';
 import { sha256 } from '../core/crypto.mjs';
 import { shortId } from '../core/space.mjs';
 import { ownKind } from '../core/jobs.mjs';
+import { weave } from '../core/text.mjs';
 
-const SYSTEM = new Set(['piece', 'theme', 'lib', 'canvas']), EDGES = new Set(['top', 'bottom', 'left', 'right']), DOCKS = new Set([...EDGES, 'back', 'over']);
+const SYSTEM = new Set(['_piece', '_theme', '_lib', '_canvas']), EDGES = new Set(['top', 'bottom', 'left', 'right']), DOCKS = new Set([...EDGES, 'back', 'over']);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), num = (x, or) => (Number.isFinite(x) ? x : or), kindOf = (id) => (id.indexOf(':') < 0 ? id : id.slice(0, id.indexOf(':')));
 /** How large a picture is, made to fit. */
 async function extent(file, kind) {
@@ -24,7 +25,7 @@ export class Canvas {
   /** keep: this person's own notes about this canvas ({ get, set }). models: think() and what there is to choose from. starters: code that came with the product. */
   constructor({ space, root, keep, models, starters = [], frameUrl = 'frame.html', boxed = false, web = null, linux = null, contained = null, kit = null }) {
     this.kit = kit; // the pieces the canvas puts files in: { files, picture }
-    Object.assign(this, { space, root, keep, models, frameUrl, boxed, web, linux, starters: new Set(starters), frames: new Map(), coming: new Map(), stale: new Map(), works: [], looking: null, others: new Map(), asking: [], cam: { x: 0, y: 0, k: 1 }, focused: null, hovered: null, top: 10, contained, mine: { grants: {}, kept: {}, lens: {}, cam: null } });
+    Object.assign(this, { space, root, keep, models, frameUrl, boxed, web, linux, starters: new Set(starters), frames: new Map(), coming: new Map(), stale: new Map(), works: [], looking: null, others: new Map(), carets: new Map(), asking: [], cam: { x: 0, y: 0, k: 1 }, focused: null, hovered: null, top: 10, contained, mine: { grants: {}, kept: {}, lens: {}, cam: null } });
     this.stage = el('div', { id: 'stage' }); this.hand = el('div', { id: 'hand' }); this.cards = el('div', { id: 'cards' }); root.append(this.stage, this.hand, this.cards);
     this.dark = matchMedia('(prefers-color-scheme: dark)');
   }
@@ -35,7 +36,8 @@ export class Canvas {
       space.on('say:p', (d, f) => { if (typeof d?.topic === 'string') this.hearAll(d.topic, d.data, f.by); }),
       space.on('say:cursor', (d, f) => { if (Array.isArray(d)) this.hearAll('cursor', { x: num(d[0], 0), y: num(d[1], 0), sid: f.sid }, f.by); }),
       space.on('say:on', (d, f) => { this.others.set(f.sid, { by: f.by, piece: d?.piece ?? null, work: typeof d?.work === 'string' ? d.work.slice(0, 80) : null, id: d?.id ?? null, at: d?.at ?? null }); this.drawHands(); }),
-      space.on('left', (sid) => { this.others.delete(sid); this.hearAll('cursor', { sid, gone: true }); this.drawHands(); }),
+      space.on('say:caret', (d, f) => { const was = this.carets.get(f.sid)?.key; this.carets.delete(f.sid); if (typeof d?.id === 'string' && typeof d.f === 'string' && Array.isArray(d.at)) this.carets.set(f.sid, { id: d.id, f: d.f, at: d.at, by: f.by, key: d.id + '\n' + d.f }); for (const k of new Set([was, this.carets.get(f.sid)?.key])) if (k) this.tellCarets(k); }),
+      space.on('left', (sid) => { const c = this.carets.get(sid); if (c) { this.carets.delete(sid); this.tellCarets(c.key); } this.others.delete(sid); this.hearAll('cursor', { sid, gone: true }); this.drawHands(); }),
       space.on('met', () => this.tellOthers())];
     this.listen(); this.dress(); this.refresh();
     if (!this.mine.cam) this.fit(false); this.layAll(); this.pulse = setInterval(() => this.beat(), 2500);
@@ -66,7 +68,7 @@ export class Canvas {
 
   // --- what there is
   /** Whether this person may change the tools for everyone. Guests may still change them for themselves. */
-  get shapes() { return this.space.may('set', { 'piece:x': 1 }); }
+  get shapes() { return this.space.may('set', { '_piece:x': 1 }); }
   /** Something was not written because of who this is here: said once in a while, not at every key. */
   refused(why) { if (Date.now() - (this.toldNo ?? 0) < 8000) return; this.toldNo = Date.now(); this.note(why); }
   get state() { return this.looking?.state ?? this.space.state; }
@@ -75,7 +77,7 @@ export class Canvas {
   shape(r) { const { born, nth } = this.state.records.get(r.id), { key, parts, step, ...plain } = r; return { ...(r.id.startsWith('file:') ? plain : r), $by: this.nameOf(r.$by), $n: born.t + nth / 1e5 }; } // how a file is kept is nothing a tool needs to know
   rows(kind) { return this.state.list(kind).map((r) => this.shape(r)); }
   row(id) { if (this.hidden(kindOf(id))) return null; const r = this.state.get(id); return r ? this.shape(r) : null; }
-  pieces(state = this.state) { return state.list('piece').filter((p) => typeof p.code === 'string').map((p) => ({ id: p.id, name: typeof p.name === 'string' ? p.name : 'Piece', code: (state === this.space.state && this.mine.lens[p.id]?.code) || p.code, mine: state === this.space.state && !!this.mine.lens[p.id], shared: p.code, libs: Array.isArray(p.libs) ? p.libs : [], dock: DOCKS.has(p.dock) ? p.dock : null, x: num(p.x, 0), y: num(p.y, 0), w: clamp(num(p.w, 440), 80, 4000), h: clamp(num(p.h, 520), 40, 4000), z: num(p.z, 0), $by: p.$by, $at: p.$at })); }
+  pieces(state = this.state) { return state.list('_piece').filter((p) => typeof p.code === 'string').map((p) => ({ id: p.id, name: typeof p.name === 'string' ? p.name : 'Piece', code: (state === this.space.state && this.mine.lens[p.id]?.code) || p.code, mine: state === this.space.state && !!this.mine.lens[p.id], shared: p.code, libs: Array.isArray(p.libs) ? p.libs : [], dock: DOCKS.has(p.dock) ? p.dock : null, x: num(p.x, 0), y: num(p.y, 0), w: clamp(num(p.w, 440), 80, 4000), h: clamp(num(p.h, 520), 40, 4000), z: num(p.z, 0), $by: p.$by, $at: p.$at })); }
   piece(id) { return this.pieces().find((p) => p.id === id) ?? null; }
   /** Who wrote the code that runs now, in which change. */
   author(id) { if (!this.looking && this.mine.lens[id]) return { by: this.space.me.pub, change: 'mine' }; const w = this.state.records.get(id)?.fields.get('code')?.[0]; return w ? { by: w.e.by, change: w.e.id } : { by: null, change: null }; }
@@ -88,11 +90,12 @@ export class Canvas {
   running() { return [...this.frames.values(), ...this.coming.values()]; }
   changed(ids) {
     if (this.looking) return this.tellAll('pieces');
-    if (ids.some((id) => kindOf(id) === 'theme')) this.dress();
-    if (ids.some((id) => kindOf(id) === 'piece')) this.refresh();
+    if (ids.some((id) => kindOf(id) === '_theme')) this.dress();
+    if (ids.some((id) => kindOf(id) === '_piece')) this.refresh();
     for (const f of this.running()) f.tell(ids);
+    for (const key of new Set([...this.carets.values()].filter((c) => ids.includes(c.id)).map((c) => c.key))) this.tellCarets(key); // the letters beside them may have moved
   }
-  dress() { this.theme = dressOf(this.state.get('theme:main'), this.dark.matches); const s = document.documentElement.style; for (const [k, v] of Object.entries(this.theme)) s.setProperty('--' + k, v); s.colorScheme = this.theme.scheme; document.querySelector('meta[name=theme-color]')?.setAttribute('content', this.theme.desk); for (const f of this.running()) f.post({ theme: this.theme }); this.tellAll('theme'); }
+  dress() { this.theme = dressOf(this.state.get('_theme:main'), this.dark.matches); const s = document.documentElement.style; for (const [k, v] of Object.entries(this.theme)) s.setProperty('--' + k, v); s.colorScheme = this.theme.scheme; document.querySelector('meta[name=theme-color]')?.setAttribute('content', this.theme.desk); for (const f of this.running()) f.post({ theme: this.theme }); this.tellAll('theme'); }
   refresh() {
     const now = this.pieces(), ids = new Set(now.map((p) => p.id));
     for (const [id, f] of this.frames) if (!ids.has(id)) { f.close(); this.frames.delete(id); this.stale.delete(id); if (this.focused === id) this.focused = null; if (this.hovered === id) this.hovered = null; }
@@ -252,7 +255,7 @@ export class Canvas {
   grabbing(on) { this.root.classList.toggle('grabbing', on); }
   openMenu(p, by) {
     this.menu?.remove(); const r = by.getBoundingClientRect(), item = (text, run, cls = '') => el('button', { textContent: text, className: cls, onclick: () => { shut(); run(); } }), shut = () => { this.menu?.remove(); this.menu = null; removeEventListener('pointerdown', out, true); }, out = (e) => { if (!this.menu?.contains(e.target)) shut(); };
-    this.menu = el('div', { className: 'menu', style: `left:${Math.min(r.left, innerWidth - 200)}px;top:${r.bottom + 4}px` }, item('Versions', () => this.onVersions?.(p)), item('See its code', () => this.onCode?.(p)), ...(p.mine ? [this.shapes && item('Give everyone my version', () => { this.space.set({ [p.id]: { code: p.code } }, `Shared a version of ${p.name}`).then(() => this.wear(p.id, null)); }), item('Back to everyone’s version', () => this.wear(p.id, null))] : [item('Change it only for me', () => this.write(p, r, null, true))]), this.shapes && !p.dock && this.pieces().some((o) => !o.dock && o.id !== p.id) && item('Combine with…', () => this.combine(p, r)), this.shapes && !p.dock && item('Make a copy', () => { const [x, y] = this.spot(p.w, p.h); this.space.set({ ['piece:' + shortId()]: { name: p.name + ' copy', code: p.code, libs: p.libs, x, y, w: p.w, h: p.h } }, `Copied ${p.name}`); }), this.shapes && item('Remove', () => this.remove(p.id), 'bad')); this.cards.append(this.menu); setTimeout(() => addEventListener('pointerdown', out, true));
+    this.menu = el('div', { className: 'menu', style: `left:${Math.min(r.left, innerWidth - 200)}px;top:${r.bottom + 4}px` }, item('Versions', () => this.onVersions?.(p)), item('See its code', () => this.onCode?.(p)), ...(p.mine ? [this.shapes && item('Give everyone my version', () => { this.space.set({ [p.id]: { code: p.code } }, `Shared a version of ${p.name}`).then(() => this.wear(p.id, null)); }), item('Back to everyone’s version', () => this.wear(p.id, null))] : [item('Change it only for me', () => this.write(p, r, null, true))]), this.shapes && !p.dock && this.pieces().some((o) => !o.dock && o.id !== p.id) && item('Combine with…', () => this.combine(p, r)), this.shapes && !p.dock && item('Make a copy', () => { const [x, y] = this.spot(p.w, p.h); this.space.set({ ['_piece:' + shortId()]: { name: p.name + ' copy', code: p.code, libs: p.libs, x, y, w: p.w, h: p.h } }, `Copied ${p.name}`); }), this.shapes && item('Remove', () => this.remove(p.id), 'bad')); this.cards.append(this.menu); setTimeout(() => addEventListener('pointerdown', out, true));
   }
   remove(id) { const p = this.piece(id); if (!p) return; this.space.set({ [id]: { $gone: true } }, `Removed ${p.name}`); this.note(`Removed ${p.name}.`, 'Undo', () => this.space.undo()); }
 
@@ -284,7 +287,7 @@ export class Canvas {
   // --- what a piece may ask for
   wrongWrite(v) {
     if (v === null || typeof v !== 'object' || Array.isArray(v)) return 'space.set needs fields.';
-    for (const [id, fields] of Object.entries(v)) { if (!id || id.length > 200 || !/^[^\s:]{1,60}(:[^\n]*)?$/.test(id)) return `"${id.slice(0, 40)}" cannot be a record's id: use "kind:name".`; if (ownKind(kindOf(id))) return `"${kindOf(id)}" begins with _, as the canvas's own kinds do. Leave the _ out.`; if (SYSTEM.has(kindOf(id))) return `"${kindOf(id)}" is the canvas's own kind. Use another word.`; if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) return 'A record needs fields.'; }
+    for (const [id, fields] of Object.entries(v)) { if (!id || id.length > 200 || !/^[^\s:]{1,60}(:[^\n]*)?$/.test(id)) return `"${id.slice(0, 40)}" cannot be a record's id: use "kind:name".`; if (ownKind(kindOf(id))) return `"${kindOf(id)}" begins with _, as the canvas's own kinds do. Leave the _ out.`; if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) return 'A record needs fields.'; }
     return JSON.stringify(v).length > 2_000_000 ? 'That is too much for one change (2 MB at most).' : null;
   }
   /** Whether a piece may use something of this person's. Asked once; asked again when someone else changes the piece. */
@@ -299,6 +302,18 @@ export class Canvas {
   ask({ title, text = '', yes = 'Allow', no = 'Not now', who = null }) { return new Promise((ok) => { const end = (v) => { card.remove(); ok(v); }, card = el('div', { className: 'card' }, el('b', { textContent: title }), text && el('p', { textContent: text }), who && el('p', { className: 'small', textContent: `This piece was last changed by ${who}.` }), el('div', { className: 'row' }, el('button', { textContent: no, onclick: () => end(false) }), el('button', { className: 'primary', textContent: yes, onclick: () => end(true) }))); this.cards.append(card); }); }
   note(text, act = null, run = null, ms = 7000) { const n = el('div', { className: 'card note' }, el('span', { textContent: text }), act && el('button', { textContent: act, onclick: () => { n.remove(); run(); } })); this.cards.append(n); setTimeout(() => n.remove(), ms); return n; }
 
+  // --- typing in a text that others may be typing in at the same moment
+  textOf(id, f) { const v = this.state.value(id, f); return typeof v === 'string' ? v : ''; }
+  untypeFor(frame, id, f, again) { if (!this.looking) this.space[again ? 'redo' : 'undo'](`${id}|${f}`).catch((e) => this.note(e.message)); }
+  /** Tells the others where this person is in a text. A place is said as the letter it is beside, so it holds while they type. `text`: what this person has that is not saved yet. */
+  caretFor(frame, id = null, f = null, from = 0, to = 0, text = null) {
+    if (!this.company() && !this.pointed) return; const has = typeof id === 'string' && typeof f === 'string' && Number.isInteger(to) && !this.looking; if (!has && this.pointed && this.pointed !== frame) return; this.pointed = has ? frame : null;
+    const now = has && this.textOf(id, f), at = has && (typeof text === 'string' && text !== now ? weave(text, text, now, [to]).places[0] : to); this.space.say('caret', has ? { id, f, at: this.space.state.text(id, f).anchor(at, -1) } : null).catch(() => {});
+  }
+  tellCarets(key) {
+    const [id, f] = key.split('\n'), t = this.space.state.text(id, f), marks = [...this.carets].filter(([, c]) => c.key === key && this.space.inside(c.by)).map(([sid, c]) => ({ sid, to: t.position(c.at), name: this.nameOf(this.space.self(c.by)), color: this.space.people.get(this.space.self(c.by))?.color ?? 'var(--accent)' }));
+    for (const x of this.running()) if (x.kinds.has(kindOf(id))) x.post({ marks: [id, f, marks] });
+  }
   sayFor(f, topic, data) { const now = Date.now(); f.said = (f.said ?? []).filter((t) => now - t < 1000); if (f.trial || f.said.length > 60 || typeof topic !== 'string' || JSON.stringify(data ?? null).length > 60_000) return; f.said.push(now); this.space.say('p', { topic: topic.slice(0, 80), data: data ?? null }).catch(() => {}); }
   hearAll(topic, data, by = null) { const p = by && this.space.people.get(by), from = p ? { name: p.name, color: p.color, id: by } : null; for (const f of this.frames.values()) f.post({ said: [topic, data, from] }); }
   // --- files
@@ -316,10 +331,10 @@ export class Canvas {
     for (const file of list) try {
       const id = await this.keepFile(file), kind = /^(image|video|audio)\//.exec(file.type)?.[1]; if (!kind || list.length > 6 || !this.shapes) { rest++; continue; }
       const [w, h] = await extent(file, kind), name = file.name.replace(/\.\w+$/, '').slice(0, 40) || 'Picture', at = start ? [Math.round(start[0] - w / 2 + lie * 28), Math.round(start[1] - h / 2 + lie * 28)] : this.spot(w, h), safe = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`); lie++;
-      await this.space.set({ ['piece:' + shortId()]: { name, code: `${this.kit.picture}${{ image: `<img data-file="${id}" alt="${safe(name)}" data-grab>`, video: `<video data-file="${id}" controls playsinline></video>`, audio: `<p data-grab>${safe(name)}</p><audio data-file="${id}" controls></audio>` }[kind]}`, x: at[0], y: at[1], w, h } }, `Added ${name}`);
+      await this.space.set({ ['_piece:' + shortId()]: { name, code: `${this.kit.picture}${{ image: `<img data-file="${id}" alt="${safe(name)}" data-grab>`, video: `<video data-file="${id}" controls playsinline></video>`, audio: `<p data-grab>${safe(name)}</p><audio data-file="${id}" controls></audio>` }[kind]}`, x: at[0], y: at[1], w, h } }, `Added ${name}`);
     } catch (e) { this.note(e.message); }
     if (!rest) return; const tool = this.pieces().find((p) => /space\.watch\(\s*['"]file['"]/.test(p.code)); if (tool) return this.show(tool.id); if (!this.shapes) return;
-    const id = 'piece:' + shortId(), [x, y] = this.spot(this.kit.files.w, this.kit.files.h, start), { name, code, w, h } = this.kit.files; await this.space.set({ [id]: { name, code, x, y, w, h } }, 'Added Files'); this.show(id);
+    const id = '_piece:' + shortId(), [x, y] = this.spot(this.kit.files.w, this.kit.files.h, start), { name, code, w, h } = this.kit.files; await this.space.set({ [id]: { name, code, x, y, w, h } }, 'Added Files'); this.show(id);
   }
   async askFor(f, prompt, { json }, onText) { await this.allow(f, 'model', { title: `Let “${f.name}” use your model?`, text: `It wants to ask ${this.models.label()} something.` }); if ((f.asks = (f.asks ?? 0) + 1) > 3) { f.asks--; throw Error('Too many questions at once: wait for an answer first.'); } try { return (await this.models.think({ system: json ? 'Answer with JSON only.' : '', messages: [{ role: 'user', content: prompt.slice(0, 200_000) }], onText: (t) => onText(t) })).text; } finally { f.asks--; } }
   async runFor(f, command) { if (!this.linux) throw Error('No Linux here. It runs in the extension.'); await this.allow(f, 'run', { title: `Let “${f.name}” run commands?`, text: `They run in a sealed Linux inside your browser, not on your computer itself. First: ${command.slice(0, 160)}` }); return this.linux(command); }
@@ -340,7 +355,7 @@ export class Canvas {
   }
   async closeFor(f, id) { if (id !== f.id) await this.allow(f, 'canvas', { title: `Let “${f.name}” remove other pieces?` }); this.remove(id); }
   async styleFor(f, tokens) { await this.allow(f, 'canvas', { title: `Let “${f.name}” change how the canvas looks?` }); await this.style(tokens); }
-  style(tokens) { const ok = Object.fromEntries(Object.entries(tokens ?? {}).filter(([, v]) => v === null || typeof v === 'string')); return Object.keys(ok).length ? this.space.set({ 'theme:main': ok }, 'Changed the look') : null; }
+  style(tokens) { const ok = Object.fromEntries(Object.entries(tokens ?? {}).filter(([, v]) => v === null || typeof v === 'string')); return Object.keys(ok).length ? this.space.set({ '_theme:main': ok }, 'Changed the look') : null; }
   async renameFor(f, name) { if (!f.trial && name.trim()) await this.space.set({ [f.id]: { name: name.trim().slice(0, 60) } }, `Renamed ${f.name}`); }
   meFor() { const p = this.space.people.get(this.space.me.pub); return { name: p?.name ?? this.space.me.name, color: p?.color ?? this.space.me.color ?? null, role: this.space.role, id: this.space.self(this.space.me.pub), sid: this.space.sid }; }
   keptFor(id) { return this.mine.kept[id] ?? {}; }
@@ -368,7 +383,7 @@ export class Canvas {
   async dressed(f) {
     const found = findLibraries(f.code), text = new Map(), problems = [];
     for (const { url, kind } of found) {
-      const kept = this.state.list('lib').find((l) => l.url === url) ?? f.libs?.get?.(url);
+      const kept = this.state.list('_lib').find((l) => l.url === url) ?? f.libs?.get?.(url);
       if (kept) { text.set(url, kept.text); continue; }
       if (kind === 'style' && !/jsdelivr|unpkg|cdnjs/.test(url)) { text.set(url, ''); continue; }
       try { const lib = await this.library(url); text.set(url, lib.text); (f.brought ??= []).push(lib); } catch (e) { problems.push(`The library ${url} could not be loaded: ${e.message}`); }
@@ -389,7 +404,7 @@ export class Canvas {
   /** Makes then into now, as a new change: nothing in between is lost. `only` limits it to one kind, such as the pieces. */
   async bringBack(n, only = null) {
     const then = this.looking?.n === n ? this.looking.state : this.space.history.past(n), now = this.space.state, v = {}; // what was seen, even when older changes have come in since
-    for (const id of new Set([...then.records.keys(), ...now.records.keys()])) { if (only && !only.includes(kindOf(id))) continue; const a = then.records.get(id), b = now.records.get(id), d = {}; if (!a) { if (b.fields.get('$gone')?.[0].v !== true) d.$gone = true; } else for (const f of new Set([...a.fields.keys(), ...b.fields.keys()])) { const x = a.fields.get(f)?.[0].v ?? (f === '$gone' ? false : null), y = b.fields.get(f)?.[0].v ?? (f === '$gone' ? false : null); if (JSON.stringify(x) !== JSON.stringify(y)) d[f] = x; } if (Object.keys(d).length) v[id] = d; }
+    for (const id of new Set([...then.records.keys(), ...now.records.keys()])) { if (only && !only.includes(kindOf(id))) continue; const a = then.records.get(id), b = now.records.get(id), d = {}; if (!a) { if (b.fields.get('$gone')?.[0].v !== true) d.$gone = true; } else for (const f of new Set([...a.fields.keys(), ...b.fields.keys()])) { const x = then.value(id, f) ?? (f === '$gone' ? false : null), y = now.value(id, f) ?? (f === '$gone' ? false : null); if (JSON.stringify(x) !== JSON.stringify(y)) d[f] = x; } if (Object.keys(d).length) v[id] = d; }
     this.look(null); if (Object.keys(v).length) await this.space.set(v, 'Brought back an earlier canvas'); return Object.keys(v).length;
   }
 }

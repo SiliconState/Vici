@@ -76,7 +76,7 @@ export async function start(o = {}) {
 
   /** This machine as a member: it can lend what it runs. The history is on its own disk already, with the holder. */
   async function join({ address, link, older = [] }) {
-    const space = await Space.open({ link: [link, ...older], me: { pub: me.pub, seed: me.seed, name: me.name, color: '#5c6052' }, offers: lend.offers(), store: { ...memory(), parts: hold.shelf(address), limits: { small: Infinity, room: Infinity } } }), id = 'canvas:home-' + me.pub.slice(0, 10), others = new Map(); let settled = false, clock = null;
+    const space = await Space.open({ link: [link, ...older], me: { pub: me.pub, seed: me.seed, name: me.name, color: '#5c6052' }, offers: lend.offers(), store: { ...memory(), parts: hold.shelf(address), limits: { small: Infinity, room: Infinity } } }), id = '_canvas:home-' + me.pub.slice(0, 10), others = new Map(); let settled = false, clock = null;
     space.bridge = true; lend.serve(space, () => space.people.get(space.me.pub)?.owner); spaces.set(address, space);
     /** Other machines that hold this canvas. We call them, so that a PC behind a router and a box in the cloud keep each other up to
      * date, and pass on what is said, with nobody there. At first also whoever is at the address this machine had before. */
@@ -96,7 +96,7 @@ export async function start(o = {}) {
     const forget = async (why) => { if (space.closed) return; for (const l of others.values()) l.close(); await space.stop(); spaces.delete(address); me.canvases = me.canvases.filter((c) => c.address !== address); save(); hold.drop(address); say(`${why} Its copy was put aside in ${path.join(dir, 'canvases')}, until you delete it.`); };
     space.on('out', () => { if (!space.leaving) forget('This machine was taken out of a canvas.'); }); space.on('ready', space.come); space.on('people', () => { if (!space.member) space.come(); });
     space.on('say:leave?', async (d, f) => { if (space.leaving || space.self(f.by) !== space.people.get(me.pub)?.owner) return; space.leaving = true; await space.leave(); for (let i = 0; i < 100 && !space.home.saved; i++) await new Promise((r) => setTimeout(r, 20)); await new Promise((r) => setTimeout(r, 300)); await forget('Its owner took this machine out of a canvas.'); }); space.on('change', (ids) => {
-      if (!space.member) return void space.come(); if ([...ids].some((x) => x.startsWith('canvas:home-'))) reach();
+      if (!space.member) return void space.come(); if ([...ids].some((x) => x.startsWith('_canvas:home-'))) reach();
       const w = settled && ids.has(id) && space.state.records.get(id).fields.get('urls')?.[0]; if (w && w.e.by === me.pub && !space.own.has(w.e.id)) split(); // written with our key, but not by us
     });
     // The same key somewhere else means this machine was copied, from a snapshot or an image. Both carry on, as two machines.
@@ -113,7 +113,7 @@ export async function start(o = {}) {
       say('This machine is a copy of another one that is running. It goes on under a name of its own.'); const n = / (\d+)$/.exec(me.name);
       for (const [address, s] of spaces) { const link = await s.invite({ kind: 'machine', hints: { ...s.link.hints, began: s.history.began } }).catch(() => null), c = me.canvases.find((x) => x.address === address); if (link && c) { c.older = [c.link, ...(c.older ?? [])].slice(0, 8); c.link = link; } for (let i = 0; i < 100 && !s.home.saved; i++) await new Promise((r) => setTimeout(r, 20)); } // it lets its new self in, and that is written down before it goes
       Object.assign(me, await newKey(), { name: n ? me.name.replace(/\d+$/, +n[1] + 1) : `${me.name} 2` }); save(); Object.assign(hold, { name: me.name, id: me.pub.slice(0, 10) });
-      const all = [...spaces]; spaces.clear(); for (const [address, s] of all) { await s.stop(); const it = await join(me.canvases.find((c) => c.address === address)); it.on('ready', () => it.member && !it.state.get('canvas:home-' + me.pub.slice(0, 10)) && it.set({ ['canvas:home-' + me.pub.slice(0, 10)]: { name: me.name, urls: urls() } }, `${me.name} holds this canvas now`, false).catch(() => {})); }
+      const all = [...spaces]; spaces.clear(); for (const [address, s] of all) { await s.stop(); const it = await join(me.canvases.find((c) => c.address === address)); it.on('ready', () => it.member && !it.state.get('_canvas:home-' + me.pub.slice(0, 10)) && it.set({ ['_canvas:home-' + me.pub.slice(0, 10)]: { name: me.name, urls: urls() } }, `${me.name} holds this canvas now`, false).catch(() => {})); }
     })().finally(() => { splitting = null; });
   }
 

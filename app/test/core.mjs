@@ -40,10 +40,10 @@ await check('a machine belongs to whoever made its link, and cannot change that 
   const second = await pc.welcome('PC 2', 'member', 'machine'); await a.from(second); assert.equal(a.h.people.get(second.me.pub).owner, a.me.pub); // one that a machine let in belongs to the same person
 });
 await check('two people change one thing at once: both copies agree, and neither change is lost', async () => {
-  const a = await Copy.start('Ana'), b = await a.welcome('Bo'); await a.set({ 'piece:1': { code: 'v1', x: 0 } }); await b.from(a);
-  await a.set({ 'piece:1': { code: 'ana' } }); await b.set({ 'piece:1': { code: 'bo', x: 5 } }); await sync(a, b); same(a, b); const s = a.h.state, other = s.others('piece:1', 'code'); assert.equal(other.length, 1); assert.deepEqual([s.get('piece:1').code, other[0].v].sort(), ['ana', 'bo']); assert.equal(s.get('piece:1').x, 5);
-  await a.set({ 'piece:1': { code: 'blend' } }); assert.equal(a.h.state.others('piece:1', 'code').length, 0);
-  await b.from(a); await a.set({ 'piece:1': { x: 9 } }); await b.set({ 'piece:1': { x: 9 } }); await b.from(a); assert.equal(b.h.state.others('piece:1', 'x').length, 0); // the same answer twice is not a disagreement
+  const a = await Copy.start('Ana'), b = await a.welcome('Bo'); await a.set({ '_piece:1': { code: 'v1', x: 0 } }); await b.from(a);
+  await a.set({ '_piece:1': { code: 'ana' } }); await b.set({ '_piece:1': { code: 'bo', x: 5 } }); await sync(a, b); same(a, b); const s = a.h.state, other = s.others('_piece:1', 'code'); assert.equal(other.length, 1); assert.deepEqual([s.get('_piece:1').code, other[0].v].sort(), ['ana', 'bo']); assert.equal(s.get('_piece:1').x, 5);
+  await a.set({ '_piece:1': { code: 'blend' } }); assert.equal(a.h.state.others('_piece:1', 'code').length, 0);
+  await b.from(a); await a.set({ '_piece:1': { x: 9 } }); await b.set({ '_piece:1': { x: 9 } }); await b.from(a); assert.equal(b.h.state.others('_piece:1', 'x').length, 0); // the same answer twice is not a disagreement
 });
 await check('every order of arrival ends in the same state', async () => {
   const a = await Copy.start('Ana'), b = await a.welcome('Bo');

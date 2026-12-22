@@ -1,6 +1,6 @@
 // A job and its answers travel like other records. The name on a field is not a signature. The change that wrote it is.
 // What the canvas writes for itself is of a kind that begins with _, so that a tool may keep jobs, steps and agents of its own.
-export const homeId = (pub) => 'canvas:home-' + pub.slice(0, 10);
+export const homeId = (pub) => '_canvas:home-' + pub.slice(0, 10), homeOf = (id) => id.slice('_canvas:home-'.length);
 export const stepId = (job, n) => `_step:${job.slice(5)}-${n}`;
 export const yesId = (job, n) => `_yes:${job.slice(5)}-${n}`;
 export const written = (state, id, field) => state.records.get(id)?.fields.get(field)?.[0]?.e;

@@ -34,16 +34,16 @@ export async function boot({ root = document.body, frameUrl, boxed = false, sour
   const first = !(await spaces.all()).length; await spaces.update(address, (r) => { links = [...new Set([text, ...(r ? [r.link, ...(r.older ?? [])] : [])])].slice(0, 8); return { cursors: {}, name: readLink(text).hints.name ?? 'Canvas', ...r, link: links[0], older: links.slice(1), address, at: Date.now() }; }); // whoever was taken out and is let in again comes with a new link
   history.replaceState(null, '', '#' + address.slice(0, 12)); // the link holds the key: it does not stay in the address bar
   const space = await Space.open({ link: links, me, store: storeFor(address), offers: network ? null : { direct: false } }), net = connect(space, { here: here ?? (await kv.get('near')) ?? null, network, secure: location.protocol === 'https:' });
-  const begin = () => space.set({ 'canvas:main': { name: space.link.hints.name ?? 'Canvas' }, ...SHELL, ...(first && fresh ? firstBoard() : {}) }, 'Started this canvas', false);
+  const begin = () => space.set({ '_canvas:main': { name: space.link.hints.name ?? 'Canvas' }, ...SHELL, ...(first && fresh ? firstBoard() : {}) }, 'Started this canvas', false);
   if (fresh) { await space.join(); await begin(); }
-  else { tint(space, me); if (!space.member || space.people.get(me.pub).name !== me.name) await arrive(space, me, root, !!want.link); if (space.starts && space.member && !space.state.list('piece').length) await begin(); }
+  else { tint(space, me); if (!space.member || space.people.get(me.pub).name !== me.name) await arrive(space, me, root, !!want.link); if (space.starts && space.member && !space.state.list('_piece').length) await begin(); }
 
   const models = await new Models({ sources: [servers({ saved: async () => (await kv.get('servers')) ?? [], ...(web && { typed: web }) }), ...sources(space), machines(space)], keep: kv }).open();
   const canvas = new Canvas({ space, root, keep: notesFor(address), models, starters: [...STARTERS, ...READY.map((r) => r.code)], frameUrl, boxed, web, linux, kit: { files: FILES, picture: PICTURE } }); await canvas.open();
   const sheet = new Sheet({ canvas, space, net, models, root, kv, spaces, address, here, extras, open: go });
   if (fresh && extras.pair) sheet.pair(extras.pair, true).catch(() => {}); // started on the very computer that runs the program: it holds the canvas and lends its models without being asked
   space.on('people', () => sheet.outside()); sheet.outside();
-  const title = () => { const name = space.state.get('canvas:main')?.name ?? 'Canvas'; document.title = `${name} · ${NAME}`; spaces.update(address, (r) => (r && r.name !== name ? { ...r, name } : null)); }; title(); space.on('change', (ids) => { if (ids.has('canvas:main')) title(); });
+  const title = () => { const name = space.state.get('_canvas:main')?.name ?? 'Canvas'; document.title = `${name} · ${NAME}`; spaces.update(address, (r) => (r && r.name !== name ? { ...r, name } : null)); }; title(); space.on('change', (ids) => { if (ids.has('_canvas:main')) title(); });
   addEventListener('pagehide', () => { for (const f of canvas.frames.values()) if (!f.trial) f.flush(); canvas.saveNow(); net.close(); space.close(); }); space.on('note', (t) => canvas.note(t)); space.on('trouble', (t) => canvas.note(t, null, null, 20_000)); if (want.wrong) canvas.note(want.wrong);
   const app = { space, net, models, canvas, sheet, me, address }; globalThis.app = app; root.classList.add('ready'); return app;
 }

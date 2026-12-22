@@ -11,8 +11,8 @@ import { kindOf, later } from './state.mjs';
 export const ROLES = ['out', 'viewer', 'guest', 'member', 'admin'];
 export const LEVEL = Object.fromEntries(ROLES.map((r, i) => [r, i]));
 /** What only members change: the tools themselves, and what the canvas does by itself. Guests use what is there; viewers look. */
-const SHAPE = new Set(['piece', 'theme', 'lib', 'canvas', '_agent', '_step', '_yes']);
-export const needs = (what, v) => (what === 'set' ? (Object.keys(v).some((id) => SHAPE.has(kindOf(id))) ? LEVEL.member : LEVEL.guest) : { invite: LEVEL.member, turn: LEVEL.admin, erase: LEVEL.admin }[what] ?? LEVEL.viewer);
+const shapes = (kind) => kind[0] === '_' && kind !== '_job'; // what begins with _ is the canvas itself, for members; asking an agent for something is for guests too. Every other word is free: it is what the tools are made of
+export const needs = (what, v) => (what === 'set' ? (Object.keys(v).some((id) => shapes(kindOf(id))) ? LEVEL.member : LEVEL.guest) : { invite: LEVEL.member, turn: LEVEL.admin, erase: LEVEL.admin }[what] ?? LEVEL.viewer);
 export const ACTS = new Set(['join', 'invite', 'turn', 'leave']);
 
 /** Of the events that `knows` holds, those that no other one came after. */

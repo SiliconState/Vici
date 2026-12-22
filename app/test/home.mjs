@@ -6,7 +6,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'home-test-')), lan = Object.v
 const home = async (name, o = {}) => start({ port: await freePort(), dir: path.join(tmp, name), models: false, quiet: true, name, ...o });
 const person = async (name, link = null) => { const me = { ...(await newKey()), name }, s = await Space.open({ link: link ?? (await newSpace(me, { name: 'Test' })), me }); return s; };
 const invite = (s, kind) => s.invite({ kind, hints: { name: 'Test' } });
-const give = async (s, h) => { const got = await handOver(h.line, await invite(s, 'machine')); await s.set({ ['canvas:home-' + got.pub.slice(0, 10)]: { name: got.name, urls: got.urls } }, `${got.name} holds this canvas now`); return got; };
+const give = async (s, h) => { const got = await handOver(h.line, await invite(s, 'machine')); await s.set({ ['_canvas:home-' + got.pub.slice(0, 10)]: { name: got.name, urls: got.urls } }, `${got.name} holds this canvas now`); return got; };
 const to = (s, h, p = h.port) => holder(s, `ws://127.0.0.1:${p}/`, { wait: 60 }), ready = (l) => until('connected', () => l.state === 'open' && l.saved);
 const ask = (port, url, { host = `localhost:${port}`, headers = {}, method = 'GET', at = '127.0.0.1' } = {}) => new Promise((ok, no) => { const r = http.request({ host: at, port, path: url, method, headers: { host, ...headers } }, (a) => { let t = ''; a.on('data', (d) => (t += d)); a.on('end', () => ok({ code: a.statusCode, headers: a.headers, text: t })); }); r.on('error', no); r.end(); });
 const parts = {};

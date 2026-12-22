@@ -31,7 +31,7 @@ async function member(dir, space, a) {
 function write(space, who, fields, why, signal, kind = 'set') {
   return space.next(async () => {
     if (space.closed || signal?.aborted) return;
-    const entries = await space.history.write(who, kind, kind === 'set' ? space.revive(fields) : fields, why);
+    const entries = await space.history.write(who, kind, kind === 'set' ? space.state.shape(space.revive(fields)) : fields, why);
     if (!entries.length) throw Error('Could not save this step.');
     await space.came(entries, null);
     return entries[0].id;

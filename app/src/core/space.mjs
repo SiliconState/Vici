@@ -6,13 +6,14 @@ import { boxKey, random, sha256 } from './crypto.mjs';
 import { addressOf, doorOf } from './door.mjs';
 import { History } from './history.mjs';
 import { linkOf, newInvite, proveInvite, readLink } from './invite.mjs';
-import { kindOf } from './state.mjs';
+import { kindOf, typedIn } from './state.mjs';
+import { weave } from './text.mjs';
 import { ACTS, LEVEL, needs } from './who.mjs';
 
 export const memory = (saved = []) => { const at = new Map(); return { saved, parts: partsInMemory(), load: async () => saved, add: async (list) => { for (const e of list) if (at.has(e.id)) saved[at.get(e.id)] = e.s; else { at.set(e.id, saved.length); saved.push(e.s); } }, at: {}, async cursors() { return this.at; }, async setCursor(log, n) { this.at[log] = n; } }; };
 /** A sealed change by its first characters, which are random. One whose content is gone is not the same as the whole one. */
 const tag = (s) => { const i = s.indexOf('.', 13); return s.slice(13, 29) + (i < 0 || s[i + 1] === undefined || s[i + 1] === '.' ? '-' : ''); };
-const NEWEST = new Set(['here', 'cursor', 'on']); // of these only the last one counts
+const NEWEST = new Set(['here', 'cursor', 'on', 'caret']); // of these only the last one counts
 export const shortId = (n = 9) => b64(random(n)).replace(/[-_]/g, 'x');
 const CHUNK = 200_000; // characters in one message between copies
 const network = (link) => link.kind !== 'tab';
@@ -91,7 +92,7 @@ export class Space {
     return this.next(async () => {
       if (!this.may('erase')) throw Error('Only an admin can erase something for good.'); const want = new Set(ids), hit = new Set(), keep = {};
       for (const e of this.history.log.values()) if (e.do === 'set' && !e.bare && Object.keys(e.v).some((id) => want.has(id))) hit.add(e); if (!hit.size) return;
-      for (const r of this.state.records.values()) if (!want.has(r.id)) for (const [f, live] of r.fields) if (hit.has(live[0].e)) (keep[r.id] ??= {})[f] = live[0].v; for (const id of want) if (this.state.records.has(id)) keep[id] = { $gone: true };
+      for (const r of this.state.records.values()) if (!want.has(r.id)) for (const [f, live] of r.fields) if (hit.has(live[0].e) || (live.typed && [...live.typed.all].some((e) => hit.has(e)))) (keep[r.id] ??= {})[f] = this.state.shown(live); for (const id of want) if (this.state.records.has(id)) keep[id] = { $gone: true };
       for (const list of [this.done, this.undone]) for (let i = list.length; i--;) if (Object.keys(list[i].v).some((id) => want.has(id))) list.splice(i, 1);
       for (const part of this.split(keep)) await this.put('set', part, why); const parts = [...new Set([...hit].flatMap((e) => Object.entries(e.v).flatMap(([id, r]) => (kindOf(id) === 'file' && want.has(id) ? partsOf(r) : []))))]; await this.came(await this.history.erase(this.me, [...hit].map((e) => e.id), why, parts), null);
     });
@@ -107,13 +108,15 @@ export class Space {
   /** Changes records: { 'task:1': { title: 'x' }, ... }. One call is one change, whole or not at all. */
   set(v, why = '', undoable = true) {
     return this.next(async () => {
-      v = this.revive(v); this.check(v); const back = this.now(v), before = this.origins(back), [e] = await this.put('set', v, why);
+      v = this.state.shape(this.revive(v)); this.check(v); const back = this.now(v), before = this.origins(back), [e] = await this.put('set', v, why);
       if (!e) throw Error(this.history.refused.at(-1) === 'too large' ? 'That is too much for one change.' : 'This canvas has not let you in yet.');
-      if (!undoable) return e.id;
-      const needs = Object.fromEntries(Object.entries(back).map(([id, fields]) => [id, Object.fromEntries(Object.keys(fields).map((f) => [f, f in v[id] ? e.id : before[id][f]]))]));
-      this.done.push({ v: back, why, t: e.t, needs, gives: before }); if (this.done.length > 500) this.done.shift(); this.undone.length = 0;
-      return e.id;
+      if (undoable) this.remember(v, back, before, e, why); return e.id;
     });
+  }
+  /** Keeps what it takes to undo a change that was just written. */
+  remember(v, back, before, e, why, more = {}) {
+    this.untype(back, v, e); const needs = Object.fromEntries(Object.entries(back).map(([id, fields]) => [id, Object.fromEntries(Object.keys(fields).map((f) => [f, f in v[id] ? e.id : before[id][f]]))]));
+    this.done.push({ v: back, why, t: e.t, needs, gives: before, ...more }); if (this.done.length > 500) this.done.shift(); this.undone.length = 0;
   }
   /** Says at once what the others would not let count. */
   check(v) { if (!this.may('set', v)) throw Error(!this.member ? this.why ?? 'This canvas has not let you in yet.' : this.role === 'viewer' ? 'You can look at this canvas, but not change it.' : 'You are a guest here: you can use the tools, but not change them.'); }
@@ -124,26 +127,43 @@ export class Space {
     const out = {};
     for (const [id, fields] of Object.entries(v)) {
       const r = this.state.records.get(id);
-      out[id] = Object.fromEntries(Object.keys(fields).map((f) => [f, r?.fields.get(f)?.[0].v ?? (f === '$gone' ? false : null)]));
+      out[id] = Object.fromEntries(Object.keys(fields).map((f) => [f, (r && this.state.value(id, f)) ?? (f === '$gone' ? false : null)]));
       if (!r) out[id].$gone = true;
     }
     return out;
   }
 
-  // --- taking back. The history only ever grows: an undo is a new change that writes the old values again.
-  undo() { return this.step(this.done, this.undone, 'Undo'); }
-  redo() { return this.step(this.undone, this.done, 'Redo'); }
-  step(from, to, word) {
+  /** What was typed is taken back by its name, not by writing the old text again: others may have typed in between. */
+  untype(back, v, e) { for (const [id, fields] of Object.entries(v)) for (const [f, x] of Object.entries(fields)) if (typedIn(x)) back[id][f] = { $text: { undo: [e.id] } }; }
+
+  /** Types into a field that others may be typing into at the same moment. `was` is the text as this person had it before, `caret` where they
+   * are in it now. Returns the text as it is after that. A run of typing is one step to take back. */
+  type(id, f, next, { was = null, caret = null, why = '' } = {}) {
     return this.next(async () => {
-      const last = from.at(-1); if (!last) return null;
-      const v = this.still(last), pick = (o) => Object.fromEntries(Object.entries(v).map(([id, fields]) => [id, Object.fromEntries(Object.keys(fields).map((f) => [f, o[id][f]]))]));
-      if (!Object.keys(v).length) { from.pop(); this.tell('note', `Someone has changed that since, so it stays as it is${last.why ? `: ${last.why}` : '.'}`); return null; }
+      this.check({ [id]: { [f]: next } }); const now = this.state.value(id, f), shown = typeof now === 'string' ? now : '', both = was === null || was === shown ? { text: next, places: [caret] } : weave(was, next, shown, [caret ?? next.length]);
+      const edit = this.state.text(id, f).edit(both.text, both.places[0]); if (!edit) return shown;
+      const v = this.revive({ [id]: { [f]: { $text: edit } } }), back = this.now(v), before = this.origins(back), key = `${id}|${f}`, [e] = await this.put('set', v, why); if (!e) throw Error('That is too much for one change.');
+      const last = this.done.at(-1), more = last?.typing === key && !this.undone.length && e.at - last.at < 1500 && e.at - last.from < 20_000 && last.v[id][f].$text.undo.length < 300;
+      if (more) { last.v[id][f].$text.undo.push(e.id); last.at = e.at; } else this.remember(v, back, before, e, why, { typing: key, from: e.at, at: e.at });
+      return this.state.value(id, f);
+    });
+  }
+
+  // --- taking back. The history only ever grows: an undo is a new change that writes the old values again.
+  /** `typing`: only what was typed in this one field, as "id|field". */
+  undo(typing = null) { return this.step(this.done, this.undone, 'Undo', typing); }
+  redo(typing = null) { return this.step(this.undone, this.done, 'Redo', typing); }
+  step(from, to, word, typing = null) {
+    return this.next(async () => {
+      const i = typing ? from.findLastIndex((x) => x.typing === typing) : from.length - 1, last = from[i]; if (!last) return null;
+      const v = this.state.shape(this.still(last)), pick = (o) => Object.fromEntries(Object.entries(v).map(([id, fields]) => [id, Object.fromEntries(Object.keys(fields).map((f) => [f, o[id][f]]))]));
+      if (!Object.keys(v).length) { from.splice(i, 1); this.tell('note', `Someone has changed that since, so it stays as it is${last.why ? `: ${last.why}` : '.'}`); return null; }
       this.check(v); const back = this.now(v); let t = 0;
       for (const part of this.split(v)) {
         const [e] = await this.put('set', part, `${word}: ${last.why || 'a change'}`); if (!e) throw Error('This could not be taken back.');
-        t ||= e.t; for (const [id, fields] of Object.entries(part)) for (const f of Object.keys(fields)) this.stands.set(`${e.id}|${id}|${f}`, last.gives[id][f]);
+        t ||= e.t; this.untype(back, part, e); for (const [id, fields] of Object.entries(part)) for (const [f, x] of Object.entries(fields)) if (!typedIn(x)) this.stands.set(`${e.id}|${id}|${f}`, last.gives[id][f]);
       }
-      from.pop(); to.push({ v: back, why: last.why, t, needs: pick(last.gives), gives: pick(last.needs) }); return last;
+      from.splice(i, 1); to.push({ v: back, why: last.why, t, needs: pick(last.gives), gives: pick(last.needs), typing: last.typing }); return last;
     });
   }
   /** Which change a value comes from. One that an undo wrote again still counts as the change that first wrote it. */
@@ -155,7 +175,7 @@ export class Space {
     for (const [id, fields] of Object.entries(step.v)) {
       const all = this.state.records.get(id)?.fields ?? new Map();
       if (fields.$gone === true && [...all.values()].some((live) => live.some((w) => !this.own.has(w.e.id) && w.e.t >= step.t))) continue;
-      const ours = Object.entries(fields).filter(([f]) => (all.get(f) ?? []).every((w) => this.origin(w.e.id, id, f) === step.needs[id][f])); if (ours.length) v[id] = Object.fromEntries(ours);
+      const ours = Object.entries(fields).filter(([f, x]) => typedIn(x) || (all.get(f) ?? []).every((w) => this.origin(w.e.id, id, f) === step.needs[id][f])); if (ours.length) v[id] = Object.fromEntries(ours);
     }
     return v;
   }
