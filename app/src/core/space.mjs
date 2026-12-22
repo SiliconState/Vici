@@ -23,7 +23,7 @@ export class Space {
     const links = [link].flat().map((x) => (typeof x === 'string' ? readLink(x) : x)), l = links[0], it = new Space(), history = new History({ address: l.address, key: l.key, me, invite: l.invite, older: links.slice(1) });
     Object.assign(it, { cursors: { ...(await store.cursors()) } }); // read before the changes are, so it never claims more than this copy knows
     Object.assign(it, { link: l, me, store, offers, sid, own: new Set(), stands: new Map(), address: l.address, history, starts: (await addressOf(me.pub, (await doorOf(l.key)).pub)) === l.address,
-      links: new Set(), sessions: new Map(), early: new Map(), coming: new Set(), heard: new Map(), hearing: Promise.resolve(), said: Promise.resolve(), hears: new Map(), done: [], undone: [], n: Date.now() * 1000, line: Promise.resolve(), seen: new Set(), pulling: null, unsaved: [] });
+      links: new Set(), sessions: new Map(), early: new Map(), coming: new Set(), heard: new Map(), hearing: Promise.resolve(), said: Promise.resolve(), hears: new Map(), done: [], undone: [], shut: false, n: Date.now() * 1000, line: Promise.resolve(), seen: new Set(), pulling: null, unsaved: [] });
     const mine = await it.history.take(await it.history.read(await store.load(), true));
     for (const e of mine) it.seen.add(tag(e.s)); if (history.changed.length) await store.add(history.changed.splice(0)).catch(() => {}); // erased just before it was closed
     it.beat = setInterval(() => it.here(), 20_000); it.beat.unref?.(); it.tend();
@@ -54,12 +54,16 @@ export class Space {
     });
     if (done) this.here();
   }
-  /** Why this person is not in, in words. Null as long as they still may be let in. */
-  get why() {
-    const h = this.history, p = this.people.get(this.me.pub), known = (x) => h.who.arrivals.some((i) => i.do === 'invite' && i.v.p === x.pub); if (this.member || h.passes.some((x) => !known(x))) return null; // a link nobody has told us of yet may be a good one
-    if (p) return h.who.leaves.some((l) => l.by === p.pub) && !h.who.turns.some((t) => t.names.get(p.pub) === 0) ? 'You left this canvas.' : 'You were taken out of this canvas.';
-    if (h.who.waiting.has(this.me.pub)) return 'The lock was changed just as you came in. An admin can still let you in.'; return h.passes.length ? 'This link no longer works. Ask whoever sent it for a new one.' : null;
+  /** Why this person is not in: 'left', 'out' (someone took them out), 'late' (the lock was changed just as they came) or 'over' (their link has ended).
+   * Null as long as they are in, or may still be let in. */
+  get outside() {
+    const h = this.history, p = this.people.get(this.me.pub); if (this.member) return null;
+    if (!p && this.shut) return 'over'; // a machine has told all there is about the lock, and no key for this link was among it
+    if (h.passes.some((x) => !h.who.arrivals.some((i) => i.do === 'invite' && i.v.p === x.pub))) return null; // a link nobody has told us of yet may be a good one
+    if (p) return h.who.leaves.some((l) => l.by === p.pub) && !h.who.turns.some((t) => t.names.get(p.pub) === 0) ? 'left' : 'out';
+    return h.who.waiting.has(this.me.pub) ? 'late' : h.passes.length ? 'over' : null;
   }
+  get why() { return { left: 'You left this canvas.', out: 'You were taken out of this canvas.', late: 'The lock was changed just as you came in. An admin can still let you in.', over: 'This link no longer works. Ask whoever sent it for a new one.' }[this.outside] ?? null; }
   /** A link for somebody else: how it lets them in was written down here first, so it can be cancelled. kind: 'machine' for a computer of one's own that stays on,
    * 'agent' for one that works by itself, 'device' for this same person elsewhere. */
   async invite({ role = 'member', kind = null, name = '', hints = {} } = {}) {
@@ -69,7 +73,7 @@ export class Space {
   }
   /** Changes the lock. out: people who may not come in any more; role: what somebody may do from now on; cancel: links that no longer work. */
   turn({ out = [], role = {}, cancel = [] } = {}, why = '') {
-    return this.next(async () => { if (!this.may('turn')) throw Error('Only an admin can do that.'); const list = await this.history.turn(this.me, { out, role, cancel }, why); await this.came(list, null); return list[0]?.id; });
+    return this.next(async () => { if (!this.may('turn')) throw Error('Only an admin can do that.'); if ([...out, ...Object.keys(role)].some((pub) => !this.people.has(pub) && !this.history.who.waiting.has(pub))) throw Error('That person is not here.'); const list = await this.history.turn(this.me, { out, role, cancel }, why); await this.came(list, null); return list[0]?.id; });
   }
   /** Goes, by one's own wish. */
   leave() { return this.write('leave', {}); }
@@ -109,7 +113,7 @@ export class Space {
     });
   }
   /** Says at once what the others would not let count. */
-  check(v) { if (!this.may('set', v)) throw Error(!this.member ? (this.people.has(this.me.pub) ? 'You are no longer in this canvas.' : 'This canvas has not let you in yet.') : this.role === 'viewer' ? 'You can look at this canvas, but not change it.' : 'You are a guest here: you can use the tools, but not change them.'); }
+  check(v) { if (!this.may('set', v)) throw Error(!this.member ? this.why ?? 'This canvas has not let you in yet.' : this.role === 'viewer' ? 'You can look at this canvas, but not change it.' : 'You are a guest here: you can use the tools, but not change them.'); }
   /** Writing to a record that is known here to be removed brings it back. One that somebody removed in the meantime, unknown here, stays removed. */
   revive(v) { return Object.fromEntries(Object.entries(v).map(([id, fields]) => [id, this.state.records.get(id)?.fields.get('$gone')?.[0].v === true && !('$gone' in fields) ? { ...fields, $gone: false } : fields])); }
   /** What these fields hold now, as a change that would put them back. Asked in line, so of two quick changes the second knows the first. */
@@ -159,7 +163,10 @@ export class Space {
     return parts;
   }
   write(what, v, why) { return this.next(() => this.put(what, v, why)); }
-  async put(what, v, why) { const out = await this.history.write(this.me, what, v, why); for (const e of out) this.own.add(e.id); return this.came(out, null); } // known as ours before anyone hears of it
+  async put(what, v, why) {
+    if (this.role === 'admin' && this.history.loose()) await this.came(await this.history.turn(this.me, {}, 'Changed the lock'), null); // whoever has gone still has the key: nothing new is written with it
+    const out = await this.history.write(this.me, what, v, why); for (const e of out) this.own.add(e.id); return this.came(out, null); // known as ours before anyone hears of it
+  }
 
   /** One thing at a time: changes go into the history in a single line. */
   next(run) { const p = this.line.then(run); this.line = p.catch(() => {}); return p; }

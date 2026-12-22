@@ -49,12 +49,12 @@ export async function boot({ root = document.body, frameUrl, boxed = false, sour
 }
 /** A colour nobody else here has, as long as there are any left. Someone who is already in keeps theirs. */
 function tint(space, me) { const mine = space.people.get(me.pub), used = new Set([...space.people.values()].filter((p) => p.pub !== me.pub && !p.machine && p.role !== 'out').map((p) => p.color)); space.me = { ...me, color: mine?.color ?? (used.has(me.color) ? COLORS.find((c) => !used.has(c)) ?? me.color : me.color) }; }
-/** Waits for the others' history before coming in, so that this person's arrival follows it. Somebody who is out, and has no link that would let them in, looks at what they have. */
+/** Waits for the others' history before coming in, so that this person's arrival follows it. Somebody who was in and is no more looks at what they have. */
 async function arrive(space, me, root, asked) {
-  if (space.why && space.history.log.size) { if (asked) await space.join(); if (!space.member) return; }
-  const wait = el('div', { id: 'welcome' }, el('p', { textContent: 'Getting the canvas…' })); if (!space.history.log.size) root.append(wait);
-  const ready = new Promise((ok) => { const off = [space.on('ready', () => ok(off.forEach((f) => f()))), space.on('change', () => setTimeout(() => ok(off.forEach((f) => f())), 400))]; });
-  await Promise.race([ready, sleep(space.history.log.size ? 800 : 7000)]); for (let i = 0; !space.member && i < 600; i++) { tint(space, me); await space.join(); if (space.member || (space.why && space.history.log.size)) break; wait.firstChild.textContent = space.why ?? 'Nobody with this canvas can be reached yet. It opens as soon as someone is.'; if (!wait.isConnected) root.append(wait); await sleep(500); } // invited by a member we have not heard of yet
+  const was = () => space.people.has(me.pub) && !!space.outside; if (was()) { if (asked) await space.join(); if (!space.member) return; }
+  const say = el('p', { textContent: 'Getting the canvas…' }), wait = el('div', { id: 'welcome' }, el('div', {}, say, el('button', { textContent: 'Open one of my own instead', onclick: async () => { await space.close(); await spaces.remove(space.address); go(''); } }))); if (!space.history.log.size) root.append(wait);
+  const ready = new Promise((ok) => { const off = [space.on('ready', () => end()), space.on('change', () => setTimeout(end, 400)), space.on('links', () => { if (space.why) end(); })], end = () => ok(off.forEach((f) => f())); });
+  await Promise.race([ready, sleep(space.history.log.size ? 800 : 7000)]); while (!space.member) { tint(space, me); await space.join(); if (space.member || was()) break; say.textContent = space.why ?? 'Nobody with this canvas can be reached yet. It opens as soon as someone is.'; if (!wait.isConnected) root.append(wait); await sleep(500); } // invited by a member we have not heard of yet
   wait.remove();
 }
 /** Opens another canvas in this tab. */
