@@ -30,8 +30,9 @@ export class Frame {
   drawn(ms) { return Promise.race([this.shown, this.began.then(() => new Promise((r) => setTimeout(r, ms, null)))]); }
   post(m) { this.port?.postMessage(m); }
   trouble(text, line = null) { const p = { text: String(text).slice(0, 500), line: line ? this.back(line) : null, doing: this.doing }; if (this.problems.length < 30) this.problems.push(p); this.host.trouble(this, p); }
-  close() { clearTimeout(this.timer); this.timer = -1; if (!this.trial && !this.dead) this.flush(); this.dead = true; // what it wrote last is still saved
-    clearTimeout(this.watch); this.unask?.(); removeEventListener('message', this.start); for (const job of this.spreads ?? []) job.stop(); this.port?.close(); this.el.remove(); this.show(null); }
+  /** `linger`: what it shows stays that long under what takes its place, so that nothing blinks. */
+  close(linger = 0) { clearTimeout(this.timer); this.timer = -1; if (!this.trial && !this.dead) this.flush(); this.dead = true; // what it wrote last is still saved
+    clearTimeout(this.watch); this.unask?.(); removeEventListener('message', this.start); for (const job of this.spreads ?? []) job.stop(); this.port?.close(); if (linger) setTimeout(() => this.el.remove(), linger); else this.el.remove(); this.show(null); }
 
   async become() {
     this.begin(); const { host } = this, ready = await host.dressed(this); // libraries put in, or a reason why not
@@ -94,7 +95,7 @@ export class Frame {
       case 'file': return answer(() => host.addFor(this, a[0], String(a[1] ?? 'file')));
       case 'bytes': return answer(() => host.space.files.open(String(a[0])));
       case 'save': return void host.saveFor(this, String(a[0])).catch((e) => host.note(e.message));
-      case 'build': return answer(() => host.buildFor(this, String(a[0]), a[1], a[2] === true));
+      case 'build': return answer(() => host.buildFor(this, String(a[0]), a[1], a[2] === true, Number.isFinite(a[3]) ? a[3] : null));
       case 'hand': return answer(() => host.work.hand(this, a[0], a[1]));
       case 'stop': return host.stopWork(a[0], this);
       case 'panel': return host.panel(a[0]);

@@ -76,7 +76,7 @@ export class Sheet {
   /** Where the keyboard is in the panel. What it returns puts it there again once everything is drawn anew: on the same button of the same part. */
   place() {
     const at = document.activeElement; if (at === this.el || !this.el.contains(at)) return null; const part = at.closest('[data-part]')?.dataset.part, name = (e) => e.ariaLabel ?? e.textContent;
-    const alike = () => [...((part ? this.el.querySelector(`[data-part=${part}]`) : this.el)?.querySelectorAll(at.tagName) ?? [])].filter((e) => name(e) === name(at)), n = alike().indexOf(at); return () => { if (!at.isConnected) (alike()[n] ?? alike()[0] ?? this.el).focus({ preventScroll: true }); };
+    const alike = () => [...((part ? this.el.querySelector(`[data-part=${part}]`) : this.el)?.querySelectorAll(at.tagName) ?? [])].filter((e) => name(e) === name(at)), n = alike().indexOf(at); return () => { const to = at.isConnected ? at : alike()[n] ?? alike()[0] ?? this.el; if (document.activeElement !== to) to.focus({ preventScroll: true }); };
   }
   tick(text, on, run) { return el('label', { className: 'tick' }, el('input', { type: 'checkbox', checked: on, onchange: (e) => run(e.currentTarget.checked) }), el('span', { textContent: text })); }
   /** What is being worked out for the tools right now, and whether this computer does its part for others. Drawn on its own, because it changes all the time. */

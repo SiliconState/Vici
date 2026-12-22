@@ -49,7 +49,10 @@ export class Work {
       const w = { id, text, job: true, frame, state: 'Waiting', on: true, model: match.name, stop: { abort: () => this.stop(id) } };
       this.canvas.works.unshift(w); this.canvas.works.splice(30); this.canvas.tellAll('work');
       return { ok: true, says: `Asked ${match.name}.`, pieces: [], id };
-    } catch (e) { this.canvas.note(note(e)); return { ok: false, says: note(e), pieces: [] }; }
+    } catch (e) {
+      if (frame.id === '_piece:bar') return this.canvas.nothing(note(e), { text, piece: this.canvas.aim, typed: true });
+      this.canvas.note(note(e)); return { ok: false, says: note(e), pieces: [] };
+    }
   }
   async hand(frame, name, text, typed = false) {
     const { canvas, space } = this, { state } = space;

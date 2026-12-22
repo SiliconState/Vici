@@ -19,6 +19,8 @@ async function extent(file, kind) {
   if (kind === 'audio') return [340, 100]; if (kind === 'video') return [560, 330]; const i = new Image(), url = URL.createObjectURL(file); i.src = url;
   try { await i.decode(); const k = Math.min(1, 520 / i.naturalWidth, 460 / i.naturalHeight) || 1; return [Math.max(120, Math.round(i.naturalWidth * k)), Math.max(90, Math.round(i.naturalHeight * k))]; } catch { return [420, 320]; } finally { URL.revokeObjectURL(url); }
 }
+/** Whether this tab is the first of this person's to ask for it. It keeps that for as long as it is open. */
+const isFirst = (name) => (globalThis.navigator?.locks ? new Promise((ok) => { navigator.locks.request(name, { ifAvailable: true }, (lock) => { ok(!!lock); return lock && new Promise(() => {}); }).catch(() => ok(true)); }) : true);
 export const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) e.append(k); return e; };
 
 export class Canvas {
@@ -63,11 +65,12 @@ export class Canvas {
   letRun(id) { (this.mine.grants[id] ??= {}).all = { change: this.author(id).change }; this.wake(id); }
   /** Resolves once the tools that are here have drawn themselves, or cannot. */
   settled() { return Promise.all([...this.coming.values()].map((f) => f.shown)); }
-  close() { clearInterval(this.pulse); this.offs?.forEach((off) => off()); this.together?.close(); this.quit?.abort(); for (const f of [...this.frames.values(), ...this.coming.values()]) f.close(); this.stage.remove(); this.hand.remove(); this.zoomBox.remove(); this.cards.remove(); }
-  saveMine() { clearTimeout(this.saving); this.saving = setTimeout(() => this.saveNow(), 250); }
+  close() { clearInterval(this.pulse); clearTimeout(this.glides); this.offs?.forEach((off) => off()); this.together?.close(); this.quit?.abort(); for (const f of [...this.frames.values(), ...this.coming.values()]) f.close(); this.stage.remove(); this.hand.remove(); this.zoomBox.remove(); this.cards.remove(); }
+  /** Soon, however much else changes until then: what somebody has just typed must not wait for the view to stand still. */
+  saveMine() { this.saving ??= setTimeout(() => this.saveNow(), 250); }
   /** Two tabs may show the same canvas: each writes only what it has changed itself, and takes over what the other has. */
   async saveNow() {
-    clearTimeout(this.saving); const was = this.saved ?? {}, mine = structuredClone(this.mine), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    clearTimeout(this.saving); this.saving = null; const was = this.saved ?? {}, mine = structuredClone(this.mine), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     const now = await this.keep.change((there) => { const out = { ...there, cam: mine.cam }; for (const part of ['grants', 'kept', 'lens', 'rest']) { const to = (out[part] = { ...there?.[part] }), a = was[part] ?? {}, b = mine[part] ?? {}; for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (!same(a[k], b[k])) { if (b[k] === undefined) delete to[k]; else to[k] = b[k]; } } return out; });
     this.saved = structuredClone(now); for (const part of ['grants', 'kept', 'lens', 'rest']) for (const [k, v] of Object.entries(now[part])) if (same(this.mine[part]?.[k], mine[part]?.[k])) (this.mine[part] ??= {})[k] = v;
   }
@@ -132,7 +135,12 @@ export class Canvas {
     this.drawHands(); this.tellAll('pieces');
   }
   /** It has started, and takes its place: the one it has now, for somebody may have moved or renamed it meanwhile. */
-  settle(p, f) { const old = this.frames.get(p.id), now = this.piece(p.id) ?? p; this.frames.set(p.id, f); f.name = now.name; f.el.classList.remove('trying', 'fresh', 'stood'); this.lay(now, f); if (old && old !== f) old.close(); if (EDGES.has(now.dock) || this.narrow) this.layAll(); if (f.code === this.piece(p.id)?.code) this.stale.delete(p.id); this.drawHands(); const l = this.looked; if (l?.id === p.id && this.went <= l.at && Date.now() - l.at < 15_000) this.look_(l.id, l.born); }
+  settle(p, f) {
+    const old = this.frames.get(p.id), now = this.piece(p.id) ?? p, { el: { classList: is, style } } = f; this.frames.set(p.id, f); f.name = now.name;
+    if (is.contains('trying')) { is.replace('trying', 'fresh'); this.lay(now, f); style.transition = 'none'; f.el.getBoundingClientRect(); style.transition = ''; } // it was tried out in a corner, unseen: it appears where it belongs, and does not fly there
+    is.remove('fresh', 'stood'); this.lay(now, f); if (old && old !== f) old.close(this.narrow ? 0 : 300); if (EDGES.has(now.dock) || this.narrow) this.layAll(); if (f.code === this.piece(p.id)?.code) this.stale.delete(p.id); this.drawHands();
+    const l = this.looked; if (l?.id === p.id && this.went <= l.at && Date.now() - l.at < 15_000) this.look_(l.id, l.born);
+  }
 
   // --- where things are
   /** A phone, whichever way it is held: one tool under another, in its own size, instead of a floor to move about on. */
@@ -178,7 +186,7 @@ export class Canvas {
   /** Moves the view. All pieces go with it; what is fixed to the screen stays. */
   move(cam, soft = false) {
     if (!soft) this.went = Date.now(); // by hand: whatever is finished meanwhile must not pull the view away
-    this.cam = { x: num(cam.x, 0), y: num(cam.y, 0), k: clamp(num(cam.k, 1), 0.1, 3) }; this.zoomed.textContent = `${Math.round(this.cam.k * 100)}%`; this.stage.classList.toggle('soft', soft); if (soft) setTimeout(() => this.stage.classList.remove('soft'), 420);
+    this.cam = { x: num(cam.x, 0), y: num(cam.y, 0), k: clamp(num(cam.k, 1), 0.1, 3) }; this.zoomed.textContent = `${Math.round(this.cam.k * 100)}%`; this.stage.classList.toggle('soft', soft); clearTimeout(this.glides); this.glides = soft ? setTimeout(() => { this.glides = null; this.stage.classList.remove('soft'); this.drawHands(); }, 420) : null;
     if (!this.redraw) this.redraw = requestAnimationFrame(() => { this.redraw = null; for (const p of this.pieces()) if (!p.dock) { const f = this.frames.get(p.id); if (f) this.lay(p, f); const c = this.coming.get(p.id); if (c) this.lay(p, c); } this.paper(); this.drawHands(); this.tellAll('camera'); });
     this.mine.cam = this.cam; this.saveMine();
   }
@@ -290,11 +298,11 @@ export class Canvas {
   // --- the handle over the piece in hand: its name to drag it by, and what can be done with it
   drawHands() {
     const { hand } = this; if (this.sizing) return; hand.replaceChildren(); for (const f of this.frames.values()) f.el.classList.toggle('aimed', !!this.aim && f.id === this.aim);
-    const chips = new Map(); for (const [sid, o] of this.others) { const id = o.work ? o.id : o.piece; if (id && this.frames.has(id) && o.by !== this.space.me.pub) chips.set(id, [...(chips.get(id) ?? []), { ...o, sid }]); }
+    const chips = new Map(); if (!this.glides) for (const [sid, o] of this.others) { const id = o.work ? o.id : o.piece; if (id && this.frames.has(id) && o.by !== this.space.me.pub) chips.set(id, [...(chips.get(id) ?? []), { ...o, sid }]); }
     const clear = (top, h) => !this.narrow || (top >= this.clear[0] && top + h <= this.clear[1]); // on a phone things scroll past under what stands at the top and at the bottom
     for (const [id, list] of chips) { const r = this.frames.get(id).el.getBoundingClientRect(); if (clear(r.bottom + 5, 20)) hand.append(el('div', { className: 'who', style: `left:${r.left}px;top:${r.bottom + 5}px` }, list.map((o) => { const p = this.space.people.get(o.by), c = el('span', { textContent: `${p?.name ?? 'Someone'}${o.work ? ' is changing this' : ''}` }); c.style.setProperty('--c', p?.color ?? 'var(--accent)'); return c; }))); }
     for (const w of this.works) if (w.on && w.box) { const [x, y] = [this.cam.x + w.box.x * this.cam.k, this.cam.y + w.box.y * this.cam.k]; if (!this.narrow) hand.append(el('div', { className: 'making', style: `left:${x}px;top:${y}px;width:${w.box.w * this.cam.k}px;height:${w.box.h * this.cam.k}px` }, el('span', { textContent: w.state }))); }
-    this.standIns(); if (this.looking) return; // what is over cannot be changed
+    this.standIns(); if (this.looking || this.glides) return; // what is over cannot be changed, and what is on its way has its handles once it is there
     const id = this.hovered ?? this.focused, f = this.frames.get(id), p = f && this.piece(id); if (!p || p.dock === 'back' || p.dock === 'over') return;
     const r = f.el.getBoundingClientRect(), old = this.stale.get(id), both = this.state.others(id, 'code'), tab = el('div', { className: 'tab', style: p.dock ? `right:${innerWidth - r.right}px;top:${r.top < 40 ? r.bottom + 5 : r.top - 32}px` : '' }); if (!p.dock && !clear(r.top - 33, 27)) return;
     const name = el('span', { className: 'name', textContent: p.name, title: 'Drag to move. Double-click to rename.' }), change = el('button', { textContent: 'Change', title: `Say what ${p.name} should do differently`, onclick: () => this.write(p, tab.getBoundingClientRect()) }), more = el('button', { textContent: '⋯', title: 'More', onclick: () => this.openMenu(p, more) });
@@ -321,7 +329,11 @@ export class Canvas {
   // --- saying what you want
   /** A small box to type in, beside a piece or on the empty canvas. It is the host's own, so it works whatever happens to the bar. */
   write(p, at = null, where = null, just = false, said = '') {
-    this.box?.close(); const t = el('textarea', { rows: 2, value: said, placeholder: p ? `What should ${p.name} do differently${just ? ', only for you' : ''}?` : 'What should be here?' }), only = el('input', { type: 'checkbox', checked: just || !!p?.mine || !this.shapes, disabled: !this.shapes }), go = el('button', { className: 'primary', textContent: p ? 'Change it' : 'Make it', onclick: () => { const text = t.value.trim(); if (!text) return t.focus(); if (!this.models.ready()) return this.panel('model'); /* what they wrote stays until there is one */ box.close(); this.build(text, p?.id ?? null, where, only.checked); } });
+    this.box?.close(); const t = el('textarea', { rows: 2, value: said, placeholder: p ? `What should ${p.name} do differently${just ? ', only for you' : ''}?` : 'What should be here?' }), only = el('input', { type: 'checkbox', checked: just || !!p?.mine || !this.shapes, disabled: !this.shapes }), go = el('button', { className: 'primary', textContent: p ? 'Change it' : 'Make it', onclick: () => {
+      const text = t.value.trim(); if (!text) return t.focus();
+      if (!this.models.ready()) { if (!this.starters.has(this.bar?.code) || this.keptFor('_piece:bar').draft) return this.panel('model'); /* what they wrote stays until there is one */ box.close(); return this.nothing('', { text, piece: p?.id ?? null, just: only.checked, typed: true, waits: true }); /* the bar knows how to wait for one */ }
+      box.close(); this.build(text, p?.id ?? null, where, only.checked, true);
+    } });
     const box = el('div', { className: 'card ask' }, t, el('div', { className: 'row' }, p ? el('label', { className: 'only', title: 'You get your own version; everyone else keeps theirs' }, only, 'Only for me') : el('small', { className: 'grow', textContent: this.models.label() }), el('button', { textContent: 'Cancel', onclick: () => box.close() }), go)); box.close = () => { box.remove(); if (this.box === box) this.box = null; }; this.box = box;
     t.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go.click(); } if (e.key === 'Escape') { e.stopPropagation(); box.close(); } }; this.cards.append(box); if (at) this.beside(box, at); t.focus();
   }
@@ -330,16 +342,20 @@ export class Canvas {
     this.box?.close(); const others = this.pieces().filter((o) => !o.dock && o.id !== p.id), pick = el('select', {}, others.map((o) => el('option', { value: o.id, textContent: o.name }))), t = el('textarea', { rows: 2, placeholder: 'What should the new one do? (May stay empty)' }), box = el('div', { className: 'card ask' }, el('div', { className: 'row' }, el('b', { className: 'grow', textContent: `${p.name} with` }), pick), t, el('div', { className: 'row' }, el('button', { textContent: 'Cancel', onclick: () => box.close() }), el('button', { className: 'primary', textContent: 'Make one of both', onclick: () => { const o = this.piece(pick.value); box.close(); if (o) this.build(`Make ONE NEW piece, with a new name of its own, that brings together what ${p.name} and ${o.name} do. It works on the same records as they do, and joins them where that helps. Leave ${p.name} and ${o.name} as they are. ${t.value.trim()}`, null, [p.x + p.w + 24, p.y]); } })));
     box.close = () => { box.remove(); if (this.box === box) this.box = null; }; this.box = box; this.cards.append(box); this.beside(box, r); t.focus();
   }
-  /** Has a model make or change pieces. Resolves to { ok, says, pieces }. */
-  async build(text, target = null, near = null, just = false) {
-    if (this.looking) throw Error('You are looking at the past. Come back to now first.'); if (!this.shapes) just = true;
-    const piece = target ? this.piece(target) : null, recent = !piece && this.recent?.at > Date.now() - 900_000 ? this.piece(this.recent.id) : null, stop = new AbortController(), w = { id: shortId(6), text: String(text).slice(0, 4000), piece: piece?.id ?? null, name: piece?.name ?? null, state: 'Thinking', words: 0, says: '', model: this.models.label(), on: true, at: Date.now(), just, stop };
+  /** Has a model make or change pieces. Resolves to { ok, says, pieces }. typed: whether the person has written this just now, and not a tool. */
+  async build(text, target = null, near = null, just = false, typed = false) {
+    just ||= !this.shapes; const piece = target ? this.piece(target) : null, asked = { text: String(text).slice(0, 4000), piece: piece?.id ?? null, name: piece?.name ?? null, just, typed };
+    if (this.looking) return this.nothing('You are looking back, and nothing can be made there. Come back to now first.', asked); if (target && !piece) return this.nothing('The tool this was for is no longer here.', asked);
+    if (piece && (this.coming.get(target)?.waiting || this.stale.get(target)?.refused)) return this.nothing(`There is a version of ${piece.name} that you have not let run. Run it first, then it can be changed.`, asked);
+    const recent = !piece && this.recent?.at > Date.now() - 900_000 ? this.piece(this.recent.id) : null, stop = new AbortController(), w = { id: shortId(6), ...asked, state: 'Thinking', words: 0, says: '', model: this.models.label(), on: true, at: Date.now(), stop };
     this.works.unshift(w); this.works.length = Math.min(this.works.length, 30); let last = 0; const show = (more, now = false) => { Object.assign(w, more); if (now || Date.now() - last > 90) { last = Date.now(); this.tellAll('work'); this.drawHands(); } };
     show({}, true); this.tellOthers();
     try { const done = await make(this, { text: w.text, target: piece, recent, near, just, signal: stop.signal, show }); if (done.pieces.length) this.recent = { id: done.pieces.at(-1), at: Date.now() }; Object.assign(w, { on: false, ok: done.ok, says: done.says, state: done.ok ? 'Done' : 'Not done', made: done.pieces, away: done.away ?? null, box: null, took: Date.now() - w.at }); return { ok: done.ok, says: done.says, pieces: done.pieces }; }
     catch (e) { const quit = stop.signal.aborted; Object.assign(w, { on: false, ok: false, box: null, state: quit ? 'Stopped' : 'Not done', says: quit ? 'Stopped.' : String(e?.message ?? e) }); return { ok: false, says: w.says, pieces: [] }; }
     finally { show({}, true); this.tellOthers(); }
   }
+  /** Nothing comes of it, for now or at all. The bar says why, and what they wrote stands in it again. */
+  nothing(says, asked) { this.works.unshift({ id: shortId(6), name: null, state: 'Not done', words: 0, says, model: '', on: false, ok: false, at: Date.now(), ...asked }); this.works.length = Math.min(this.works.length, 30); this.tellAll('work'); return { ok: false, says, pieces: [] }; }
   stopWork(id, frame) { for (const w of this.works) if (w.on && (!id || w.id === id) && (!w.job || !frame || frame === w.frame)) w.stop.abort(); }
 
   // --- what a piece may ask for
@@ -403,9 +419,14 @@ export class Canvas {
     const r = await (this.web ?? fetch)(u.href, { method: o.method ?? 'GET', headers: o.headers, body: o.body, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' }), body = await r.arrayBuffer(); if (body.byteLength > 25_000_000) throw Error('That is too large to load.'); return { status: r.status, headers: Object.fromEntries(r.headers), body };
   }
   openFor(f, url) { let u; try { u = new URL(url); } catch { return; } if (/^https?:$/.test(u.protocol) && Date.now() - f.lastInput < 5000) this.ask({ title: `Open ${u.host}?`, text: u.href.slice(0, 200), yes: 'Open' }).then((ok) => { if (ok) window.open(u.href, '_blank', 'noopener,noreferrer'); }); }
-  async buildFor(f, text, target, just = false) {
+  /** once: what was asked for by pressing a button earlier, and goes on by itself now. Two tabs may have waited for the same: one of them does it. */
+  async buildFor(f, text, target, just = false, once = null) {
     if (this.work && text.trimStart().startsWith('@')) return this.work.request(f, text.trim());
-    const id = target === f.id || this.frames.has(target) ? target : null; await this.allow(f, 'canvas', { title: `Let “${f.name}” change the canvas?`, text: `It can then have your model (${this.models.label()}) make and change pieces.` }); return this.build(text, id, null, just); }
+    await this.allow(f, 'canvas', { title: `Let “${f.name}” change the canvas?`, text: `It can then have your model (${this.models.label()}) make and change pieces.` });
+    if (once !== null && !(await isFirst(`${this.space.address}:${once}`))) return { ok: true, says: '', pieces: [] };
+    const starts = () => target !== f.id && !this.frames.has(target) && this.coming.has(target) && !this.coming.get(target).waiting; for (let i = 0; i < 250 && starts(); i++) await new Promise((r) => setTimeout(r, 60)); // somebody is just back from signing in, and the tool they meant is not there yet
+    return this.build(text, typeof target === 'string' && target.startsWith('_piece:') ? target : null, null, just, f.id === '_piece:bar');
+  }
   async placeFor(f, id, where) {
     // While a window changes, what lies in a frame can measure nothing. A tool that took that for its size would never be drawn again, and so never measure anything else.
     const p = this.piece(id); if (!p || where === null || typeof where !== 'object') return; const size = (k) => k === 'w' || k === 'h', at = Object.fromEntries(['x', 'y', 'w', 'h'].filter((k) => Number.isFinite(where[k]) && (!size(k) || where[k] >= 1)).map((k) => [k, Math.round(size(k) ? Math.min(where[k], 3000) : where[k])]));
@@ -432,7 +453,7 @@ export class Canvas {
     if (what === 'pieces') return this.pieces().map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, w: p.w, h: p.h, dock: p.dock, align: p.dock ? p.align : null, by: this.nameOf(p.$by), mine: p.mine, focused: p.id === (p.dock ? this.focused : this.aim), fails: this.stale.has(p.id) }));
     if (what === 'camera') return { ...this.cam, w: innerWidth, h: innerHeight };
     if (what === 'theme') return this.theme;
-    if (what === 'work') return { model: this.models.label(), ready: this.models.ready(), ...(this.models.ready() ? { could: null } : { could: this.loans?.could ?? null, lack: this.models.lacking() }), list: this.works.slice(0, 12).map(({ id, text, piece, name, state, words, says, on, ok, took, model, made, away }) => ({ id, text, piece, name, state, words, says, on, ok: ok ?? null, took: took ?? null, model, made: made ?? [], away: away ?? null })) };
+    if (what === 'work') return { model: this.models.label(), ready: this.models.ready(), ...(this.models.ready() ? { could: null } : { could: this.loans?.could ?? null, lack: this.models.lacking() }), list: this.works.slice(0, 12).map(({ id, text, piece, name, state, words, says, on, ok, took, model, made, away, just, typed, waits }) => ({ id, text, piece: piece ?? null, name, state, words, says, on, ok: ok ?? null, took: took ?? null, model, made: made ?? [], away: away ?? null, mine: !!just, lost: !!typed && !on && !ok && !made?.length, waits: !!waits })) }; // lost: nothing came of what they wrote
     return null;
   }
   tellAll(what) { let v; for (const f of this.running()) if (f.feeds.has(what)) f.post({ feed: [what, (v ??= this.feedOf(what))] }); }

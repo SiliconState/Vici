@@ -168,7 +168,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     addFile: (file, name) => { const b = file instanceof Blob ? file : new Blob([typeof file === 'string' || ArrayBuffer.isView(file) || file instanceof ArrayBuffer ? file : JSON.stringify(file)]); return call('file', [b, String(name ?? b.name ?? 'file')]); },
     openFile: (id) => call('bytes', [String(id)]), saveFile: (id) => send({ do: 'save', args: [String(id)] }),
     // the canvas itself
-    build: (text, { piece: target = null, mine = false } = {}) => call('build', [String(text), target, mine === true]),
+    build: (text, { piece: target = null, mine = false, once = null } = {}) => call('build', [String(text), target, mine === true, once]),
     stop: (id) => send({ do: 'stop', args: [id] }), panel: (what) => send({ do: 'panel', args: [String(what)] }), // opens the canvas's own settings: people, model, machines, back
     work: (run) => feed('work', run), pieces: (run) => feed('pieces', run), camera: (run) => feed('camera', run), theme: (run) => feed('theme', run),
     place: (id, where) => call('place', [String(id), clone(where)]), close: (id) => call('close', [String(id)]), show: (id) => call('show', [String(id)]), aim: (id = null) => call('aim', [id === null ? null : String(id)]),
