@@ -1,6 +1,6 @@
 // The host's own panel, behind the round button in the corner. No piece can draw over the button or change what it opens, so
 // whatever happens on the canvas, this always gets you back.
-import { NAME, VERSION } from '../name.mjs';
+import { FORMER, NAME, VERSION } from '../name.mjs';
 import { findLink, linkOf, newInvite, newSpace, proveInvite, readLink, withHints } from '../core/invite.mjs';
 import { b64, unb64 } from '../core/bytes.mjs'; import { boxKey, sha256 } from '../core/crypto.mjs'; import { isPart, partsOf } from '../core/files.mjs';
 import { homesOf } from '../core/connect.mjs'; import { MEET } from '../core/meet.mjs'; import { homeOf } from '../core/jobs.mjs';
@@ -14,7 +14,7 @@ const when = (at) => { const d = new Date(at), today = new Date().toDateString()
 /** Whether an address can be reached from anywhere, and not only at home. */
 const wide = (u) => { let { protocol, hostname: h } = new URL(u); return !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|\[)|\.(local|lan|home|internal)$|^[^.]+$/.test(h); };
 /** The web version this page came from, if it did: one that anybody's browser can open. */
-const own = () => (location.protocol === 'https:' && wide(location.href) ? new URL('./', location.href).href.replace(/\/$/, '') : null);
+const own = () => (location.protocol === 'https:' && wide(location.href) && !FORMER.includes(location.origin) ? new URL('./', location.href).href.replace(/\/$/, '') : null);
 const ROLE = { admin: 'admin', member: 'member', guest: 'guest', viewer: 'looks on' };
 /** Whom a link is for, and what they may do then. */
 const PASS = { member: ['Someone who can change everything', 'They can see and change everything here, and let others in.'], guest: ['A guest, who uses the tools', 'They can see everything and use the tools, but not change the tools.'], viewer: ['Someone who only looks', 'They can see everything here and change nothing.'], device: ['Another device of mine', 'Whoever opens this is you, with everything you may do here. Send it to nobody but yourself.'] };

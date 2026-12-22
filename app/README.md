@@ -1,10 +1,10 @@
-# Burgus 0.0.1
+# Vicus 0.0.1
 
-A shared canvas that becomes the tools you ask for, on the computers of the people using it. Burgus is the code name, set in one place: `src/name.mjs`. The plan is in `../CHARTER.md`.
+A shared canvas that becomes the tools you ask for, on the computers of the people using it. The name is set in one place, `src/name.mjs`. Burgus was the code name, and the project at Vercel still has it. The plan is in `../CHARTER.md`.
 
 ## Open it
 
-**In any browser, with nothing to install.** Open https://canvas.stackhaus.xyz. The canvas is kept in that browser. To make tools it needs a model: the bar offers one when you ask for something, by signing in at OpenRouter, which has free ones, with a key of your own, or from a model that runs on your computer.
+**In any browser, with nothing to install.** Open https://vicus.stackhaus.xyz. The canvas is kept in that browser. To make tools it needs a model: the bar offers one when you ask for something, by signing in at OpenRouter, which has free ones, with a key of your own, or from a model that runs on your computer.
 
 **On this computer.** You need Node 22 or later, and Chrome, Edge or Chromium.
 
@@ -18,9 +18,9 @@ It opens in a window of its own, and any browser on this computer can use http:/
 
 | System | File |
 | :--- | :--- |
-| Windows | `burgus-windows-x64.exe` |
-| Mac | `burgus-macos-arm64.zip` (M1 and later), `burgus-macos-x64.zip` (Intel) |
-| Linux | `burgus-linux-x64`, `burgus-linux-arm64` |
+| Windows | `vicus-windows-x64.exe` |
+| Mac | `vicus-macos-arm64.zip` (M1 and later), `vicus-macos-x64.zip` (Intel) |
+| Linux | `vicus-linux-x64`, `vicus-linux-arm64` |
 
 Without options it opens a window. `install` puts it in the menu and starts it when you sign in. `status` and `stop` do what they say, and `uninstall` removes the program but keeps your canvases. The Windows and Mac files have no certificate yet, so both systems warn about them, and a company's rules may block them. The Mac files have not been run on a Mac.
 
@@ -32,14 +32,14 @@ Without options it opens a window. `install` puts it in the menu and starts it w
 - **Let someone in:** click `+` at the top and send the link. It can let them change everything, use the tools, or only look, and there is one for another device of yours. The same place ends a link, takes someone out, or makes them an admin. Until a link is ended, whoever has it can come in.
 - **Give a job to an agent:** add one in the settings, on a machine that lends a model, then type `@`, its name and the job into the bar. It carries on when every laptop is closed. It asks you before it reaches any website.
 - **Use somebody's model:** if you have none, the bar offers to ask whoever has one. They agree with one press.
-- **Work with somebody in another home:** copy the link with the box "It works in other places too" ticked. Send the message it copies. The link in it opens in any browser, and can be pasted into their own Burgus too. You find each other through public servers, the ones BitTorrent uses, and then your computers talk directly. Those servers see your network addresses and a number that means nothing to them, and nothing of the canvas. You can switch it off again under "This canvas".
-- **When that is not enough:** some office and phone networks allow no direct line. Then it takes one machine that both of you can reach, such as a small cloud server or a PC behind a tunnel, started with `--url` and that address, or a third person whom you can both reach. Burgus passes things on by itself, and tells you when nobody can.
+- **Work with somebody in another home:** copy the link with the box "It works in other places too" ticked. Send the message it copies. The link in it opens in any browser, and can be pasted into their own Vicus too. You find each other through public servers, the ones BitTorrent uses, and then your computers talk directly. Those servers see your network addresses and a number that means nothing to them, and nothing of the canvas. You can switch it off again under "This canvas".
+- **When that is not enough:** some office and phone networks allow no direct line. Then it takes one machine that both of you can reach, such as a small cloud server or a PC behind a tunnel, started with `--url` and that address, or a third person whom you can both reach. Vicus passes things on by itself, and tells you when nobody can.
 - **Files:** drop them on the canvas, up to 2 GB each. Tools can read them, and run a WebAssembly engine that lies there as a `.wasm` file, sealed off like everything else.
 - **Heavy work:** a tool with a lot to work out shares it among your own devices. Someone else's computer joins in after they say yes. Two ready-made tools show it: "Deep zoom", and "Studio", where you build a 3D scene together and every computer helps to photograph it.
 
 ## A link that opens in any browser
 
-Links lead to the web version at https://canvas.stackhaus.xyz. It is `dist/web`: a folder of plain files, about 600 KB, with nothing to run on the server.
+Links lead to the web version at https://vicus.stackhaus.xyz. It is `dist/web`: a folder of plain files, about 600 KB, with nothing to run on the server.
 
 The host sees that somebody opens the page, and never which canvas or what is in it: that part of a link stays in the browser. But whoever controls the address controls the program that people get there, so it should be yours.
 
@@ -52,7 +52,9 @@ The host sees that somebody opens the page, and never which canvas or what is in
 
 The address is `SITE` in `src/name.mjs`. `publish.mjs` touches one project at Vercel, `burgus`, and nothing else in the account. That stays so when the product gets another name.
 
-**To hand out a copy of your own instead,** put the folder on any web host with HTTPS and start the program with `--site https://your.address`, or with `--site none` for links that people paste into their own Burgus. A host that reads `vercel.json` or `_headers` (Vercel, Cloudflare Pages, Netlify) is best: with those, Chrome itself keeps tools sealed off, and tools start even when the host can't be reached. On others, such as GitHub Pages, tools are sealed by the page alone, and those that other people wrote ask before they start.
+It first stood at https://canvas.stackhaus.xyz (`FORMER` in `src/name.mjs`), and a browser keeps canvases for one address only. So the page goes on working there for whoever has a canvas there, says where it is now, and hands out links to the new address. Everybody else is sent on, with the link they came with.
+
+**To hand out a copy of your own instead,** put the folder on any web host with HTTPS and start the program with `--site https://your.address`, or with `--site none` for links that people paste into their own Vicus. A host that reads `vercel.json` or `_headers` (Vercel, Cloudflare Pages, Netlify) is best: with those, Chrome itself keeps tools sealed off, and tools start even when the host can't be reached. On others, such as GitHub Pages, tools are sealed by the page alone, and those that other people wrote ask before they start.
 
 ## A machine that stays on
 
@@ -70,7 +72,7 @@ Any computer will do: a PC at home, a cloud machine, a Raspberry Pi. Without one
     --no-models    lend no models
     --local        let nothing but this computer reach it, for a laptop on the road
 
-It keeps everything in `~/.burgus`. For heavy work it needs Chrome, Edge or Chromium. Without one, it leaves that part out.
+It keeps everything in `~/.vicus`. For heavy work it needs Chrome, Edge or Chromium. Without one, it leaves that part out.
 
 ## Change it
 
