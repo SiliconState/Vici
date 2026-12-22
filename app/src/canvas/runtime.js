@@ -60,7 +60,9 @@ import { weave } from '../core/text.mjs';
   // A text field and the field of a record it shows belong together: because the piece says so, with data-text="note:x.body", or because it is
   // seen to: what someone types there is what the piece then writes to the record. From then on what others type appears in it too, and
   // nobody's words are written over. The canvas has the text itself; here are `base`, as it last came from there, and what was typed since.
+  let composing = null; // the box somebody is writing in with several keys for one letter, as many scripts and most phones do: it is left alone until the letter is there
   const texts = new Map(), past = new Map(), key = (id, f) => id + '.' + f, box = (e) => e?.tagName === 'TEXTAREA' || (e?.tagName === 'INPUT' && /^(text|search)$/.test(e.type));
+  const fit = (el, x) => (el.tagName === 'INPUT' ? x.replace(/[\r\n]/g, '') : x.replace(/\r\n?/g, '\n')); // what a box makes of a text: one line has no breaks. Nobody typed that, so it is not a change
   const shownIn = (id, f) => { const x = shelf(kindOf(id)).get(id)?.[f]; return typeof x === 'string' ? x : x == null ? '' : String(x); };
   function aged(id, f, value) { const k = key(id, f); if (!past.has(k)) { if (past.size > 2000) past.clear(); past.set(k, []); } const l = past.get(k); l.push({ until: performance.now(), value: value ?? '' }); if (l.length > 40) l.shift(); }
   const valueAt = (id, f, t) => past.get(key(id, f))?.find((x) => x.until >= t)?.value ?? shownIn(id, f);
@@ -68,31 +70,35 @@ import { weave } from '../core/text.mjs';
   function isTyped(id, f, x) {
     for (const b of texts.values()) if (b.id === id && b.f === f && b.el.value === x) { b.local = x; soon(b, true); return true; }
     const why = W.event?.type; if (why && !/^(input|compositionend|change|blur|focusout|message|load)$/.test(why)) return false; // a button or a form writes it, not the typing
-    if (why !== 'input' && !shelf(kindOf(id)).has(id)) return false; const has = (e) => { const d = drafts.get(e); return box(e) && d && e.value === x && d.now === x && d.was === valueAt(id, f, d.at); }, el = [why === 'input' ? W.event.target : D.activeElement, ...(why === 'input' ? [] : drafts.keys())].find(has); if (!el) return false; const d = drafts.get(el);
-    const old = texts.get(el); if (old) release(old, old.local); const b = { el, id, f, base: d.was, local: x, sent: null, said: false, timer: null, marks: [], at: 0 }; texts.set(el, b); soon(b, true); return true;
+    if (why !== 'input' && !shelf(kindOf(id)).has(id)) return false; const has = (e) => { const d = drafts.get(e); return box(e) && d && e.value === x && d.now === x && d.was === fit(e, valueAt(id, f, d.at)); }, el = [why === 'input' ? W.event.target : D.activeElement, ...(why === 'input' ? [] : drafts.keys())].find(has); if (!el) return false; const d = drafts.get(el);
+    const old = texts.get(el); if (old) release(old, old.local); const b = { el, id, f, raw: valueAt(id, f, d.at), base: d.was, local: x, sent: null, said: false, timer: null, marks: [] }; texts.set(el, b); soon(b, true); return true;
   }
   /** Sends what was typed: soon, and not for every letter. */
-  function soon(b, first = false) { b.at = performance.now(); if (b.timer === null && b.sent === null) b.timer = late(() => { b.timer = null; pass(b); }, first && !b.wait ? 30 : b.wait ?? 300); }
+  function soon(b, first = false) { // with others there, a few times a second. Alone, at a pause, or after four seconds without one
+    const now = performance.now(), calm = b.wait > 300; b.since ??= now; if (b.sent !== null || (b.timer !== null && !calm)) return; if (b.timer !== null) clearTimeout(b.timer);
+    b.timer = late(() => { b.timer = null; pass(b); }, first && !b.wait ? 30 : calm ? Math.max(0, Math.min(b.wait, b.since + 4000 - now)) : 300);
+  }
   function pass(b, value = b.el.value) {
-    if (b.timer !== null) { clearTimeout(b.timer); b.timer = null; } if (b.sent !== null || value === b.base || b.composing) return; b.sent = value; const el = b.el;
-    call('type', [b.id, b.f, value, b.base, D.activeElement === el ? el.selectionEnd : null]).then((r) => { b.wait = r.wait; const now = r.text, sent = b.sent; b.sent = null; if (texts.get(b.el) !== b) return; meet(b, sent, now); show(b); }, () => { b.sent = null; if (texts.get(b.el) !== b) return; b.base = b.local = b.el.value = shownIn(b.id, b.f); });
+    if (b.timer !== null) { clearTimeout(b.timer); b.timer = null; } if (b.sent !== null || value === b.base || composing === b.el) return; b.sent = value; b.since = null; const el = b.el;
+    call('type', [b.id, b.f, value, b.base, D.activeElement === el ? el.selectionEnd : null]).then((r) => { b.wait = r.wait; const sent = b.sent; b.sent = null; if (texts.get(b.el) !== b) return; meet(b, sent, r.text); show(b); }, () => { b.sent = null; if (texts.get(b.el) !== b) return; b.raw = shownIn(b.id, b.f); b.el.value = b.raw; b.base = b.local = b.el.value; });
   }
   /** What is typed here and what came in, put together. `was` is what both began with. */
-  function meet(b, was, now) {
-    const { el } = b, mine = el.value; b.base = now; if (b.composing) { b.waits = [was, now]; b.base = was; return; } // some scripts are written with several keys for a letter: not in the middle of that
+  function meet(b, was, raw) {
+    const { el } = b, mine = el.value, now = fit(el, raw); if (composing === el) { b.waits = raw; b.base = was; return; } b.raw = raw; b.base = now; b.waits = null;
     if (mine === now) { b.local = mine; return; } const on = D.activeElement === el, { text, places } = weave(was, mine, now, on ? [el.selectionStart, el.selectionEnd] : []);
     if (text !== mine) { const { scrollTop, selectionDirection } = el; el.value = text; if (on) el.setSelectionRange(places[0], places[1], selectionDirection); el.scrollTop = scrollTop; if (el.style.height && el.tagName === 'TEXTAREA') { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; } } // it grows with what is in it, if the piece made it so
     b.local = text; const d = drafts.get(el); if (d) { if (text === now) drafts.delete(el); else d.now = text; } if (text !== now) soon(b);
   }
   /** The canvas has something else in this field now. Returns what the piece should see there. */
-  function arrived(b, now) { if (!b.el.isConnected) { texts.delete(b.el); return now; } if (b.el.value !== b.local && !b.said) { release(b, b.local); return now; } if (b.sent === null) meet(b, b.base, now); return b.el.value; }
-  const show = (b) => { const r = shelf(kindOf(b.id)).get(b.id); if (r && r[b.f] !== b.el.value) lay(b.id, { ...r, [b.f]: b.el.value }); paint(b); };
+  function arrived(b, now) { if (!b.el.isConnected) { texts.delete(b.el); return now; } if (b.el.value !== b.local && !b.said) { release(b, b.local); return now; } if (b.sent === null) meet(b, b.base, now); return here(b, now); }
+  const here = (b, now = b.raw) => (b.el.value === b.base ? now : b.el.value); // with what is typed and not sent yet
+  const show = (b) => { const r = shelf(kindOf(b.id)).get(b.id), now = here(b); if (r && r[b.f] !== now) lay(b.id, { ...r, [b.f]: now }); paint(b); };
   /** This field now shows something else. What was typed before that is still sent. */
   function release(b, value = b.local) { texts.delete(b.el); if (b.timer !== null) { clearTimeout(b.timer); b.timer = null; } b.marks = []; paint(b); if (value !== b.base && value !== b.sent) call('type', [b.id, b.f, value, b.sent ?? b.base, null]).catch(() => {}); }
   /** <textarea data-text="note:x.body">: filled, saved and shared without another line of code. */
   function attach(el) {
     const [, id, f] = /^([^\s:]+:.*)\.([^.]+)$/.exec(el.dataset.text ?? '') ?? [], old = texts.get(el); if (old && old.said && old.id === id && old.f === f) return; if (old) release(old, el.value === old.local ? old.local : old.base); if (!id || !box(el)) return;
-    const base = shownIn(id, f), b = { el, id, f, base, local: base, sent: null, said: true, timer: null, marks: [], at: 0 }; texts.set(el, b); if (el.value !== base) el.value = base; if (el.style.height && el.tagName === 'TEXTAREA') { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; }
+    const raw = shownIn(id, f), base = fit(el, raw), b = { el, id, f, raw, base, local: base, sent: null, said: true, timer: null, marks: [] }; texts.set(el, b); if (el.value !== base) el.value = base; if (el.style.height && el.tagName === 'TEXTAREA') { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; }
   }
   /** Where the others are in this text. A box cannot say where a letter is, so a copy of it that nobody sees is measured. */
   const LIKE = ['fontStyle', 'fontVariant', 'fontWeight', 'fontStretch', 'fontSize', 'fontFamily', 'lineHeight', 'letterSpacing', 'wordSpacing', 'textAlign', 'textIndent', 'textTransform', 'tabSize', 'direction', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft']; let glass = null;
@@ -101,7 +107,7 @@ import { weave } from '../core/text.mjs';
     if (!glass?.isConnected) { glass = D.createElement('div'); glass.style.cssText = 'position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:2147483647'; D.documentElement.append(glass); }
     const text = el.value, r = el.getBoundingClientRect(), s = getComputedStyle(el), like = D.createElement('div'), wide = el.tagName === 'INPUT'; for (const p of LIKE) like.style[p] = s[p];
     Object.assign(like.style, { position: 'absolute', visibility: 'hidden', left: 0, top: 0, boxSizing: 'border-box', width: wide ? 'max-content' : el.clientWidth + 'px', whiteSpace: wide ? 'pre' : 'pre-wrap', overflowWrap: 'break-word' }); glass.append(like);
-    const { places } = text === b.base ? { places: b.marks.map((m) => m.to) } : weave(b.base, b.base, text, b.marks.map((m) => m.to)), all = b.marks.map((m, i) => ({ m, at: Math.min(places[i], text.length) })).sort((x, y) => x.at - y.at); let from = 0;
+    const { places } = text === b.raw ? { places: b.marks.map((m) => m.to) } : weave(b.raw, b.raw, text, b.marks.map((m) => m.to)), all = b.marks.map((m, i) => ({ m, at: Math.min(places[i], text.length) })).sort((x, y) => x.at - y.at); let from = 0;
     for (const x of all) { like.append(text.slice(from, x.at), (x.el = Object.assign(D.createElement('span'), { textContent: '\u200b' }))); from = x.at; } like.append(text.slice(from) + '\u200b');
     for (const x of all) Object.assign(x, { left: x.el.offsetLeft, top: x.el.offsetTop, high: x.el.offsetHeight }); like.remove();
     for (const { m, left, top, high } of all) {
@@ -116,10 +122,10 @@ import { weave } from '../core/text.mjs';
     D.addEventListener('beforeinput', ({ target: e }) => { // what is there before the first letter; and whether the piece has put something else there meanwhile
       if (!box(e)) return; const d = drafts.get(e), b = texts.get(e); if (d && d.now !== e.value) drafts.delete(e); if (!drafts.has(e) && (!b || b.local !== e.value)) before.set(e, { value: e.value, at: performance.now() }); if (b && !b.said && b.local !== e.value) release(b, b.local);
     }, true);
-    D.addEventListener('input', ({ target: e }) => { const b = texts.get(e); if (!b) return; b.local = e.value; if (b.said) { const r = shelf(kindOf(b.id)).get(b.id); if (r) lay(b.id, { ...r, [b.f]: e.value }); soon(b, true); } paint(b); });
-    D.addEventListener('compositionstart', ({ target: e }) => { const b = texts.get(e); if (b) b.composing = true; }, true);
-    D.addEventListener('compositionend', ({ target: e }) => { const b = texts.get(e); if (!b) return; b.composing = false; const w = b.waits; b.waits = null; b.local = e.value; if (w) meet(b, ...w); soon(b, true); }, true);
-    let told = null; const tell = () => { const b = texts.get(D.activeElement), now = b && D.hasFocus() ? [b.id, b.f, b.el.selectionStart, b.el.selectionEnd, b.el.value === b.base ? null : b.el.value] : null; if (JSON.stringify(now) !== told) { told = JSON.stringify(now); send({ do: 'caret', args: now ?? [] }); } };
+    D.addEventListener('input', ({ target: e }) => { const b = texts.get(e); if (!b) return; b.local = e.value; if (b.said) { const r = shelf(kindOf(b.id)).get(b.id); if (r) lay(b.id, { ...r, [b.f]: e.value }); soon(b, true); } paint(b); }, true);
+    D.addEventListener('compositionstart', ({ target: e }) => { composing = e; }, true);
+    D.addEventListener('compositionend', ({ target: e }) => { composing = null; const b = texts.get(e); if (!b) return; b.local = e.value; if (b.waits !== null && b.waits !== undefined) { meet(b, b.base, b.waits); show(b); } if (b.local !== b.base) soon(b); }, true);
+    let told = null; const tell = () => { const b = texts.get(D.activeElement), now = b && D.hasFocus() ? [b.id, b.f, b.el.selectionStart, b.el.selectionEnd, b.el.value === b.raw ? null : b.el.value] : null; if (JSON.stringify(now) !== told) { told = JSON.stringify(now); send({ do: 'caret', args: now ?? [] }); } };
     let telling = null; const tellSoon = () => { telling ??= late(() => { telling = null; tell(); }, 90); }; for (const what of ['selectionchange', 'input', 'keyup', 'pointerup', 'focusin']) D.addEventListener(what, tellSoon, true);
     D.addEventListener('focusout', ({ target: e }) => { const b = texts.get(e); if (b && b.el.value === b.local) pass(b); tellSoon(); }, true); W.addEventListener('blur', tellSoon); D.addEventListener('visibilitychange', () => { if (D.hidden) for (const b of texts.values()) if (b.el.value === b.local) pass(b); });
     for (const what of ['scroll', 'resize']) W.addEventListener(what, repaint, true);

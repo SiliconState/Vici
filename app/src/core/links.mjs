@@ -72,7 +72,7 @@ export function holder(space, urls, { Socket = globalThis.WebSocket, wait = 400,
     if (m.ok) { if (!space.unsaved.length) await space.setCursor(c.log, m.ok); c.unsaved = Math.max(0, c.unsaved - 1); if (!old() && link.state === 'open') show('open'); }
     if (m.say) space.hear(m, link);
     if (m.file || m.stocked || m.kept || m.full) space.files?.hear(m, link);
-    if (m.out) space.tell('dropped', m.out);
+    if (typeof m.out === 'string') space.dropped(m.out);
     if (m.no) { link.no = m.no; space.tell('links'); }
   }
   const go = () => {

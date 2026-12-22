@@ -19,7 +19,8 @@ space.watch('post', (all) => document.querySelector('ul').replaceChildren(...all
 const CHESS = `<p id=l></p><button id=new>Set up</button><script>
 space.watch('piece', (all) => document.querySelector('#l').replaceChildren(...all.map((p) => { const b = document.createElement('b'); b.textContent = p.name + ' ' + p.at; b.onclick = () => space.set(p.id, { at: 'd4' }); return b; })));
 if (!space.list('piece').length) { space.set('piece:queen', { name: 'queen', at: 'd1' }); space.set('piece:king', { name: 'king', at: 'e1' }); space.set('theme:main', { wood: 'oak' }); space.set('canvas:main', { size: 8 }); }</script>`;
-const TOOLS = { Plain: PLAIN, Redraw: REDRAW, Said: SAID, Pick: PICK, Post: FORM, Chess: CHESS }, model = await fakeModel(Object.entries(TOOLS).map(([name, code]) => [new RegExp(`make ${name}`), html(`${name} | 420x260`, code)]));
+const LINES = `<input data-text="verse:1.one"><textarea rows=5 data-text="verse:1.two" style="width:100%"></textarea>`;
+const TOOLS = { Plain: PLAIN, Redraw: REDRAW, Said: SAID, Pick: PICK, Post: FORM, Chess: CHESS, Lines: LINES }, model = await fakeModel(Object.entries(TOOLS).map(([name, code]) => [new RegExp(`make ${name}`), html(`${name} | 420x260`, code)]));
 const a = await visit('ana', { model }); await a.p.run((l) => app.sheet.pair(l), a.home.line); await until('kept', () => a.p.run(() => [...app.net.homes.values()].some((h) => h.saved))); const b = await visit('bo', { url: here(await a.p.run(() => app.space.invite()), a.home), who: 'Bo' });
 const make = async (name) => { await a.say(`make ${name}`); await a.made(name); await until('Bo has it', () => b.p.run((n) => [...app.canvas.frames.values()].some((f) => f.name === n && f.seen), name)); for (const v of [a, b]) await v.fit(); };
 const val = (v, name) => v.p.inside(name, () => document.querySelector('textarea').value), put = async (v, name, at) => { await v.p.click(...(await v.p.find(name, 'textarea'))); await v.p.inside(name, (at) => { const t = document.querySelector('textarea'); t.focus(); t.setSelectionRange(at < 0 ? t.value.length : at, at < 0 ? t.value.length : at); }, at); }, caret = (v, name) => v.p.inside(name, () => { const t = document.querySelector('textarea'); return [t.selectionStart, t.value.slice(0, t.selectionStart)]; });
@@ -73,4 +74,18 @@ await part('words', async () => {
     assert.deepEqual(await a.p.inside('Chess', () => Promise.all([space.list('_piece').length, space.get('_piece:bar')])), [0, null]); await a.p.inside('Chess', () => space.set('_piece:bar', { code: 'mine' })); await sleep(300); assert.notEqual(await field(a, '_piece:bar', 'code'), 'mine');
   });
 });
-await Promise.all([a.end(), b.end()]); model.close(); done();
+await part('care', async () => {
+  await a.p.run(() => app.space.set({ 'verse:1': { one: 'up\ndown', two: 'left\r\nright' } })); await make('Lines'); await until('there', async () => (await val(b, 'Lines')) === 'left\nright'); const line = (v) => v.p.inside('Lines', () => document.querySelector('input').value);
+  await check('a box that cannot show a line break does not take it out of the text, not when it opens and not when someone types', async () => {
+    await sleep(600); assert.deepEqual([await field(a, 'verse:1', 'one'), await field(a, 'verse:1', 'two')], ['up\ndown', 'left\r\nright']); assert.equal(await line(a), 'updown'); await a.p.click(...(await a.p.find('Lines', 'input'))); await a.p.inside('Lines', () => document.querySelector('input').setSelectionRange(6, 6)); await slow(a, ' and out'); await put(b, 'Lines', 0); await slow(b, 'far ');
+    await until('both', async () => (await field(a, 'verse:1', 'one')) === 'up\ndown and out' && (await field(a, 'verse:1', 'two')) === 'far left\r\nright').catch(async (e) => { throw Error(e.message + JSON.stringify([await field(a, 'verse:1', 'one'), await field(a, 'verse:1', 'two')])); }); await until('and in the boxes', async () => (await line(b)) === 'updown and out' && (await val(a, 'Lines')) === 'far left\nright');
+  });
+  await check('a letter that takes several keys is left alone until it is there, whatever comes in meanwhile', async () => {
+    await put(a, 'Lines', -1); for (const x of ['k', 'か', 'かん']) { await a.p.compose(x); await sleep(40); } await put(b, 'Lines', 0); await slow(b, 'so '); await sleep(700); assert.equal(await val(a, 'Lines'), 'far left\nrightかん', 'nothing moves under their hands'); assert.equal(await field(b, 'verse:1', 'two'), 'so far left\r\nright', 'and nothing half done goes out');
+    await a.p.type('漢'); await until('both', async () => (await val(a, 'Lines')) === 'so far left\nright漢' && (await val(b, 'Lines')) === 'so far left\nright漢').catch(async (e) => { throw Error(e.message + JSON.stringify([await val(a, 'Lines'), await val(b, 'Lines'), await field(a, 'verse:1', 'two')])); }); assert.equal((await caret(a, 'Lines'))[1], 'so far left\nright漢');
+  });
+  await check('someone alone does not fill the history with every letter, and nothing is lost when they stop', async () => {
+    await b.c.kill(); await until('alone', () => a.p.run(() => !app.canvas.company())); const n = () => a.p.run(() => app.space.history.log.size), text = 'The quick brown fox jumps over the lazy dog, and the dog does not mind at all. '; await put(a, 'Lines', 0); await a.p.type('x'); await sleep(1200); const was = await n(); for (const c of text) { await a.p.type(c); await sleep(60); } const now = await n() - was; await until('all of it', async () => (await field(a, 'verse:1', 'two')).startsWith('x' + text)); assert(now <= 2, `${now} changes in five seconds of typing`); return `${(await n()) - was} changes for ${text.length} letters`;
+  });
+});
+await Promise.all([a.end(), b.end().catch(() => {})]); model.close(); done();

@@ -26,7 +26,7 @@ export class Space {
     const links = [link].flat().map((x) => (typeof x === 'string' ? readLink(x) : x)), l = links[0], it = new Space(), history = new History({ address: l.address, key: l.key, me, invite: l.invite, older: links.slice(1) });
     Object.assign(it, { cursors: { ...(await store.cursors()) } }); // read before the changes are, so it never claims more than this copy knows
     Object.assign(it, { link: l, me, store, offers, sid, own: new Set(), stands: new Map(), address: l.address, history, starts: (await addressOf(me.pub, (await doorOf(l.key)).pub)) === l.address,
-      links: new Set(), sessions: new Map(), early: new Map(), coming: new Set(), heard: new Map(), hearing: Promise.resolve(), said: Promise.resolve(), hears: new Map(), done: [], undone: [], shut: false, n: Date.now() * 1000, line: Promise.resolve(), seen: new Set(), pulling: null, unsaved: [] });
+      links: new Set(), sessions: new Map(), asked: new Set(), early: new Map(), coming: new Set(), heard: new Map(), hearing: Promise.resolve(), said: Promise.resolve(), hears: new Map(), done: [], undone: [], shut: false, n: Date.now() * 1000, line: Promise.resolve(), seen: new Set(), pulling: null, unsaved: [] });
     const mine = await it.history.take(await it.history.read(await store.load(), true));
     for (const e of mine) it.seen.add(tag(e.s)); if (history.changed.length) await store.add(history.changed.splice(0)).catch(() => {}); // erased just before it was closed
     it.files = store.parts ? new Files(it, store.parts, store.limits) : null; const freed = history.freed.splice(0); if (freed.length) it.files?.forget(freed);
@@ -303,6 +303,11 @@ export class Space {
     if (!now || o.d?.ask === true) this.here();
     if (!now) this.tell('met', o.sid);
     if (news) this.tell('people');
+  }
+  /** A machine says that this session's line to it has ended. It may still be here in another way, or be back in a moment. So it is asked, and has gone if it says nothing. */
+  dropped(sid) {
+    if (!this.sessions.has(sid) || this.asked.has(sid)) return; this.asked.add(sid); const later = (ms, run) => { setTimeout(run, ms).unref?.(); };
+    later(300, () => { const at = Date.now(); this.say('here', { offers: this.offers, ask: true }, sid).catch(() => {}); later(3500, () => { this.asked.delete(sid); if (this.sessions.get(sid)?.seen < at) this.gone(sid); }); }); // what it said before that may still be on its way
   }
   gone(sid) { if (this.sessions.delete(sid)) { this.tell('left', sid); this.tell('people'); } }
 
