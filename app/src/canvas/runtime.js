@@ -1,6 +1,6 @@
 // Lives inside every sealed frame. It becomes the piece it is given, and gives it `space` (the shared data, the people, the
 // models, the machines) and `piece` (itself). The frame has no other way out, so everything here is asked of the host.
-import { weave } from '../core/text.mjs'; import { engine } from './engine.js';
+import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; import { takeAlong } from './around.mjs';
 (() => {
   'use strict';
   const up = parent, W = window, D = document, clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x))), late = setTimeout.bind(W), later_ = queueMicrotask.bind(W);
@@ -150,8 +150,9 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js';
     run: (command) => call('run', [String(command)]),
     /** Heavy work: runs work(item, data) for every item, on this computer and on those of others who help, and gives all the answers in order. onPart(answer, i, { done, of, helpers, by }) as they come; by is whose computer did it, or null for this one. */
     spread(items, work, { data, onPart = null } = {}) {
-      if (typeof work !== 'function') throw TypeError('Give the work as a function: space.spread(items, (item, data) => answer).'); const list = [...items], out = new Array(list.length), code = String(work).replace(/__go\(\),?/g, ''); // without the stops for loops that never end: this may take long
-      const all = call('spread', [list, code, data], ({ got, ...how }) => { for (const [i, x, by] of got) { out[i] = x; if (onPart) safely(() => onPart(x, i, { ...how, by })); } }).then(() => out), id = seq; all.stop = () => send({ do: 'unspread', args: [id] }); return all;
+      if (typeof work !== 'function') throw TypeError('Give the work as a function: space.spread(items, (item, data) => answer).'); const list = [...items], out = new Array(list.length), it = takeAlong(work, typeof this === 'function' ? this : W.eval, data); // `this`: how a name is looked up where the call stands (loops.mjs)
+      const all = call('spread', [list, it.code, it.data], ({ got, ...how }) => { for (const [i, x, by] of got) { out[i] = x; if (onPart) safely(() => onPart(x, i, { ...how, by })); } }).then(() => out, (e) => { if (e.name !== 'AbortError') trouble(e, ' (in the work given to space.spread)'); throw Object.assign(e, { told: true }); }), id = seq; // also when the piece hides it from the person: whoever mends it has to know
+      all.stop = () => send({ do: 'unspread', args: [id] }); return all;
     },
     async fetch(url, options = {}) { const o = options ?? {}, r = await call('fetch', [String(url?.url ?? url), { method: o.method, headers: o.headers ? Object.fromEntries(new Headers(o.headers)) : undefined, body: typeof o.body === 'string' ? o.body : o.body == null ? undefined : String(o.body) }]); return new Response([204, 304].includes(r.status) ? null : r.body, { status: r.status, headers: r.headers }); },
     open: (url) => send({ do: 'open', args: [String(url)] }),
@@ -177,7 +178,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js';
   const REACH = { 'script-src-elem': 'Libraries must be classic <script src="https://cdn.jsdelivr.net/..."></script> tags in the HTML of the piece, not added later and not modules.', 'connect-src': 'Use await space.fetch(url) to reach the web.', 'form-action': 'A form cannot send anywhere: handle its submit event and call event.preventDefault().' };
   function listen() { // a new document forgets who listened to the old one
     W.addEventListener('error', (e) => { if (e.target && e.target !== W && e.target.tagName) return void picture(e.target); send({ trouble: e.error ? `${e.error.name}: ${e.error.message}` : String(e.message), line: e.lineno || null }); }, true);
-    W.addEventListener('unhandledrejection', (e) => trouble(e.reason, ' (in a promise)'));
+    W.addEventListener('unhandledrejection', (e) => { if (!e.reason?.told) trouble(e.reason, ' (in a promise)'); });
     D.addEventListener('securitypolicyviolation', (e) => { const why = REACH[e.effectiveDirective]; if (why && e.blockedURI !== 'inline') send({ trouble: `${e.blockedURI} was not reached. ${why}`, line: e.lineNumber || null }); });
     let typed = 0; D.addEventListener('input', () => { if (Date.now() - typed > 700) { typed = Date.now(); send({ typing: true }); } }, true); // so nobody's tool changes under their hands
     D.addEventListener('scroll', (e) => { if (e.target instanceof Element) scrolled.add(e.target); }, true);

@@ -31,7 +31,7 @@ space.watch(id, job => draw(job))          // job.state, job.step and job.says.
 
 HEAVY WORK: pictures, simulations, searches. Shared out between this computer and those of others here who help
 const all = await space.spread(items, (item, data) => answer, { data, onPart: (answer, i, { done, of, by }) => draw(i, answer) })
-The function runs elsewhere, in the background. It knows only its item and data, so put everything it needs inside it. Best are 50 to 2000 items of 10 to 300 ms each. Answers: numbers, text, lists, objects, typed arrays.
+The function runs elsewhere, away from the page. Values and helper functions it uses go along by themselves, as they are at that moment. It cannot draw, reach the page, or change anything outside itself: it gives back an answer, and onPart draws it. Best are 50 to 2000 items of 10 to 300 ms each. Answers: numbers, text, lists, objects, typed arrays.
 
 FILES
 const id = await space.addFile(file)       // a File from <input type="file">, a drop or a paste. It is a record too: { id: 'file:…', name, type, size }
@@ -104,7 +104,7 @@ export function brief({ text, pieces, kinds, people, target, budget = 60_000 }) 
 }
 
 /** Reads an answer: the sentence, the pieces, the edits, a theme. Forgiving, because small models are not tidy. */
-export function readAnswer(answer, { open = false } = {}) {
+export function readAnswer(answer, { open = false, again = false } = {}) {
   const pieces = [], edits = [], text = String(answer).replace(/\r/g, '').replace(/<think>[\s\S]*?(<\/think>|$)/g, ''), says = [];
   const block = /^[ \t]*(`{3,})([\w-]*)[^\n]*\n([\s\S]*?)(?:^[ \t]*\1[ \t]*$|$(?![\s\S]))/gm; let at = 0, m;
   while ((m = block.exec(text))) {
@@ -113,13 +113,13 @@ export function readAnswer(answer, { open = false } = {}) {
     if (!closed && !open) code = code.replace(/`+\s*$/, '');
     const head = /^\s*<!--\s*piece:\s*([^|\n]*?)\s*(?:\|([^\n]*?))?-->[ \t]*\n?/i.exec(code), name = head?.[1].trim().replace(/^["'“]|["'”]$/g, '').slice(0, 60) || null, size = /(\d{2,4})\s*[x×]\s*(\d{2,4})/.exec(head?.[2] ?? ''), dock = /\b(top|bottom|left|right|back|over)\b/i.exec(head?.[2] ?? '')?.[1].toLowerCase() ?? null;
     if (/^<{5,} ?OLD/m.test(code)) { for (const e of code.matchAll(/^<{5,} ?OLD[^\n]*\n([\s\S]*?)\n?={5,}[^\n]*\n([\s\S]*?)\n?>{5,} ?NEW[^\n]*$/gm)) if (!edits.some((x) => x.name === name && x.old === e[1] && x.now === e[2])) edits.push({ name, old: e[1], now: e[2], at: m.index }); continue; }
-    if (['json', 'text', 'bash', 'sh', 'python', 'md', 'markdown'].includes(kind) || !/<[a-z!][^>]*>/i.test(code)) { says.push(kind === 'json' ? '' : code); continue; }
+    if (['json', 'text', 'bash', 'sh', 'python', 'md', 'markdown'].includes(kind) || !/<[a-z!][^>]*>/i.test(code)) { says.push(kind === 'json' || (!closed && (kind === 'html' || kind === 'edit' || /^\s*</.test(code))) ? '' : code); continue; }
     const now = { name, w: size ? +size[1] : null, h: size ? +size[2] : null, dock, code: head ? code.slice(head[0].length) : code, whole: closed, at: m.index };
     const twin = pieces.findIndex((x) => (name ? x.name?.toLowerCase() === name.toLowerCase() : x.code === now.code)); if (twin >= 0) pieces.splice(twin, 1); // models repeat themselves, or give a draft first: the last one counts
     pieces.push(now);
   }
-  says.push(text.slice(at));
-  if (!pieces.length && !edits.length) { const bare = /(<!doctype html|<html[\s>]|<!--\s*piece:)[\s\S]*/i.exec(text); if (bare) { const again = readAnswer('```html\n' + bare[0] + '\n```'); return { ...again, says: text.slice(0, bare.index).trim() }; } }
+  says.push(text.slice(at).replace(/(^|\n)[ \t]*(`{3,}[^\n]*|`{1,2}|<[^\n>]*)$/, '')); // not the start of a block that is still arriving
+  if (!pieces.length && !edits.length && !again) { const bare = /(<!doctype html|<html[\s>]|<!--\s*piece:)[\s\S]*/i.exec(text); if (bare) return { ...readAnswer('```html\n' + bare[0] + '\n```', { open, again: true }), says: text.slice(0, bare.index).replace(/`{3,}[\w-]*\s*$/, '').trim() }; }
   return { pieces, edits, says: says.join('\n').replace(/\n{2,}/g, '\n').trim().slice(0, 1200) };
 }
 

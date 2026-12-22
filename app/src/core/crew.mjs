@@ -78,8 +78,8 @@ export class Crew {
 
   // --- asking for help
   /** Works on every item, here and wherever somebody helps. onGot([[i, answer], ...], { done, of, helpers }) is told as they come; if one turns out
-   * to be wrong, it is told again. alone: only on this computer. */
-  spread({ code, items, data, name = 'Work', onGot = null, alone = false, key = '' }) {
+   * to be wrong, it is told again. alone(): whether it is only for this computer, as long as that holds. */
+  spread({ code, items, data, name = 'Work', onGot = null, alone = () => false, key = '' }) {
     const { space } = this, j = id(), n = items.length, from = new Array(n), seats = new Map(), given = new Map(), checks = []; let next = 0, spare = [], done = 0, over = false, wide = false, loose = false, open = [], told = null, asked = new Set(), mine = null, checking = 0; const began = Date.now();
     let ok, no; const all = new Promise((a, b) => { ok = a; no = b; });
     const end = (e = null) => { if (over) return; over = true; clearInterval(clock); clearTimeout(told); this.jobs.delete(j); for (const s of seats.values()) if (s.sid) this.send(s.sid, j, 'end', {}); mine?.then((w) => (e ? w.engine.stop() : this.rest(w)), () => {}); this.tell('change'); if (e) no(e); else { show(); ok(); } };
@@ -99,7 +99,7 @@ export class Crew {
       for (const [k, value, wrong] of got) { if (!left.delete(k)) continue; if (wrong !== undefined) { if (!seat.sid) return end(Error(String(wrong))); left.add(k); seat.fails = (seat.fails ?? 0) + 1; continue; } if (from[k] === undefined) { put(k, value, seat); fresh.push([k, value]); } }
       free(seat, left); if (seat.fails > 2) leave(seat); // it fails there; whether it fails here too will show
       if (seat.sid && !seat.own && !loose && fresh.length && (!seat.checked || Math.random() < 0.04)) { seat.checked = true; const [k, value] = fresh[Math.floor(Math.random() * fresh.length)]; checks.push({ k, value, seat }); check(); }
-      if (!wide && !alone && (n - done) * (this.pace(seats) ?? 0) / this.hands(seats) > 1200) { wide = true; look(); } settle(); round();
+      if (!wide && !alone() && (n - done) * (this.pace(seats) ?? 0) / this.hands(seats) > 1200) { wide = true; look(); } settle(); round();
     };
     /** Now and then an answer from someone else is worked out again here. If it is another one, nothing they sent counts. */
     const check = async () => {
@@ -110,7 +110,7 @@ export class Crew {
     const leave = (seat, wrong = false) => { if (seat.gone) return; seat.gone = true; seats.delete(seat.sid); this.send(seat.sid, j, 'end', {}); for (const f of seat.flying.values()) free(seat, f.ks); if (wrong) for (let k = 0; k < n; k++) if (from[k] === seat) { from[k] = undefined; done--; spare.push(k); } for (let i = checks.length; i--;) if (checks[i].seat === seat) checks.splice(i, 1); round(); };
     /** Looks who could help. */
     const look = () => {
-      if (!wide || over || alone) return;
+      if (!wide || over || alone()) return;
       for (const s of space.sessions.values()) {
         const cores = Math.min(64, Math.floor(s.offers?.crew ?? 0)); if (s.kind === 'tab' || !(cores > 0) || seats.has(s.sid) || gone.has(s.sid) || this.near(s.by) || !space.inside(s.by)) continue; const p = space.people.get(s.by), own = this.own(s.by), who = p?.device ? space.people.get(space.self(s.by))?.name : p?.name;
         if (!own && !s.offers.all) { if (!p.machine && !asked.has(s.sid)) { asked.add(s.sid); this.send(s.sid, j, 'ask', { name }); } continue; }
@@ -118,7 +118,7 @@ export class Crew {
       }
     };
     const gone = new Set(), here = { sid: null, cores: this.cores(true), flying: new Map(), b: 0, way: 0, name: null, good: false }; seats.set('', here); here.give = (b, tasks) => { mine.then((w) => w.engine.run(tasks)).then((r) => came(here, { b, got: r.got, ms: r.ms }), (e) => end(e)); };
-    mine = this.start({ code, data, cores: here.cores + 1, key: `${key}|${code}` }); mine.catch((e) => end(e)); const clock = setInterval(() => { if (!wide && !alone && Date.now() - began > 1500) { wide = true; look(); } round(); }, 500); clock.unref?.();
+    mine = this.start({ code, data, cores: here.cores + 1, key: `${key}|${code}` }); mine.catch((e) => end(e)); const clock = setInterval(() => { if (!wide && !alone() && Date.now() - began > 1500) { wide = true; look(); } round(); }, 500); clock.unref?.();
     const job = { id: j, name, look, stop: () => end(Object.assign(Error('Stopped.'), { name: 'AbortError' })), came: (sid, x) => { const s = seats.get(sid); if (s) came(s, x ?? {}); }, leave: (sid, no = false) => { if (no) gone.add(sid); const s = seats.get(sid); if (s) leave(s); }, get state() { return { name, done, of: n, helpers: [...seats.values()].filter((s) => s.sid).map((s) => s.name) }; } };
     this.jobs.set(j, job); this.tell('change'); if (!n) end(); else fill(here); return Object.assign(all, { stop: job.stop, id: j });
   }

@@ -1,10 +1,11 @@
 // Puts a stop into every loop of a piece, so that one which never ends stops itself instead of freezing the canvas. The code
-// people see and models change stays as it was written: this is done only to the copy that runs, and moves no line.
-const WORD = /[\w$]/, BEFORE_REGEX = new Set(['return', 'typeof', 'case', 'in', 'of', 'delete', 'void', 'throw', 'new', 'else', 'do', 'await', 'yield', 'instanceof']);
+// people see and models change stays as it was written: this is done only to the copy that runs, and moves no line. In the same go
+// `space.spread(` is given a way to look around where it stands, because its work is taken elsewhere (around.mjs).
+const WORD = /[\w$\u0080-\uffff]/, BEFORE_REGEX = new Set(['return', 'typeof', 'case', 'in', 'of', 'delete', 'void', 'throw', 'new', 'else', 'do', 'await', 'yield', 'instanceof']);
 
-/** JavaScript with `__go()` asked before each round of while, do-while and for(;;) loops. */
-export function guardLoops(js) {
-  const puts = [], open = []; let i = 0, last = '', word = ''; // `last`: the last character that meant something; `word`: the word it ended, if it did
+/** JavaScript with `__go()` asked before each round of while, do-while and for(;;) loops. `seen` hears every word that is code. */
+export function guardLoops(js, seen = null) {
+  const puts = [], open = []; let i = 0, last = '', word = '', before = ''; // `last`: the last character that meant something; `word`: the word it ended, if it did
   const skip = (j) => { for (;;) { while (/\s/.test(js[j] ?? '')) j++; if (js[j] === '/' && js[j + 1] === '/') { while (j < js.length && js[j] !== '\n') j++; } else if (js[j] === '/' && js[j + 1] === '*') { const e = js.indexOf('*/', j + 2); j = e < 0 ? js.length : e + 2; } else return j; } };
   while (i < js.length) {
     i = skip(i); const c = js[i]; if (c === undefined) break;
@@ -12,7 +13,8 @@ export function guardLoops(js) {
     if (c === '`') { i = text(i + 1); continue; }
     if (c === '/' && (!last || (word ? BEFORE_REGEX.has(word) : !/[)\]}"'`]/.test(last)))) { let set = false; i++; while (i < js.length && js[i] !== '\n' && (set || js[i] !== '/')) { if (js[i] === '\\') i++; else if (js[i] === '[') set = true; else if (js[i] === ']') set = false; i++; } i++; last = '/'; word = 'x'; continue; }
     if (WORD.test(c)) {
-      let j = i; while (WORD.test(js[j] ?? '')) j++; const w = js.slice(i, j), dot = last === '.' && js[i - 2] !== '.'; let k = skip(j);
+      let j = i; while (WORD.test(js[j] ?? '')) j++; const w = js.slice(i, j), dot = last === '.' && js[i - 2] !== '.'; let k = skip(j); seen?.(w, dot, last, js.slice(k, k + 2));
+      if (dot && w === 'spread' && before === 'space' && js[k] === '(') puts.push([j, '.call'], [k + 1, '(__n)=>eval(__n),']); before = w;
       if (!dot && w === 'for' && js.startsWith('await', k)) k = skip(k + 5);
       if (!dot && (w === 'while' || w === 'for') && js[k] === '(') { if (w === 'while') puts.push([k + 1, '__go(),']); open.push(w === 'for' ? { loop: true } : {}); i = k + 1; last = '('; word = ''; continue; }
       i = j; last = js[j - 1]; word = w; continue;
@@ -27,5 +29,11 @@ export function guardLoops(js) {
   function text(j) { while (j < js.length) { if (js[j] === '\\') j += 2; else if (js[j] === '`') { last = '`'; word = ''; return j + 1; } else if (js[j] === '$' && js[j + 1] === '{') { open.push({ text: true }); last = '{'; word = ''; return j + 2; } else j++; } return j; }
   let out = '', at = 0; for (const [p, what] of puts) { out += js.slice(at, p) + what; at = p; } return out + js.slice(at);
 }
-/** The same for the scripts written inside a page. Those that load a file, or are not JavaScript, are left alone. */
+/** The names in some JavaScript that stand on their own, each with what is read from it: in `cv.width * 2`, cv with { width }. */
+export function names(js) {
+  const out = new Map(); let from = null;
+  guardLoops(js, (w, dot, last, next) => { if (dot) { if (from !== null) out.get(from).add(w); from = null; return; } from = null; if ((last === '{' || last === ',') && next[0] === ':') return; if (!out.has(w)) out.set(w, new Set()); if (next === '?.' || (next[0] === '.' && next[1] !== '.')) from = w; });
+  return out;
+}
+/** The same stops for the scripts written inside a page. Those that load a file, or are not JavaScript, are left alone. */
 export const guardPage = (html) => html.replace(/(<script\b([^>]*)>)([\s\S]*?)(<\/script\s*>)/gi, (all, tag, how, js, end) => (/\bsrc\s*=/i.test(how) || /type\s*=\s*["']?(?!text\/javascript|application\/javascript|module)[\w/+-]+/i.test(how) ? all : tag + guardLoops(js) + end));

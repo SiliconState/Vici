@@ -45,11 +45,11 @@ export class Together {
     for (const h of this.crew.helping.values()) if (!h.own && !this.cards.has(h.k)) { const c = { note: null, timer: setTimeout(() => { c.note = this.canvas.note(`Helping ${this.who(h.by)} with “${h.name}”.`, 'Stop', () => this.crew.drop(h, true), 36e5); }, 1500) }; this.cards.set(h.k, c); }
     this.telling ??= setTimeout(() => { this.telling = null; this.canvas.onTogether?.(); }, 300);
   }
-  /** For a tool. While a tool is only being tried out it gets this computer alone, and a few seconds. */
+  /** For a tool. While it is only being tried out it gets this computer alone: `first` tells when there is an answer, or none will come. */
   spread(frame, items, code, data, onGot) {
     if (!Array.isArray(items) || typeof code !== 'string' || code.length > 500_000) throw Error('Give a list, and the work as a function: space.spread(items, (item, data) => answer).'); if (items.length > 100_000) throw Error('That is too many parts. Put several in one: at most 100000.');
-    const alone = frame.trial || frame.poke || this.canvas.looking !== null || !this.canvas.space.member, job = this.crew.spread({ code, items, data, name: frame.name, onGot, alone, key: frame.id }); (frame.spreads ??= new Set()).add(job); job.finally(() => frame.spreads.delete(job)).catch(() => {});
-    if (frame.trial || frame.poke) setTimeout(job.stop, 5000); return job;
+    let first; const began = new Promise((ok) => { first = ok; }), alone = () => frame.trial || frame.poke || this.canvas.looking !== null || !this.canvas.space.member, job = this.crew.spread({ code, items, data, name: frame.name, onGot: (got, how) => { onGot(got, how); first(); }, alone, key: frame.id });
+    job.first = began; (frame.spreads ??= new Set()).add(job); job.finally(() => { first(); frame.spreads.delete(job); }).catch(() => {}); return job;
   }
   /** For the panel. */
   lines() { return [...[...this.crew.jobs.values()].map((j) => ({ text: j.name, small: `${Math.floor((j.state.done / Math.max(1, j.state.of)) * 100)}%${j.state.helpers.length ? `, with ${[...new Set(j.state.helpers)].join(', ')}` : ''}`, stop: j.stop })), ...[...this.crew.helping.values()].map((h) => ({ text: `${h.name} for ${h.own ? 'you' : this.who(h.by)}`, small: `${h.done} done`, stop: () => this.crew.drop(h, true) }))]; }
