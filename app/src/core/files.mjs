@@ -85,7 +85,7 @@ export class Files {
       link.pass?.({ file: [m.need, bytes ? b64(bytes) : null] });
     }
     if (Array.isArray(m.file)) this.wants.get(link)?.get(m.file[0])?.(m.file[1]);
-    if (Array.isArray(m.stocked) || isPart(m.kept) || isPart(m.full)) { const h = m.kept ?? m.full ?? null, i = (link.answers ?? []).findIndex((x) => x.h === h); link.full = isPart(m.full) || (link.full && !m.kept) || false; if (i >= 0) link.answers.splice(i, 1)[0].ok(m.stocked ?? !m.full); }
+    if (Array.isArray(m.stocked) || isPart(m.kept) || isPart(m.full)) { const h = m.kept ?? m.full ?? null, i = (link.answers ?? []).findIndex((x) => x.h === h); const no = (link.refused ??= new Map()); if (m.full) no.set(m.full, Date.now()); else for (const x of m.kept ? [m.kept] : m.stocked) no.delete(x); link.full = no.size > 0; if (i >= 0) link.answers.splice(i, 1)[0].ok(m.stocked ?? !m.full); }
   }
 
   // --- making sure they are kept
@@ -96,7 +96,7 @@ export class Files {
   }
   async supply(link) {
     const mine = await this.store.has([...new Set(this.list.flatMap(partsOf))]), there = (link.stocked ??= new Set()), say = (m, h = null) => new Promise((ok) => { (link.answers ??= []).push({ h, ok }); link.pass(m); }), open_ = () => !this.over && link.state === 'open' && this.space.links.has(link);
-    const ask = mine.filter((h) => !there.has(h)); link.left = 0;
+    const late = Date.now() - 300_000, ask = mine.filter((h) => !there.has(h) && !(link.refused?.get(h) > late)); link.left = 0; // what it had no room for is offered again only after a while
     for (let i = 0; i < ask.length && open_(); i += 2000) {
       const some = ask.slice(i, i + 2000), has = await say({ stock: some }); if (!Array.isArray(has)) return; for (const h of has) there.add(h); const lack = some.filter((h) => !there.has(h)); if (!lack.length) continue;
       link.left = lack.length; this.space.tell('links'); await few(3, lack, async (h) => { if (!open_()) return; const bytes = await this.store.get(h); if (bytes && (await say({ keep: [h, b64(bytes)] }, h))) there.add(h); link.left--; if (!link.left) this.space.tell('links'); });
@@ -111,6 +111,6 @@ export class Files {
     if (missing) { this.later(this.pause); this.pause = Math.min(this.pause * 2, 60_000); } // nobody who is here has it yet
   }
   /** Some were erased for good. */
-  forget(parts) { for (const l of this.space.links) for (const h of parts) l.stocked?.delete(h); return this.store.drop(parts).catch(() => {}); }
+  forget(parts) { for (const l of this.space.links) for (const h of parts) { l.stocked?.delete(h); if (l.refused?.delete(h)) l.full = l.refused.size > 0; } return this.store.drop(parts).catch(() => {}); }
   close() { this.over = true; clearTimeout(this.again); this.offs.forEach((f) => f()); for (const wants of this.wants.values()) for (const end of [...wants.values()]) end(null); for (const l of this.space.links) l.answers?.splice(0).forEach((x) => x.ok(null)); }
 }

@@ -1,0 +1,112 @@
+// Entry point of the downloads only. The program run with Node is also a library for the tests.
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite'; import { spawn } from 'node:child_process';
+import { NAME, VERSION } from '../src/name.mjs'; import { HELP, options, start } from '../src/home/home.mjs';
+import { install, log, short } from '../src/home/install.mjs'; import { openWindow } from '../src/home/window.mjs';
+import icon from '../src/extension/icons/icon-128.png';
+
+const help = HELP.replace('node home.mjs [options]', `${short} [options]      with no options, open a window
+  ${short} install [--no-login]
+  ${short} uninstall
+  ${short} status | stop [--dir FOLDER]`);
+const home = path.join(os.homedir(), '.' + short);
+let logDir = home;
+if (process.platform === 'win32') console.log = console.warn = console.error = (...a) => log(logDir, ...a);
+
+// Node's own SQLite can hold an empty file until the computer releases it, even after a crash.
+// A process number in a file, on the other hand, might belong to someone else by now.
+function lock(file, timeout) {
+  const db = new DatabaseSync(file, { timeout });
+  try { db.exec('BEGIN EXCLUSIVE'); return db; }
+  catch (e) { db.close(); if (e.errcode === 5) return null; throw e; }
+}
+const url = (port, secure) => `http${secure ? 's' : ''}://localhost:${port}/`;
+const remove = (file) => fs.rmSync(file, { force: true });
+
+// Wait for the replacement to be serving, not just for the file to have been copied. Only the installer
+// gives its child a channel back. It still holds the lock on changes until the child answers.
+function restart(exe, { args, cwd }) {
+  options(args);
+  return new Promise((ok, no) => {
+    const p = spawn(exe, args.length ? args : ['--quiet'], { cwd, detached: true, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+    const late = setTimeout(() => { p.kill(); no(Error(`The new ${NAME} did not answer.`)); }, 20_000);
+    p.once('error', (e) => { clearTimeout(late); no(e); });
+    p.once('exit', () => { clearTimeout(late); no(Error(`Could not restart ${NAME}.`)); });
+    p.once('message', (answer) => { clearTimeout(late); p.unref(); if (answer.error) no(Error(answer.error)); else ok(answer); });
+  });
+}
+
+async function main(args) {
+  const command = ['install', 'uninstall', 'status', 'stop'].includes(args[0]) ? args.shift() : null;
+  const changing = command === 'install' || command === 'uninstall';
+  const login = command === 'install' && args[0] !== '--no-login';
+  if (command === 'install' && !login) args.shift();
+  const o = options(args);
+  if (o.help) return console.log(help);
+  if (command && args.length && (changing || args.length !== 2 || args[0] !== '--dir')) throw Error(`Unexpected options for ${command}. Try --help.`);
+  if (!command && !args.length) o.window = true;
+  const dir = path.resolve(o.dir ?? home), at = (name) => path.join(dir, name);
+  const record = at('desktop.json'), request = at('desktop.stop'), staying = at('desktop.lock');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); logDir = dir;
+  const child = !!process.send, change = child ? null : lock(at('change.lock'), 20_000);
+  if (!child && !change) throw Error(`Another change to ${NAME} is taking too long.`);
+  try {
+    const mine = lock(staying, 0);
+    const stopping = command === 'stop' || command === 'uninstall';
+    const running = !mine && (stopping || JSON.parse(fs.readFileSync(record, 'utf8')));
+    const stop = () => {
+      if (running) {
+        if (!fs.existsSync(request)) fs.writeFileSync(request, '', { flag: 'wx' });
+        const finished = lock(staying, 15_000);
+        if (!finished) throw Error(`${NAME} did not stop. Nothing was replaced.`);
+        finished.close();
+      }
+      return running;
+    };
+    if (command) {
+      mine?.close();
+      if (changing) {
+        const file = await install({ remove: command === 'uninstall', login, icon, stop, restart });
+        console.log(file ? `Installed ${NAME} at ${file}.` : `Removed ${NAME}. Your canvases are still in ${dir}.`);
+      } else if (!running) console.log(`${NAME} is not running.`);
+      else if (command === 'stop') { stop(); console.log(`Stopped ${NAME}.`); }
+      else console.log(`${NAME} ${running.version} is running at ${running.url} (pid ${running.pid}).`);
+      return;
+    }
+    if (running) {
+      if (!/^https?:\/\/localhost:\d{1,5}\/$/.test(running.url)) throw Error('Cannot read the address of the running copy.');
+      if (o.window) return void openWindow(running.url);
+      if (!o.quiet) console.log(`${NAME} is already running at ${running.url}`);
+      return;
+    }
+    // Finder reopens an already running .app by sending it an event, not by running it again. Let the
+    // copy it launched go away, leaving an ordinary background process to serve the canvas.
+    if (process.platform === 'darwin' && !args.length && !child) {
+      mine.close(); const answer = await restart(process.execPath, { args, cwd: os.homedir() }); openWindow(answer.url); return;
+    }
+    remove(request); remove(record);
+    let h;
+    try { h = await start(o); }
+    catch (e) {
+      if (e.twice && o.window) { mine.close(); openWindow(url(e.at, false)); return; }
+      throw e;
+    }
+    const here = url(h.port, !!o.cert);
+    const state = { pid: process.pid, version: VERSION, url: here, cwd: process.cwd(), args };
+    fs.writeFileSync(record, JSON.stringify(state), { mode: 0o600, flag: 'wx' });
+    let closing = false;
+    const close = async () => {
+      if (closing) return; closing = true;
+      await h.close(); remove(record); remove(request); remove(at('running.json')); mine.close(); process.exit(0);
+    };
+    for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, close);
+    setInterval(() => { if (fs.existsSync(request)) close(); }, 250).unref();
+    if (o.window && !child) openWindow(here);
+    if (child) process.send({ url: here }, () => process.disconnect());
+  } finally { change?.close(); }
+}
+
+main(process.argv.slice(2)).catch((e) => {
+  if (process.send) process.send({ error: e.message }, () => process.exit(1));
+  else { console.error(e.message); process.exit(1); }
+});

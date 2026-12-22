@@ -21,10 +21,11 @@ export function tabs(space, Channel = globalThis.BroadcastChannel) {
 }
 
 /** A machine that holds a sealed copy and is always there: at home, in the cloud, anywhere. It also passes messages on
- * and introduces people. `urls` are its addresses, nearest first (ws:// or wss://): each is tried in turn until closed. */
-export function holder(space, urls, { Socket = globalThis.WebSocket, wait = 400 } = {}) {
-  const list = [urls].flat(); let turn = 0, over = false, final = false, pause = wait, timer = null, told = '', reread = false, rest = 0;
-  let now = { ws: null, log: null, taking: false, unsaved: 0 }; // what belongs to the connection in use, and to no other
+ * and introduces people. `urls` are its addresses, nearest first (ws:// or wss://). They are tried together, the nearest a little ahead, because
+ * one that cannot be reached from here may say so only after minutes, or never. Whichever speaks first is used. */
+export function holder(space, urls, { Socket = globalThis.WebSocket, wait = 400, ahead = 300, limit = 6000, still = 20_000 } = {}) {
+  const list = [urls].flat(), first = limit; let over = false, final = false, pause = wait, timer = null, told = '', reread = false, rest = 0;
+  let now = { ws: null, log: null, taking: false, unsaved: 0, tries: new Set() }; // what belongs to the connection in use, and to no other
   const out = (c, m) => { if (c.ws?.readyState === 1) c.ws.send(JSON.stringify(m)); };
   const link = { kind: 'holder', url: list[0], state: 'connecting', saved: false, name: null,
     send(m) { if (link.state === 'open' && m.say) out(now, { say: m.say, sid: m.sid, n: m.n, ...(m.to && { to: m.to }) }); },
@@ -32,7 +33,7 @@ export function holder(space, urls, { Socket = globalThis.WebSocket, wait = 400 
     changes(list) { if (now.taking && now.ws?.readyState === 1) put(now, list); },
     /** It was taken out: it still hears that, and then nobody comes back. */
     last() { final = true; clearTimeout(timer); timer = setTimeout(() => link.close(), 5000); timer.unref?.(); if (link.state !== 'open') link.close(); },
-    close() { over = true; clearTimeout(timer); for (const w of on) globalThis.removeEventListener?.(w, wake); now.ws?.close(); space.detach(link); } };
+    close() { over = true; clearTimeout(timer); clearInterval(pulse); for (const w of on) globalThis.removeEventListener?.(w, wake); hangUp(now); now.ws?.close(); space.detach(link); } };
   const show = (state) => { link.state = state; link.saved = state === 'open' && now.unsaved === 0; const is = state + link.saved; if (is !== told) { told = is; space.tell('links'); } };
   const put = (c, list) => {
     let part = [], size = 0; const go = () => { if (part.length) { c.unsaved++; out(c, { put: part }); part = []; size = 0; } };
@@ -76,14 +77,23 @@ export function holder(space, urls, { Socket = globalThis.WebSocket, wait = 400 
   }
   const go = () => {
     if (over) return;
-    const c = now = { ws: null, log: null, taking: false, unsaved: 0 }; show('connecting');
-    link.url = list[turn % list.length]; try { c.ws = new Socket(link.url); } catch { return again(); }
-    let line = Promise.resolve(); // messages are dealt with in the order they came
-    c.ws.onmessage = (e) => { line = line.then(() => (c === now ? hear(c, JSON.parse(e.data)) : null)).catch(() => {}); };
-    c.ws.onclose = () => { if (c === now) again(); }; c.ws.onerror = () => {};
+    const c = now = { ws: null, log: null, taking: false, unsaved: 0, tries: new Set(), heard: Date.now() }; show('connecting'); link.url = list[0]; let i = 0;
+    const dial = () => {
+      clearTimeout(c.next); if (c !== now || c.ws || i >= list.length) return; const url = list[i++]; let ws; try { ws = new Socket(url); } catch { return failed(null); } // this page may not reach that one at all
+      c.tries.add(ws); let line = Promise.resolve(); // messages are dealt with in the order they came
+      ws.onmessage = (e) => { c.heard = Date.now(); if (!c.ws && c === now) { c.ws = ws; c.tries.delete(ws); hangUp(c); link.url = url; limit = first; } line = line.then(() => (c === now && c.ws === ws ? hear(c, JSON.parse(e.data)) : null)).catch(() => {}); };
+      ws.onclose = () => { if (ws === c.ws) { if (c === now) again(); } else failed(ws); }; ws.onerror = () => {}; if (i < list.length) c.next = setTimeout(dial, ahead);
+    };
+    const failed = (ws) => { c.tries.delete(ws); if (c !== now || c.ws) return; if (i < list.length) return dial(); if (!c.tries.size) again(); };
+    c.late = setTimeout(() => { if (c === now && !c.ws) { limit = Math.min(limit * 1.5, 20_000); again(); } }, limit); c.late.unref?.(); dial();
   };
-  const again = () => { if (over) return; if (final) return link.close(); if (link.state !== 'open') turn++; show('away'); clearTimeout(timer); timer = setTimeout(go, rest || pause * (0.7 + Math.random() * 0.6)); rest = 0; pause = Math.min(pause * 1.7, 8000); };
-  const wake = () => { if (!over && link.state === 'away') { pause = wait; clearTimeout(timer); go(); } }, on = ['online', 'focus', 'pageshow']; for (const w of on) globalThis.addEventListener?.(w, wake); // someone is back: no more waiting
+  /** Ends the calls nobody answered. */
+  const hangUp = (c) => { clearTimeout(c.next); clearTimeout(c.late); for (const ws of c.tries) { ws.onmessage = ws.onclose = null; try { ws.close(); } catch { /* never began */ } } c.tries.clear(); };
+  /** A line can die without a word: the computer slept, or is on another network now. So after a silence we ask whether anyone is there. */
+  const sure = (ms) => { const c = now; if (!c.ws || c.asked || over) return; c.asked = true; const was = c.heard; (link.answers ??= []).push({ h: null, ok() {} }); out(c, { stock: [] }); /* asks for nothing, and is always answered */ const t = setTimeout(() => { c.asked = false; if (c !== now || c.heard !== was || link.state === 'away') return; c.ws.onclose = null; try { c.ws.close(); } catch { /* gone */ } again(); }, ms); t.unref?.(); };
+  const pulse = setInterval(() => { if (Date.now() - now.heard > still) sure(Math.min(8000, still)); }, still / 2); pulse.unref?.();
+  const again = () => { if (over) return; hangUp(now); if (final) return link.close(); show('away'); clearTimeout(timer); timer = setTimeout(go, rest || pause * (0.7 + Math.random() * 0.6)); rest = 0; pause = Math.min(pause * 1.7, 8000); };
+  const wake = () => { if (over) return; if (link.state === 'away') { pause = wait; clearTimeout(timer); go(); } else if (Date.now() - now.heard > still / 4) sure(3000); }, on = ['online', 'focus', 'pageshow']; for (const w of on) globalThis.addEventListener?.(w, wake); // someone is back: no more waiting
   space.attach(link); go();
   return link;
 }

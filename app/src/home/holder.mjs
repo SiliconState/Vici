@@ -3,7 +3,7 @@
 // door: which one counts now, and that an order to erase something comes from an admin.
 import fs from 'node:fs'; import path from 'node:path';
 import { createHash, randomBytes, webcrypto as W } from 'node:crypto';
-import { addressOf, dropCounts, emptied, firstLock, nextLock, orderCounts, parts } from '../core/door.mjs'; import { isPart } from '../core/files.mjs'; import { Shelf } from './shelf.mjs';
+import { addressOf, dropCounts, emptied, firstLock, nextLock, orderCounts, parts } from '../core/door.mjs'; import { isPart } from '../core/files.mjs'; import { Shelf, swap } from './shelf.mjs';
 
 const text = (x, most = 100) => typeof x === 'string' && x.length <= most, KEY = /^[\w-]{43}$/, MOST = 6_000_000;
 const hash = (s) => createHash('sha256').update(s).digest('base64url'), mark = (s) => hash(s).slice(0, 12), headOf = (p) => hash(`${p.kid}.${p.head}`).slice(0, 16);
@@ -11,7 +11,7 @@ const hash = (s) => createHash('sha256').update(s).digest('base64url'), mark = (
 const write = (fd, data) => { for (let at = 0; at < data.length;) at += fs.writeSync(fd, data, at, data.length - at); };
 const signed = async (pub, said, sig) => { try { return await W.subtle.verify('Ed25519', await W.subtle.importKey('raw', Buffer.from(pub, 'base64url'), 'Ed25519', false, ['verify']), Buffer.from(sig, 'base64url'), Buffer.from(said)); } catch { return false; } };
 /** Puts a whole file in place of another, so that a crash leaves one or the other and never half of one. */
-const replace = (file, data) => { const t = file + '.new', fd = fs.openSync(t, 'w', 0o600); try { write(fd, Buffer.from(data)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); } fs.renameSync(t, file); };
+const replace = (file, data) => { const t = file + '.new', fd = fs.openSync(t, 'w', 0o600); try { write(fd, Buffer.from(data)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); } swap(t, file); };
 
 export class Holder {
   /** may(address, visitor) decides whether a canvas that is not here yet may be kept here. */

@@ -1,5 +1,5 @@
 // One headless Chrome with its own profile, driven over a pipe. Used by every test that needs a browser.
-import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { browsers } from '../src/home/window.mjs';
 const live = new Set(); process.on('exit', () => { for (const end of live) end(); }); // even when a test crashes, nothing stays behind
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const until = async (what, test, ms = 10_000) => { const end = Date.now() + ms; for (;;) { const v = await test(); if (v) return v; if (Date.now() > end) throw Error('never happened: ' + what); await sleep(25); } };
@@ -7,8 +7,9 @@ export const until = async (what, test, ms = 10_000) => { const end = Date.now()
 const QUIET = ['--no-default-browser-check', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-default-apps', '--disable-features=Translate,PrivacySandboxSettings4,OptimizationHints,MediaRouter'];
 export async function chrome({ flags = [], extension = null, size = [1360, 860] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-chrome-')), wait = new Map(), hears = new Map(); let id = 0, buf = '';
-  const c = spawn(process.env.CHROME || '/usr/bin/google-chrome', ['--headless=new', '--no-first-run', ...QUIET, '--no-sandbox', '--disable-gpu', '--remote-debugging-pipe', `--window-size=${size}`, ...(extension ? ['--enable-unsafe-extension-debugging'] : []), ...flags, `--user-data-dir=${dir}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], detached: true, env: { ...process.env, TMPDIR: dir } });
-  const end = () => { live.delete(end); try { process.kill(-c.pid, 'SIGKILL'); } catch { /* gone */ } try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } catch { /* later */ } }; live.add(end); c.stdio[3].on('error', () => {});
+  const c = spawn(process.env.CHROME || browsers()[0], ['--headless=new', '--no-first-run', ...QUIET, '--no-sandbox', '--disable-gpu', '--remote-debugging-pipe', `--window-size=${size}`, ...(extension ? ['--enable-unsafe-extension-debugging'] : []), ...flags, `--user-data-dir=${dir}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true, env: { ...process.env, TMPDIR: dir } });
+  const stop = () => { if (process.platform !== 'win32') return process.kill(-c.pid, 'SIGKILL'); if (c.exitCode !== null) throw Error('gone'); spawnSync('taskkill', ['/pid', String(c.pid), '/T', '/F'], { windowsHide: true }); };
+  const end = () => { live.delete(end); try { stop(); } catch { /* gone */ } try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } catch { /* later */ } }; live.add(end); c.stdio[3].on('error', () => {});
   c.stdio[4].on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\0')) >= 0) { const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); if (m.id) { wait.get(m.id)?.(m); wait.delete(m.id); } else for (const run of hears.get(m.sessionId ?? '') ?? []) run(m); } });
   const send = (method, params = {}, sessionId) => new Promise((ok, no) => { const n = ++id, late = setTimeout(() => no(Error('Chrome gave no answer to ' + method)), 30_000); wait.set(n, (m) => { clearTimeout(late); if (m.error) no(Error(m.error.message)); else ok(m.result); }); c.stdio[3].write(JSON.stringify({ id: n, method, params, sessionId }) + '\0'); });
   const base = extension ? `chrome-extension://${(await send('Extensions.loadUnpacked', { path: extension })).id}/` : '';
@@ -38,5 +39,5 @@ export async function chrome({ flags = [], extension = null, size = [1360, 860] 
   /** Takes over a tab that something else opened. */
   const adopt = async (url, o) => { const id = await until(`a tab with ${url}`, async () => (await send('Target.getTargets')).targetInfos.find((t) => t.type === 'page' && t.url.startsWith(url))?.targetId); return dress(await attach(id), o); };
   const open = async (url, { width, height, before = null } = {}) => { const { targetId } = await send('Target.createTarget', { url: 'about:blank' }), p = await dress(await attach(targetId), { width, height }); if (before) await p.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${before})()` }); await p.send('Page.navigate', { url: /^[a-z-]+:/.test(url) ? url : base + url }); return p; };
-  return { send, open, adopt, attach, base, targets: async () => (await send('Target.getTargets')).targetInfos, kill: async () => { for (let i = 0; i < 40; i++) { try { process.kill(-c.pid, 'SIGKILL'); } catch { break; } await sleep(50); } end(); } };
+  return { send, open, adopt, attach, base, targets: async () => (await send('Target.getTargets')).targetInfos, kill: async () => { for (let i = 0; i < 40; i++) { try { stop(); } catch { break; } await sleep(50); } end(); } };
 }

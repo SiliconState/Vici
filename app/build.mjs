@@ -1,5 +1,6 @@
 // Builds everything into dist/: the extension, the canvas for any browser, and the one-file program for a machine that stays on.
 //   node build.mjs          build
+//   node build.mjs --desktop   also make downloads from the Node 22.22.1 releases unpacked in dist/node
 //   node build.mjs --tiny   also build the small machine (tiny/), which needs Rust
 //   node build.mjs --pin    take a new Wasm Spindle from its own repository (SPINDLE=path) and write down exactly what it is
 import esbuild from 'esbuild'; import { execFileSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { createHash } from 'node:crypto'; import { fileURLToPath } from 'node:url';
@@ -33,6 +34,7 @@ async function web() {
   await esbuild.build({ ...small, entryPoints: { offline: at('src/web/offline.mjs') }, outdir: dir, format: 'iife', define: { STAMP: JSON.stringify(createHash('sha256').update(files(dir).map((f) => hash(path.join(dir, f))).join()).digest('hex').slice(0, 12)) }, plugins: [given(keep)] });
   const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' }, list = files(dir).map((f) => [f.replaceAll(path.sep, '/'), type[path.extname(f)], fs.readFileSync(path.join(dir, f)).toString('base64')]);
   await esbuild.build({ ...small, target: 'node22', platform: 'node', entryPoints: [at('src/home/home.mjs')], outfile: path.join(out, 'home.mjs'), format: 'esm', plugins: [given(list)] }); fs.chmodSync(path.join(out, 'home.mjs'), 0o755);
+  if (process.argv.includes('--desktop')) await (await import('./desktop/build.mjs')).desktop(out, { ...small, plugins: [given(list)] });
 }
 async function extension() {
   const dir = fresh(path.join(out, 'extension')); fs.cpSync(vendor, dir, { recursive: true }); for (const f of ['INSTALL.txt', 'build.json', 'manifest.json', 'engine.html']) fs.rmSync(path.join(dir, f), { force: true }); fs.rmSync(path.join(dir, 'icons'), { recursive: true }); for (const f of fs.readdirSync(path.join(vendor, 'icons'))) { fs.mkdirSync(path.join(dir, 'icons'), { recursive: true }); fs.copyFileSync(path.join(vendor, 'icons', f), path.join(dir, 'icons', f)); }

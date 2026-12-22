@@ -5,12 +5,12 @@ import fs from 'node:fs'; import http from 'node:http'; import https from 'node:
 import { NAME, VERSION } from '../name.mjs';
 import { newKey, random } from '../core/crypto.mjs'; import { b64, unb64 } from '../core/bytes.mjs';
 import { readLink } from '../core/invite.mjs'; import { Space, memory } from '../core/space.mjs'; import { holder } from '../core/links.mjs'; import { homesOf, wsOf } from '../core/connect.mjs'; import { box, pairLine, unbox } from '../core/pair.mjs';
-import { Holder } from './holder.mjs'; import { accept } from './ws.mjs'; import { stun } from './stun.mjs'; import { Lend } from './lend.mjs'; import { openWindow } from './window.mjs';
+import { Holder } from './holder.mjs'; import { swap } from './shelf.mjs'; import { accept } from './ws.mjs'; import { stun } from './stun.mjs'; import { Lend } from './lend.mjs'; import { openWindow } from './window.mjs';
 import { FRAME_HEADERS as FRAME } from '../extension/sealed.mjs';
 import FILES from 'web-files'; // the canvas itself: [path, type, base64], put in by build.mjs
 import FRAME_URL from 'frame-url';
 
-const HELP = `${NAME} ${VERSION}, on a computer that stays on.
+export const HELP = `${NAME} ${VERSION}, on a computer that stays on.
 
   node home.mjs [options]
 
@@ -22,6 +22,7 @@ const HELP = `${NAME} ${VERSION}, on a computer that stays on.
   --lend          lend its models to everyone in your canvases, not only to you; the terms of paid ones may forbid it
   --no-models     lend no models
   --open          let anyone on the internet keep canvases here
+  --local         let nothing but this computer itself reach it, for a laptop on the road
   --cert, --key   files for https of its own
   --quiet         say nothing but errors
   --window        open the canvas in a window of its own
@@ -34,8 +35,8 @@ If it can also use tools, say which lines mean that, "never": { "event": "tool_*
 canvas could ask it for your files. Dext is lent this way by itself.
 `;
 export function options(argv) {
-  const o = { port: 4747, name: null, urls: [], dir: null, lend: false, model: [], models: true, open: false, cert: null, key: null, quiet: false, window: false }, a = [...argv];
-  while (a.length) { const x = a.shift(), v = () => { if (!a.length) throw Error(`${x} needs a value.`); return a.shift(); }; switch (x) { case '--port': o.port = +v(); if (!(o.port >= 0 && o.port < 65536)) throw Error('--port needs a number.'); break; case '--name': o.name = v(); break; case '--url': o.urls.push(new URL(v()).origin); break; case '--dir': o.dir = v(); break; case '--lend': o.lend = true; break; case '--model': { const m = v(), d = /^dext(?::(.+))?$/i.exec(m); o.model.push(d ? (d[1] ? { dext: d[1] } : 'dext') : { base: new URL(m).href.replace(/\/$/, '') }); break; } case '--no-models': o.models = false; break; case '--open': o.open = true; break; case '--cert': o.cert = v(); break; case '--key': o.key = v(); break; case '--quiet': o.quiet = true; break; case '--window': o.window = true; break; case '--help': case '-h': o.help = true; break; default: throw Error(`There is no option ${x}. Try --help.`); } }
+  const o = { port: 4747, name: null, urls: [], dir: null, lend: false, model: [], models: true, open: false, local: false, cert: null, key: null, quiet: false, window: false }, a = [...argv];
+  while (a.length) { const x = a.shift(), v = () => { if (!a.length) throw Error(`${x} needs a value.`); return a.shift(); }; switch (x) { case '--port': o.port = +v(); if (!(o.port >= 0 && o.port < 65536)) throw Error('--port needs a number.'); break; case '--name': o.name = v(); break; case '--url': o.urls.push(new URL(v()).origin); break; case '--dir': o.dir = v(); break; case '--lend': o.lend = true; break; case '--model': { const m = v(), d = /^dext(?::(.+))?$/i.exec(m); o.model.push(d ? (d[1] ? { dext: d[1] } : 'dext') : { base: new URL(m).href.replace(/\/$/, '') }); break; } case '--no-models': o.models = false; break; case '--open': o.open = true; break; case '--local': o.local = true; break; case '--cert': o.cert = v(); break; case '--key': o.key = v(); break; case '--quiet': o.quiet = true; break; case '--window': o.window = true; break; case '--help': case '-h': o.help = true; break; default: throw Error(`There is no option ${x}. Try --help.`); } }
   return o;
 }
 const HOST_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src * data: blob:; frame-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'";
@@ -56,7 +57,7 @@ const inner = (hold) => class {
 export async function start(o = {}) {
   o = { ...options([]), ...o }; const say = o.quiet ? () => {} : o.say ?? ((...a) => console.log(...a)), dir = o.dir ?? path.join(os.homedir(), '.' + NAME.toLowerCase()), file = path.join(dir, 'home.json');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); let me; try { me = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw Error(`${file} cannot be read: ${e.message}`); }
-  const save = () => { const t = file + '.new'; fs.writeFileSync(t, JSON.stringify(me, null, 1), { mode: 0o600 }); fs.renameSync(t, file); };
+  const save = () => { const t = file + '.new'; fs.writeFileSync(t, JSON.stringify(me, null, 1), { mode: 0o600 }); swap(t, file); };
   if (!me) { me = { ...(await newKey()), secret: b64(random(32)), canvases: [] }; save(); } if (o.name) me.name = o.name; me.name ??= os.hostname().split('.')[0] || 'Home';
   let list = []; try { list = JSON.parse(fs.readFileSync(path.join(dir, 'models.json'), 'utf8')); } catch (e) { if (e.code !== 'ENOENT') say(`models.json was not used: ${e.message}`); }
   const lend = new Lend({ list: o.models ? [...o.model, ...list] : [], knock: o.models, all: o.lend }), spaces = new Map(), secret = unb64(me.secret);
@@ -66,7 +67,7 @@ export async function start(o = {}) {
   // --- what it keeps, and for whom
   const hold = new Holder({ dir: path.join(dir, 'canvases'), name: me.name, id: me.pub.slice(0, 10), may: (address, who) => o.open || who.near !== null || me.canvases.some((c) => c.address === address) }); let port = o.port, up = false;
   hold.adopt = async (sealed, nonce) => { const m = await unbox(secret, sealed); if (m.nonce !== nonce) throw Error('old'); const c = await take(m.link); return box(secret, { name: me.name, urls: urls(), pub: me.pub, address: c }); };
-  const urls = () => [...o.urls, ...Object.values(os.networkInterfaces()).flat().filter((i) => i && !i.internal && i.family === 'IPv4' && !i.address.startsWith('169.254.')).map((i) => `${o.cert ? 'https' : 'http'}://${i.address}:${port}`)].slice(0, 6);
+  const urls = () => [...o.urls, ...Object.values(o.local ? {} : os.networkInterfaces()).flat().filter((i) => i && !i.internal && i.family === 'IPv4' && !i.address.startsWith('169.254.')).map((i) => `${o.cert ? 'https' : 'http'}://${i.address}:${port}`)].slice(0, 6);
   async function take(link) {
     const { address } = readLink(link), old = me.canvases.find((c) => c.address === address), c = old ?? { address, link, older: [] }; if (!old) me.canvases.push(c); else if (old.link !== link) { old.older = [old.link, ...(old.older ?? [])].slice(0, 8); old.link = link; } save();
     if (spaces.get(address)?.member) await spaces.get(address).come(); else { await spaces.get(address)?.stop(); spaces.delete(address); await join(c); } return address;
@@ -126,16 +127,18 @@ export async function start(o = {}) {
     send(200, page.body, { 'content-type': page.type, 'cache-control': req.url === '/' + FRAME_URL ? 'public, max-age=31536000, immutable' : 'no-cache', ...(url === '/frame.html' ? FRAME : page.type.startsWith('text/html') ? { 'content-security-policy': HOST_CSP } : {}) });
   }
   const make = () => (o.cert ? https.createServer({ cert: fs.readFileSync(o.cert), key: fs.readFileSync(o.key ?? o.cert) }, serve) : http.createServer(serve)), server = make(); Object.assign(server, { headersTimeout: 10_000, requestTimeout: 15_000, keepAliveTimeout: 5000, maxHeadersCount: 60 }); server.maxConnections = 5000;
-  server.on('upgrade', (req, socket, head) => { const ws = accept(req, socket, head); if (ws) hold.visit(ws, { near: near(req) }); }); server.on('clientError', (e, socket) => { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); else socket.destroy(); });
-  await new Promise((ok, no) => { server.once('error', (e) => no(e.code === 'EADDRINUSE' ? Error(`Port ${port} is in use. Is ${NAME} running already? Choose another with --port.`) : e)); server.listen(port, ok); }); port = server.address().port; const udp = stun(port, { taken: () => say(`Another program uses UDP port ${port}, so this machine cannot help browsers find a direct way to each other. Everything else works.`) }); up = true; fs.writeFileSync(last, JSON.stringify({ port }));
+  const visiting = new Set(); // Node leaves upgraded sockets open, even visitors who have not yet asked for a canvas.
+  server.on('upgrade', (req, socket, head) => { const ws = accept(req, socket, head); if (ws) { visiting.add(ws); socket.once('close', () => visiting.delete(ws)); hold.visit(ws, { near: near(req) }); } }); server.on('clientError', (e, socket) => { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); else socket.destroy(); });
+  await new Promise((ok, no) => { server.once('error', (e) => no(e.code === 'EADDRINUSE' ? Error(`Port ${port} is in use. Is ${NAME} running already? Choose another with --port.`) : e)); server.listen(port, o.local ? '127.0.0.1' : undefined, ok); }); port = server.address().port; const udp = stun(port, { ...(o.local && { host: '::1' }), taken: () => o.local || say(`Another program uses UDP port ${port}, so this machine cannot help browsers find a direct way to each other. Everything else works.`) }); up = true; fs.writeFileSync(last, JSON.stringify({ port }));
   if (o.models) await lend.look(); for (const c of me.canvases) await join(c).catch((e) => say(`One canvas could not be opened: ${e.message}`));
   const again = setInterval(async () => { if (!o.models) return; const was = JSON.stringify(lend.offers()), now = await lend.look(); if (JSON.stringify(now) !== was) for (const s of spaces.values()) { s.offers = now; s.here(); } }, 30_000); again.unref();
   const line = pairLine(o.urls[0] ?? urls().at(-1) ?? `http://127.0.0.1:${port}`, me.secret);
   say(`${NAME} ${VERSION} is running on ${me.name}.\n\n  On this computer:   http://localhost:${port}\n  To add it elsewhere, paste this line under Machines:\n                      ${line}\n${lend.routes.size ? `\n  Models it lends ${o.lend ? 'to everyone' : 'you'}:  ${[...lend.routes.values()].map((r) => r.name).join(', ')}\n` : ''}`);
-  return { port, me, hold, spaces, lend, line, urls, get up() { return up; }, async close() { if (!up) return; up = false; clearInterval(again); await splitting; for (const s of spaces.values()) await s.stop(); hold.close(); udp.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); } };
+  return { port, me, hold, spaces, lend, line, urls, get up() { return up; }, async close() { if (!up) return; up = false; clearInterval(again); await splitting; for (const s of spaces.values()) await s.stop(); hold.close(); for (const ws of visiting) ws.close(1001); udp.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); } };
 }
 
-const run = (() => { try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } })(); // started, and not just taken in by another program
-if (run) {
+const run = import.meta.url && (() => { try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } })(); // started, and not just taken in by another program
+if (run) main();
+async function main() {
   try { const o = options(process.argv.slice(2)); if (o.help) console.log(HELP); else { let h; try { h = await start(o); } catch (e) { if (!e.twice || !o.window) throw e; openWindow(`http://localhost:${e.at}/`); process.exit(0); } if (o.window) openWindow(`http://localhost:${h.port}/`); for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => h.close().finally(() => process.exit(0))); } } catch (e) { console.error(e.message); process.exit(1); }
 }
