@@ -10,6 +10,9 @@ const former = (space) => new Set([...space.people.values()].filter((p) => p.rol
 export const theOne = (space, id, is, others) => id === is || id === 'link' || (!others.has(is) && ![...space.people.values()].some((p) => p.machine && '_canvas:home-' + p.pub.slice(0, 10) === is));
 export const homesOf = (space, gone = former(space)) => space.state.list('_canvas').filter((r) => r.id.startsWith('_canvas:home-') && Array.isArray(r.urls) && !gone.has(r.id) && space.inside(space.state.records.get(r.id).fields.get('urls')[0].e.by)).map((r) => ({ id: r.id, name: String(r.name ?? 'Machine').slice(0, 60), urls: r.urls.filter((u) => typeof u === 'string' && /^https?:\/\/[^\s/]+$/.test(u)).slice(0, 6) }));
 
+/** Addresses that came with the link. Only a few: a stranger's link must not send this browser knocking at every door in the house. */
+export const hinted = ({ homes }, shut = new Set()) => (Array.isArray(homes) ? homes.filter((u) => typeof u === 'string' && /^https?:\/\/[^\s/]+$/.test(u) && !shut.has(u)).slice(0, 6) : []);
+
 /** In the extension a hidden page holds the connections, so they outlive the tab. The tab hears from it how they are. */
 function mirror(space, near) {
   const line = new BroadcastChannel('space-keeper'), net = { homes: new Map(), count: 0, near, tell: (m) => line.postMessage(m), close() { line.close(); near.close(); } };
@@ -40,7 +43,7 @@ export function connect(space, { here = null, network = true, secure = false } =
   const look = () => {
     if (space.outside === 'left') { far?.close(); far = null; for (const l of homes.values()) l.close(); homes.clear(); return; } // whoever has gone listens no more
     const want = new Map(), gone = former(space), shut = new Set([...gone].flatMap((id) => space.state.records.get(id)?.fields.get('urls')?.[0].v ?? [])); if (here && !gone.has('_canvas:home-' + here.id)) want.set('_canvas:home-' + here.id, [here.url]);
-    for (const h of [...homesOf(space, gone), ...(Array.isArray(space.link.hints.homes) ? [{ id: 'link', urls: space.link.hints.homes.filter((u) => typeof u === 'string' && /^https?:\/\/[^\s/]+$/.test(u) && !shut.has(u)) }] : [])]) { const urls = h.urls.filter(fine), now = want.get(h.id) ?? []; if (h.id === 'link' && [...want.values()].flat().some((u) => urls.includes(u))) continue; if (urls.length) want.set(h.id, [...new Set([...now, ...urls])]); }
+    for (const h of [...homesOf(space, gone), { id: 'link', urls: hinted(space.link.hints, shut) }]) { const urls = h.urls.filter(fine), now = want.get(h.id) ?? []; if (h.id === 'link' && [...want.values()].flat().some((u) => urls.includes(u))) continue; if (urls.length) want.set(h.id, [...new Set([...now, ...urls])]); }
     for (const [id, link] of homes) if (!want.has(id) || String(want.get(id)) !== String(link.urls)) { if (gone.has(id)) link.last(); else link.close(); homes.delete(id); }
     for (const [id, urls] of want) if (!homes.has(id) && homes.size < 6) homes.set(id, Object.assign(holder(space, urls.map(wsOf), { meant: (is) => theOne(space, id, '_canvas:home-' + is, homes) }), { urls }));
     far ??= outside(space, { urls: () => [...homes.values()].flatMap((l) => l.urls) });
