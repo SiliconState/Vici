@@ -4,6 +4,9 @@ export const wsOf = (url) => url.replace(/^http/, 'ws').replace(/\/+$/, '') + '/
 /** Machines that were taken out, by the name of the record that says where they are. */
 const former = (space) => new Set([...space.people.values()].filter((p) => p.role === 'out' && p.machine).map((p) => '_canvas:home-' + p.pub.slice(0, 10)));
 /** The machines that hold this canvas: written down in it, so everyone knows them. Not those of somebody who is no longer in it. */
+/** Whether the machine that answers at an address is the one we look for there: in another home, another one may have the same address.
+ * One without a key that lost its disk has a new name. It is taken all the same, unless we know it as another one. */
+export const theOne = (space, id, is, others) => id === is || id === 'link' || (![...space.people.values()].some((p) => p.machine && '_canvas:home-' + p.pub.slice(0, 10) === id) && !others.has(is));
 export const homesOf = (space, gone = former(space)) => space.state.list('_canvas').filter((r) => r.id.startsWith('_canvas:home-') && Array.isArray(r.urls) && !gone.has(r.id) && space.inside(space.state.records.get(r.id).fields.get('urls')[0].e.by)).map((r) => ({ id: r.id, name: String(r.name ?? 'Machine').slice(0, 60), urls: r.urls.filter((u) => typeof u === 'string' && /^https?:\/\/[^\s/]+$/.test(u)).slice(0, 6) }));
 
 /** In the extension a hidden page holds the connections, so they outlive the tab. The tab hears from it how they are. */
@@ -38,7 +41,7 @@ export function connect(space, { here = null, network = true, secure = false } =
     const want = new Map(), gone = former(space), shut = new Set([...gone].flatMap((id) => space.state.records.get(id)?.fields.get('urls')?.[0].v ?? [])); if (here && !gone.has('_canvas:home-' + here.id)) want.set('_canvas:home-' + here.id, [here.url]);
     for (const h of [...homesOf(space, gone), ...(Array.isArray(space.link.hints.homes) ? [{ id: 'link', urls: space.link.hints.homes.filter((u) => typeof u === 'string' && /^https?:\/\/[^\s/]+$/.test(u) && !shut.has(u)) }] : [])]) { const urls = h.urls.filter(fine), now = want.get(h.id) ?? []; if (h.id === 'link' && [...want.values()].flat().some((u) => urls.includes(u))) continue; if (urls.length) want.set(h.id, [...new Set([...now, ...urls])]); }
     for (const [id, link] of homes) if (!want.has(id) || String(want.get(id)) !== String(link.urls)) { if (gone.has(id)) link.last(); else link.close(); homes.delete(id); }
-    for (const [id, urls] of want) if (!homes.has(id) && homes.size < 6) homes.set(id, Object.assign(holder(space, urls.map(wsOf)), { urls }));
+    for (const [id, urls] of want) if (!homes.has(id) && homes.size < 6) homes.set(id, Object.assign(holder(space, urls.map(wsOf), { meant: (is) => theOne(space, id, '_canvas:home-' + is, homes) }), { urls }));
     far ??= outside(space, { urls: () => [...homes.values()].flatMap((l) => l.urls) });
   };
   look(); const offs = [space.on('change', (ids) => { if ([...ids].some((id) => id.startsWith('_canvas:home-'))) look(); }), space.on('people', look)];

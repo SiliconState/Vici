@@ -22,8 +22,9 @@ export function tabs(space, Channel = globalThis.BroadcastChannel) {
 
 /** A machine that holds a sealed copy and is always there: at home, in the cloud, anywhere. It also passes messages on
  * and introduces people. `urls` are its addresses, nearest first (ws:// or wss://). They are tried together, the nearest a little ahead, because
- * one that cannot be reached from here may say so only after minutes, or never. Whichever speaks first is used. */
-export function holder(space, urls, { Socket = globalThis.WebSocket, wait = 400, ahead = 300, limit = 6000, still = 20_000 } = {}) {
+ * one that cannot be reached from here may say so only after minutes, or never. Whichever speaks first is used, if it is the one that is
+ * `meant`: at the same address in another home there may be another machine. */
+export function holder(space, urls, { Socket = globalThis.WebSocket, wait = 400, ahead = 300, limit = 6000, still = 20_000, meant = () => true } = {}) {
   const list = [urls].flat(), first = limit; let over = false, final = false, pause = wait, timer = null, told = '', reread = false, rest = 0;
   let now = { ws: null, log: null, taking: false, unsaved: 0, tries: new Set() }; // what belongs to the connection in use, and to no other
   const out = (c, m) => { if (c.ws?.readyState === 1) c.ws.send(JSON.stringify(m)); };
@@ -81,9 +82,10 @@ export function holder(space, urls, { Socket = globalThis.WebSocket, wait = 400,
     const dial = () => {
       clearTimeout(c.next); if (c !== now || c.ws || i >= list.length) return; const url = list[i++]; let ws; try { ws = new Socket(url); } catch { return failed(null); } // this page may not reach that one at all
       c.tries.add(ws); let line = Promise.resolve(); // messages are dealt with in the order they came
-      ws.onmessage = (e) => { c.heard = Date.now(); if (!c.ws && c === now) { c.ws = ws; c.tries.delete(ws); hangUp(c); link.url = url; limit = first; } line = line.then(() => (c === now && c.ws === ws ? hear(c, JSON.parse(e.data)) : null)).catch(() => {}); };
+      ws.onmessage = (e) => { c.heard = Date.now(); if (!c.ws && c === now) { if (!known(e.data)) { ws.onmessage = ws.onclose = null; ws.close(); rest = 60_000; return failed(ws); } rest = 0; c.ws = ws; c.tries.delete(ws); hangUp(c); link.url = url; limit = first; } line = line.then(() => (c === now && c.ws === ws ? hear(c, JSON.parse(e.data)) : null)).catch(() => {}); };
       ws.onclose = () => { if (ws === c.ws) { if (c === now) again(); } else failed(ws); }; ws.onerror = () => {}; if (i < list.length) c.next = setTimeout(dial, ahead);
     };
+    const known = (text) => { try { const { hello } = JSON.parse(text); return typeof hello?.id !== 'string' || meant(hello.id); } catch { return true; } };
     const failed = (ws) => { c.tries.delete(ws); if (c !== now || c.ws) return; if (i < list.length) return dial(); if (!c.tries.size) again(); };
     c.late = setTimeout(() => { if (c === now && !c.ws) { limit = Math.min(limit * 1.5, 20_000); again(); } }, limit); c.late.unref?.(); dial();
   };
