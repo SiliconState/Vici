@@ -1,6 +1,7 @@
-//! On-disk workspace storage (`ADDRESS.space`).
-//! Keeps only 9-byte SHA-256 marks and file byte offsets in memory; reads sealed changes
-//! back from disk on demand and batches concurrent writes into a single `fdatasync`.
+//! On-disk canvas storage (`ADDRESS.space`).
+//! Keeps only compact per-entry metadata (9-byte mark, 12-byte head hash, byte offset, flags)
+//! in memory; reads sealed changes back from disk on demand and batches concurrent writes
+//! into a single `fdatasync`.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
@@ -12,7 +13,10 @@ use std::time::Instant;
 use sha2::{Digest, Sha256};
 
 use crate::b64::encode_url;
-use crate::protocol::{is_valid_sealed_change, is_word_dash_byte};
+use crate::door::{
+    compute_head, emptied_bytes, is_word_dash_byte, next_lock, order_counts, parse_change_parts,
+    parse_open_part, Card, Lock, MAX_CHANGE_LEN,
+};
 
 pub const CATCHUP_CHUNK_BYTES: usize = 500_000;
 
@@ -53,6 +57,9 @@ pub struct Entry {
     pub offset: u64,
     pub len: u32,
     pub mark: [u8; 9],
+    pub head: [u8; 12],
+    pub has_body: bool,
+    pub has_open: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -60,6 +67,9 @@ pub struct PendingEntry {
     pub buf_offset: usize,
     pub len: u32,
     pub mark: [u8; 9],
+    pub head: [u8; 12],
+    pub has_body: bool,
+    pub has_open: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -68,6 +78,7 @@ pub struct PendingWait {
     pub entry_start: usize,
     pub entry_end: usize,
     pub n: usize,
+    pub full: bool,
 }
 
 pub struct FlushedBatch {
@@ -76,9 +87,239 @@ pub struct FlushedBatch {
     pub bytes: Vec<u8>,
 }
 
+pub enum HallChunk {
+    More(Vec<u8>, usize),
+    End(Vec<u8>),
+}
+
+/// Parses `/^log ([\w-]+) ([\w-]{43}) ([\w-]{43})$/`.
+fn parse_top_line(line: &[u8]) -> Option<(String, String, String)> {
+    let rest = line.strip_prefix(b"log ")?;
+    let mut parts = rest.split(|&b| b == b' ');
+    let (Some(name), Some(root), Some(door0), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return None;
+    };
+    if name.is_empty()
+        || !name.iter().all(|&b| is_word_dash_byte(b))
+        || root.len() != 43
+        || !root.iter().all(|&b| is_word_dash_byte(b))
+        || door0.len() != 43
+        || !door0.iter().all(|&b| is_word_dash_byte(b))
+    {
+        return None;
+    }
+    Some((
+        String::from_utf8(name.to_vec()).ok()?,
+        String::from_utf8(root.to_vec()).ok()?,
+        String::from_utf8(door0.to_vec()).ok()?,
+    ))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScanPhase {
+    Kid,
+    Head,
+    Body,
+    Open,
+    Invalid,
+}
+
+/// Streaming validator + hasher for `kid.head.body[.open]` lines on disk.
+struct LineScanner {
+    phase: ScanPhase,
+    kid_len: usize,
+    head_len: usize,
+    body_len: usize,
+    open_len: usize,
+    total_len: u64,
+    mark_hasher: Sha256,
+    head_hasher: Sha256,
+}
+
+impl LineScanner {
+    fn new() -> Self {
+        Self {
+            phase: ScanPhase::Kid,
+            kid_len: 0,
+            head_len: 0,
+            body_len: 0,
+            open_len: 0,
+            total_len: 0,
+            mark_hasher: Sha256::new(),
+            head_hasher: Sha256::new(),
+        }
+    }
+
+    fn feed(&mut self, mut seg: &[u8]) {
+        self.total_len = self.total_len.saturating_add(seg.len() as u64);
+        if self.phase == ScanPhase::Invalid {
+            return;
+        }
+        if self.total_len > MAX_CHANGE_LEN as u64 {
+            self.phase = ScanPhase::Invalid;
+            return;
+        }
+        while !seg.is_empty() {
+            match self.phase {
+                ScanPhase::Invalid => return,
+                ScanPhase::Kid => {
+                    let (chunk, dot) = match seg.iter().position(|&b| b == b'.') {
+                        Some(i) => (&seg[..i], true),
+                        None => (seg, false),
+                    };
+                    if !chunk.iter().all(|&b| is_word_dash_byte(b))
+                        || self.kid_len + chunk.len() > 12
+                    {
+                        self.phase = ScanPhase::Invalid;
+                        return;
+                    }
+                    if !chunk.is_empty() {
+                        self.kid_len += chunk.len();
+                        self.mark_hasher.update(chunk);
+                        self.head_hasher.update(chunk);
+                    }
+                    if dot {
+                        if self.kid_len != 12 {
+                            self.phase = ScanPhase::Invalid;
+                            return;
+                        }
+                        self.mark_hasher.update(b".");
+                        self.head_hasher.update(b".");
+                        self.phase = ScanPhase::Head;
+                        seg = &seg[chunk.len() + 1..];
+                    } else {
+                        return;
+                    }
+                }
+                ScanPhase::Head => {
+                    let (chunk, dot) = match seg.iter().position(|&b| b == b'.') {
+                        Some(i) => (&seg[..i], true),
+                        None => (seg, false),
+                    };
+                    if !chunk.iter().all(|&b| is_word_dash_byte(b)) {
+                        self.phase = ScanPhase::Invalid;
+                        return;
+                    }
+                    if !chunk.is_empty() {
+                        self.head_len += chunk.len();
+                        self.mark_hasher.update(chunk);
+                        self.head_hasher.update(chunk);
+                    }
+                    if dot {
+                        if self.head_len < 40 {
+                            self.phase = ScanPhase::Invalid;
+                            return;
+                        }
+                        self.mark_hasher.update(b".");
+                        self.phase = ScanPhase::Body;
+                        seg = &seg[chunk.len() + 1..];
+                    } else {
+                        return;
+                    }
+                }
+                ScanPhase::Body => {
+                    let (chunk, dot) = match seg.iter().position(|&b| b == b'.') {
+                        Some(i) => (&seg[..i], true),
+                        None => (seg, false),
+                    };
+                    if !chunk.iter().all(|&b| is_word_dash_byte(b)) {
+                        self.phase = ScanPhase::Invalid;
+                        return;
+                    }
+                    if !chunk.is_empty() {
+                        self.body_len += chunk.len();
+                        self.mark_hasher.update(chunk);
+                    }
+                    if dot {
+                        self.mark_hasher.update(b".");
+                        self.phase = ScanPhase::Open;
+                        seg = &seg[chunk.len() + 1..];
+                    } else {
+                        return;
+                    }
+                }
+                ScanPhase::Open => {
+                    if !seg.iter().all(|&b| is_word_dash_byte(b)) {
+                        self.phase = ScanPhase::Invalid;
+                        return;
+                    }
+                    self.open_len += seg.len();
+                    self.mark_hasher.update(seg);
+                    return;
+                }
+            }
+        }
+    }
+
+    fn finish_and_reset(&mut self, offset: u64) -> Option<Entry> {
+        let valid = (self.phase == ScanPhase::Body
+            || (self.phase == ScanPhase::Open && self.open_len > 0))
+            && self.total_len <= MAX_CHANGE_LEN as u64;
+        let out = if valid {
+            let md = self.mark_hasher.finalize_reset();
+            let hd = self.head_hasher.finalize_reset();
+            let mut mark = [0u8; 9];
+            mark.copy_from_slice(&md[..9]);
+            let mut head = [0u8; 12];
+            head.copy_from_slice(&hd[..12]);
+            Some(Entry {
+                offset,
+                len: self.total_len as u32,
+                mark,
+                head,
+                has_body: self.body_len > 0,
+                has_open: self.open_len > 0,
+            })
+        } else {
+            self.mark_hasher.reset();
+            self.head_hasher.reset();
+            None
+        };
+        self.phase = ScanPhase::Kid;
+        self.kid_len = 0;
+        self.head_len = 0;
+        self.body_len = 0;
+        self.open_len = 0;
+        self.total_len = 0;
+        out
+    }
+}
+
+/// Replaces `path` atomically by writing a sibling `.new` file, calling `fsync`, and renaming.
+fn replace_file_with<F>(dir: &Path, address: &str, path: &Path, write_fn: F) -> io::Result<()>
+where
+    F: FnOnce(&mut File) -> io::Result<()>,
+{
+    let tmp_path = dir.join(format!("{address}.space.new"));
+    let res = (|| -> io::Result<()> {
+        let mut tmp = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&tmp_path)?;
+        write_fn(&mut tmp)?;
+        tmp.sync_all()?;
+        Ok(())
+    })();
+    if let Err(e) = res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e);
+    }
+    fs::rename(&tmp_path, path)
+}
+
 pub struct Room {
     pub address: String,
     pub log: String,
+    pub top: String,
+    pub lock: Lock,
+    /// Former doors that were once current on this canvas (current door is never in this set).
+    pub doors: HashSet<String>,
+    /// 12-byte head hashes of changes whose bodies have been erased.
+    pub gone: HashSet<[u8; 12]>,
     pub file: File,
     pub file_len: u64,
     pub entries: Vec<Entry>,
@@ -95,48 +336,55 @@ pub struct Room {
     pub pending_size: u64,
     pub wait: Vec<PendingWait>,
     pub flush_at: Option<Instant>,
+    pub idle_since: Option<Instant>,
 }
 
 impl Room {
-    /// Opens or creates `ADDRESS.space`, indexing existing lines in streaming fashion
-    /// (without loading sealed changes into RAM) and truncating any torn trailing write.
-    pub fn open(dir: &Path, address: &str) -> io::Result<Self> {
+    /// Opens or creates `ADDRESS.space`, indexing existing lines without keeping change bodies
+    /// in RAM, migrating files that lack `log NAME ROOT DOOR0`, and replaying lock/erase records.
+    pub fn open(dir: &Path, address: &str, began: Option<(&str, &str)>) -> io::Result<Self> {
         let path = room_file_path(dir, address);
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .mode(0o600)
-            .open(&path)?;
 
-        let meta = file.metadata()?;
-        if !meta.is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "workspace path is not a regular file",
-            ));
-        }
-        let total_len = meta.len();
-        let mut entries: Vec<Entry> = Vec::new();
-        let mut marks: HashSet<[u8; 9]> = HashSet::new();
-        let mut size: u64 = 0;
-        let mut log: Option<String> = None;
-
-        if total_len == 0 {
+        if !path.exists() {
+            let Some((root, door0)) = began else {
+                return Err(io::Error::other("nobody said how this canvas began"));
+            };
             let new_log = random_b64url(9)?;
-            let header = format!("log {new_log}\n");
-            file.write_all(header.as_bytes())?;
-            file.sync_data()?;
+            let top = format!("log {new_log} {root} {door0}\n");
+            replace_file_with(dir, address, &path, |f| f.write_all(top.as_bytes()))?;
+            let file = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .mode(0o600)
+                .open(&path)?;
+            let file_len = top.len() as u64;
             return Ok(Self::new_loaded(
                 address.to_owned(),
                 new_log,
+                top,
+                Lock::first(root.to_owned(), door0.to_owned()),
                 file,
-                header.len() as u64,
-                entries,
-                marks,
-                size,
+                file_len,
+                Vec::new(),
+                HashSet::new(),
+                0,
             ));
         }
+
+        let mut rf = File::open(&path)?;
+        let meta = rf.metadata()?;
+        if !meta.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "canvas path is not a regular file",
+            ));
+        }
+        let total_len = meta.len();
+
+        let mut entries: Vec<Entry> = Vec::new();
+        let mut marks: HashSet<[u8; 9]> = HashSet::new();
+        let mut size: u64 = 0;
+        let mut top_parsed: Option<(String, String, String)> = None;
 
         // Stream-scan file in 64 KB chunks.
         let mut buf = vec![0u8; 65_536];
@@ -144,12 +392,11 @@ impl Room {
         let mut line_num: usize = 0;
         let mut line_start: u64 = 0;
         let mut line_len: u64 = 0;
-        let mut line_valid = true;
-        let mut first_line_head: Vec<u8> = Vec::with_capacity(64);
-        let mut hasher = Sha256::new();
+        let mut first_line_head: Vec<u8> = Vec::with_capacity(128);
+        let mut scanner = LineScanner::new();
 
         loop {
-            let n = file.read(&mut buf)?;
+            let n = rf.read(&mut buf)?;
             if n == 0 {
                 break;
             }
@@ -158,63 +405,43 @@ impl Room {
                 if let Some(nl) = slice.iter().position(|&b| b == b'\n') {
                     let seg = &slice[..nl];
                     if !seg.is_empty() {
-                        if line_num == 0 && first_line_head.len() < 256 {
-                            let take = (256 - first_line_head.len()).min(seg.len());
+                        if line_num == 0 && first_line_head.len() < 512 {
+                            let take = (512 - first_line_head.len()).min(seg.len());
                             first_line_head.extend_from_slice(&seg[..take]);
                         }
-                        if line_valid && !seg.iter().all(|&b| is_word_dash_byte(b)) {
-                            line_valid = false;
-                        }
-                        if line_valid {
-                            hasher.update(seg);
-                        }
+                        scanner.feed(seg);
                         line_len += seg.len() as u64;
                     }
                     let nl_pos = pos + nl as u64;
 
-                    // Process completed line.
-                    if line_num == 0
-                        && line_len >= 5
-                        && line_len <= 256
-                        && first_line_head.starts_with(b"log ")
-                        && first_line_head[4..].iter().all(|&b| is_word_dash_byte(b))
-                    {
-                        if let Ok(id) = String::from_utf8(first_line_head[4..].to_vec()) {
-                            log = Some(id);
+                    let entry = scanner.finish_and_reset(line_start);
+                    if line_num == 0 && line_len <= 512 {
+                        if let Some(parsed) = parse_top_line(&first_line_head) {
+                            top_parsed = Some(parsed);
+                        } else if let Some(e) = entry {
+                            if marks.insert(e.mark) {
+                                size = size.saturating_add(e.len as u64);
+                                entries.push(e);
+                            }
                         }
-                    } else if line_len > 0 && line_len <= u32::MAX as u64 && line_valid {
-                        let digest = hasher.finalize_reset();
-                        let mut mark = [0u8; 9];
-                        mark.copy_from_slice(&digest[..9]);
-                        if marks.insert(mark) {
-                            entries.push(Entry {
-                                offset: line_start,
-                                len: line_len as u32,
-                                mark,
-                            });
-                            size = size.saturating_add(line_len);
+                    } else if let Some(e) = entry {
+                        if marks.insert(e.mark) {
+                            size = size.saturating_add(e.len as u64);
+                            entries.push(e);
                         }
-                    } else {
-                        hasher.reset();
                     }
 
                     line_num += 1;
                     line_start = nl_pos + 1;
                     line_len = 0;
-                    line_valid = true;
                     pos = nl_pos + 1;
                     slice = &slice[nl + 1..];
                 } else {
-                    if line_num == 0 && first_line_head.len() < 256 {
-                        let take = (256 - first_line_head.len()).min(slice.len());
+                    if line_num == 0 && first_line_head.len() < 512 {
+                        let take = (512 - first_line_head.len()).min(slice.len());
                         first_line_head.extend_from_slice(&slice[..take]);
                     }
-                    if line_valid && !slice.iter().all(|&b| is_word_dash_byte(b)) {
-                        line_valid = false;
-                    }
-                    if line_valid {
-                        hasher.update(slice);
-                    }
+                    scanner.feed(slice);
                     line_len += slice.len() as u64;
                     pos += slice.len() as u64;
                     break;
@@ -222,74 +449,99 @@ impl Room {
             }
         }
 
-        // Drop a torn trailing line (write cut off by a crash without '\n').
-        let mut file_len = total_len;
-        if line_start < total_len {
-            file.set_len(line_start)?;
-            file.sync_data()?;
-            file_len = line_start;
-        }
-
-        // Ensure `log <id>\n` header exists (legacy or completely torn file).
-        let final_log = match log {
-            Some(id) => id,
-            None => {
-                let new_log = random_b64url(9)?;
-                let header = format!("log {new_log}\n");
-                if file_len == 0 {
-                    file.seek(SeekFrom::Start(0))?;
-                    file.write_all(header.as_bytes())?;
+        let (final_log, top, lock, file, file_len) = match top_parsed {
+            Some((log_name, root, door0)) => {
+                drop(rf);
+                let top = format!("log {log_name} {root} {door0}\n");
+                let file = OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .mode(0o600)
+                    .open(&path)?;
+                // Drop a torn trailing line (write cut off by a crash without '\n').
+                let file_len = if line_start < total_len {
+                    file.set_len(line_start)?;
                     file.sync_data()?;
-                    file_len = header.len() as u64;
+                    line_start
                 } else {
-                    // Rewrite via temp file in streaming fashion so RAM stays bounded.
-                    let tmp_path = dir.join(format!(".{address}.space.tmp"));
-                    let mut tmp = OpenOptions::new()
-                        .write(true)
-                        .create(true)
-                        .truncate(true)
-                        .mode(0o600)
-                        .open(&tmp_path)?;
-                    tmp.write_all(header.as_bytes())?;
-                    let mut new_offset = header.len() as u64;
+                    total_len
+                };
+                (log_name, top, Lock::first(root, door0), file, file_len)
+            }
+            None => {
+                let Some((root, door0)) = began else {
+                    return Err(io::Error::other("nobody said how this canvas began"));
+                };
+                let new_log = random_b64url(9)?;
+                let top = format!("log {new_log} {root} {door0}\n");
+                let mut new_offset = top.len() as u64;
+                replace_file_with(dir, address, &path, |tmp| {
+                    tmp.write_all(top.as_bytes())?;
                     let mut scratch = Vec::new();
                     for e in &mut entries {
                         scratch.resize(e.len as usize, 0);
-                        file.read_exact_at(&mut scratch, e.offset)?;
+                        rf.read_exact_at(&mut scratch, e.offset)?;
                         tmp.write_all(&scratch)?;
                         tmp.write_all(b"\n")?;
                         e.offset = new_offset;
                         new_offset += e.len as u64 + 1;
                     }
-                    tmp.sync_data()?;
-                    drop(tmp);
-                    drop(file);
-                    fs::rename(&tmp_path, &path)?;
-                    file = OpenOptions::new()
-                        .read(true)
-                        .write(true)
-                        .mode(0o600)
-                        .open(&path)?;
-                    file_len = new_offset;
-                }
-                new_log
+                    Ok(())
+                })?;
+                drop(rf);
+                let file = OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .mode(0o600)
+                    .open(&path)?;
+                (
+                    new_log,
+                    top,
+                    Lock::first(root.to_owned(), door0.to_owned()),
+                    file,
+                    new_offset,
+                )
             }
         };
 
-        Ok(Self::new_loaded(
+        let mut room = Self::new_loaded(
             address.to_owned(),
             final_log,
+            top,
+            lock,
             file,
             file_len,
             entries,
             marks,
             size,
-        ))
+        );
+
+        // Work out the lock and erased heads again from every open part in file order.
+        let mut scratch = Vec::new();
+        for i in 0..room.entries.len() {
+            if !room.entries[i].has_open {
+                continue;
+            }
+            let e = room.entries[i];
+            scratch.resize(e.len as usize, 0);
+            room.file.read_exact_at(&mut scratch, e.offset)?;
+            if let Some(p) = parse_change_parts(&scratch) {
+                room.follow_open(p.open);
+            }
+        }
+        if !room.gone.is_empty() {
+            room.empty(dir)?;
+        }
+
+        Ok(room)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn new_loaded(
         address: String,
         log: String,
+        top: String,
+        lock: Lock,
         file: File,
         file_len: u64,
         entries: Vec<Entry>,
@@ -299,6 +551,10 @@ impl Room {
         Self {
             address,
             log,
+            top,
+            lock,
+            doors: HashSet::new(),
+            gone: HashSet::new(),
             file,
             file_len,
             entries,
@@ -312,6 +568,7 @@ impl Room {
             pending_size: 0,
             wait: Vec::new(),
             flush_at: None,
+            idle_since: None,
         }
     }
 
@@ -323,33 +580,186 @@ impl Room {
         self.size.saturating_add(self.pending_size)
     }
 
+    /// Moves the lock to `next` and remembers the previous door so old members can catch up.
+    pub fn turn(&mut self, next: Option<Lock>) {
+        if let Some(lock) = next {
+            let prev = std::mem::replace(&mut self.lock, lock);
+            self.doors.insert(prev.door);
+            self.doors.remove(&self.lock.door);
+        }
+    }
+
+    fn follow_open(&mut self, open_b64: &[u8]) {
+        let Some(part) = parse_open_part(open_b64) else {
+            return;
+        };
+        if let Some(ref card) = part.card {
+            self.turn(next_lock(&self.address, &self.lock, card));
+        }
+        if let Some(ref order) = part.erase {
+            if order_counts(&self.address, &self.lock, order) {
+                for &h in &order.heads {
+                    self.gone.insert(h);
+                }
+            }
+        }
+    }
+
+    /// Follows any `open` parts in a freshly flushed batch, emptying erased bodies on disk.
+    /// Returns `Ok(true)` if `self.lock.door` changed.
+    pub fn follow_batch(&mut self, dir: &Path, batch: &FlushedBatch) -> io::Result<bool> {
+        let old_door = self.lock.door.clone();
+        let had_gone = self.gone.len();
+        for pe in &batch.entries {
+            if !pe.has_open {
+                continue;
+            }
+            let start = pe.buf_offset;
+            let end = start + pe.len as usize;
+            if let Some(bytes) = batch.bytes.get(start..end) {
+                if let Some(p) = parse_change_parts(bytes) {
+                    self.follow_open(p.open);
+                }
+            }
+        }
+        if self.gone.len() > had_gone {
+            self.empty(dir)?;
+        }
+        Ok(self.lock.door != old_door)
+    }
+
+    /// Applies cards sent by a visitor whose door is not known here yet.
+    /// Returns `true` if `self.lock.door` changed.
+    pub fn apply_cards(&mut self, cards: &[Card]) -> bool {
+        let old_door = self.lock.door.clone();
+        for c in cards {
+            self.turn(next_lock(&self.address, &self.lock, c));
+        }
+        self.lock.door != old_door
+    }
+
+    /// Drops the content of erased changes on disk too, rewriting atomically with the
+    /// same order and same number of lines so member cursors stay valid.
+    pub fn empty(&mut self, dir: &Path) -> io::Result<()> {
+        let any_hit = self
+            .entries
+            .iter()
+            .any(|e| e.has_body && self.gone.contains(&e.head));
+        if !any_hit {
+            return Ok(());
+        }
+
+        let path = room_file_path(dir, &self.address);
+        let mut new_entries = Vec::with_capacity(self.entries.len());
+        let mut new_size: u64 = 0;
+        let mut new_offset = self.top.len() as u64;
+        let mut mark_updates: Vec<([u8; 9], [u8; 9])> = Vec::new();
+
+        replace_file_with(dir, &self.address, &path, |tmp| {
+            tmp.write_all(self.top.as_bytes())?;
+            let mut scratch = Vec::new();
+            for &e in &self.entries {
+                scratch.resize(e.len as usize, 0);
+                self.file.read_exact_at(&mut scratch, e.offset)?;
+                if e.has_body && self.gone.contains(&e.head) {
+                    if let Some(emptied) = emptied_bytes(&scratch) {
+                        tmp.write_all(&emptied)?;
+                        tmp.write_all(b"\n")?;
+                        let new_mark = compute_mark(&emptied);
+                        mark_updates.push((e.mark, new_mark));
+                        let len = emptied.len() as u32;
+                        new_entries.push(Entry {
+                            offset: new_offset,
+                            len,
+                            mark: new_mark,
+                            head: e.head,
+                            has_body: false,
+                            has_open: e.has_open,
+                        });
+                        new_offset += len as u64 + 1;
+                        new_size = new_size.saturating_add(len as u64);
+                        continue;
+                    }
+                }
+                tmp.write_all(&scratch)?;
+                tmp.write_all(b"\n")?;
+                new_entries.push(Entry {
+                    offset: new_offset,
+                    ..e
+                });
+                new_offset += e.len as u64 + 1;
+                new_size = new_size.saturating_add(e.len as u64);
+            }
+            Ok(())
+        })?;
+
+        let new_file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .mode(0o600)
+            .open(&path)?;
+
+        self.file = new_file;
+        self.file_len = new_offset;
+        self.size = new_size;
+        self.entries = new_entries;
+        for &(old, _) in &mark_updates {
+            self.marks.remove(&old);
+        }
+        for &(_, new) in &mark_updates {
+            self.marks.insert(new);
+        }
+        Ok(())
+    }
+
     /// Queues valid, deduplicated sealed changes for batched write + `fdatasync`.
-    /// Returns `true` if the per-workspace `--most` byte limit was hit (caller sends `no`).
+    /// Returns `true` if the per-canvas `--most` byte limit was hit (caller sends `no`).
     pub fn queue_put(&mut self, list: &[String], from_conn: usize, most: u64) -> bool {
         let entry_start = self.pending_entries.len();
         let mut hit_limit = false;
 
         for s in list {
-            if !is_valid_sealed_change(s) {
+            let Some(p) = parse_change_parts(s.as_bytes()) else {
                 continue;
+            };
+            let head = compute_head(p.kid, p.head);
+            let has_open = !p.open.is_empty();
+            // What was erased does not come back: keep only the emptied form.
+            let emptied_buf;
+            let kept: &[u8];
+            let has_body: bool;
+            if !p.body.is_empty() && !self.gone.is_empty() && self.gone.contains(&head) {
+                let Some(e) = emptied_bytes(s.as_bytes()) else {
+                    continue;
+                };
+                emptied_buf = e;
+                kept = &emptied_buf;
+                has_body = false;
+            } else {
+                kept = s.as_bytes();
+                has_body = !p.body.is_empty();
             }
-            let mark = compute_mark(s.as_bytes());
+
+            let mark = compute_mark(kept);
             if self.has_mark(&mark) {
                 continue;
             }
-            let slen = s.len() as u64;
+            let slen = kept.len() as u64;
             if self.total_size().saturating_add(slen) > most {
                 hit_limit = true;
                 break;
             }
             let buf_offset = self.pending_bytes.len();
-            self.pending_bytes.extend_from_slice(s.as_bytes());
+            self.pending_bytes.extend_from_slice(kept);
             self.pending_bytes.push(b'\n');
             self.pending_marks.insert(mark);
             self.pending_entries.push(PendingEntry {
                 buf_offset,
-                len: s.len() as u32,
+                len: kept.len() as u32,
                 mark,
+                head,
+                has_body,
+                has_open,
             });
             self.pending_size = self.pending_size.saturating_add(slen);
         }
@@ -361,6 +771,7 @@ impl Room {
             entry_start,
             entry_end,
             n,
+            full: hit_limit,
         });
         hit_limit
     }
@@ -397,6 +808,9 @@ impl Room {
                     offset: start_offset + pe.buf_offset as u64,
                     len: pe.len,
                     mark: pe.mark,
+                    head: pe.head,
+                    has_body: pe.has_body,
+                    has_open: pe.has_open,
                 });
             }
             self.file_len = start_offset + pending_bytes.len() as u64;
@@ -478,6 +892,52 @@ impl Room {
 
         Ok(Some((json, end)))
     }
+
+    /// Reads one ~500 KB batch of entries with an `open` part (for visitors with a former door).
+    /// The final chunk includes `end: true` and the current `door`.
+    pub fn read_hall_chunk(&self, from: usize) -> io::Result<HallChunk> {
+        let mut indices = Vec::new();
+        let mut batch_bytes = 0usize;
+        let mut next_idx = self.entries.len();
+        let mut more = false;
+
+        for (i, e) in self.entries.iter().enumerate().skip(from) {
+            if !e.has_open {
+                continue;
+            }
+            indices.push(i);
+            batch_bytes = batch_bytes.saturating_add(e.len as usize);
+            if batch_bytes > CATCHUP_CHUNK_BYTES {
+                next_idx = i + 1;
+                more = true;
+                break;
+            }
+        }
+
+        let mut json = Vec::with_capacity(batch_bytes + indices.len() * 3 + 96);
+        json.extend_from_slice(b"{\"hall\":[");
+        let mut tmp = Vec::new();
+        for (k, &idx) in indices.iter().enumerate() {
+            if k > 0 {
+                json.push(b',');
+            }
+            let e = self.entries[idx];
+            tmp.resize(e.len as usize, 0);
+            self.file.read_exact_at(&mut tmp, e.offset)?;
+            json.push(b'"');
+            json.extend_from_slice(&tmp);
+            json.push(b'"');
+        }
+        if more {
+            json.extend_from_slice(b"]}");
+            Ok(HallChunk::More(json, next_idx))
+        } else {
+            json.extend_from_slice(b"],\"end\":true,\"door\":\"");
+            json.extend_from_slice(self.lock.door.as_bytes());
+            json.extend_from_slice(b"\"}");
+            Ok(HallChunk::End(json))
+        }
+    }
 }
 
 pub fn room_file_path(dir: &Path, address: &str) -> PathBuf {
@@ -510,44 +970,402 @@ pub fn encode_flushed_changes(batch: &FlushedBatch, item: &PendingWait) -> Vec<u
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::b64::encode_url_12;
+    use crate::door::address_of;
+    use ed25519_dalek::{Signer, SigningKey};
 
-    #[test]
-    fn test_room_persistence_and_torn_recovery() {
+    fn temp_dir(tag: &str) -> PathBuf {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("target")
-            .join(format!("holder-store-test-{}", std::process::id()));
+            .join(format!("holder-store-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
+        dir
+    }
 
-        let addr = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-        let mut r = Room::open(&dir, addr).unwrap();
+    fn keypair(seed_byte: u8) -> (SigningKey, String) {
+        let sk = SigningKey::from_bytes(&[seed_byte; 32]);
+        let pub_b64 = encode_url(sk.verifying_key().as_bytes());
+        (sk, pub_b64)
+    }
+
+    fn make_change(tag: u8, body: &str, open_json: Option<&str>) -> String {
+        let kid = format!("kid0000000{:02x}", tag);
+        let head = format!("{}{:02x}", "H".repeat(38), tag);
+        match open_json {
+            Some(j) => format!("{kid}.{head}.{body}.{}", encode_url(j.as_bytes())),
+            None => format!("{kid}.{head}.{body}"),
+        }
+    }
+
+    fn sign_card_json(
+        addr: &str,
+        sk: &SigningKey,
+        r: u64,
+        n: u64,
+        door: &str,
+        admins: &[String],
+    ) -> String {
+        let mut said = format!("lock\n{addr}\n{r}\n{n}\n{door}");
+        for a in admins {
+            said.push('\n');
+            said.push_str(a);
+        }
+        let by = encode_url(sk.verifying_key().as_bytes());
+        let sig = encode_url(&sk.sign(said.as_bytes()).to_bytes());
+        let admins_json: Vec<String> = admins.iter().map(|a| format!("\"{a}\"")).collect();
+        format!(
+            r#"{{"card":{{"r":{r},"n":{n},"door":"{door}","admins":[{}],"by":"{by}","sig":"{sig}"}}}}"#,
+            admins_json.join(",")
+        )
+    }
+
+    fn sign_erase_json(addr: &str, sk: &SigningKey, heads: &[[u8; 12]]) -> String {
+        let mut msg = format!("erase\n{addr}").into_bytes();
+        let mut head_strs = Vec::new();
+        for h in heads {
+            let enc = encode_url_12(h);
+            msg.push(b'\n');
+            msg.extend_from_slice(&enc);
+            head_strs.push(format!("\"{}\"", std::str::from_utf8(&enc).unwrap()));
+        }
+        let by = encode_url(sk.verifying_key().as_bytes());
+        let sig = encode_url(&sk.sign(&msg).to_bytes());
+        format!(
+            r#"{{"erase":{{"heads":[{}],"by":"{by}","sig":"{sig}"}}}}"#,
+            head_strs.join(",")
+        )
+    }
+
+    #[test]
+    fn test_line_scanner_matches_parser_across_splits() {
+        let c1 = make_change(1, "bodydata", None);
+        let c2 = make_change(2, "", None);
+        let c3 = make_change(3, "bodydata", Some(r#"{"give":true}"#));
+        let c4 = make_change(4, "", Some(r#"{"give":true}"#));
+        let bad1 = format!("{}.{}.body.", "A".repeat(12), "B".repeat(40));
+        let bad2 = format!("{}.{}..", "A".repeat(12), "B".repeat(40));
+        let bad3 = "log abcdef".to_owned();
+
+        for s in [&c1, &c2, &c3, &c4, &bad1, &bad2, &bad3] {
+            let expected = parse_change_parts(s.as_bytes());
+            // Feed 1 byte at a time AND all at once.
+            for step in [1usize, 7, s.len().max(1)] {
+                let mut sc = LineScanner::new();
+                for chunk in s.as_bytes().chunks(step) {
+                    sc.feed(chunk);
+                }
+                let got = sc.finish_and_reset(42);
+                match expected {
+                    Some(p) => {
+                        let e = got.expect("expected valid scan");
+                        assert_eq!(e.offset, 42);
+                        assert_eq!(e.len as usize, s.len());
+                        assert_eq!(e.mark, compute_mark(s.as_bytes()));
+                        assert_eq!(e.head, compute_head(p.kid, p.head));
+                        assert_eq!(e.has_body, !p.body.is_empty());
+                        assert_eq!(e.has_open, !p.open.is_empty());
+                    }
+                    None => assert!(got.is_none(), "expected invalid scan for {s}"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_room_persistence_torn_recovery_and_old_header_migration() {
+        let dir = temp_dir("persist");
+        let (_, root) = keypair(1);
+        let (_, d0) = keypair(10);
+        let addr = address_of(&root, &d0);
+        let c1 = make_change(1, "changeOne", None);
+        let c2 = make_change(2, "changeTwo", None);
+
+        // Creating a room without `began` fails.
+        assert!(Room::open(&dir, &addr, None).is_err());
+
+        let mut r = Room::open(&dir, &addr, Some((&root, &d0))).unwrap();
         let log_id = r.log.clone();
         assert_eq!(log_id.len(), 12);
 
-        assert!(!r.queue_put(&["changeOne".to_owned(), "changeTwo".to_owned()], 1, 1000));
+        assert!(!r.queue_put(&[c1.clone(), c2.clone()], 1, 10_000));
         let batch = r.flush().unwrap();
         assert_eq!(batch.wait.len(), 1);
         assert_eq!(r.entries.len(), 2);
 
         // Simulate crash leaving a torn write without newline.
-        let path = room_file_path(&dir, addr);
+        let path = room_file_path(&dir, &addr);
         let mut f = OpenOptions::new().append(true).open(&path).unwrap();
         f.write_all(b"AAAAcutoff").unwrap();
         drop(f);
         drop(r);
 
-        let r2 = Room::open(&dir, addr).unwrap();
+        // Reloading with `began = None` works because first line has `log NAME ROOT DOOR0`.
+        let r2 = Room::open(&dir, &addr, None).unwrap();
         assert_eq!(r2.log, log_id);
         assert_eq!(r2.entries.len(), 2);
         let (chunk, next) = r2.read_catchup_chunk(0).unwrap().unwrap();
         assert_eq!(next, 2);
         assert_eq!(
             std::str::from_utf8(&chunk).unwrap(),
-            r#"{"s":["changeOne","changeTwo"],"n":2}"#
+            format!(r#"{{"s":["{c1}","{c2}"],"n":2}}"#)
         );
         let disk = fs::read_to_string(&path).unwrap();
         assert!(!disk.contains("cutoff"));
         assert!(disk.ends_with('\n'));
+        drop(r2);
+
+        // Old-format file (`log oldname` without ROOT DOOR0): needs `began`, replaces first line, keeps changes.
+        fs::write(&path, format!("log oldname\n{c1}\n{c2}\n")).unwrap();
+        assert!(Room::open(&dir, &addr, None).is_err());
+        let r3 = Room::open(&dir, &addr, Some((&root, &d0))).unwrap();
+        assert_ne!(r3.log, "oldname");
+        assert_eq!(r3.entries.len(), 2);
+        let migrated = fs::read_to_string(&path).unwrap();
+        let lines: Vec<&str> = migrated.lines().collect();
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0], format!("log {} {root} {d0}", r3.log));
+        assert_eq!(lines[1], c1);
+        assert_eq!(lines[2], c2);
+        drop(r3);
+
+        // Empty file also migrates when `began` is given.
+        fs::write(&path, b"").unwrap();
+        assert!(Room::open(&dir, &addr, None).is_err());
+        let r4 = Room::open(&dir, &addr, Some((&root, &d0))).unwrap();
+        assert_eq!(r4.entries.len(), 0);
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            format!("log {} {root} {d0}\n", r4.log)
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_erasing_rewrites_disk_updates_marks_and_blocks_resurrection() {
+        let dir = temp_dir("erase");
+        let (root_sk, root) = keypair(1);
+        let (other_sk, _) = keypair(2);
+        let (_, d0) = keypair(10);
+        let (_, d1) = keypair(11);
+        let addr = address_of(&root, &d0);
+
+        let mut r = Room::open(&dir, &addr, Some((&root, &d0))).unwrap();
+        let secret = make_change(1, &"S".repeat(500), None);
+        let keep = make_change(2, "keep_this_body", None);
+        let with_open = make_change(3, &"X".repeat(300), Some(r#"{"give":true}"#));
+        let p_secret = parse_change_parts(secret.as_bytes()).unwrap();
+        let p_with_open = parse_change_parts(with_open.as_bytes()).unwrap();
+        let h_secret = compute_head(p_secret.kid, p_secret.head);
+        let h_with_open = compute_head(p_with_open.kid, p_with_open.head);
+
+        r.queue_put(&[secret.clone(), keep.clone(), with_open.clone()], 1, 1_000_000);
+        let b1 = r.flush().unwrap();
+        assert!(!r.follow_batch(&dir, &b1).unwrap());
+        let mark_secret_before = r.entries[0].mark;
+        let mark_open_before = r.entries[2].mark;
+        let size_before = r.size;
+
+        // Forged erase order from non-admin does nothing.
+        let fake_erase = make_change(4, "b", Some(&sign_erase_json(&addr, &other_sk, &[h_secret])));
+        r.queue_put(&[fake_erase.clone()], 1, 1_000_000);
+        let b_fake = r.flush().unwrap();
+        assert!(!r.follow_batch(&dir, &b_fake).unwrap());
+        assert!(r.gone.is_empty());
+        assert!(r.entries[0].has_body);
+
+        // Real erase order from root empties both `secret` (no open) and `with_open` (keeps .open!).
+        let erase_change = make_change(
+            5,
+            "b",
+            Some(&sign_erase_json(&addr, &root_sk, &[h_secret, h_with_open])),
+        );
+        r.queue_put(&[erase_change.clone()], 1, 1_000_000);
+        let b_erase = r.flush().unwrap();
+        assert!(!r.follow_batch(&dir, &b_erase).unwrap());
+
+        let expected_secret = String::from_utf8(emptied_bytes(secret.as_bytes()).unwrap()).unwrap();
+        let expected_open = String::from_utf8(emptied_bytes(with_open.as_bytes()).unwrap()).unwrap();
+        assert!(expected_secret.ends_with('.'));
+        assert!(expected_open.contains(".."));
+
+        // Same number of lines, same order, bodies gone on disk, marks updated, size shrunk!
+        assert_eq!(r.entries.len(), 5);
+        assert!(!r.entries[0].has_body);
+        assert!(r.entries[1].has_body);
+        assert!(!r.entries[2].has_body);
+        assert!(r.entries[2].has_open);
+        assert_ne!(r.entries[0].mark, mark_secret_before);
+        assert_eq!(r.entries[0].mark, compute_mark(expected_secret.as_bytes()));
+        assert_ne!(r.entries[2].mark, mark_open_before);
+        assert_eq!(r.entries[2].mark, compute_mark(expected_open.as_bytes()));
+        assert!(!r.marks.contains(&mark_secret_before));
+        assert!(r.marks.contains(&r.entries[0].mark));
+        assert!(r.size < size_before);
+
+        let disk_lines: Vec<String> = fs::read_to_string(room_file_path(&dir, &addr))
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(disk_lines.len(), 6); // top + 5 entries
+        assert_eq!(disk_lines[1], expected_secret);
+        assert_eq!(disk_lines[2], keep);
+        assert_eq!(disk_lines[3], expected_open);
+
+        // Re-putting the erased change with its old body is deduplicated against the emptied mark!
+        r.queue_put(&[secret.clone()], 2, 1_000_000);
+        let b_dup = r.flush().unwrap();
+        assert!(b_dup.entries.is_empty());
+        assert_eq!(r.entries.len(), 5);
+
+        // Putting a brand-new change whose head was already ordered erased keeps ONLY the emptied form.
+        let future = make_change(6, &"Z".repeat(200), None);
+        let p_future = parse_change_parts(future.as_bytes()).unwrap();
+        let h_future = compute_head(p_future.kid, p_future.head);
+        let erase_future = make_change(7, "b", Some(&sign_erase_json(&addr, &root_sk, &[h_future])));
+        r.queue_put(&[erase_future], 1, 1_000_000);
+        let b_ef = r.flush().unwrap();
+        r.follow_batch(&dir, &b_ef).unwrap();
+
+        r.queue_put(&[future.clone()], 2, 1_000_000);
+        let b_fut = r.flush().unwrap();
+        assert_eq!(b_fut.entries.len(), 1);
+        assert!(!b_fut.entries[0].has_body);
+        let expected_future = String::from_utf8(emptied_bytes(future.as_bytes()).unwrap()).unwrap();
+        assert_eq!(
+            &b_fut.bytes[..b_fut.entries[0].len as usize],
+            expected_future.as_bytes()
+        );
+
+        // Card in open part turns the lock, remembers former door, and `read_hall_chunk` returns only open entries.
+        let turn_change = make_change(
+            8,
+            "b",
+            Some(&sign_card_json(&addr, &root_sk, 1, 1, &d1, &[root.clone()])),
+        );
+        r.queue_put(&[turn_change.clone()], 1, 1_000_000);
+        let b_turn = r.flush().unwrap();
+        assert!(r.follow_batch(&dir, &b_turn).unwrap());
+        assert_eq!(r.lock.door, d1);
+        assert!(r.doors.contains(&d0));
+        assert!(!r.doors.contains(&d1));
+
+        match r.read_hall_chunk(0).unwrap() {
+            HallChunk::End(json) => {
+                let s = std::str::from_utf8(&json).unwrap();
+                assert!(s.contains(&expected_open));
+                assert!(s.contains(&turn_change));
+                assert!(!s.contains(&keep));
+                assert!(s.ends_with(&format!(r#","end":true,"door":"{d1}"}}"#)));
+            }
+            HallChunk::More(..) => panic!("expected single hall chunk"),
+        }
+
+        // Reopening from disk replays both lock cards and erase orders (crash recovery).
+        let unemptied_crash = make_change(9, &"Q".repeat(200), None);
+        let p_crash = parse_change_parts(unemptied_crash.as_bytes()).unwrap();
+        let h_crash = compute_head(p_crash.kid, p_crash.head);
+        let erase_crash = make_change(10, "b", Some(&sign_erase_json(&addr, &root_sk, &[h_crash])));
+        drop(r);
+        let mut f = OpenOptions::new().append(true).open(room_file_path(&dir, &addr)).unwrap();
+        writeln!(f, "{unemptied_crash}").unwrap();
+        writeln!(f, "{erase_crash}").unwrap();
+        drop(f);
+
+        let r2 = Room::open(&dir, &addr, None).unwrap();
+        assert_eq!(r2.lock.door, d1);
+        assert!(r2.doors.contains(&d0));
+        assert!(r2.gone.contains(&h_crash));
+        let disk_after = fs::read_to_string(room_file_path(&dir, &addr)).unwrap();
+        assert!(!disk_after.contains(&"Q".repeat(200)));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_hall_multi_chunk_and_card_erase_ordering() {
+        let dir = temp_dir("hall-order");
+        let (root_sk, root) = keypair(1);
+        let (bo_sk, bo) = keypair(2);
+        let (_, d0) = keypair(10);
+        let (_, d1) = keypair(11);
+        let addr = address_of(&root, &d0);
+
+        let mut r = Room::open(&dir, &addr, Some((&root, &d0))).unwrap();
+        let target = make_change(1, &"B".repeat(400), None);
+        let p_t = parse_change_parts(target.as_bytes()).unwrap();
+        let h_t = compute_head(p_t.kid, p_t.head);
+
+        // One open part with BOTH a card promoting Bo AND an erase signed by Bo:
+        // card runs before erase, so Bo's erase counts immediately.
+        let card_obj = sign_card_json(&addr, &root_sk, 1, 1, &d1, &[root.clone(), bo.clone()]);
+        let erase_obj = sign_erase_json(&addr, &bo_sk, &[h_t]);
+        let combined = format!(
+            "{{{},{}}}",
+            &card_obj[1..card_obj.len() - 1],
+            &erase_obj[1..erase_obj.len() - 1]
+        );
+        let combo_change = make_change(2, "b", Some(&combined));
+        r.queue_put(&[target.clone(), combo_change.clone()], 1, 10_000_000);
+        let batch = r.flush().unwrap();
+        assert!(r.follow_batch(&dir, &batch).unwrap());
+        assert_eq!(r.lock.door, d1);
+        assert!(r.gone.contains(&h_t));
+        assert!(!r.entries[0].has_body);
+
+        // Turning back to a former door removes the new current door from `doors`.
+        let back_to_d0 = make_change(
+            3,
+            "b",
+            Some(&sign_card_json(&addr, &root_sk, 2, 2, &d0, &[root.clone()])),
+        );
+        r.queue_put(&[back_to_d0], 1, 10_000_000);
+        let b_back = r.flush().unwrap();
+        assert!(r.follow_batch(&dir, &b_back).unwrap());
+        assert_eq!(r.lock.door, d0);
+        assert!(r.doors.contains(&d1));
+        assert!(!r.doors.contains(&d0));
+
+        // Large open entry (> 500 KB) produces a `More` chunk followed by an empty `End` chunk.
+        let huge_open = make_change(4, &"Z".repeat(520_000), Some(r#"{"give":true}"#));
+        r.queue_put(&[huge_open], 1, 10_000_000);
+        let b_huge = r.flush().unwrap();
+        assert!(!r.follow_batch(&dir, &b_huge).unwrap());
+
+        let (chunk1, next_idx) = match r.read_hall_chunk(0).unwrap() {
+            HallChunk::More(j, next) => (j, next),
+            HallChunk::End(_) => panic!("expected More chunk when > 500 KB"),
+        };
+        let s1 = std::str::from_utf8(&chunk1).unwrap();
+        assert!(!s1.contains("\"end\""));
+        assert!(!s1.contains("\"door\""));
+        assert_eq!(next_idx, r.entries.len());
+
+        match r.read_hall_chunk(next_idx).unwrap() {
+            HallChunk::End(j2) => {
+                assert_eq!(
+                    std::str::from_utf8(&j2).unwrap(),
+                    format!(r#"{{"hall":[],"end":true,"door":"{d0}"}}"#)
+                );
+            }
+            HallChunk::More(..) => panic!("expected final End chunk"),
+        }
+
+        // Duplicate bare + full entry before erase keeps same line count and unique `marks`.
+        let bare = make_change(5, "", None);
+        let full = make_change(5, "payload", None);
+        let p_full = parse_change_parts(full.as_bytes()).unwrap();
+        let h_full = compute_head(p_full.kid, p_full.head);
+        let erase_full = make_change(6, "b", Some(&sign_erase_json(&addr, &root_sk, &[h_full])));
+        let count_before = r.entries.len();
+        r.queue_put(&[bare.clone(), full.clone(), erase_full], 1, 10_000_000);
+        let b_dup = r.flush().unwrap();
+        assert!(!r.follow_batch(&dir, &b_dup).unwrap());
+        assert_eq!(r.entries.len(), count_before + 3);
+        assert!(r.marks.contains(&compute_mark(bare.as_bytes())));
+        assert!(!r.marks.contains(&compute_mark(full.as_bytes())));
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -557,15 +1375,15 @@ mod tests {
         if !Path::new("/dev/full").exists() {
             return;
         }
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("target")
-            .join(format!("holder-enospc-test-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = temp_dir("enospc");
+        let (_, root) = keypair(1);
+        let (_, d0) = keypair(10);
+        let addr = address_of(&root, &d0);
+        let c1 = make_change(1, "beforeFull", None);
+        let c2 = make_change(2, "mustNotCommit", None);
 
-        let addr = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
-        let mut r = Room::open(&dir, addr).unwrap();
-        assert!(!r.queue_put(&["beforeFull".to_owned()], 1, 10_000));
+        let mut r = Room::open(&dir, &addr, Some((&root, &d0))).unwrap();
+        assert!(!r.queue_put(&[c1], 1, 10_000));
         r.flush().unwrap();
         assert_eq!(r.entries.len(), 1);
         let size_before = r.size;
@@ -573,14 +1391,14 @@ mod tests {
 
         // Point fd at /dev/full so write_all fails with ENOSPC.
         r.file = OpenOptions::new().read(true).write(true).open("/dev/full").unwrap();
-        assert!(!r.queue_put(&["mustNotCommit".to_owned()], 2, 10_000));
+        assert!(!r.queue_put(&[c2.clone()], 2, 10_000));
         let err = r.flush().err().expect("expected ENOSPC error");
         assert_eq!(err.raw_os_error(), Some(28)); // ENOSPC on Linux
         // Committed state must remain untouched!
         assert_eq!(r.entries.len(), 1);
         assert_eq!(r.size, size_before);
         assert_eq!(r.file_len, len_before);
-        assert!(!r.has_mark(&compute_mark(b"mustNotCommit")));
+        assert!(!r.has_mark(&compute_mark(c2.as_bytes())));
 
         let _ = fs::remove_dir_all(&dir);
     }

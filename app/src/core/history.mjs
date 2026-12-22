@@ -2,7 +2,7 @@
 // day. A copy trusts nothing it is told; it checks each change by itself, so any copy can refill any other.
 import { b64, toBytes, toText, unb64 } from './bytes.mjs';
 import { box, boxKey, open, random, seal, sha256, sign, unbox, verify } from './crypto.mjs';
-import { addressOf, doorOf, emptied, firstLock, headOf, kidOf, makeCard, makeOrder, parts } from './door.mjs';
+import { addressOf, doorOf, emptied, firstLock, headOf, kidOf, makeCard, makeDrop, makeOrder, parts } from './door.mjs';
 import { holdsInvite, inviteKey } from './invite.mjs';
 import { State, later } from './state.mjs';
 import { ACTS, LEVEL, Who, needs } from './who.mjs';
@@ -25,7 +25,7 @@ function contentFits(what, v) {
     case 'invite': return isText(v.p) && isText(v.box) && ['viewer', 'guest', 'member'].includes(v.role);
     case 'turn': return boxed(v) && texts(v.past) && texts(v.out) && texts(v.cancel) && isThing(v.role) && Object.values(v.role).every((r) => Object.hasOwn(LEVEL, r) && r !== 'out');
     case 'give': return boxed(v);
-    case 'erase': return texts(v.ids);
+    case 'erase': return texts(v.ids) && (v.parts === undefined || texts(v.parts));
     default: return true;
   }
 }
@@ -33,7 +33,7 @@ function contentFits(what, v) {
 export class History {
   /** me and the invites in the links: whose boxes this copy can open. `older`: links to the same canvas that this person had before. */
   constructor({ address, key, me = null, invite = null, older = [] }) {
-    Object.assign(this, { address, first: key, links: [{ key, invite }, ...older], me, log: new Map(), refused: [], junk: new Set(), doors: new Map(), waiting: new Map(), held: new Map(), keys: new Map(), locked: new Map(), knowers: new Map(), kid: null, door: null, behind: false, changed: [] });
+    Object.assign(this, { address, first: key, links: [{ key, invite }, ...older], me, log: new Map(), refused: [], junk: new Set(), doors: new Map(), waiting: new Map(), held: new Map(), keys: new Map(), locked: new Map(), knowers: new Map(), kid: null, door: null, behind: false, changed: [], freed: [] }); // freed: parts of files that were erased
     this.who = new Who((e, act) => this.before(e, act)); this.state = new State(this.log);
   }
   get heads() { return [...this.state.heads]; }
@@ -146,7 +146,7 @@ export class History {
     if (acts.length) { this.who.settle((id) => this.log.get(id)); await this.choose(); }
     let again = filled.length > 0; const fresh = new Set(came);
     for (const e of hard ? this.log.values() : came) { const off = !this.who.counts(e); if (!fresh.has(e) && !!e.void !== off && (e.do === 'set' || e.do === 'erase')) { again = true; for (const id of Object.keys(e.v)) touched.add(id); } e.void = off; }
-    if (hard) for (const x of this.log.values()) if (x.do === 'erase' && !x.void && !x.done) { x.done = true; for (const id of x.v.ids) { const e = this.log.get(id); if (e && e.do === 'set' && this.before(e, x)) { if (!fresh.has(e)) { again = true; for (const k of Object.keys(e.v)) touched.add(k); } this.empty(e); } } }
+    if (hard) for (const x of this.log.values()) if (x.do === 'erase' && !x.void && !x.done) { x.done = true; if (x.v.parts) this.freed.push(...x.v.parts); for (const id of x.v.ids) { const e = this.log.get(id); if (e && e.do === 'set' && this.before(e, x)) { if (!fresh.has(e)) { again = true; for (const k of Object.keys(e.v)) touched.add(k); } this.empty(e); } } }
     for (const e of filled) for (const id of Object.keys(e.v)) touched.add(id);
     if (again) { this.state = new State(this.log); for (const e of this.log.values()) e.touched = this.state.apply(e); } else for (const e of came) e.touched = this.state.apply(e);
     if (again && came.length) came[0].touched = [...new Set([...came[0].touched, ...touched])]; this.changed.push(...filled); this.rebuilt = again;
@@ -204,9 +204,9 @@ export class History {
     return out;
   }
   /** Drops the content of these changes on every copy, also on machines that cannot read them. */
-  async erase(me, ids, why = '') {
+  async erase(me, ids, why = '', parts = []) {
     const list = ids.map((id) => this.log.get(id)).filter((e) => e?.do === 'set'), heads = await Promise.all(list.map((e) => headOf(e.s)));
-    return this.write(me, 'erase', { ids: list.map((e) => e.id) }, why, { erase: await makeOrder(this.address, me, heads) });
+    return this.write(me, 'erase', { ids: list.map((e) => e.id), ...(parts.length && { parts }) }, why, { erase: await makeOrder(this.address, me, heads), ...(parts.length && { drop: await makeDrop(this.address, me, parts) }) });
   }
 
   /** The door with this name, if one of the keys known here opens it. */

@@ -14,15 +14,19 @@ use mio::{Events, Interest, Poll, Token};
 use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook_mio::v1_0::Signals;
 
+use crate::door::{address_of, Card};
 use crate::http::{
     self, content_type_for, file_response_headers, is_local_ip, is_ws_upgrade_attempt,
     parse_request, resolve_web_file, simple_response, target_path, Method, ParseResult,
 };
 use crate::protocol::{
-    encode_end, encode_hello, encode_log, encode_ok, encode_out, encode_say, is_valid_key, js_len,
-    encode_health, parse_incoming, verify_open_signatures, IncomingMsg, MAX_SID_LEN, NO_KEEP_MSG, NO_ROOM_MSG,
+    encode_end, encode_health, encode_hello, encode_log, encode_ok, encode_out, encode_say,
+    is_valid_key, js_len, parse_incoming, verify_open_signatures, IncomingMsg, OpenField,
+    OpenFields, BEHIND_MSG, MAX_SID_LEN, NO_KEEP_MSG, NO_ROOM_MSG,
 };
-use crate::store::{encode_flushed_changes, machine_id, random_b64url, room_file_path, Room};
+use crate::store::{
+    encode_flushed_changes, machine_id, random_b64url, room_file_path, HallChunk, Room,
+};
 use crate::ws::{
     accept_upgrade, encode_close_frame, encode_ping_frame, write_frame, WsDecoder, WsEvent,
     OP_PONG, OP_TEXT,
@@ -41,9 +45,12 @@ const CATCHUP_HIGH_WATER: usize = 262_144;
 const MAX_TOTAL_CONNS: usize = 1024;
 const MAX_UNAUTH_CONNS: usize = 512;
 const MAX_TABS_PER_CONN: usize = 500;
+const MAX_OPEN_TRIES: u16 = 8;
+const MAX_CARD_BATCHES: u16 = 199;
 const BATCH_FLUSH_DELAY: Duration = Duration::from_millis(5);
 const BATCH_IMMEDIATE_BYTES: usize = 1_000_000;
 const AUTH_TIMEOUT: Duration = Duration::from_secs(15);
+const ROOM_IDLE_EVICT: Duration = Duration::from_secs(20);
 const HTTP_HEADER_TIMEOUT: Duration = Duration::from_secs(10);
 const HTTP_RESPOND_TIMEOUT: Duration = Duration::from_secs(30);
 const WS_PING_INTERVAL: Duration = Duration::from_secs(25);
@@ -69,6 +76,11 @@ pub struct Config {
     pub name: String,
 }
 
+struct HallState {
+    room: String,
+    next_idx: usize,
+}
+
 struct WsConn {
     decoder: WsDecoder,
     nonce: String,
@@ -76,10 +88,16 @@ struct WsConn {
     auth_deadline: Option<Instant>,
     next_ping: Instant,
     alive: bool,
+    open_tries: u16,
+    card_tries: u16,
     room: Option<String>,
     me: Option<String>,
     sid: Option<String>,
     tabs: usize,
+    /// Canvas for which this visitor was told `{behind:true}` and may send `{cards:[...]}`.
+    behind: Option<String>,
+    /// While `Some`, `hall` chunks are being streamed incrementally from disk.
+    hall: Option<HallState>,
     /// While `Some(idx)`, catch-up history is being streamed incrementally from disk.
     /// `None` means `{end}` has been queued and the visitor receives live broadcasts.
     catchup_from: Option<usize>,
@@ -273,6 +291,10 @@ impl Server {
             if let Some(t) = r.flush_at {
                 earliest = Some(earliest.map_or(t, |e| e.min(t)));
             }
+            if let Some(since) = r.idle_since {
+                let t = since + ROOM_IDLE_EVICT;
+                earliest = Some(earliest.map_or(t, |e| e.min(t)));
+            }
         }
         for c in self.conns.values() {
             let t = match &c.state {
@@ -354,8 +376,31 @@ impl Server {
     }
 
     fn evict_idle_rooms(&mut self) {
-        self.rooms
-            .retain(|_, r| !r.live.is_empty() || !r.wait.is_empty());
+        let now = Instant::now();
+        let mut referenced: HashSet<&str> = HashSet::new();
+        for conn in self.conns.values() {
+            if let ConnState::Ws(ws) = &conn.state {
+                if let Some(ref r) = ws.room {
+                    referenced.insert(r.as_str());
+                }
+                if let Some(ref r) = ws.behind {
+                    referenced.insert(r.as_str());
+                }
+                if let Some(ref h) = ws.hall {
+                    referenced.insert(h.room.as_str());
+                }
+            }
+        }
+        // Keep rooms briefly after everyone leaves so in-memory lock updates survive `again` / `cards`.
+        self.rooms.retain(|addr, r| {
+            if !r.live.is_empty() || !r.wait.is_empty() || referenced.contains(addr.as_str()) {
+                r.idle_since = None;
+                true
+            } else {
+                let since = *r.idle_since.get_or_insert(now);
+                now.saturating_duration_since(since) < ROOM_IDLE_EVICT
+            }
+        });
     }
 
     fn clean_shutdown(&mut self) {
@@ -583,10 +628,14 @@ impl Server {
                                 auth_deadline: Some(now + AUTH_TIMEOUT),
                                 next_ping: now + WS_PING_INTERVAL,
                                 alive: true,
+                                open_tries: 0,
+                                card_tries: 0,
                                 room: None,
                                 me: None,
                                 sid: None,
                                 tabs: 0,
+                                behind: None,
+                                hall: None,
                                 catchup_from: None,
                             });
                         }
@@ -850,11 +899,11 @@ impl Server {
                 return false;
             }
             IncomingMsg::Array => {
-                let authed = matches!(
+                let allow = matches!(
                     self.conns.get(&conn_id).map(|c| &c.state),
-                    Some(ConnState::Ws(ws)) if ws.room.is_some()
+                    Some(ConnState::Ws(ws)) if ws.room.is_some() || ws.me.is_some()
                 );
-                if !authed {
+                if !allow {
                     self.initiate_ws_close(conn_id, 1008);
                     return false;
                 }
@@ -872,32 +921,88 @@ impl Server {
             // Authenticated message: `put` and/or `say`.
             if let Some(put_list) = fields.put {
                 self.handle_put(conn_id, &room_addr, &put_list);
-                if !self.conns.contains_key(&conn_id) {
-                    return false;
+                // Immediate flush may have triggered `again` or closed the connection.
+                let still_in = matches!(
+                    self.conns.get(&conn_id).map(|c| &c.state),
+                    Some(ConnState::Ws(ws)) if ws.room.is_some()
+                );
+                if !still_in {
+                    return matches!(
+                        self.conns.get(&conn_id).map(|c| &c.state),
+                        Some(ConnState::Ws(_))
+                    );
                 }
             }
             if let (Some(say), Some(sid), Some(n)) = (fields.say, fields.sid, fields.n) {
                 self.handle_say(conn_id, &room_addr, &say, &sid, n, fields.to.as_deref());
             }
-            return self.conns.contains_key(&conn_id)
-                && matches!(
+            return matches!(
+                self.conns.get(&conn_id).map(|c| &c.state),
+                Some(ConnState::Ws(_))
+            );
+        }
+
+        // Before the door (`ws.room` is `None`).
+        match fields.open {
+            OpenField::Object(open) => {
+                return self.handle_open(conn_id, open, fields.door, fields.mine);
+            }
+            OpenField::InvalidTruthy => {
+                self.initiate_ws_close(conn_id, 1008);
+                return false;
+            }
+            OpenField::MissingOrFalsy => {}
+        }
+
+        if let Some(cards) = fields.cards {
+            let behind_room = match self.conns.get_mut(&conn_id).map(|c| &mut c.state) {
+                Some(ConnState::Ws(ws)) if ws.behind.is_some() && ws.card_tries < MAX_CARD_BATCHES => {
+                    ws.card_tries += 1;
+                    ws.behind.clone()
+                }
+                _ => None,
+            };
+            if let Some(room_addr) = behind_room {
+                self.handle_cards(&room_addr, &cards);
+                return matches!(
                     self.conns.get(&conn_id).map(|c| &c.state),
                     Some(ConnState::Ws(_))
                 );
+            }
         }
 
-        // Unauthenticated: must be valid `open`.
-        let (Some(open), Some(door_sig), Some(mine_sig)) = (fields.open, fields.door, fields.mine)
-        else {
+        // Someone who was in until a lock change may still have messages in flight: ignore them.
+        let was_in = matches!(
+            self.conns.get(&conn_id).map(|c| &c.state),
+            Some(ConnState::Ws(ws)) if ws.me.is_some()
+        );
+        if !was_in {
+            self.initiate_ws_close(conn_id, 1008);
+            return false;
+        }
+        true
+    }
+
+    fn handle_open(
+        &mut self,
+        conn_id: usize,
+        open: OpenFields,
+        door_sig: Option<String>,
+        mine_sig: Option<String>,
+    ) -> bool {
+        let (Some(door_sig), Some(mine_sig)) = (door_sig, mine_sig) else {
             self.initiate_ws_close(conn_id, 1008);
             return false;
         };
-        let (Some(room_addr), Some(me), Some(sid)) = (open.room, open.me, open.sid) else {
+        let (Some(room_addr), Some(me), Some(door), Some(sid)) =
+            (open.room, open.me, open.door, open.sid)
+        else {
             self.initiate_ws_close(conn_id, 1008);
             return false;
         };
         if !is_valid_key(&room_addr)
             || !is_valid_key(&me)
+            || !is_valid_key(&door)
             || sid.is_empty()
             || js_len(&sid) > MAX_SID_LEN
         {
@@ -905,17 +1010,29 @@ impl Server {
             return false;
         }
 
-        let (nonce, is_local) = match self.conns.get(&conn_id).map(|c| &c.state) {
-            Some(ConnState::Ws(ws)) => (ws.nonce.clone(), ws.is_local),
+        let (nonce, is_local, too_many) = match self.conns.get_mut(&conn_id).map(|c| &mut c.state) {
+            Some(ConnState::Ws(ws)) => {
+                ws.open_tries = ws.open_tries.saturating_add(1);
+                (ws.nonce.clone(), ws.is_local, ws.open_tries > MAX_OPEN_TRIES)
+            }
             _ => return false,
         };
-
-        if !verify_open_signatures(&nonce, &room_addr, &me, &sid, &door_sig, &mine_sig) {
+        if too_many {
             self.initiate_ws_close(conn_id, 1008);
             return false;
         }
 
-        if !self.has_room(&room_addr) && !self.may_create(&room_addr, is_local) {
+        if !verify_open_signatures(&nonce, &room_addr, &door, &me, &sid, &door_sig, &mine_sig) {
+            self.initiate_ws_close(conn_id, 1008);
+            return false;
+        }
+
+        let began = open
+            .first
+            .filter(|f| address_of(&f[0], &f[1]) == room_addr);
+
+        if !self.has_room(&room_addr) && !(began.is_some() && self.may_create(&room_addr, is_local))
+        {
             self.send_ws_text(conn_id, NO_KEEP_MSG);
             self.initiate_ws_close(conn_id, 1008);
             return false;
@@ -923,7 +1040,8 @@ impl Server {
 
         // Ensure room is open on disk.
         if !self.rooms.contains_key(&room_addr) {
-            match Room::open(&self.config.dir, &room_addr) {
+            let began_ref = began.as_ref().map(|f| (f[0].as_str(), f[1].as_str()));
+            match Room::open(&self.config.dir, &room_addr, began_ref) {
                 Ok(room) => {
                     self.rooms.insert(room_addr.clone(), room);
                 }
@@ -935,7 +1053,7 @@ impl Server {
             }
         }
 
-        // Flush any pending writes before taking snapshot cursor for this newcomer.
+        // Flush any pending writes (and follow their open parts) before checking the door.
         if self
             .rooms
             .get(&room_addr)
@@ -947,6 +1065,49 @@ impl Server {
                 self.initiate_ws_close(conn_id, 1011);
                 return false;
             }
+        }
+
+        enum DoorCheck {
+            Current,
+            Former,
+            Unknown,
+        }
+        let check = match self.rooms.get(&room_addr) {
+            Some(r) if r.lock.door == door => DoorCheck::Current,
+            Some(r) if r.doors.contains(&door) => DoorCheck::Former,
+            Some(_) => DoorCheck::Unknown,
+            None => {
+                self.initiate_ws_close(conn_id, 1011);
+                return false;
+            }
+        };
+
+        match check {
+            DoorCheck::Unknown => {
+                if let Some(conn) = self.conns.get_mut(&conn_id) {
+                    if let ConnState::Ws(ws) = &mut conn.state {
+                        ws.behind = Some(room_addr);
+                        ws.hall = None;
+                    }
+                }
+                return self.send_ws_text(conn_id, BEHIND_MSG);
+            }
+            DoorCheck::Former => {
+                if let Some(conn) = self.conns.get_mut(&conn_id) {
+                    if let ConnState::Ws(ws) = &mut conn.state {
+                        ws.hall = Some(HallState {
+                            room: room_addr,
+                            next_idx: 0,
+                        });
+                    }
+                }
+                self.pump_hall(conn_id);
+                return matches!(
+                    self.conns.get(&conn_id).map(|c| &c.state),
+                    Some(ConnState::Ws(_))
+                );
+            }
+            DoorCheck::Current => {}
         }
 
         // Check if `sid` is already connected in this room.
@@ -990,15 +1151,19 @@ impl Server {
             if let ConnState::Ws(ws) = &mut conn.state {
                 ws.decoder.trust();
                 ws.auth_deadline = None;
+                ws.behind = None;
+                ws.hall = None;
                 ws.room = Some(room_addr.clone());
                 ws.me = Some(me);
                 ws.sid = Some(sid.clone());
+                ws.tabs = 0;
                 ws.catchup_from = Some(from);
             }
         }
 
         if let Some(room) = self.rooms.get_mut(&room_addr) {
             room.live.insert(sid, conn_id);
+            room.idle_since = None;
         }
 
         let log_msg = encode_log(&room_log);
@@ -1007,6 +1172,121 @@ impl Server {
         }
         self.pump_catchup(conn_id);
         self.conns.contains_key(&conn_id)
+    }
+
+    fn handle_cards(&mut self, room_addr: &str, cards: &[Card]) {
+        if self
+            .rooms
+            .get(room_addr)
+            .is_some_and(|r| !r.wait.is_empty())
+        {
+            self.flush_room(room_addr);
+        }
+        let changed = match self.rooms.get_mut(room_addr) {
+            Some(room) => room.apply_cards(cards),
+            None => false,
+        };
+        if changed {
+            self.again_room(room_addr);
+        }
+    }
+
+    /// The lock's door changed: everyone connected to this canvas gets a fresh hello
+    /// and must open again with the new key on the same connection.
+    fn again_room(&mut self, room_addr: &str) {
+        let visitors: Vec<usize> = match self.rooms.get_mut(room_addr) {
+            Some(room) => {
+                room.via.clear();
+                room.live.drain().map(|(_, id)| id).collect()
+            }
+            None => return,
+        };
+
+        let now = Instant::now();
+        for conn_id in visitors {
+            let Ok(nonce) = random_b64url(18) else {
+                self.initiate_ws_close(conn_id, 1011);
+                continue;
+            };
+            let hello = encode_hello(&nonce, &self.config.name, &self.id);
+            if let Some(conn) = self.conns.get_mut(&conn_id) {
+                if let ConnState::Ws(ws) = &mut conn.state {
+                    // Keep `ws.me` set so messages sent before the visitor saw the new hello are ignored.
+                    ws.room = None;
+                    ws.catchup_from = None;
+                    ws.behind = None;
+                    ws.hall = None;
+                    ws.tabs = 0;
+                    ws.open_tries = 0;
+                    ws.card_tries = 0;
+                    ws.nonce = nonce;
+                    ws.auth_deadline = Some(now + AUTH_TIMEOUT);
+                } else {
+                    continue;
+                }
+            } else {
+                continue;
+            }
+            let _ = self.send_ws_text(conn_id, &hello);
+        }
+    }
+
+    fn pump_hall(&mut self, conn_id: usize) {
+        loop {
+            let (room_addr, from) = match self.conns.get(&conn_id) {
+                Some(conn) => {
+                    if conn.pending_write_len() >= CATCHUP_HIGH_WATER {
+                        return;
+                    }
+                    match &conn.state {
+                        ConnState::Ws(ws) => match &ws.hall {
+                            Some(h) => (h.room.clone(), h.next_idx),
+                            None => return,
+                        },
+                        _ => return,
+                    }
+                }
+                None => return,
+            };
+
+            let chunk_res = {
+                let Some(room) = self.rooms.get(&room_addr) else {
+                    self.initiate_ws_close(conn_id, 1011);
+                    return;
+                };
+                room.read_hall_chunk(from)
+            };
+
+            match chunk_res {
+                Err(e) => {
+                    eprintln!("read hall: {e}");
+                    self.initiate_ws_close(conn_id, 1011);
+                    return;
+                }
+                Ok(HallChunk::More(json, next_idx)) => {
+                    if let Some(conn) = self.conns.get_mut(&conn_id) {
+                        if let ConnState::Ws(ws) = &mut conn.state {
+                            ws.hall = Some(HallState {
+                                room: room_addr,
+                                next_idx,
+                            });
+                        }
+                    }
+                    if !self.send_ws_text(conn_id, &json) {
+                        return;
+                    }
+                }
+                Ok(HallChunk::End(json)) => {
+                    if let Some(conn) = self.conns.get_mut(&conn_id) {
+                        if let ConnState::Ws(ws) = &mut conn.state {
+                            ws.hall = None;
+                        }
+                    }
+                    let _ = self.send_ws_text(conn_id, &json);
+                    return;
+                }
+            }
+        }
     }
 
     fn has_room(&self, address: &str) -> bool {
@@ -1070,7 +1350,7 @@ impl Server {
                             self.initiate_ws_close(conn_id, 1011);
                             return;
                         };
-                        encode_end(room.entries.len(), room.entries.iter().map(|e| e.mark))
+                        encode_end(room.entries.len(), room.marks.iter().copied())
                     };
                     if let Some(conn) = self.conns.get_mut(&conn_id) {
                         if let ConnState::Ws(ws) = &mut conn.state {
@@ -1116,15 +1396,7 @@ impl Server {
         let batch = match flush_res {
             Ok(b) => b,
             Err(e) => {
-                eprintln!("This machine could not save: {e}");
-                let victims: Vec<usize> = self
-                    .rooms
-                    .remove(room_addr)
-                    .map(|r| r.live.into_values().collect())
-                    .unwrap_or_default();
-                for vid in victims {
-                    self.initiate_ws_close(vid, 1011);
-                }
+                self.lost_room(room_addr, &e);
                 return;
             }
         };
@@ -1146,12 +1418,37 @@ impl Server {
                     }
                 }
             }
-            if self.conns.contains_key(&item.from_conn) {
+            if !item.full && self.conns.contains_key(&item.from_conn) {
                 let ok_msg = encode_ok(item.n);
                 let _ = self.send_ws_text(item.from_conn, &ok_msg);
             }
         }
+
+        // Follow machine-readable `open` parts now that the batch is safely on disk.
+        if batch.entries.iter().any(|e| e.has_open) {
+            let follow_res = match self.rooms.get_mut(room_addr) {
+                Some(room) => room.follow_batch(&self.config.dir, &batch),
+                None => return,
+            };
+            match follow_res {
+                Ok(true) => self.again_room(room_addr),
+                Ok(false) => {}
+                Err(e) => self.lost_room(room_addr, &e),
+            }
+        }
         // `batch` drops here: zero sealed changes retained in memory.
+    }
+
+    fn lost_room(&mut self, room_addr: &str, e: &io::Error) {
+        eprintln!("This machine could not save: {e}");
+        let victims: Vec<usize> = self
+            .rooms
+            .remove(room_addr)
+            .map(|r| r.live.into_values().collect())
+            .unwrap_or_default();
+        for vid in victims {
+            self.initiate_ws_close(vid, 1011);
+        }
     }
 
     fn handle_say(
@@ -1340,6 +1637,7 @@ impl Server {
         let state_kind = match self.conns.get(&conn_id).map(|c| &c.state) {
             Some(ConnState::HttpRespond { .. }) => 1,
             Some(ConnState::Ws(ws)) if ws.catchup_from.is_some() => 2,
+            Some(ConnState::Ws(ws)) if ws.hall.is_some() => 5,
             Some(ConnState::Closing { fin_sent, .. }) => {
                 if !fin_sent {
                     3
@@ -1354,6 +1652,7 @@ impl Server {
         match state_kind {
             1 => self.pump_http_file(conn_id),
             2 => self.pump_catchup(conn_id),
+            5 => self.pump_hall(conn_id),
             3 => {
                 if let Some(conn) = self.conns.get_mut(&conn_id) {
                     let _ = conn.stream.shutdown(Shutdown::Write);

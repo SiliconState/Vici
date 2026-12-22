@@ -1,13 +1,15 @@
 // A workspace as one member has it: the shared history, the copy on this machine's own disk, and the links to other copies.
 // Links come and go (tabs, direct connections, machines that hold a copy). The space works with any of them, or none.
+import { Files, partsInMemory, partsOf } from './files.mjs';
 import { b64, toBytes, unb64 } from './bytes.mjs';
 import { boxKey, random, sha256 } from './crypto.mjs';
 import { addressOf, doorOf } from './door.mjs';
 import { History } from './history.mjs';
 import { linkOf, newInvite, proveInvite, readLink } from './invite.mjs';
+import { kindOf } from './state.mjs';
 import { ACTS, LEVEL, needs } from './who.mjs';
 
-export const memory = (saved = []) => { const at = new Map(); return { saved, load: async () => saved, add: async (list) => { for (const e of list) if (at.has(e.id)) saved[at.get(e.id)] = e.s; else { at.set(e.id, saved.length); saved.push(e.s); } }, at: {}, async cursors() { return this.at; }, async setCursor(log, n) { this.at[log] = n; } }; };
+export const memory = (saved = []) => { const at = new Map(); return { saved, parts: partsInMemory(), load: async () => saved, add: async (list) => { for (const e of list) if (at.has(e.id)) saved[at.get(e.id)] = e.s; else { at.set(e.id, saved.length); saved.push(e.s); } }, at: {}, async cursors() { return this.at; }, async setCursor(log, n) { this.at[log] = n; } }; };
 /** A sealed change by its first characters, which are random. One whose content is gone is not the same as the whole one. */
 const tag = (s) => { const i = s.indexOf('.', 13); return s.slice(13, 29) + (i < 0 || s[i + 1] === undefined || s[i + 1] === '.' ? '-' : ''); };
 const NEWEST = new Set(['here', 'cursor', 'on']); // of these only the last one counts
@@ -26,6 +28,7 @@ export class Space {
       links: new Set(), sessions: new Map(), early: new Map(), coming: new Set(), heard: new Map(), hearing: Promise.resolve(), said: Promise.resolve(), hears: new Map(), done: [], undone: [], shut: false, n: Date.now() * 1000, line: Promise.resolve(), seen: new Set(), pulling: null, unsaved: [] });
     const mine = await it.history.take(await it.history.read(await store.load(), true));
     for (const e of mine) it.seen.add(tag(e.s)); if (history.changed.length) await store.add(history.changed.splice(0)).catch(() => {}); // erased just before it was closed
+    it.files = store.parts ? new Files(it, store.parts, store.limits) : null; const freed = history.freed.splice(0); if (freed.length) it.files?.forget(freed);
     it.beat = setInterval(() => it.here(), 20_000); it.beat.unref?.(); it.tend();
     return it;
   }
@@ -90,7 +93,7 @@ export class Space {
       for (const e of this.history.log.values()) if (e.do === 'set' && !e.bare && Object.keys(e.v).some((id) => want.has(id))) hit.add(e); if (!hit.size) return;
       for (const r of this.state.records.values()) if (!want.has(r.id)) for (const [f, live] of r.fields) if (hit.has(live[0].e)) (keep[r.id] ??= {})[f] = live[0].v; for (const id of want) if (this.state.records.has(id)) keep[id] = { $gone: true };
       for (const list of [this.done, this.undone]) for (let i = list.length; i--;) if (Object.keys(list[i].v).some((id) => want.has(id))) list.splice(i, 1);
-      for (const part of this.split(keep)) await this.put('set', part, why); await this.came(await this.history.erase(this.me, [...hit].map((e) => e.id), why), null);
+      for (const part of this.split(keep)) await this.put('set', part, why); const parts = [...new Set([...hit].flatMap((e) => Object.entries(e.v).flatMap(([id, r]) => (kindOf(id) === 'file' && want.has(id) ? partsOf(r) : []))))]; await this.came(await this.history.erase(this.me, [...hit].map((e) => e.id), why, parts), null);
     });
   }
   /** Another device of somebody who is an admin becomes one too. Once: if it is ever given another role, that stands. */
@@ -183,7 +186,7 @@ export class Space {
     for (const e of [...entries, ...changed]) this.seen.add(tag(e.s)); const acts = entries.some((e) => ACTS.has(e.do));
     if (acts) for (const s of [...this.sessions.values()]) if (!this.inside(s.by)) this.gone(s.sid); // before anything new is passed on
     if (entries.some((e) => e.do === 'erase')) for (const list of [this.done, this.undone]) for (let i = list.length; i--;) if (Object.values(list[i].gives).some((f) => Object.values(f).some((id) => h.log.get(id)?.gone))) list.splice(i, 1); // what is erased cannot be brought back by undo either
-    this.unsaved.push(...entries, ...changed); await this.save();
+    this.unsaved.push(...entries, ...changed); await this.save(); const freed = h.freed.splice(0); if (freed.length) this.files?.forget(freed);
     const list = entries.map((e) => e.s), rest = given ? list.filter((s) => !given.has(s)) : [];
     for (const l of this.links) if (l !== from) l.changes(list); else if (rest.length) l.changes(rest);
     const touched = new Set(entries.flatMap((e) => e.touched));
@@ -223,6 +226,7 @@ export class Space {
     if (Array.isArray(m.want)) this.give(link, m.want.filter((h) => typeof h === 'string'));
     if (Array.isArray(m.has)) this.receive(m.has, link).then(() => { if (m.end && this.pulling === link) { this.pulling = null; link.theirs = null; this.pull(); } else if (this.history.held.size && !this.pulling) { link.theirs = ['?']; this.pull(); } });
     if (typeof m.say === 'string') this.hear(m, link);
+    if (m.need || m.file) this.files?.hear(m, link);
   }
   give(link, heads) {
     let part = [], size = 0;
@@ -296,7 +300,7 @@ export class Space {
   async mark(e) { return (e.mark ??= b64(await sha256(toBytes(e.s))).slice(0, 12)); }
 
   async close() {
-    this.over = true; clearInterval(this.beat); clearTimeout(this.tending); await Promise.allSettled([...this.coming]); await this.next(() => this.save()); clearTimeout(this.later);
+    this.over = true; this.files?.close(); clearInterval(this.beat); clearTimeout(this.tending); await Promise.allSettled([...this.coming]); await this.next(() => this.save()); clearTimeout(this.later);
     if (this.links.size) await this.say('bye').catch(() => {});
     for (const l of [...this.links]) l.close();
   }

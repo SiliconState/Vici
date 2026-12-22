@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod b64;
+pub mod door;
 pub mod http;
 pub mod protocol;
 pub mod server;

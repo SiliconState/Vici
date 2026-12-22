@@ -26,13 +26,19 @@ export async function nextLock(address, lock, c) {
 }
 
 // --- erasing: the machine is told which changes to empty. It keeps the empty shell, so the history can still be checked.
-const gone = (address, heads) => toBytes(['erase', address, ...heads].join('\n'));
+const gone = (address, heads, what = 'erase') => toBytes([what, address, ...heads].join('\n'));
 /** What a change is called when its content is to go: by the part of it that stays. */
 export const headOf = async (s) => b64(await sha256(toBytes(s.split('.', 2).join('.')))).slice(0, 16);
 export async function makeOrder(address, me, heads) { return { heads, by: me.pub, sig: b64(await sign(unb64(me.seed), gone(address, heads))) }; }
 export async function orderCounts(address, lock, o) {
   if (o === null || typeof o !== 'object' || !KEY.test(o.by ?? '') || typeof o.sig !== 'string' || !Array.isArray(o.heads) || !o.heads.every((h) => /^[\w-]{16}$/.test(h ?? ''))) return false;
   return (o.by === lock.root || lock.admins.includes(o.by)) && verify(unb64(o.by), unb64(o.sig), gone(address, o.heads));
+}
+/** The same for parts of files, which are called by their hashes. */
+export async function makeDrop(address, me, parts) { return { parts, by: me.pub, sig: b64(await sign(unb64(me.seed), gone(address, parts, 'drop'))) }; }
+export async function dropCounts(address, lock, o) {
+  if (o === null || typeof o !== 'object' || !KEY.test(o.by ?? '') || typeof o.sig !== 'string' || !Array.isArray(o.parts) || !o.parts.every((h) => KEY.test(h ?? ''))) return false;
+  return (o.by === lock.root || lock.admins.includes(o.by)) && verify(unb64(o.by), unb64(o.sig), gone(address, o.parts, 'drop'));
 }
 
 /** A sealed change as it travels: the name of its key, the signed shell, the content (nothing once it has been erased), and for some

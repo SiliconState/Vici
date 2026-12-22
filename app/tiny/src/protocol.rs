@@ -7,28 +7,16 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use serde::de::{Deserialize, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 use crate::b64::{decode_url_exact, encode_url_9};
+pub use crate::door::{
+    is_valid_key, is_valid_sealed_change, is_word_dash_byte, Card, MAX_CHANGE_LEN, MAX_SAFE_INT,
+    MAX_SIG_TEXT_LEN,
+};
+use crate::door::{OptCardSeed, OptKeySeed};
 
-pub const MAX_CHANGE_LEN: usize = 6_000_000;
 pub const MAX_SAY_LEN: usize = 6_000_000;
 pub const MAX_SID_LEN: usize = 40;
-pub const MAX_SIG_TEXT_LEN: usize = 200;
-pub const MAX_SAFE_INT: i64 = 9_007_199_254_740_991; // 2^53 - 1
+pub const MAX_CARDS_PER_MSG: usize = 200;
 const MAX_HAD_ENTRIES: usize = 1024;
-
-#[inline]
-pub fn is_word_dash_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_' || b == b'-'
-}
-
-/// Checks `/^[\w-]{43}$/` (Ed25519 32-byte public key in base64url).
-pub fn is_valid_key(s: &str) -> bool {
-    s.len() == 43 && s.bytes().all(is_word_dash_byte)
-}
-
-/// Checks `/^[\w-]+$/` and length <= `MAX_CHANGE_LEN`.
-pub fn is_valid_sealed_change(s: &str) -> bool {
-    !s.is_empty() && s.len() <= MAX_CHANGE_LEN && s.bytes().all(is_word_dash_byte)
-}
 
 /// Counts UTF-16 code units, matching JavaScript `String.prototype.length`.
 #[inline]
@@ -44,15 +32,28 @@ pub fn js_len(s: &str) -> usize {
 pub struct OpenFields {
     pub room: Option<String>,
     pub me: Option<String>,
+    pub door: Option<String>,
     pub sid: Option<String>,
+    pub first: Option<[String; 2]>,
     pub had: HashMap<String, usize>,
+}
+
+/// Distinguishes falsy/absent `open` (ignored for previously-connected visitors) from
+/// non-object truthy `open` (always rejected with 1008, matching `if (m.open)` in JS).
+#[derive(Debug, Default)]
+pub enum OpenField {
+    #[default]
+    MissingOrFalsy,
+    InvalidTruthy,
+    Object(OpenFields),
 }
 
 #[derive(Debug, Default)]
 pub struct MsgFields {
-    pub open: Option<OpenFields>,
+    pub open: OpenField,
     pub door: Option<String>,
     pub mine: Option<String>,
+    pub cards: Option<Vec<Card>>,
     pub put: Option<Vec<String>>,
     pub say: Option<String>,
     pub sid: Option<String>,
@@ -63,7 +64,7 @@ pub struct MsgFields {
 #[derive(Debug)]
 pub enum IncomingMsg {
     Object(MsgFields),
-    /// In JS, `typeof [] === 'object'`: rejected with 1008 before auth, ignored after auth.
+    /// In JS, `typeof [] === 'object'`: rejected with 1008 if never authed, ignored otherwise.
     Array,
     /// `null`, boolean, number, or string: rejected with 1007.
     NonObject,
@@ -129,6 +130,9 @@ impl<'de> Visitor<'de> for IncomingVisitor {
                 }
                 "mine" => {
                     fields.mine = map.next_value_seed(OptStringSeed(MAX_SIG_TEXT_LEN))?;
+                }
+                "cards" => {
+                    fields.cards = map.next_value_seed(OptCardsSeed)?;
                 }
                 "put" => {
                     fields.put = map.next_value_seed(OptPutSeed)?;
@@ -255,7 +259,55 @@ impl<'de> Visitor<'de> for OptSafeIntVisitor {
     }
 }
 
-/// Accepts an array for `put`, retaining only valid sealed change strings (`^[\w-]+$`, len <= 6MB).
+/// Accepts an array for `cards`, inspecting at most `MAX_CARDS_PER_MSG` (200) elements.
+struct OptCardsSeed;
+
+impl<'de> DeserializeSeed<'de> for OptCardsSeed {
+    type Value = Option<Vec<Card>>;
+    fn deserialize<D: Deserializer<'de>>(self, de: D) -> Result<Self::Value, D::Error> {
+        de.deserialize_any(OptCardsVisitor)
+    }
+}
+
+struct OptCardsVisitor;
+
+impl<'de> Visitor<'de> for OptCardsVisitor {
+    type Value = Option<Vec<Card>>;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("optional array of lock cards")
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        let mut out = Vec::new();
+        let mut seen = 0usize;
+        while seen < MAX_CARDS_PER_MSG {
+            match seq.next_element_seed(OptCardSeed)? {
+                Some(Some(card)) => {
+                    out.push(card);
+                    seen += 1;
+                }
+                Some(None) => {
+                    seen += 1;
+                }
+                None => return Ok(Some(out)),
+            }
+        }
+        // Ignore any cards past the first 200 without allocating.
+        while seq.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(Some(out))
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_unit<E>(self) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+        Ok(None)
+    }
+}
+
+/// Accepts an array for `put`, retaining only valid sealed change strings.
 struct OptPutSeed;
 
 impl<'de> DeserializeSeed<'de> for OptPutSeed {
@@ -338,10 +390,57 @@ impl<'de> Visitor<'de> for OptSealedChangeVisitor {
     }
 }
 
+/// Accepts `[ROOT, DOOR0]` where both elements are valid 43-char keys.
+struct OptFirstSeed;
+
+impl<'de> DeserializeSeed<'de> for OptFirstSeed {
+    type Value = Option<[String; 2]>;
+    fn deserialize<D: Deserializer<'de>>(self, de: D) -> Result<Self::Value, D::Error> {
+        de.deserialize_any(OptFirstVisitor)
+    }
+}
+
+struct OptFirstVisitor;
+
+impl<'de> Visitor<'de> for OptFirstVisitor {
+    type Value = Option<[String; 2]>;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("optional [root, door0] pair")
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        let first = seq.next_element_seed(OptKeySeed)?;
+        let second = match first {
+            Some(_) => seq.next_element_seed(OptKeySeed)?,
+            None => return Ok(None),
+        };
+        let mut extra = false;
+        while seq.next_element::<IgnoredAny>()?.is_some() {
+            extra = true;
+        }
+        if extra {
+            return Ok(None);
+        }
+        match (first, second) {
+            (Some(Some(root)), Some(Some(door0))) => Ok(Some([root, door0])),
+            _ => Ok(None),
+        }
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_unit<E>(self) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+        Ok(None)
+    }
+}
+
 struct OptOpenSeed;
 
 impl<'de> DeserializeSeed<'de> for OptOpenSeed {
-    type Value = Option<OpenFields>;
+    type Value = OpenField;
     fn deserialize<D: Deserializer<'de>>(self, de: D) -> Result<Self::Value, D::Error> {
         de.deserialize_any(OptOpenVisitor)
     }
@@ -350,7 +449,7 @@ impl<'de> DeserializeSeed<'de> for OptOpenSeed {
 struct OptOpenVisitor;
 
 impl<'de> Visitor<'de> for OptOpenVisitor {
-    type Value = Option<OpenFields>;
+    type Value = OpenField;
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("optional open object")
     }
@@ -360,24 +459,42 @@ impl<'de> Visitor<'de> for OptOpenVisitor {
             match key.as_str() {
                 "room" => o.room = map.next_value_seed(OptStringSeed(64))?,
                 "me" => o.me = map.next_value_seed(OptStringSeed(64))?,
+                "door" => o.door = map.next_value_seed(OptStringSeed(64))?,
                 "sid" => o.sid = map.next_value_seed(OptStringSeed(MAX_SID_LEN))?,
+                "first" => o.first = map.next_value_seed(OptFirstSeed)?,
                 "had" => o.had = map.next_value_seed(OptHadSeed)?,
                 _ => {
                     let _ = map.next_value::<IgnoredAny>()?;
                 }
             }
         }
-        Ok(Some(o))
+        Ok(OpenField::Object(o))
     }
-    fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> { Ok(None) }
-    fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> { Ok(None) }
-    fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> { Ok(None) }
-    fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> { Ok(None) }
-    fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> { Ok(None) }
-    fn visit_unit<E>(self) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_bool<E>(self, v: bool) -> Result<Self::Value, E> {
+        Ok(if v { OpenField::InvalidTruthy } else { OpenField::MissingOrFalsy })
+    }
+    fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E> {
+        Ok(if v != 0 { OpenField::InvalidTruthy } else { OpenField::MissingOrFalsy })
+    }
+    fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E> {
+        Ok(if v != 0 { OpenField::InvalidTruthy } else { OpenField::MissingOrFalsy })
+    }
+    fn visit_f64<E>(self, v: f64) -> Result<Self::Value, E> {
+        Ok(if v != 0.0 && !v.is_nan() {
+            OpenField::InvalidTruthy
+        } else {
+            OpenField::MissingOrFalsy
+        })
+    }
+    fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+        Ok(if !v.is_empty() { OpenField::InvalidTruthy } else { OpenField::MissingOrFalsy })
+    }
+    fn visit_unit<E>(self) -> Result<Self::Value, E> {
+        Ok(OpenField::MissingOrFalsy)
+    }
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
         while seq.next_element::<IgnoredAny>()?.is_some() {}
-        Ok(None)
+        Ok(OpenField::InvalidTruthy)
     }
 }
 
@@ -431,17 +548,18 @@ impl<'de> Visitor<'de> for OptHadVisitor {
     }
 }
 
-/// Verifies both Ed25519 signatures on `${nonce}|${room}|${me}|${sid}`:
-/// `door_sig` under `room` and `mine_sig` under `me`.
+/// Verifies both Ed25519 signatures on `${nonce}|${room}|${door}|${me}|${sid}`:
+/// `door_sig` under `door` and `mine_sig` under `me`.
 pub fn verify_open_signatures(
     nonce: &str,
     room: &str,
+    door: &str,
     me: &str,
     sid: &str,
     door_sig: &str,
     mine_sig: &str,
 ) -> bool {
-    let Some(room_bytes) = decode_url_exact::<32>(room) else {
+    let Some(door_bytes) = decode_url_exact::<32>(door) else {
         return false;
     };
     let Some(me_bytes) = decode_url_exact::<32>(me) else {
@@ -453,16 +571,16 @@ pub fn verify_open_signatures(
     let Some(mine_sig_bytes) = decode_url_exact::<64>(mine_sig) else {
         return false;
     };
-    let Ok(room_vk) = VerifyingKey::from_bytes(&room_bytes) else {
+    let Ok(door_vk) = VerifyingKey::from_bytes(&door_bytes) else {
         return false;
     };
     let Ok(me_vk) = VerifyingKey::from_bytes(&me_bytes) else {
         return false;
     };
-    let said = format!("{nonce}|{room}|{me}|{sid}");
+    let said = format!("{nonce}|{room}|{door}|{me}|{sid}");
     let d_sig = Signature::from_bytes(&door_sig_bytes);
     let m_sig = Signature::from_bytes(&mine_sig_bytes);
-    room_vk.verify_strict(said.as_bytes(), &d_sig).is_ok()
+    door_vk.verify_strict(said.as_bytes(), &d_sig).is_ok()
         && me_vk.verify_strict(said.as_bytes(), &m_sig).is_ok()
 }
 
@@ -522,8 +640,9 @@ pub fn encode_ok(n: usize) -> Vec<u8> {
     format!("{{\"ok\":{n}}}").into_bytes()
 }
 
-pub const NO_KEEP_MSG: &[u8] = br#"{"no":"This machine does not keep this workspace."}"#;
-pub const NO_ROOM_MSG: &[u8] = br#"{"no":"This machine has no more room for this workspace."}"#;
+pub const NO_KEEP_MSG: &[u8] = br#"{"no":"This machine does not keep this canvas."}"#;
+pub const NO_ROOM_MSG: &[u8] = br#"{"no":"This machine has no more room for this canvas."}"#;
+pub const BEHIND_MSG: &[u8] = br#"{"behind":true}"#;
 
 pub fn encode_out(sid: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(12 + sid.len());
@@ -581,20 +700,63 @@ mod tests {
         assert!(matches!(parse_incoming("\"x\"").unwrap(), IncomingMsg::NonObject));
         assert!(matches!(parse_incoming("[]").unwrap(), IncomingMsg::Array));
 
-        let m = match parse_incoming(r#"{"put":[null,5,{},"../x","a b","","Abc_123-"]}"#).unwrap() {
+        let valid = format!("{}.{}.body", "A".repeat(12), "B".repeat(40));
+        let bare = format!("{}.{}.", "A".repeat(12), "B".repeat(40));
+        let with_open = format!("{}.{}.body.open1", "A".repeat(12), "B".repeat(40));
+        let raw_put = format!(
+            r#"{{"put":[null,5,{{}},"../x","a b","","Abc_123-","{valid}","{bare}","{with_open}","{bare}."]}}"#
+        );
+        let m = match parse_incoming(&raw_put).unwrap() {
             IncomingMsg::Object(f) => f,
             _ => panic!("expected object"),
         };
-        assert_eq!(m.put, Some(vec!["Abc_123-".to_owned()]));
+        assert_eq!(m.put, Some(vec![valid, bare, with_open]));
 
-        let m2 = match parse_incoming(r#"{"open":{"room":"r","me":"m","sid":"s","had":{"log1":5,"bad":-1,"f":1.5,"okf":3.0}},"door":"d","mine":"k"}"#).unwrap() {
+        let k1 = "A".repeat(43);
+        let k2 = "B".repeat(43);
+        let raw_open = format!(
+            r#"{{"open":{{"room":"{k1}","me":"{k2}","door":"{k2}","sid":"s","first":["{k1}","{k2}"],"had":{{"log1":5,"bad":-1,"f":1.5,"okf":3.0}}}},"door":"d","mine":"k"}}"#
+        );
+        let m2 = match parse_incoming(&raw_open).unwrap() {
             IncomingMsg::Object(f) => f,
             _ => panic!("expected object"),
         };
-        let o = m2.open.unwrap();
+        let o = match m2.open {
+            OpenField::Object(o) => o,
+            other => panic!("expected open object, got {other:?}"),
+        };
+        assert_eq!(o.door.as_deref(), Some(k2.as_str()));
+        assert_eq!(o.first, Some([k1.clone(), k2.clone()]));
         assert_eq!(o.had.get("log1"), Some(&5));
         assert_eq!(o.had.get("okf"), Some(&3));
         assert_eq!(o.had.get("bad"), None);
         assert_eq!(o.had.get("f"), None);
+
+        // OpenField truthiness matches JS `if (m.open)`.
+        let m3 = match parse_incoming(r#"{"open":1}"#).unwrap() {
+            IncomingMsg::Object(f) => f,
+            _ => panic!("expected object"),
+        };
+        assert!(matches!(m3.open, OpenField::InvalidTruthy));
+        let m4 = match parse_incoming(r#"{"open":null}"#).unwrap() {
+            IncomingMsg::Object(f) => f,
+            _ => panic!("expected object"),
+        };
+        assert!(matches!(m4.open, OpenField::MissingOrFalsy));
+
+        // Cards array keeps valid candidates, skips junk, caps at 200.
+        let mut cards_json = String::from(r#"{"cards":[null,5,{}"#);
+        for i in 0..205 {
+            cards_json.push_str(&format!(
+                r#",{{"r":0,"n":{i},"door":"{k1}","admins":["{k1}"],"by":"{k2}","sig":"sig"}}"#
+            ));
+        }
+        cards_json.push_str("]}");
+        let m5 = match parse_incoming(&cards_json).unwrap() {
+            IncomingMsg::Object(f) => f,
+            _ => panic!("expected object"),
+        };
+        // First 3 items are junk (counted toward the 200 slice!), so 197 valid cards remain.
+        assert_eq!(m5.cards.unwrap().len(), 197);
     }
 }

@@ -80,6 +80,22 @@ pub fn encode_url_9(mark: &[u8; 9]) -> [u8; 12] {
     out
 }
 
+/// Encode a 12-byte head hash directly into 16 ASCII base64url bytes with zero heap allocation.
+#[inline]
+pub fn encode_url_12(head: &[u8; 12]) -> [u8; 16] {
+    let mut out = [0u8; 16];
+    for i in 0..4 {
+        let a = head[i * 3];
+        let b = head[i * 3 + 1];
+        let c = head[i * 3 + 2];
+        out[i * 4] = URL_TABLE[(a >> 2) as usize];
+        out[i * 4 + 1] = URL_TABLE[(((a & 0x03) << 4) | (b >> 4)) as usize];
+        out[i * 4 + 2] = URL_TABLE[(((b & 0x0f) << 2) | (c >> 6)) as usize];
+        out[i * 4 + 3] = URL_TABLE[(c & 0x3f) as usize];
+    }
+    out
+}
+
 #[inline]
 fn url_val(b: u8) -> Option<u8> {
     match b {
@@ -90,6 +106,50 @@ fn url_val(b: u8) -> Option<u8> {
         b'_' => Some(63),
         _ => None,
     }
+}
+
+/// Decode unpadded base64url into bytes. Returns `None` on invalid characters or bad length.
+pub fn decode_url(input: &str) -> Option<Vec<u8>> {
+    let bytes = input.as_bytes();
+    let rem = bytes.len() % 4;
+    if rem == 1 {
+        return None;
+    }
+    let decoded_len = (bytes.len() / 4) * 3
+        + match rem {
+            0 => 0,
+            2 => 1,
+            3 => 2,
+            _ => return None,
+        };
+    let mut out = Vec::with_capacity(decoded_len);
+    let mut chunks = bytes.chunks_exact(4);
+    for chunk in &mut chunks {
+        let v0 = url_val(chunk[0])?;
+        let v1 = url_val(chunk[1])?;
+        let v2 = url_val(chunk[2])?;
+        let v3 = url_val(chunk[3])?;
+        out.push((v0 << 2) | (v1 >> 4));
+        out.push((v1 << 4) | (v2 >> 2));
+        out.push((v2 << 6) | v3);
+    }
+    match chunks.remainder() {
+        [] => {}
+        [c0, c1] => {
+            let v0 = url_val(*c0)?;
+            let v1 = url_val(*c1)?;
+            out.push((v0 << 2) | (v1 >> 4));
+        }
+        [c0, c1, c2] => {
+            let v0 = url_val(*c0)?;
+            let v1 = url_val(*c1)?;
+            let v2 = url_val(*c2)?;
+            out.push((v0 << 2) | (v1 >> 4));
+            out.push((v1 << 4) | (v2 >> 2));
+        }
+        _ => return None,
+    }
+    Some(out)
 }
 
 /// Decode base64url (no padding) into an exact fixed-size array `[u8; N]`.
@@ -171,5 +231,21 @@ mod tests {
         let mark = [0, 1, 2, 250, 251, 252, 253, 254, 255];
         let m12 = encode_url_9(&mark);
         assert_eq!(std::str::from_utf8(&m12).unwrap(), encode_url(&mark));
+
+        let head = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 255];
+        let h16 = encode_url_12(&head);
+        assert_eq!(std::str::from_utf8(&h16).unwrap(), encode_url(&head));
+        assert_eq!(
+            decode_url_exact::<12>(std::str::from_utf8(&h16).unwrap()).unwrap(),
+            head
+        );
+
+        for sample in [b"".as_slice(), b"a", b"ab", b"abc", b"{\"card\":1}"] {
+            let enc = encode_url(sample);
+            assert_eq!(decode_url(&enc).unwrap(), sample);
+        }
+        assert!(decode_url("a").is_none());
+        assert!(decode_url("ab==").is_none());
+        assert!(decode_url("ab+c").is_none());
     }
 }

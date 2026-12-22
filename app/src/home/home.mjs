@@ -4,7 +4,7 @@
 import fs from 'node:fs'; import http from 'node:http'; import https from 'node:https'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 import { NAME, VERSION } from '../name.mjs';
 import { newKey, random } from '../core/crypto.mjs'; import { b64, unb64 } from '../core/bytes.mjs';
-import { readLink } from '../core/invite.mjs'; import { Space } from '../core/space.mjs'; import { holder } from '../core/links.mjs'; import { homesOf, wsOf } from '../core/connect.mjs'; import { box, pairLine, unbox } from '../core/pair.mjs';
+import { readLink } from '../core/invite.mjs'; import { Space, memory } from '../core/space.mjs'; import { holder } from '../core/links.mjs'; import { homesOf, wsOf } from '../core/connect.mjs'; import { box, pairLine, unbox } from '../core/pair.mjs';
 import { Holder } from './holder.mjs'; import { accept } from './ws.mjs'; import { stun } from './stun.mjs'; import { Lend } from './lend.mjs'; import { openWindow } from './window.mjs';
 import { FRAME_HEADERS as FRAME } from '../extension/sealed.mjs';
 import FILES from 'web-files'; // the canvas itself: [path, type, base64], put in by build.mjs
@@ -74,7 +74,7 @@ export async function start(o = {}) {
 
   /** This machine as a member: it can lend what it runs. The history is on its own disk already, with the holder. */
   async function join({ address, link, older = [] }) {
-    const space = await Space.open({ link: [link, ...older], me: { pub: me.pub, seed: me.seed, name: me.name, color: '#5c6052' }, offers: lend.offers() }), id = 'canvas:home-' + me.pub.slice(0, 10), others = new Map(); let settled = false, clock = null;
+    const space = await Space.open({ link: [link, ...older], me: { pub: me.pub, seed: me.seed, name: me.name, color: '#5c6052' }, offers: lend.offers(), store: { ...memory(), parts: hold.shelf(address), limits: { small: Infinity, room: Infinity } } }), id = 'canvas:home-' + me.pub.slice(0, 10), others = new Map(); let settled = false, clock = null;
     space.bridge = true; lend.serve(space, () => space.people.get(space.me.pub)?.owner); spaces.set(address, space);
     /** Other machines that hold this canvas. We call them, so that a PC behind a router and a box in the cloud keep each other up to
      * date, and pass on what is said, with nobody there. At first also whoever is at the address this machine had before. */

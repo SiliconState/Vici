@@ -3,7 +3,7 @@
 // door: which one counts now, and that an order to erase something comes from an admin.
 import fs from 'node:fs'; import path from 'node:path';
 import { createHash, randomBytes, webcrypto as W } from 'node:crypto';
-import { addressOf, emptied, firstLock, nextLock, orderCounts, parts } from '../core/door.mjs';
+import { addressOf, dropCounts, emptied, firstLock, nextLock, orderCounts, parts } from '../core/door.mjs'; import { isPart } from '../core/files.mjs'; import { Shelf } from './shelf.mjs';
 
 const text = (x, most = 100) => typeof x === 'string' && x.length <= most, KEY = /^[\w-]{43}$/, MOST = 6_000_000;
 const hash = (s) => createHash('sha256').update(s).digest('base64url'), mark = (s) => hash(s).slice(0, 12), headOf = (p) => hash(`${p.kid}.${p.head}`).slice(0, 16);
@@ -15,12 +15,14 @@ const replace = (file, data) => { const t = file + '.new', fd = fs.openSync(t, '
 
 export class Holder {
   /** may(address, visitor) decides whether a canvas that is not here yet may be kept here. */
-  constructor({ dir, name = 'Holder', id = null, may = () => true, most = 1_000_000_000 }) {
-    Object.assign(this, { dir, name, may, most, rooms: new Map(), loading: new Map() }); fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  constructor({ dir, name = 'Holder', id = null, may = () => true, most = 1_000_000_000, files = 50_000_000_000 }) {
+    Object.assign(this, { dir, name, may, most, files, rooms: new Map(), loading: new Map(), shelves: new Map() }); fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.id = id ?? (() => { const f = path.join(dir, 'id'); try { return fs.readFileSync(f, 'utf8').trim(); } catch { const made = randomBytes(9).toString('base64url').slice(0, 10); fs.writeFileSync(f, made + '\n'); return made; } })(); // the same after every start, whatever its address
   }
   has(address) { return this.rooms.has(address) || (KEY.test(address) && fs.existsSync(this.file(address))); }
   file(address) { return path.join(this.dir, address + '.space'); }
+  /** The parts of files of one canvas. */
+  shelf(address) { if (!this.shelves.has(address)) this.shelves.set(address, new Shelf(path.join(this.dir, address + '.files'), { most: this.files })); return this.shelves.get(address); }
 
   /** One canvas, read from disk the first time. `began` is needed when it is new here: who started it and its first door. */
   async room(address, began = null) {
@@ -28,7 +30,7 @@ export class Holder {
     if (!this.loading.has(address)) this.loading.set(address, this.load(address, began).finally(() => this.loading.delete(address))); return this.loading.get(address);
   }
   async load(address, began) {
-    const r = { address, log: null, lock: null, doors: new Set(), gone: new Set(), list: [], marks: new Set(), size: 0, live: new Map(), via: new Map(), wait: [], fd: null, busy: null, line: Promise.resolve() };
+    const r = { address, log: null, lock: null, doors: new Set(), gone: new Set(), freed: new Set(), shelf: this.shelf(address), list: [], marks: new Set(), size: 0, live: new Map(), via: new Map(), wait: [], fd: null, busy: null, line: Promise.resolve() };
     const file = this.file(address), old = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '', lines = old.split('\n'), torn = lines.pop(); // a write cut off by a crash costs that write, not the machine
     // The first line names this copy, and says how the canvas began. A new disk has a new name, so members know their old place in it means nothing.
     const top = /^log ([\w-]+) ([\w-]{43}) ([\w-]{43})$/.exec(lines[0] ?? ''); if (top) lines.shift(); if (top) began = [top[2], top[3]]; if (!began) throw Error('nobody said how this canvas began'); r.log = top?.[1] ?? randomBytes(9).toString('base64url'); r.top = `log ${r.log} ${began.join(' ')}\n`; r.lock = firstLock(...began);
@@ -65,6 +67,7 @@ export class Holder {
     for (const s of list) {
       let c; try { c = JSON.parse(Buffer.from(parts(s).open, 'base64url')); } catch { continue; } if (c === null || typeof c !== 'object') continue;
       if (c.card) this.turn(r, await nextLock(r.address, r.lock, c.card)); if (c.erase && (await orderCounts(r.address, r.lock, c.erase))) for (const h of c.erase.heads) r.gone.add(h);
+      if (c.drop && (await dropCounts(r.address, r.lock, c.drop))) { for (const h of c.drop.parts) r.freed.add(h); await r.shelf.drop(c.drop.parts); }
     }
     if (r.over) return; if (r.gone.size > had) this.empty(r); if (r.lock.door !== door) this.again(r);
   }
@@ -111,6 +114,9 @@ export class Holder {
         if (m.open) return first(open(m)); if (behind && Array.isArray(m.cards) && ++tries < 200) return first(cards(m.cards)); if (!v.me) ws.close(1008); return; // from someone who was in until now, it was sent before they knew
       }
       if (Array.isArray(m.put)) this.keep(r, m.put, v);
+      if (Array.isArray(m.stock)) tell({ stocked: m.stock.slice(0, 5000).filter((h) => isPart(h) && (r.shelf.all.has(h) || r.freed.has(h))) }); // nobody has to bring again what was erased
+      if (isPart(m.need)) r.shelf.get(m.need).then((bytes) => tell({ file: [m.need, bytes ? bytes.toString('base64url') : null] })).catch(() => {});
+      if (Array.isArray(m.keep) && isPart(m.keep[0]) && text(m.keep[1], 2_000_000)) this.shelve(r, m.keep[0], Buffer.from(m.keep[1], 'base64url'), tell);
       if (text(m.say, MOST) && text(m.sid, 40) && Number.isSafeInteger(m.n)) {
         if (m.sid !== v.sid) { // a tab that speaks through this visitor: answers to it go the same way
           const by = r.via.get(m.sid); if (r.live.has(m.sid) || (by && by !== v) || (!by && (v.tabs = (v.tabs ?? 0) + 1) > 500)) return;
@@ -124,7 +130,9 @@ export class Holder {
     ws.onclose = () => { clearTimeout(late); queue.length = 0; if (r && r.live.get(v.sid) === v) { r.live.delete(v.sid); const out = [v.sid]; for (const [sid, by] of r.via) if (by === v) { r.via.delete(sid); out.push(sid); } for (const x of r.live.values()) for (const sid of out) x.tell({ out: sid }); } };
     v.again();
   }
+  /** One part of a file, if it is what its name says. */
+  shelve(r, h, bytes, tell) { if (createHash('sha256').update(bytes).digest('base64url') !== h) return tell({ full: h }); if (r.freed.has(h)) return tell({ kept: h }); r.shelf.put(h, bytes).then(() => (r.freed.has(h) ? r.shelf.drop([h]) : null)).then(() => tell({ kept: h }), () => tell({ full: h })); }
   /** Stops keeping a canvas. What was kept is put aside under another name, for its owner to delete. */
-  drop(address) { const r = this.rooms.get(address); if (r) { if (r.wait.length) this.flush(r); r.over = true; this.rooms.delete(address); for (const v of [...r.live.values()]) v.ws.close(1000); try { fs.closeSync(r.fd); } catch { /* already */ } } try { fs.renameSync(this.file(address), this.file(address).replace(/space$/, 'left')); } catch { /* there was none */ } }
+  drop(address) { const r = this.rooms.get(address); if (r) { if (r.wait.length) this.flush(r); r.over = true; this.rooms.delete(address); for (const v of [...r.live.values()]) v.ws.close(1000); try { fs.closeSync(r.fd); } catch { /* already */ } } this.shelves.delete(address); for (const [from, to] of [['space', 'left'], ['files', 'left-files']]) try { fs.renameSync(path.join(this.dir, `${address}.${from}`), path.join(this.dir, `${address}.${to}`)); } catch { /* there was none, or one from before is there */ } }
   close() { for (const r of [...this.rooms.values()]) { if (r.wait.length) this.flush(r); r.over = true; for (const v of [...r.live.values()]) v.ws.close(1001); try { fs.closeSync(r.fd); } catch { /* already */ } } this.rooms.clear(); }
 }

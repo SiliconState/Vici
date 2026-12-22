@@ -6,7 +6,7 @@ import { b64, toBytes, unb64 } from './bytes.mjs';
 export function tabs(space, Channel = globalThis.BroadcastChannel) {
   const ch = new Channel('space:' + space.address), peers = new Map();
   const make = (sid) => {
-    const link = { kind: 'tab', peer: sid, send: (m) => { try { ch.postMessage({ from: space.sid, to: sid, m }); } catch { /* closed */ } }, changes: (list) => link.send({ has: list }), close: () => { peers.delete(sid); space.detach(link); } };
+    const link = { kind: 'tab', peer: sid, send: (m) => { try { ch.postMessage({ from: space.sid, to: sid, m }); } catch { /* closed */ } }, pass: (m) => link.send(m), changes: (list) => link.send({ has: list }), close: () => { peers.delete(sid); space.detach(link); } };
     peers.set(sid, link); space.attach(link); return link;
   };
   ch.onmessage = ({ data: d }) => {
@@ -28,6 +28,7 @@ export function holder(space, urls, { Socket = globalThis.WebSocket, wait = 400 
   const out = (c, m) => { if (c.ws?.readyState === 1) c.ws.send(JSON.stringify(m)); };
   const link = { kind: 'holder', url: list[0], state: 'connecting', saved: false, name: null,
     send(m) { if (link.state === 'open' && m.say) out(now, { say: m.say, sid: m.sid, n: m.n, ...(m.to && { to: m.to }) }); },
+    pass(m) { if (link.state === 'open') out(now, m); }, // parts of files, and what is said about them
     changes(list) { if (now.taking && now.ws?.readyState === 1) put(now, list); },
     /** It was taken out: it still hears that, and then nobody comes back. */
     last() { final = true; clearTimeout(timer); timer = setTimeout(() => link.close(), 5000); timer.unref?.(); if (link.state !== 'open') link.close(); },
@@ -46,7 +47,7 @@ export function holder(space, urls, { Socket = globalThis.WebSocket, wait = 400 
       if (!old()) out(c, { open: { room: space.address, me: space.me.pub, sid: space.sid, door: door.pub, ...(began && { first: [String(began.root), String(began.door)] }), had: space.cursors }, door: a, mine });
     };
     // It sends a fresh number and we sign it, so nothing overheard can be used again. When the lock was changed it asks once more.
-    if (m.hello) { link.name = m.hello.name ?? null; c.nonce = m.hello.nonce; c.taking = false; c.unsaved = 1; c.cards = 0; if (link.state === 'open') show('open'); await knock(); }
+    if (m.hello) { space.files?.lost(link); link.name = m.hello.name ?? null; c.nonce = m.hello.nonce; c.taking = false; c.unsaved = 1; c.cards = 0; if (link.state === 'open') show('open'); await knock(); }
     if (m.hall) { // our key is an old one: among these is the new one, if we are to have it
       await space.receive(m.hall, link); if (!m.end || old()) return; const door = await space.history.doorFor(m.door); space.shut = !door; if (door) return knock(door);
       link.no = space.why ?? 'The lock was changed. Someone who is in has to be there to let this computer in.'; space.tell('links'); if (space.people.has(space.me.pub) && !space.member) rest = 60_000; return c.ws.close();
@@ -69,6 +70,7 @@ export function holder(space, urls, { Socket = globalThis.WebSocket, wait = 400 
     }
     if (m.ok) { if (!space.unsaved.length) await space.setCursor(c.log, m.ok); c.unsaved = Math.max(0, c.unsaved - 1); if (!old() && link.state === 'open') show('open'); }
     if (m.say) space.hear(m, link);
+    if (m.file || m.stocked || m.kept || m.full) space.files?.hear(m, link);
     if (m.out) space.tell('dropped', m.out);
     if (m.no) { link.no = m.no; space.tell('links'); }
   }
@@ -98,14 +100,14 @@ export function direct(space, { stun = [], Peer = globalThis.RTCPeerConnection }
     const pc = new Peer({ iceServers: stun.length ? [{ urls: stun }] : [] }), c = { pc, early: [], link: null }; calls.set(sid, c);
     c.limit = setTimeout(() => { if (!c.link) end(sid, c); }, 25_000);
     const wire = (dc) => {
-      dc.bufferedAmountLowThreshold = 1_000_000; const queue = [];
-      const flush = () => { while (queue.length && dc.readyState === 'open' && dc.bufferedAmount < 4_000_000) dc.send(queue.shift()); };
+      dc.bufferedAmountLowThreshold = 200_000; const queue = [], slow = []; // parts of files wait until everything else has gone
+      const flush = () => { while ((queue.length || slow.length) && dc.readyState === 'open' && dc.bufferedAmount < (queue.length ? 4_000_000 : 500_000)) dc.send(queue.length ? queue.shift() : slow.shift()); };
       const send = (m) => { // a data channel takes small messages only, so a large one goes in numbered parts
-        const text = JSON.stringify(m); if (text.length <= 60_000) queue.push(text); else { const id = Math.random().toString(36).slice(2), of = Math.ceil(text.length / 60_000); for (let i = 0; i < of; i++) queue.push(JSON.stringify({ part: [id, i, of, text.slice(i * 60_000, (i + 1) * 60_000)] })); }
+        const text = JSON.stringify(m), line = m.file ? slow : queue; if (text.length <= 60_000) line.push(text); else { const id = Math.random().toString(36).slice(2), of = Math.ceil(text.length / 60_000); for (let i = 0; i < of; i++) line.push(JSON.stringify({ part: [id, i, of, text.slice(i * 60_000, (i + 1) * 60_000)] })); }
         flush();
       };
       const parts = new Map(); dc.onbufferedamountlow = flush;
-      dc.onopen = () => { if (calls.get(sid) !== c) return end(sid, c); /* given up while it was opening */ clearTimeout(c.limit); c.link = { kind: 'direct', peer: sid, send, changes: (list) => send({ has: list }), close: () => end(sid, c) }; space.attach(c.link); space.hello(c.link); };
+      dc.onopen = () => { if (calls.get(sid) !== c) return end(sid, c); /* given up while it was opening */ clearTimeout(c.limit); c.link = { kind: 'direct', peer: sid, send, pass: send, changes: (list) => send({ has: list }), close: () => end(sid, c) }; space.attach(c.link); space.hello(c.link); };
       dc.onmessage = (e) => {
         let m; try { m = JSON.parse(e.data); } catch { return; }
         if (Array.isArray(m?.part)) { const [id, i, of, text] = m.part; if (!(of > 0 && of < 500 && i >= 0 && i < of)) return; if (parts.size > 20) parts.clear(); if (!parts.has(id)) parts.set(id, []); const p = parts.get(id); p[i] = text; if (Object.keys(p).length < of) return; parts.delete(id); try { m = JSON.parse(p.join('')); } catch { return; } }
