@@ -6,13 +6,13 @@ const COLUMNS = 620, WIDE = 760; // from the first on there are two columns, as 
 
 export class Floating {
   /** `head` is what it is taken by. `home` is its own place: let go near there, it is where it belongs again. `at` is where somebody put it: { x, y, w, h }, each only if they
-   * chose it. `save` hears of every change, `hold` of having it in hand, when the tools must not hear the pointer. */
-  constructor(box, { head, narrow = () => false, hold = () => {}, home = null, sides = false, save = () => {} }) {
+   * chose it. `whole`: a double-click on the top makes it as large as it goes, instead of giving it two columns. `save` hears of every change, `hold` of having it in hand, when the tools must not hear the pointer. */
+  constructor(box, { head, narrow = () => false, hold = () => {}, home = null, sides = false, whole = false, save = () => {} }) {
     Object.assign(this, { box, narrow, hold, home, save, at: {} });
-    const free = (e) => !narrow() && !e.button && !e.target.closest('button, a, select') && !(e.target.matches('input') && e.target === document.activeElement);
+    const free = (e) => !narrow() && !this.at.full && !e.button && !e.target.closest('button, a, select') && !(e.target.matches('input') && e.target === document.activeElement);
     head.addEventListener('mousedown', (e) => { if (free(e)) e.preventDefault(); }); // or the browser would begin to mark text
-    head.addEventListener('pointerdown', (e) => { if (free(e)) this.take(e); }); if (sides) head.addEventListener('dblclick', (e) => { if (!narrow() && !e.target.closest('button, input')) this.widen(); });
-    if (sides) for (const side of SIDES) box.append(el('div', { className: `side ${side}`, onpointerdown: (e) => { if (!e.button) this.pull(e, side); } }));
+    head.addEventListener('pointerdown', (e) => { if (free(e)) this.take(e); }); if (sides) head.addEventListener('dblclick', (e) => { if (!narrow() && !e.target.closest('button, input, select')) whole ? this.fill() : this.widen(); });
+    if (sides) for (const side of SIDES) box.append(el('div', { className: `side ${side}`, onpointerdown: (e) => { if (!e.button && !this.at.full) this.pull(e, side); } }));
     const again = () => (box.isConnected ? this.lay() : removeEventListener('resize', again)); addEventListener('resize', again);
   }
   /** Somebody took it away from its own place. */
@@ -21,7 +21,7 @@ export class Floating {
 
   /** Shows it where it was put, as far as that is in sight now. */
   lay() {
-    const { box, at } = this, s = box.style, px = (n) => (n === undefined ? '' : `${Math.round(n)}px`), none = { left: '', top: '', width: '', height: '', maxHeight: '', translate: '' }; if (box.hidden) return; if (this.narrow()) return void Object.assign(s, none);
+    const { box, at } = this, s = box.style, px = (n) => (n === undefined ? '' : `${Math.round(n)}px`), none = { left: '', top: '', width: '', height: '', maxHeight: '', translate: '' }; if (box.hidden) return; box.classList.toggle('full', !!at.full); if (this.narrow()) return void Object.assign(s, none); if (at.full) return void Object.assign(s, { left: px(GAP), top: px(GAP), width: px(innerWidth - 2 * GAP), height: px(innerHeight - 2 * GAP), maxHeight: 'none', translate: 'none' });
     s.width = at.w === undefined ? '' : px(clamp(at.w, LEAST[0], innerWidth - 2 * GAP)); if (!this.moved) return void Object.assign(s, { ...none, width: s.width, height: px(at.h) });
     const [x, y] = this.sight(at.x, at.y); Object.assign(s, { left: px(x), top: px(y), height: px(at.h), maxHeight: px(innerHeight - y - GAP), translate: 'none' });
   }
@@ -44,6 +44,9 @@ export class Floating {
   }
   /** Wide enough for two columns, and back to what it was. */
   widen() { const { at } = this; if (this.box.offsetWidth < COLUMNS) { this.before = at.w; at.w = WIDE; } else if (this.before < COLUMNS) at.w = this.before; else delete at.w; this.lay(); this.save(at); }
+
+  /** As large as it goes, and back to where it was. */
+  fill() { if (this.at.full) delete this.at.full; else this.at.full = true; this.lay(); this.save(this.at); }
 
   /** Goes with the pointer until it is let go, also over the tools. A hand that only trembles moves nothing. */
   follow(e, move, still = () => {}) {

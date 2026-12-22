@@ -5,10 +5,14 @@ const kindOf = (id) => { const i = id.indexOf(':'); return i < 0 ? id : id.slice
 /** Whether this browser can itself forbid a frame to take the keyboard from somebody who is typing elsewhere. The others have to rely on the manners in runtime.js. */
 const STAYS = globalThis.document?.featurePolicy?.features?.().includes('focus-without-user-activation') ? "; focus-without-user-activation 'none'" : '';
 
+/** What reaches others, or costs something. */
+const ACTS = new Set(['say', 'ask', 'run', 'open', 'save', 'build', 'hand', 'place', 'close', 'style', 'rename']);
+
 export class Frame {
-  /** `piece` is { id, name, code, libs }. A trial is a hidden copy: what it writes is held back until it is accepted. */
-  constructor(host, piece, { trial = false, poke = false } = {}) {
-    Object.assign(this, { host, id: piece.id, name: piece.name, code: piece.code, trial, poke, problems: [], held: [], feeds: new Set(), kinds: new Set(), doing: null, contained: null, dead: false, out: {}, timer: null, wrote: [], lastInput: 0, looks: new Map(), n: 0, back: (n) => n });
+  /** `piece` is { id, name, code, libs }. A trial is a hidden copy: what it writes is held back until it is accepted. A quiet one stands in the tool's place but is not saved yet: what it
+   * writes, asks a model or tells the others by itself is held back until somebody touches it, or every pause in writing its code would cost something. */
+  constructor(host, piece, { trial = false, poke = false, quiet = false, unsaved = quiet } = {}) {
+    Object.assign(this, { host, id: piece.id, name: piece.name, code: piece.code, trial, poke, quiet, waits: unsaved ? [] : null, problems: [], held: [], feeds: new Set(), kinds: new Set(), doing: null, contained: null, dead: false, out: {}, timer: null, wrote: [], lastInput: 0, looks: new Map(), n: 0, back: (n) => n });
     this.made = Date.now(); this.shown = new Promise((ok) => { this.show = ok; });
     this.el = document.createElement('iframe');
     Object.assign(this.el, { title: piece.name, src: host.frameUrl, allow: 'fullscreen *; autoplay *; gamepad *; clipboard-write *' + STAYS });
@@ -32,7 +36,7 @@ export class Frame {
   trouble(text, line = null) { const p = { text: String(text).slice(0, 500), line: line ? this.back(line) : null, doing: this.doing }; if (this.problems.length < 30) this.problems.push(p); this.host.trouble(this, p); }
   /** `linger`: what it shows stays that long under what takes its place, so that nothing blinks. */
   close(linger = 0) { clearTimeout(this.timer); this.timer = -1; if (!this.trial && !this.dead) this.flush(); this.dead = true; // what it wrote last is still saved
-    clearTimeout(this.watch); this.unask?.(); removeEventListener('message', this.start); for (const job of this.spreads ?? []) job.stop(); this.port?.close(); if (linger) setTimeout(() => this.el.remove(), linger); else this.el.remove(); this.show(null); }
+    clearTimeout(this.watch); this.unask?.(); removeEventListener('message', this.start); for (const job of this.spreads ?? []) job.stop(); this.port?.close(); if (linger) { this.el.style.pointerEvents = 'none'; /* a press is meant for the one that takes its place */ setTimeout(() => this.el.remove(), linger); } else this.el.remove(); this.show(null); }
 
   async become() {
     this.begin(); const { host } = this, ready = await host.dressed(this); // libraries put in, or a reason why not
@@ -54,8 +58,8 @@ export class Frame {
     if (m.answer) { this.looks.get(m.answer)?.(m.value); return this.looks.delete(m.answer); }
     if (this.poke) return this.pretend(m);
     if (m.at) return host.pointer(this, m.at);
-    if (m.down) { this.lastInput = Date.now(); host.suspect = this.id; return host.focus(this.id); }
-    if (m.typing) { this.lastInput = Date.now(); return; }
+    if (m.down) { this.lastInput = Date.now(); if (this.quiet) this.free(); host.suspect = this.id; return host.focus(this.id); }
+    if (m.typing) { this.lastInput = Date.now(); if (this.quiet) this.free(); return; }
     if (m.wheel) return host.wheel(this, m.wheel);
     if (m.key) return host.key(m.key, this);
     if (m.grab || m.drag || m.drop) return host.grab(this, m);
@@ -76,7 +80,7 @@ export class Frame {
   }
 
   does(m) {
-    const a = Array.isArray(m.args) ? m.args : [], { host } = this, answer = (run) => Promise.resolve().then(run).then((value) => this.post({ answer: m.id, value }), (e) => this.post({ answer: m.id, error: String(e?.message ?? e), name: e?.name }));
+    if (this.waits && ACTS.has(m.do)) return void this.waits.push(m); const a = Array.isArray(m.args) ? m.args : [], { host } = this, answer = (run) => Promise.resolve().then(run).then((value) => this.post({ answer: m.id, value }), (e) => this.post({ answer: m.id, error: String(e?.message ?? e), name: e?.name }));
     switch (m.do) {
       case 'set': return this.write(m.id, a[0]);
       case 'type': return void this.type(m.id, ...a);
@@ -114,7 +118,7 @@ export class Frame {
   write(n, v) {
     const { host } = this, bad = host.wrongWrite(v);
     if (bad) { this.trouble(bad); return this.post({ saved: n, records: Object.keys(Object(v)).map((id) => [id, host.row(id)]) }); }
-    if (this.trial) return void this.held.push(v);
+    if (this.trial || this.quiet) return void this.held.push(v);
     if (host.looking) return this.post({ saved: n, records: Object.keys(v).map((id) => [id, host.row(id)]) });
     for (const [id, fields] of Object.entries(v)) this.out[id] = { ...this.out[id], ...fields };
     this.upto = n;
@@ -148,6 +152,9 @@ export class Frame {
   whole() { const out = {}; for (const kind of this.kinds) out[kind] = this.host.hidden(kind) ? [] : this.host.rows(kind); this.post({ whole: out }); }
   request(what, most = 3000) { const n = 'q' + ++this.n; return new Promise((ok) => { this.looks.set(n, ok); this.post({ [what]: n }); setTimeout(() => { if (this.looks.delete(n)) ok(null); }, most); }); }
   look() { return this.request('look'); }
+  /** The trial went well, and it takes the tool's place, but it is not saved yet. */
+  stand() { this.trial = false; this.quiet = true; this.post({ real: true }); if (this.keptHere) this.host.keepFor(this.id, this.keptHere); }
+  free() { this.quiet = false; const w = this.waits ?? []; this.waits = null; for (const m of w) this.does(m); for (const v of this.held.splice(0)) this.write(++this.n + 1e9, v); }
   /** The trial went well: it is the real piece now, and what it wrote while being tried is written. */
-  accept() { this.trial = false; this.post({ real: true }); for (const v of this.held.splice(0)) this.write(++this.n + 1e9, v); if (this.keptHere) this.host.keepFor(this.id, this.keptHere); }
+  accept() { this.trial = false; this.post({ real: true }); this.free(); if (this.keptHere) this.host.keepFor(this.id, this.keptHere); }
 }

@@ -23,12 +23,15 @@ async function extent(file, kind) {
 const isFirst = (name) => (globalThis.navigator?.locks ? new Promise((ok) => { navigator.locks.request(name, { ifAvailable: true }, (lock) => { ok(!!lock); return lock && new Promise(() => {}); }).catch(() => ok(true)); }) : true);
 export const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) e.append(k); return e; };
 
+/** What a person's own notes about a canvas are made of. Two tabs may write them, so each part goes by itself. */
+const PARTS = ['grants', 'kept', 'lens', 'rest', 'drafts'];
+
 export class Canvas {
   /** keep: this person's own notes about this canvas ({ get, set }). models: think() and what there is to choose from. starters: code that came with the product.
    * shell: how the tools every canvas begins with lie at its edges. renewed: today's code for one of our own tools as it was before. */
   constructor({ space, root, keep, models, starters = [], shell = {}, renewed = (code) => code, frameUrl = 'frame.html', boxed = false, web = null, linux = null, contained = null, kit = null, near = null }) {
     this.near = near; this.kit = kit; // the pieces the canvas puts files in: { files, picture }
-    Object.assign(this, { space, root, keep, models, shell, renewed, frameUrl, boxed, web, linux, starters: new Set(starters), frames: new Map(), coming: new Map(), stale: new Map(), works: [], looking: null, others: new Map(), carets: new Map(), asking: [], cam: { x: 0, y: 0, k: 1 }, focused: null, aim: null, went: 0, looked: null, clear: [0, innerHeight], hovered: null, top: 10, contained, mine: { grants: {}, kept: {}, lens: {}, cam: null } });
+    Object.assign(this, { space, root, keep, models, shell, renewed, frameUrl, boxed, web, linux, starters: new Set(starters), frames: new Map(), coming: new Map(), stale: new Map(), works: [], looking: null, others: new Map(), carets: new Map(), asking: [], cam: { x: 0, y: 0, k: 1 }, focused: null, aim: null, went: 0, looked: null, clear: [0, innerHeight], hovered: null, top: 10, contained, written: new Map(), mine: { grants: {}, kept: {}, lens: {}, drafts: {}, cam: null } });
     this.stage = el('div', { id: 'stage' }); this.hand = el('div', { id: 'hand' }); this.cards = el('div', { id: 'cards' }); this.voice = el('div', { className: 'voice', role: 'status' }); // notices, for whoever hears the page instead of seeing it
     const press = (textContent, title, onclick, className = '') => el('button', { textContent, title, ariaLabel: title, onclick, className }); this.zoomed = press('100%', 'Show everything', () => { this.went = Date.now(); this.fit(); }, 'now'); this.zoomBox = el('div', { id: 'zoom' }, press('−', 'Further away', () => this.zoom(1 / 1.25)), this.zoomed, press('+', 'Closer', () => this.zoom(1.25)));
     root.append(this.stage, this.hand, this.zoomBox, this.cards, this.voice); this.home = root.querySelector('#home');
@@ -56,7 +59,7 @@ export class Canvas {
   }
   async heal(gone) {
     const unseen = gone.find((f) => !f.seen), id = gone.length === 1 ? gone[0].id : unseen?.id ?? this.suspect; for (const f of gone) { f.close(); this.frames.delete(f.id); } for (const [k, f] of this.coming) if (!f.trial) { f.close(); this.coming.delete(k); }
-    const p = id && this.piece(id); this.suspect = null; if (p) { (this.mine.rest ??= {})[id] = p.code; this.saveMine(); this.note(`${p.name} stopped answering, so it was put to rest. Everything else goes on.`, 'Run it again', () => this.wake(id), 20_000); }
+    const p = id && this.piece(id); this.suspect = null; if (p?.unsaved) { this.written.delete(id); this.tellOthers(); this.onDraft?.(id, { text: 'It stopped answering, so the saved one is back.', line: null }); } else if (p) { (this.mine.rest ??= {})[id] = p.code; this.saveMine(); this.note(`${p.name} stopped answering, so it was put to rest. Everything else goes on.`, 'Run it again', () => this.wake(id), 20_000); }
     this.drawHands(); if (gone.length > 1) await new Promise((r) => setTimeout(r, 1600)); this.refresh(); // the browser lets go of a stuck process only once nothing is left in it
   }
   /** Runs a piece again that had been put to rest, or that did not work. A new version of it runs by itself. */
@@ -71,8 +74,8 @@ export class Canvas {
   /** Two tabs may show the same canvas: each writes only what it has changed itself, and takes over what the other has. */
   async saveNow() {
     clearTimeout(this.saving); this.saving = null; const was = this.saved ?? {}, mine = structuredClone(this.mine), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-    const now = await this.keep.change((there) => { const out = { ...there, cam: mine.cam }; for (const part of ['grants', 'kept', 'lens', 'rest']) { const to = (out[part] = { ...there?.[part] }), a = was[part] ?? {}, b = mine[part] ?? {}; for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (!same(a[k], b[k])) { if (b[k] === undefined) delete to[k]; else to[k] = b[k]; } } return out; });
-    this.saved = structuredClone(now); for (const part of ['grants', 'kept', 'lens', 'rest']) for (const [k, v] of Object.entries(now[part])) if (same(this.mine[part]?.[k], mine[part]?.[k])) (this.mine[part] ??= {})[k] = v;
+    const now = await this.keep.change((there) => { const out = { ...there, cam: mine.cam }; for (const part of PARTS) { const to = (out[part] = { ...there?.[part] }), a = was[part] ?? {}, b = mine[part] ?? {}; for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (!same(a[k], b[k])) { if (b[k] === undefined) delete to[k]; else to[k] = b[k]; } } return out; });
+    this.saved = structuredClone(now); for (const part of PARTS) for (const [k, v] of Object.entries(now[part])) if (same(this.mine[part]?.[k], mine[part]?.[k])) (this.mine[part] ??= {})[k] = v;
   }
 
   // --- what there is
@@ -86,13 +89,30 @@ export class Canvas {
   shape(r) { const { born, nth } = this.state.records.get(r.id), { key, parts, step, ...plain } = r; return { ...(r.id.startsWith('file:') ? plain : r), $by: this.nameOf(r.$by), $n: born.t + nth / 1e5 }; } // how a file is kept is nothing a tool needs to know
   rows(kind) { return this.state.list(kind).map((r) => this.shape(r)); }
   row(id) { if (this.hidden(kindOf(id))) return null; const r = this.state.get(id); return r ? this.shape(r) : null; }
-  pieces(state = this.state) { return state.list('_piece').filter((p) => typeof p.code === 'string').map((p) => ({ id: p.id, name: typeof p.name === 'string' ? p.name : 'Piece', code: (state === this.space.state && this.mine.lens[p.id]?.code) || this.renewed(p.code), mine: state === this.space.state && !!this.mine.lens[p.id], shared: this.renewed(p.code), libs: Array.isArray(p.libs) ? p.libs : [], dock: DOCKS.has(p.dock) ? p.dock : null, align: ENDS.has(p.align) ? p.align : this.shell[p.id]?.align ?? 'middle', x: num(p.x, 0), y: num(p.y, 0), w: clamp(num(p.w, 440), 80, 4000), h: clamp(num(p.h, 520), 40, 4000), z: num(p.z, 0), $by: p.$by, $at: p.$at })); }
+  pieces(state = this.state) { return state.list('_piece').filter((p) => typeof p.code === 'string').map((p) => ({ id: p.id, name: typeof p.name === 'string' ? p.name : 'Piece', code: (state === this.space.state && (this.written.get(p.id) ?? this.mine.lens[p.id]?.code)) || this.renewed(p.code), saved: (state === this.space.state && this.mine.lens[p.id]?.code) || this.renewed(p.code), unsaved: state === this.space.state && this.written.has(p.id), mine: state === this.space.state && !!this.mine.lens[p.id], shared: this.renewed(p.code), libs: Array.isArray(p.libs) ? p.libs : [], dock: DOCKS.has(p.dock) ? p.dock : null, align: ENDS.has(p.align) ? p.align : this.shell[p.id]?.align ?? 'middle', x: num(p.x, 0), y: num(p.y, 0), w: clamp(num(p.w, 440), 80, 4000), h: clamp(num(p.h, 520), 40, 4000), z: num(p.z, 0), $by: p.$by, $at: p.$at })); }
   piece(id) { return this.pieces().find((p) => p.id === id) ?? null; }
   /** Who wrote the code that runs now, in which change. */
-  author(id) { if (!this.looking && this.mine.lens[id]) return { by: this.space.me.pub, change: 'mine' }; const w = this.state.records.get(id)?.fields.get('code')?.[0]; return w ? { by: w.e.by, change: w.e.id } : { by: null, change: null }; }
+  author(id, shared = false) { if (!shared && !this.looking && (this.written.has(id) || this.mine.lens[id])) return { by: this.space.me.pub, change: 'mine' }; const w = this.state.records.get(id)?.fields.get('code')?.[0]; return w ? { by: w.e.by, change: w.e.id } : { by: null, change: null }; }
   /** This person's own version of a piece: other code over the same records. Everyone else goes on with theirs. Null goes back to the one everyone has. */
   wear(id, code) { if (code === null) delete this.mine.lens[id]; else this.mine.lens[id] = { code, at: Date.now() }; this.saveMine(); this.refresh(); }
   versions(id) { return this.space.history.order().filter((e) => e.do === 'set' && typeof e.v[id]?.code === 'string').map((e) => ({ change: e.id, code: this.renewed(e.v[id].code), libs: e.v[id].libs, by: e.by, at: e.at, why: e.why })).reverse(); }
+
+  // --- a version that somebody writes by hand (code.mjs): it runs for them alone, until they save it or give it up
+  /** Tries it out of sight. With nothing wrong it takes the tool's place, and what it writes by itself is held back until they touch it. Gives what went wrong, or null if something else came in between. */
+  async draft(id, code) {
+    const p = this.piece(id), now = this.frames.get(id); if (!p || this.looking) return null; this.coming.get(id)?.close(); const f = (this.drafting = new Frame(this, { ...p, code }, { trial: true, unsaved: true })); this.coming.set(id, f); this.stage.append(f.el); f.el.classList.add('trying'); this.lay(p, f);
+    const seen = await f.drawn(8000); if (seen) await new Promise((r) => setTimeout(r, 150)); if (this.drafting === f) this.drafting = null; if (this.coming.get(id) !== f) { f.close(); return null; } this.coming.delete(id); // some things fail only just after the start
+    const known = new Set(now?.problems.map((x) => x.text)), bad = f.problems.filter((x) => !known.has(x.text)); if (!seen) { bad.push({ text: 'It never finished loading: something in it goes on for ever.', line: null }); this.hurry(); } else if (!seen.things && !p.dock) bad.push({ text: 'It draws nothing.', line: null });
+    if (bad.length) { f.close(); return bad; } const first = !this.written.has(id); this.written.set(id, code); f.stand(); this.settle(p, f); this.tellAll('pieces'); if (first) this.tellOthers(); return [];
+  }
+  /** Back to the one that is saved. */
+  undraft(id) { if (this.drafting?.id === id) { this.drafting.close(); if (this.coming.get(id) === this.drafting) this.coming.delete(id); this.drafting = null; } if (this.written.delete(id)) { this.free(id); this.refresh(); this.tellOthers(); } }
+  /** What was tried has become the tool: nothing of it is held back any longer. */
+  free(id) { const f = this.frames.get(id); if (f?.quiet && f.code === this.piece(id)?.saved) f.free(); }
+  /** The libraries it has fetched and that are not in the canvas yet, to be saved along with it. */
+  brought(id) { const there = new Set(this.space.state.list('_lib').map((l) => l.url)); return this.shapes ? Object.fromEntries((this.frames.get(id)?.brought ?? []).filter((l) => !there.has(l.url)).map((l) => ['_lib:' + l.hash, { url: l.url, text: l.text }])) : {}; }
+  /** One that hangs may hold up the others too, where they share a process: they are asked soon. */
+  hurry() { this.beatAt = Date.now(); for (const f of this.frames.values()) if (f.port) { f.heard = Math.min(f.heard, Date.now() - 6000); f.post({ ping: true }); } }
 
   // --- drawing it
   /** Every piece that runs: those on screen, and new versions waiting their turn, which must not miss what happens meanwhile. */
@@ -121,7 +141,7 @@ export class Canvas {
   /** Runs a version of a piece out of sight, and puts it in place once it has drawn itself. One that fails leaves the last good one where it was. */
   async bring(p, now = null) {
     this.coming.get(p.id)?.close(); this.stale.delete(p.id);
-    const f = new Frame(this, p); this.coming.set(p.id, f); this.stage.append(f.el); f.el.classList.add(now ? 'trying' : 'fresh'); this.lay(p, f);
+    const f = new Frame(this, p, { quiet: p.unsaved }); this.coming.set(p.id, f); this.stage.append(f.el); f.el.classList.add(now ? 'trying' : 'fresh'); this.lay(p, f);
     if (!now) setTimeout(() => { if (this.coming.get(p.id) === f) this.drawHands(); }, 1500); const seen = await f.drawn(now ? 7000 : 12_000);
     const good = seen && (seen.things > 0 || p.dock);
     if (good && now) { const end = Date.now() + 60_000; f.ready = true; for (let told = false; this.coming.get(p.id) === f && Date.now() - now.lastInput < 3500 && Date.now() < end; told = true) { if (!told) this.drawHands(); await new Promise((r) => setTimeout(r, 200)); } } // someone is in the middle of something: it changes when they pause
@@ -199,10 +219,12 @@ export class Canvas {
   }
   show(id) { const p = this.piece(id); if (!p) return; this.focus(id); if (this.narrow) this.lookAt(id, true); else if (!p.dock) this.fit(true, id); }
   /** Moves the view just enough for a box to be seen whole; closer or further only when it would not fit. */
-  reveal(b) {
-    if (this.narrow) return; const { x, y, k } = this.cam, room = { l: 24, t: 90, r: innerWidth - 24, b: innerHeight - 130 }, fits = b.w * k <= room.r - room.l && b.h * k <= room.b - room.t; if (!fits || k < 0.35) { const z = clamp(Math.min((room.r - room.l) / b.w, (room.b - room.t) / b.h), 0.2, 1); return this.move({ k: z, x: (room.l + room.r - b.w * z) / 2 - b.x * z, y: (room.t + room.b - b.h * z) / 2 - b.y * z }, true); }
+  reveal(b, room = { l: 24, t: 90, r: innerWidth - 24, b: innerHeight - 130 }) {
+    if (this.narrow) return; const { x, y, k } = this.cam, fits = b.w * k <= room.r - room.l && b.h * k <= room.b - room.t; if (!fits || k < 0.35) { const z = clamp(Math.min((room.r - room.l) / b.w, (room.b - room.t) / b.h), 0.2, 1); return this.move({ k: z, x: (room.l + room.r - b.w * z) / 2 - b.x * z, y: (room.t + room.b - b.h * z) / 2 - b.y * z }, true); }
     const l = x + b.x * k, t = y + b.y * k, dx = l < room.l ? room.l - l : Math.min(0, room.r - l - b.w * k), dy = t < room.t ? room.t - t : Math.min(0, room.b - t - b.h * k); if (dx || dy) this.move({ x: x + dx, y: y + dy, k }, true);
   }
+  /** Moves the view so that a piece stands in this part of the screen. Gives where the view was and is, or null if it stood there already. */
+  asideOf(p, [l, t, r, b]) { if (r - l < 160 || b - t < 160) return null; const from = this.cam; this.reveal(p, { l, t: t + 34, r, b }); return this.cam === from ? null : { from, to: this.cam }; }
   /** Whether enough of a piece is in view to notice it. */
   inView(id) {
     const p = this.piece(id), e = this.frames.get(id)?.el, { x, y, k } = this.cam; if (!p || p.dock || !e) return true;
@@ -236,7 +258,7 @@ export class Canvas {
     on(window, 'paste', (e) => { if (e.clipboardData?.files.length) { e.preventDefault(); this.take(e.clipboardData.files); } });
     on(window, 'resize', () => { this.layAll(); this.tellAll('camera'); }); if (this.home) { const watch = new ResizeObserver(() => this.layAll()); watch.observe(this.home); this.offs.push(() => watch.disconnect()); } this.offs.push(onLook(() => this.dress()));
     on(window, 'keydown', (e) => { if ((e.isComposing || e.keyCode === 229) && /^(Enter|Escape|Tab|Arrow)/.test(e.key)) e.stopImmediatePropagation(); }, { capture: true }); // it only ends a letter made of several keys; see runtime.js
-    on(window, 'keydown', (e) => { const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName), key = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey; if (e.key === 'Escape' || (mod && (key === 'k' || (!typing && key === 'z')))) { if (e.key !== 'Escape') e.preventDefault(); this.key({ key, shift: e.shiftKey, held: e.repeat }); } });
+    on(window, 'keydown', (e) => { const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable, key = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey; if (e.defaultPrevented && e.target.closest?.('.code')) return; if (e.key === 'Escape' || (mod && (key === 'k' || (!typing && key === 'z')))) { if (e.key !== 'Escape') e.preventDefault(); this.key({ key, shift: e.shiftKey, held: e.repeat }); } });
     on(window, 'keyup', (e) => { if (e.key === 'Escape') this.key({ key: 'escape', up: true }); });
   }
   frameOf(node) { for (const f of this.frames.values()) if (f.el === node) return f; return null; }
@@ -266,7 +288,7 @@ export class Canvas {
   /** The bar says itself which tool is meant, or that none is. Only a piece at the edge may: another could turn a change into something new. */
   aimFrom(f, id) { if (!EDGES.has(f.dock)) throw Error('Only a piece at the edge can choose what is meant.'); id = id === null || !this.piece(id) || this.piece(id).dock ? null : id; if (this.aim === id) return; this.aim = id; this.aimed(); }
   hover(id) { clearTimeout(this.leaving); if (this.hovered !== id) { this.hovered = id; this.drawHands(); } this.leaving = setTimeout(() => { if (!this.hand.matches(':hover') && !this.menu) { this.hovered = null; this.drawHands(); } else this.hover(id); }, 1600); }
-  tellOthers() { const w = this.works.find((x) => x.on && !x.just); if (this.company()) this.space.say('on', { piece: this.aim ?? this.focused, ...(w && { work: w.text, id: w.piece, at: w.at }) }).catch(() => {}); }
+  tellOthers() { const w = this.works.find((x) => x.on && !x.just), [hand] = this.written.keys(); if (this.company()) this.space.say('on', { piece: this.aim ?? this.focused, ...(w ? { work: w.text, id: w.piece, at: w.at } : hand && { work: 'by hand', id: hand }) }).catch(() => {}); }
 
   /** Dragging, from the handle above a piece or from inside it ([data-grab]). Saved once, when let go. */
   grab(frame, m) {
@@ -307,7 +329,7 @@ export class Canvas {
     const id = this.hovered ?? this.focused, f = this.frames.get(id), p = f && this.piece(id); if (!p || p.dock === 'back' || p.dock === 'over') return;
     const r = f.el.getBoundingClientRect(), old = this.stale.get(id), both = this.state.others(id, 'code'), tab = el('div', { className: 'tab', style: p.dock ? `right:${innerWidth - r.right}px;top:${r.top < 40 ? r.bottom + 5 : r.top - 32}px` : '' }); if (!p.dock && !clear(r.top - 33, 27)) return;
     const name = el('span', { className: 'name', textContent: p.name, title: 'Drag to move. Double-click to rename.' }), change = el('button', { textContent: 'Change', title: `Say what ${p.name} should do differently`, onclick: () => this.write(p, tab.getBoundingClientRect()) }), more = el('button', { textContent: '⋯', title: 'More', onclick: () => this.openMenu(p, more) });
-    tab.append(...(p.dock ? [] : [name]), ...(old?.refused ? [el('button', { className: 'warn', textContent: 'Newer version', title: `${this.nameOf(old.by)} changed it, and you have not let that run. Click to run it.`, onclick: () => this.letRun(id) })] : old ? [el('button', { className: 'warn', textContent: 'Newer version fails here', title: old.problems[0]?.text ?? 'It did not draw anything.', onclick: () => this.build(`The newest version of this piece does not work. ${old.problems.map((x) => x.text).join(' ')} Mend it.`, id) })] : []), ...(both.length ? [el('button', { className: 'warn', textContent: `${both.length + 1} versions`, title: 'Two people changed this at the same time', onclick: () => this.onBoth?.(p, both) })] : []), ...(this.coming.get(id)?.ready ? [el('button', { className: 'warn', textContent: 'New version: switch now', onclick: () => { f.lastInput = 0; } })] : []), ...(p.mine ? [el('button', { textContent: 'Yours', title: 'Only you see this version. Click for more.', onclick: (e) => this.openMenu(p, e.currentTarget) })] : []), change, more); hand.append(tab);
+    tab.append(...(p.dock ? [] : [name]), ...(old?.refused ? [el('button', { className: 'warn', textContent: 'Newer version', title: `${this.nameOf(old.by)} changed it, and you have not let that run. Click to run it.`, onclick: () => this.letRun(id) })] : old ? [el('button', { className: 'warn', textContent: 'Newer version fails here', title: old.problems[0]?.text ?? 'It did not draw anything.', onclick: () => this.build(`The newest version of this piece does not work. ${old.problems.map((x) => x.text).join(' ')} Mend it.`, id) })] : []), ...(both.length ? [el('button', { className: 'warn', textContent: `${both.length + 1} versions`, title: 'Two people changed this at the same time', onclick: () => this.onBoth?.(p, both) })] : []), ...(this.coming.get(id)?.ready ? [el('button', { className: 'warn', textContent: 'New version: switch now', onclick: () => { f.lastInput = 0; } })] : []), ...(p.unsaved || this.mine.drafts?.[p.id] ? [el('button', { className: 'warn', textContent: 'Not saved', title: p.unsaved ? 'Only you see this version. Save it where you wrote it.' : 'You changed its code and have not saved that. Press to go on with it.', onclick: () => this.onCode?.(p) })] : p.mine ? [el('button', { textContent: 'Yours', title: 'Only you see this version. Click for more.', onclick: (e) => this.openMenu(p, e.currentTarget) })] : []), change, more); hand.append(tab);
     if (!p.dock) { const w = tab.offsetWidth, x = Math.max(r.left, Math.min(8, r.right - w)), under = (this.tops ?? []).filter((t) => t.from < x + w && x < t.to).map((t) => t.end + 5); Object.assign(tab.style, { left: `${x}px`, top: `${Math.max(4, r.top - 33, ...(this.narrow ? [] : under))}px` }); } // where the edge of the tool is out of sight, it stays in sight
     if (!this.shapes) { name.title = ''; name.style.cursor = 'default'; } if (p.dock || !this.shapes) return;
     let at = null; name.onpointerdown = (e) => { at = [e.clientX, e.clientY]; this.grabbing(true); this.grab(f, { grab: true }); const mv = (x) => this.grab(f, { drag: [x.clientX - at[0], x.clientY - at[1]] }), up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); this.grabbing(false); this.grab(f, { drop: true }); this.drawHands(); }; addEventListener('pointermove', mv); addEventListener('pointerup', up); e.preventDefault(); };
@@ -468,7 +490,7 @@ export class Canvas {
     return null;
   }
   tellAll(what) { let v; for (const f of this.running()) if (f.feeds.has(what)) f.post({ feed: [what, (v ??= this.feedOf(what))] }); }
-  trouble(f, p) { if (!f.trial && !f.poke) { console.warn(`[${f.name}]`, p.text, p.line ?? ''); this.onTrouble?.(f, p); } }
+  trouble(f, p) { if (!f.trial && !f.poke) { console.warn(`[${f.name}]`, p.text, p.line ?? ''); if (this.written.has(f.id)) this.onDraft?.(f.id, p); } }
 
   /** Puts a piece's libraries into it. They come from the shared history, so a piece works offline and long after the site it came from is gone. */
   async dressed(f) {
@@ -490,7 +512,7 @@ export class Canvas {
   /** Shows the canvas as it was after the first `n` changes: the pieces of then, with the data of then. Null comes back to now. */
   look(n, order = this.space.history.order()) {
     if (n === null && !this.looking) return; this.looking = n === null || n >= order.length ? null : { n, last: order[n - 1]?.id, state: this.space.history.past(n, order) }; this.root.classList.toggle('past', !!this.looking);
-    this.dress(); this.refresh(); for (const f of this.running()) f.whole(); this.tellAll('people');
+    this.dress(); this.refresh(); for (const f of this.running()) f.whole(); this.tellAll('people'); this.onWhen?.();
   }
   /** Makes then into now, as a new change: nothing in between is lost. `only` limits it to one kind, such as the pieces. */
   async bringBack(n, only = null) {

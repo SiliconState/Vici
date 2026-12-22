@@ -1,5 +1,5 @@
 // The stop put into loops: it must stop what never ends, and change nothing else.
-import assert from 'node:assert/strict'; import fs from 'node:fs'; import vm from 'node:vm'; import { guardLoops, guardPage } from '../src/canvas/loops.mjs'; import { check, done } from './check.mjs';
+import assert from 'node:assert/strict'; import fs from 'node:fs'; import vm from 'node:vm'; import { guardLoops, guardPage, placed } from '../src/canvas/loops.mjs'; import { check, done } from './check.mjs';
 const run = (js, most = 2000) => { let n = 0; const out = vm.runInNewContext(`(() => { ${guardLoops(js)} })()`, { __go: () => { if (++n > most) throw Error('stopped'); return true; } }, { timeout: 1500 }); return { out, n }; };
 await check('loops that never end are stopped, however they are written', () => { for (const js of ['while (true) {}', 'while(1);', 'for (;;) {}', 'for(;;);', 'do { } while (true)', 'let i = 0; for (; i < 10; ) { }', 'for (let i = 0; i < 9; i--) {}', 'for (let f = () => { let a = 1; return a; }; ; ) f();', 'const a = [1]; for (let i = 0; i < a.length; i++) a.push(i);', 'x: while (true) { for (;;) { continue x; } }', 'while /* c */ (// d\n true) {}', 'for (const s = "a;b)"; ;) {}', 'let r = /[/"]/; while (r) {}', 'const t = `a ${(() => { while (true) {} })()} b`;']) assert.throws(() => run(js), /stopped/, js); });
 await check('loops that end give what they gave before', () => { for (const [js, want] of [['let s = 0; for (let i = 0; i < 5; i++) s += i; return s;', 10], ['let s = ""; for (const x of ["a;", "b"]) s += x; return s;', 'a;b'], ['let n = 3, s = 0; while (n--) s += n; return s;', 3], ['let i = 0; do i++; while (i < 4); return i;', 4], ['const o = { for: 1, while: (x) => x + 1 }; return o.while(o.for);', 2], ['return "while (true) {}".length + `for (;;) ${1 + 1}`.length;', 25], ['const a = 10, b = 2, g = 1; return a / b / g;', 5], ['let s = 0; for (const k in { a: 1, b: 2 }) s++; return s;', 2], ['let s = 0; for (let i = 0, j = 3; i < j; i++, j--) s++; return s;', 2], ['return "a/b".split(/\\//).length;', 2], ['return [1, 2].map((x) => { let y = 0; while (y < x) y++; return y; }).join();', '1,2'], ['let s = `x${`y${"z"}`}`; return s;', 'xyz']]) assert.equal(run(js).out, want, js); });
@@ -16,5 +16,15 @@ await check('another object with a space of its own keeps the receiver', () => {
 });
 await check('a nonbreaking space after while does not hide the loop', () => {
   assert.equal(run('let i = 0; while\u00a0(i++ < 2) {}').n, 3);
+});
+await check('a fault is reported on the line where one reads it, whichever way a browser counts', () => {
+  const page = '<p>a</p>\n<script>\nx3.go()</script>\n<script type="application/json">{\n}</script>\n<p>\n<script type="module">x7.go()</script><script src="a.js"></script>', scripts = (h) => [...h.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]), at = (js, word) => js.slice(0, js.indexOf(word)).split('\n').length;
+  const own = placed(page), [one, data, two, far] = scripts(own.html); assert.deepEqual([at(one, 'x3'), at(two, 'x7')], [3, 7], 'counted from the start of each script'); assert.equal(data, '{\n}', 'what is no JavaScript is left alone'); assert.equal(far, ''); assert(one.includes('sourceURL=tool.js') && two.includes('sourceURL=tool.js'));
+  assert.deepEqual([1, 2, 3, 4, 7, 8].map(own.line), [null, 2, 3, null, 7, null], 'a number outside of the scripts says nothing'); const whole = placed(page, { whole: true }); assert.equal(whole.html, page); assert.equal(at(whole.html, 'x7'), 7); assert.equal(whole.line(7), 7);
+  const first = placed('<script>x1.go()</script>').html; assert.equal(at(scripts(first)[0], 'x1'), 1);
+});
+await check('where a browser says nothing about a script in the page, it gets an address, and nothing else about it changes', () => {
+  const kept = [], { html } = placed('<p>\n<script defer id="a" async="">one()</script><script type=module async>two()</script><script data-x="defer">three()</script>', { away: (js) => `blob:null/${kept.push(js)}` });
+  assert.equal(html, '<p>\n<script id="a" src="blob:null/1"></script><script type=module async src="blob:null/2"></script><script data-x="defer" src="blob:null/3"></script>'); assert.deepEqual(kept, ['\none()', '\ntwo()', '\nthree()']);
 });
 done();

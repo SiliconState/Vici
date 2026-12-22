@@ -1,6 +1,6 @@
 // Lives inside every sealed frame. It becomes the piece it is given, and gives it `space` (the shared data, the people, the
 // models, the machines) and `piece` (itself). The frame has no other way out, so everything here is asked of the host.
-import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; import { takeAlong } from './around.mjs'; import FACES from 'font-faces';
+import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; import { takeAlong } from './around.mjs'; import { placed } from './loops.mjs'; import FACES from 'font-faces';
 (() => {
   'use strict';
   const up = parent, W = window, D = document, clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x))), late = setTimeout.bind(W), later_ = queueMicrotask.bind(W);
@@ -182,7 +182,10 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   };
 
   // --- trouble: said to the host in words, so a person can read it and a model can fix it
-  function trouble(e, more = '') { if (notes++ > 40) return; const at = /piece\.html:(\d+)|<anonymous>:(\d+)|:(\d+):\d+\)?$/m.exec(e?.stack ?? ''); send({ trouble: `${e?.name && e?.message ? `${e.name}: ${e.message}` : String(e?.message ?? e)}${more}`, line: at ? +(at[1] ?? at[2] ?? at[3]) : null }); }
+  function trouble(e, more = '') { if (notes++ > 40) return; send({ trouble: `${e?.name && e?.message ? `${e.name}: ${e.message}` : String(e?.message ?? e)}${more}`, line: where(e) }); }
+  /** Where in the tool it went wrong: the innermost place in its own code. Its scripts are told from this one by a name (Chrome), by having been written into the page (Firefox) or by their address (Safari). */
+  let page = placed(''), top = 0; // `top`: how many lines this browser counts above the tool
+  const where = (e, n = 0) => { const { stack = '' } = Object(e), own = /(?:tool\.js|injectedScript|blob:null\/[\w-]+):(\d+)/.exec(stack); return own ? page.line(own[1] - top) : n && (!stack || e?.name === 'SyntaxError') ? page.line(n - top) : null; };
   const REACH = { 'script-src-elem': 'Libraries must be classic <script src="https://cdn.jsdelivr.net/..."></script> tags in the HTML of the piece, not added later and not modules.', 'connect-src': 'Use await space.fetch(url) to reach the web.', 'form-action': 'A form cannot send anywhere: handle its submit event and call event.preventDefault().' };
   // --- a tool may move the cursor within itself while the person is in it, and may not fetch them over from where they are typing: not when it starts, not while it is
   // tried out unseen, and not when somebody else changes something in it. Newer browsers can forbid that to a frame by themselves; see frame.mjs.
@@ -197,10 +200,10 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     // Enter and Escape that only end a letter made of several keys, as in Japanese or Chinese, reach no tool: many would send what is half written, or throw it away. Safari tells it by the old number alone.
     W.addEventListener('keydown', (e) => { if ((e.isComposing || e.keyCode === 229) && /^(Enter|Escape|Tab|Arrow)/.test(e.key)) e.stopImmediatePropagation(); }, true);
     W.addEventListener('blur', (e) => { if (e.target === W) gone = true; }); for (const what of ['pointerdown', 'keydown', 'focusin']) W.addEventListener(what, () => { gone = false; }, true); D.addEventListener('invalid', (e) => { if (!inIt()) e.preventDefault(); }, true); // which would put the cursor there
-    W.addEventListener('error', (e) => { if (e.target && e.target !== W && e.target.tagName) return void picture(e.target); send({ trouble: e.error ? `${e.error.name}: ${e.error.message}` : String(e.message), line: e.lineno || null }); }, true);
+    W.addEventListener('error', (e) => { if (e.target && e.target !== W && e.target.tagName) return void picture(e.target); send({ trouble: e.error ? `${e.error.name}: ${String(e.error.message).replace("Failed to execute 'write' on 'Document': ", '')}` : String(e.message), line: where(e.error, e.lineno) }); }, true);
     W.addEventListener('unhandledrejection', (e) => { if (!e.reason?.told) trouble(e.reason, ' (in a promise)'); });
-    D.addEventListener('securitypolicyviolation', (e) => { const why = REACH[e.effectiveDirective]; if (why && e.blockedURI !== 'inline') send({ trouble: `${e.blockedURI} was not reached. ${why}`, line: e.lineNumber || null }); });
-    let typed = 0; D.addEventListener('input', () => { if (Date.now() - typed > 700) { typed = Date.now(); send({ typing: true }); } }, true); // so nobody's tool changes under their hands
+    D.addEventListener('securitypolicyviolation', (e) => { const why = REACH[e.effectiveDirective]; if (why && e.blockedURI !== 'inline') send({ trouble: `${e.blockedURI} was not reached. ${why}`, line: e.lineNumber ? page.line(e.lineNumber - top) : null }); });
+    let typed = 0; for (const what of ['input', 'keydown']) D.addEventListener(what, () => { if (Date.now() - typed > 700) { typed = Date.now(); send({ typing: true }); } }, true); // so nobody's tool changes under their hands
     D.addEventListener('scroll', (e) => { if (e.target instanceof Element) scrolled.add(e.target); }, true);
     D.addEventListener('focusin', ({ target: e }) => { if (isText(e) && !drafts.has(e)) before.set(e, { value: e.value, at: performance.now() }); }, true);
     D.addEventListener('input', ({ target: e }) => { if (isText(e)) { const d = drafts.get(e) ?? before.get(e); drafts.set(e, { was: d?.was ?? d?.value ?? '', at: d?.at ?? 0, now: e.value }); } }, true);
@@ -264,9 +267,9 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   }
   function become(m) {
     info = m; for (const [kind, rows] of Object.entries(m.records)) kinds.set(kind, new Map(rows.map((r) => [r.id, r])));
-    D.open(); listen(); files(); shared(); furnish(); dress(m.theme);
-    D.write(`<!doctype html><meta charset="utf-8"><style>${FACES}${m.base}</style>`); dress(m.theme);
-    D.write(m.code); D.close();
+    D.open(); let mute = false; W.addEventListener('error', (e) => { e.preventDefault(); e.stopImmediatePropagation(); mute = !e.lineno; top = Math.max(0, e.lineno - 1); }, { capture: true, once: true }); listen(); files(); shared(); furnish(); dress(m.theme);
+    D.write(`<!doctype html><meta charset="utf-8"><style>${FACES}${m.base}</style>\n<script>throw 0</script>`); D.scripts[0]?.remove(); dress(m.theme); // which shows how this browser counts, and whether it says anything
+    page = placed(m.code, { whole: top > 0, away: mute ? (js) => URL.createObjectURL(new Blob([js], { type: 'text/javascript;charset=utf-8' })) : null }); D.write(page.html); D.close();
     const shown = () => late(() => { dress(info.theme); send({ shown: seen() }); }, 60);
     if (D.readyState === 'complete') shown(); else W.addEventListener('load', shown, { once: true });
   }

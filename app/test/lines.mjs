@@ -1,0 +1,17 @@
+// Comparing two texts by their lines, and bringing together what two people wrote: tried with many texts that nobody thought of.
+import assert from 'node:assert/strict'; import { changes, join } from '../src/core/lines.mjs'; import { check, done } from './check.mjs';
+let seed = 7; const dice = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; }, text = (n, kinds) => Array.from({ length: dice(n) }, () => 'abcdefgh'[dice(kinds)]);
+const apply = (a, b, list) => { const out = []; let at = 0; for (const [p, q, r, s] of list) { out.push(...a.slice(at, p), ...b.slice(r, s)); at = q; } return [...out, ...a.slice(at)]; };
+const edit = (a) => { const b = [...a]; for (let i = dice(3) + 1; i--;) { const at = dice(b.length + 1); if (dice(2)) b.splice(at, dice(3)); else b.splice(at, 0, `new ${dice(9)}`); } return b; };
+
+await check('the differences lead from one text to the other, whatever is in them', () => { for (let i = 0; i < 20_000; i++) { const a = text(9, 4), b = dice(2) ? text(9, 4) : edit(a), list = changes(a, b); assert.deepEqual(apply(a, b, list), b, JSON.stringify([a, b])); for (let k = 1; k < list.length; k++) assert(list[k][0] > list[k - 1][1], 'two that touch are one'); } });
+await check('what nobody changed is never called a change', () => { assert.deepEqual(changes(['a', 'b'], ['a', 'b']), []); assert.deepEqual(changes(['a', 'b', 'c'], ['a', 'c']), [[1, 2, 1, 1]]); assert.deepEqual(changes(['a', 'c'], ['a', 'b', 'c']), [[1, 1, 1, 2]]); });
+await check('two people in different places: both have their way, whoever is first', () => {
+  const was = 'one\ntwo\nthree\nfour\nfive'; assert.equal(join(was, 'ONE\ntwo\nthree\nfour\nfive', 'one\ntwo\nthree\nfour\nFIVE'), 'ONE\ntwo\nthree\nfour\nFIVE'); assert.equal(join(was, 'one\nthree\nfour\nfive', 'one\ntwo\nthree\nfour\nfive\nsix'), 'one\nthree\nfour\nfive\nsix');
+  for (let i = 0; i < 20_000; i++) { const a = text(12, 8), x = edit(a), y = edit(a), s = (l) => l.join('\n'), one = join(s(a), s(x), s(y)), two = join(s(a), s(y), s(x)); assert.equal(one, two, JSON.stringify([a, x, y])); const mine = join(s(a), s(x), s(y), true); assert.equal(typeof mine, 'string'); if (one !== null) assert.equal(mine, one, 'nothing clashes, so nobody comes first'); }
+});
+await check('nobody else changed it, or both did the same: nothing to settle', () => { for (let i = 0; i < 5000; i++) { const a = text(9, 5).join('\n'), x = edit(a.split('\n')).join('\n'); assert.equal(join(a, x, a), x); assert.equal(join(a, a, x), x); assert.equal(join(a, x, x), x); } });
+await check('the same place, not alike: that is for a person to settle', () => { assert.equal(join('a\nb\nc', 'a\nB\nc', 'a\nX\nc'), null); assert.equal(join('a\nb\nc', 'a\nc', 'a\nX\nc'), null); assert.equal(join('a\nc', 'a\n1\nc', 'a\n2\nc'), null); });
+await check('settled: only the place where both were, the rest of both stays', () => { const was = 'a\nb\nc\nd\ne'; assert.equal(join(was, 'a\nMINE\nc\nd\ne', 'a\nTHEIRS\nc\nd\nE', true), 'a\nMINE\nc\nd\nE'); assert.equal(join(was, 'a\nTHEIRS\nc\nd\nE', 'a\nMINE\nc\nd\ne', true), 'a\nTHEIRS\nc\nd\nE'); assert.equal(join(was, 'a\ne', 'a\nb\nC\nd\ne', true), 'a\ne'); });
+await check('a very long text takes no time worth mentioning', () => { const a = Array.from({ length: 60_000 }, (_, i) => `line ${i}`), b = [...a]; b[30_000] = 'other'; const t = performance.now(); assert.deepEqual(changes(a, b), [[30_000, 30_001, 30_000, 30_001]]); assert(changes(a, a.toReversed()).length >= 1); assert(performance.now() - t < 500); });
+done();

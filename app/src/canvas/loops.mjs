@@ -39,4 +39,18 @@ export function names(js) {
   return out;
 }
 /** The same stops for the scripts written inside a page. Those that load a file, or are not JavaScript, are left alone. */
-export const guardPage = (html) => html.replace(/(<script\b([^>]*)>)([\s\S]*?)(<\/script\s*>)/gi, (all, tag, how, js, end) => (/\bsrc\s*=/i.test(how) || /type\s*=\s*["']?(?!text\/javascript|application\/javascript|module)[\w/+-]+/i.test(how) ? all : tag + guardLoops(js) + end));
+export const guardPage = (html) => html.replace(SCRIPT, (all, tag, how, js, end) => (other(how) ? all : tag + guardLoops(js) + end));
+const SCRIPT = /(<script\b([^>]*)>)([\s\S]*?)(<\/script\s*>)/gi, other = (how) => /\bsrc\s*=/i.test(how) || /type\s*=\s*["']?(?!text\/javascript|application\/javascript|module)[\w/+-]+/i.test(how);
+
+/** Browsers count the lines of a script that is written into a page from where that script begins. With as many empty lines before it as there are lines above it, they count as somebody does who
+ * reads the page. Firefox counts from where the page begins (`whole`), so there it is left as it is. Safari says nothing at all about what goes wrong in a sealed page, except in a script that has
+ * an address of the page's own: `away` gives it one. Comes back with the page, and with `line`, which knows the numbers that are in no script and so say nothing. */
+export function placed(html, { whole = false, away = null } = {}) {
+  const spans = [], count = (s) => s.split('\n').length - 1, name = '//# sourceURL=tool.js'; let at = 0, line = 1;
+  const out = html.replace(SCRIPT, (all, tag, how, js, end, i) => {
+    line += count(html.slice(at, (at = i + tag.length))); if (other(how)) return all; spans.push([line, line + count(js)]); if (whole) return all; const down = '\n'.repeat(line - 1);
+    if (away) return `${(/\bmodule\b/i.test(how) ? tag : tag.replace(/\s(?:defer|async)\b(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]*))?/gi, '')).slice(0, -1)} src="${away(down + js)}">${end}`; // those two words mean something only now
+    return tag + (line > 1 ? name + down + js : `${js}\n${name}`) + end;
+  });
+  return { html: out, line: (n) => (spans.some(([a, b]) => n >= a && n <= b) ? n : null) };
+}

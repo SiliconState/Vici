@@ -8,7 +8,7 @@ import { greet, handOver, readPair } from '../core/pair.mjs';
 import { shortId } from '../core/space.mjs';
 import { later } from '../core/state.mjs';
 import { el } from './canvas.mjs'; import { Floating } from './float.mjs'; import { choose, chosen } from './look.mjs'; import { houseLink } from './front.mjs';
-import { Work } from './work.mjs'; import { Loans } from './lend.mjs'; import { Choice } from './choose.mjs';
+import { Code } from './code.mjs'; import { Work } from './work.mjs'; import { Loans } from './lend.mjs'; import { Choice } from './choose.mjs';
 import { another } from './make.mjs'; import { SHELL } from './start.mjs'; import { READY } from './ready.mjs';
 const when = (at) => { const d = new Date(at), today = new Date().toDateString() === d.toDateString(); return d.toLocaleString([], today ? { hour: '2-digit', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
 /** Whether an address can be reached from anywhere, and not only at home. */
@@ -25,8 +25,8 @@ export class Sheet {
   constructor(o) {
     Object.assign(this, o); const { canvas, space, models } = this;
     this.home = Object.assign(this.root.querySelector('#home'), { disabled: false, title: `${NAME}: people, tools, models, machines, looking back`, ariaExpanded: 'false', onclick: () => this.toggle() }); this.el = el('aside', { id: 'sheet', hidden: true, ariaLabel: 'Canvas settings', tabIndex: -1 }, this.head = el('header', { title: 'Drag it where you want it' }), this.body = el('div', { className: 'body' })); this.home.after(this.el); // so that Tab leads from the name into it
-    canvas.onDot = () => { this.toggle(true); this.el.focus(); }; canvas.onEscape = () => this.escape(); canvas.onTouch = () => this.aside(); canvas.onPanel = (what) => { if (what === 'borrow') return void this.loans.borrow(); if (what === 'plan') return void this.choice.gpt.way(); this.toggle(true); if (what === 'people') return this.invite(); this.el.querySelector(`[data-part=${what}]`)?.scrollIntoView({ block: 'start' }); }; canvas.onVersions = (p) => this.versions(p); canvas.onCode = (p) => this.code(p); canvas.onBoth = (p, others) => this.both(p, others); canvas.onLost = (d) => this.lost(d);
-    this.house = houseLink(HOUSE.name, true); canvas.work = new Work(this); this.loans = canvas.loans = new Loans(this); this.choice = new Choice(this);
+    canvas.onDot = () => { this.toggle(true); this.el.focus(); }; canvas.onEscape = () => this.escape(); canvas.onTouch = () => this.aside(); canvas.onPanel = (what) => { if (what === 'borrow') return void this.loans.borrow(); if (what === 'plan') return void this.choice.gpt.way(); this.toggle(true); if (what === 'people') return this.invite(); this.el.querySelector(`[data-part=${what}]`)?.scrollIntoView({ block: 'start' }); }; canvas.onVersions = (p) => this.versions(p); canvas.onCode = (p) => this.writing.open(p); canvas.onBoth = (p, others) => this.both(p, others); canvas.onLost = (d) => this.lost(d);
+    this.house = houseLink(HOUSE.name, true); canvas.work = new Work(this); this.loans = canvas.loans = new Loans(this); this.choice = new Choice(this); Object.assign(this, { copy, when }); this.writing = new Code(this);
     const again = () => { this.light(); if (this.el.hidden) return; if (this.busy) this.missed = true; else this.draw(); }; let clock = null; const soon = () => { clearTimeout(clock); clock = setTimeout(again, 150); }, later = () => { if (this.missed) soon(); }, free = () => { this.pressed = false; later(); };
     this.el.addEventListener('focusout', later); this.el.addEventListener('pointerdown', () => { this.pressed = true; }); this.el.addEventListener('pointerleave', free); addEventListener('pointerup', free); addEventListener('pointercancel', free); // a button let go over a tool is not heard of here, but that the pointer has left is
     space.on('links', soon); space.on('people', () => { const p = this.inviting && this.passes?.get(this.pass); if (p?.id && !space.history.who.invites().some((i) => i.id === p.id)) this.inviting = null; soon(); }); // the link on show has just ended: nobody should copy that one
@@ -40,7 +40,7 @@ export class Sheet {
   /** Escape closes what was opened last: a question or a list, then the panel. In a field with something in it, it leaves the field first, so that no single press throws away what was typed. */
   escape() {
     const at = document.activeElement, d = [...this.canvas.cards.querySelectorAll('.dialog')].at(-1), top = d ?? (this.el.hidden ? null : this.el), inside = top?.contains(at); if (!top) return;
-    if (inside && at !== top && at.value && at.matches('textarea, input:not([type=checkbox], [type=range], [readonly])')) return top.focus();
+    if (inside && at !== top && (at.isContentEditable || (at.value && at.matches('textarea, input:not([type=checkbox], [type=range], [readonly])')))) return top.focus();
     if (d) return d.querySelector('.plain').click(); this.toggle(false); if (inside) this.home.focus();
   }
   /** What stands beside the mark: the name of the canvas, and whether it is also kept somewhere else or only here. */
@@ -187,9 +187,8 @@ export class Sheet {
   }
   versions(p) {
     const list = this.canvas.versions(p.id), use = (v) => { this.space.set({ [p.id]: { code: v.code, ...(v.libs && { libs: v.libs }) } }, `Back to an earlier ${p.name}`); d.remove(); };
-    const d = this.dialog(`Versions of ${p.name}`, el('div', { className: 'list' }, list.map((v, i) => el('div', { className: 'item' }, el('span', { className: 'grow' }, el('b', { textContent: v.why || 'A change' }), el('small', { textContent: `${this.canvas.nameOf(v.by)}, ${when(v.at)}` })), v.code === p.code && i === list.findIndex((x) => x.code === p.code) ? el('small', { textContent: 'in use' }) : this.button('Use this', () => use(v))))));
+    const d = this.dialog(`Versions of ${p.name}`, el('div', { className: 'list' }, list.map((v, i) => el('div', { className: 'item' }, el('span', { className: 'grow' }, el('b', { textContent: v.why || 'A change' }), el('small', { textContent: `${this.canvas.nameOf(v.by)}, ${when(v.at)}` })), v.code === p.code && i === list.findIndex((x) => x.code === p.code) ? el('small', { textContent: 'in use' }) : this.button('Use this', () => use(v)), this.button('What changed', () => { d.remove(); this.writing.open(p, v.change); })))));
   }
-  code(p) { const t = el('textarea', { className: 'code', value: p.code, spellcheck: false }), d = this.dialog(p.name, t, this.row(this.button('Copy', (b) => copy(t.value, b)), this.button('Save', async () => { if (t.value !== p.code) await this.space.set({ [p.id]: { code: t.value } }, `Edited ${p.name} by hand`); d.remove(); }, 'primary'))); }
   /** Two people changed one piece at the same moment. Neither version is lost; a model can make one of the two. */
   both(p, others) {
     const who = this.canvas.nameOf(this.canvas.author(p.id).by), name = (o) => this.canvas.nameOf(o.by), d = this.dialog(`${p.name} was changed twice at once`, el('p', { textContent: `You see the version by ${who}.` }), el('div', { className: 'list' }, others.map((o) => el('div', { className: 'item' }, el('b', { className: 'grow', textContent: `The one by ${name(o)}` }), this.button('Use it', () => { this.space.set({ [p.id]: { code: o.v } }, `Took ${name(o)}’s ${p.name}`); d.remove(); })))), this.row(this.button('Keep this one', () => { this.space.set({ [p.id]: { code: p.code } }, `Kept ${who}’s ${p.name}`); d.remove(); }), this.button('Make one of both', () => { if (this.canvas.lacks()) return; d.remove(); this.canvas.build(`Two people changed this piece at the same moment. Make one version that has what each of them added.\n\n${others.map((o) => `The version by ${name(o)}:\n\`\`\`html\n${o.v}\n\`\`\``).join('\n\n')}`, p.id); }, 'primary')));
