@@ -43,6 +43,7 @@ async function main(args) {
   if (command === 'install' && !login) args.shift();
   const o = options(args);
   if (o.help) return console.log(help);
+  if (o.version) return console.log(`${NAME} ${VERSION}`);
   if (command && args.length && (changing || args.length !== 2 || args[0] !== '--dir')) throw Error(`Unexpected options for ${command}. Try --help.`);
   if (!command && !args.length) o.window = true;
   const dir = path.resolve(o.dir ?? home), at = (name) => path.join(dir, name);

@@ -12,7 +12,7 @@ A shared canvas that becomes the tools you ask for, on the computers of the peop
 
 It opens in a window of its own, and any browser on this computer can use http://localhost:4747. Without `--model` it uses Ollama, LM Studio, llama.cpp, vLLM or Jan if one is running. `node dist/home.mjs --help` lists the rest.
 
-**As one file that needs nothing installed.** `node build.mjs --desktop` makes them in `dist/desktop/`.
+**As one file that needs nothing installed.** `node build.mjs --desktop` makes them in `dist/desktop/`. The first time it fetches the official Node programs from nodejs.org, and takes only the exact files that `desktop/node.mjs` names.
 
 | System | File |
 | :--- | :--- |

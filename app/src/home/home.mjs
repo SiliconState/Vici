@@ -29,6 +29,7 @@ export const HELP = `${NAME} ${VERSION}, on a computer that stays on.
   --cert, --key   files for https of its own
   --quiet         say nothing but errors
   --window        open the canvas in a window of its own
+  --version       say which one this is
 
 Models found on this computer (Ollama, LM Studio, llama.cpp, vLLM, Jan) are used as they are. For others, write FOLDER/models.json:
   ["dext", { "base": "https://api.example.com/v1", "key": "...", "model": "..." }, { "name": "Mine", "command": ["any", "program"] }]
@@ -39,7 +40,7 @@ canvas could ask it for your files. Dext is lent this way by itself.
 `;
 export function options(argv) {
   const o = { port: 4747, name: null, urls: [], dir: null, lend: false, model: [], models: true, open: false, local: false, cert: null, key: null, quiet: false, window: false }, a = [...argv];
-  while (a.length) { const x = a.shift(), v = () => { if (!a.length) throw Error(`${x} needs a value.`); return a.shift(); }; switch (x) { case '--port': o.port = +v(); if (!(o.port >= 0 && o.port < 65536)) throw Error('--port needs a number.'); break; case '--name': o.name = v(); break; case '--url': o.urls.push(new URL(v()).origin); break; case '--dir': o.dir = v(); break; case '--lend': o.lend = true; break; case '--model': { const m = v(), d = /^dext(?::(.+))?$/i.exec(m); o.model.push(d ? (d[1] ? { dext: d[1] } : 'dext') : { base: new URL(m).href.replace(/\/$/, '') }); break; } case '--no-models': o.models = false; break; case '--no-heavy': o.heavy = false; break; case '--open': o.open = true; break; case '--local': o.local = true; break; case '--cert': o.cert = v(); break; case '--key': o.key = v(); break; case '--quiet': o.quiet = true; break; case '--window': o.window = true; break; case '--help': case '-h': o.help = true; break; default: throw Error(`There is no option ${x}. Try --help.`); } }
+  while (a.length) { const x = a.shift(), v = () => { if (!a.length) throw Error(`${x} needs a value.`); return a.shift(); }; switch (x) { case '--port': o.port = +v(); if (!(o.port >= 0 && o.port < 65536)) throw Error('--port needs a number.'); break; case '--name': o.name = v(); break; case '--url': o.urls.push(new URL(v()).origin); break; case '--dir': o.dir = v(); break; case '--lend': o.lend = true; break; case '--model': { const m = v(), d = /^dext(?::(.+))?$/i.exec(m); o.model.push(d ? (d[1] ? { dext: d[1] } : 'dext') : { base: new URL(m).href.replace(/\/$/, '') }); break; } case '--no-models': o.models = false; break; case '--no-heavy': o.heavy = false; break; case '--open': o.open = true; break; case '--local': o.local = true; break; case '--cert': o.cert = v(); break; case '--key': o.key = v(); break; case '--quiet': o.quiet = true; break; case '--window': o.window = true; break; case '--help': case '-h': o.help = true; break; case '--version': case '-v': o.version = true; break; default: throw Error(`There is no option ${x}. Try --help.`); } }
   return o;
 }
 /** From this computer, or from its own network: not through a tunnel or a proxy, which speak from here for others. */
@@ -149,5 +150,5 @@ export async function start(o = {}) {
 const run = import.meta.url && (() => { try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } })(); // started, and not just taken in by another program
 if (run) main();
 async function main() {
-  try { const o = options(process.argv.slice(2)); if (o.help) console.log(HELP); else { let h; try { h = await start(o); } catch (e) { if (!e.twice || !o.window) throw e; openWindow(`http://localhost:${e.at}/`); process.exit(0); } if (o.window) openWindow(`http://localhost:${h.port}/`); for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => h.close().finally(() => process.exit(0))); } } catch (e) { console.error(e.message); process.exit(1); }
+  try { const o = options(process.argv.slice(2)); if (o.help) console.log(HELP); else if (o.version) console.log(`${NAME} ${VERSION}`); else { let h; try { h = await start(o); } catch (e) { if (!e.twice || !o.window) throw e; openWindow(`http://localhost:${e.at}/`); process.exit(0); } if (o.window) openWindow(`http://localhost:${h.port}/`); for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => h.close().finally(() => process.exit(0))); } } catch (e) { console.error(e.message); process.exit(1); }
 }
