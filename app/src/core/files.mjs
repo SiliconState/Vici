@@ -55,36 +55,40 @@ export class Files {
       if (this.over || signal?.aborted) throw Error('Stopped.'); this.space.tell('files', { waits: h }); await Promise.race([sleep(wait), new Promise((ok) => { const off = [this.space.on('ready', () => { off.forEach((f) => f()); ok(); }), this.space.on('met', () => { off.forEach((f) => f()); ok(); })]; })]);
     }
   }
-  /** Asks those who are here now, the quickest first, and keeps what comes. Null when none of them has it. */
+  /** Asks those who are here now, the quickest first, and keeps what comes. Null when none of them has it. With `far`, whoever lacks it asks around for us; without, for
+   * somebody else's question, they only look on their own disk. The two never wait for each other: people who all lack a part, and ask one another, would wait in a circle. */
   fetch(h, but = null, far = 1) {
-    const now = this.coming.get(h); if (now) return now; const all = () => [...this.space.links].filter((l) => l !== but && l.pass && (l.kind !== 'holder' || l.state === 'open')), tried = new Set();
+    const k = far + h, now = this.coming.get(k); if (now) return now; const all = () => [...this.space.links].filter((l) => l !== but && l.pass && (l.kind !== 'holder' || l.state === 'open') && (far || !this.wants.get(l)?.has(h))), tried = new Set();
     const p = (async () => {
       for (;;) {
-        const next = all().filter((l) => !tried.has(l)).sort((a, b) => this.cost(a) - this.cost(b))[0]; if (!next || this.over) return null; tried.add(next);
+        const next = all().filter((l) => !tried.has(l)).sort((a, b) => this.cost(a) - this.cost(b))[0]; if (!next || this.over) return far ? null : this.store.get(h).catch(() => null); tried.add(next);
         const t = Date.now(), bytes = await this.ask(next, h, far), pace = this.pace.get(next) ?? { ms: 0, busy: 0 }; if (!bytes) { this.pace.set(next, { ...pace, ms: pace.ms + 40 }); continue; }
         this.pace.set(next, { ...pace, ms: pace.ms ? pace.ms * 0.7 + (Date.now() - t) * 0.3 : Date.now() - t }); await this.store.put(h, bytes).catch(() => {}); return bytes; // a full disk does not stop it from being shown
       }
-    })().finally(() => this.coming.delete(h)); this.coming.set(h, p); return p;
+    })().finally(() => this.coming.delete(k)); this.coming.set(k, p); return p;
   }
   /** How long one more part from there is likely to take. A tab of this browser has the same disk, so it is only good for asking further. */
   cost(l) { const p = this.pace.get(l), busy = this.wants.get(l)?.size ?? 0; return ((p?.ms ?? 60) + 1) * (busy + 1) + (l.kind === 'tab' ? 10_000 : 0); }
   ask(link, h, far) {
-    if (!this.wants.has(link)) this.wants.set(link, new Map()); const wants = this.wants.get(link);
-    return new Promise((ok) => {
-      const end = async (data) => { clearTimeout(late); wants.delete(h); if (typeof data !== 'string') return ok(null); let bytes; try { bytes = unb64(data); } catch { return ok(null); } ok(b64(await sha256(bytes)) === h ? bytes : null); }, late = setTimeout(() => end(null), 45_000); late.unref?.();
-      wants.set(h, end); link.pass({ need: h, ...(far && link.kind !== 'holder' && { far }) });
+    if (!this.wants.has(link)) this.wants.set(link, new Map()); const wants = this.wants.get(link), asked = wants.get(h); if (asked) return asked.answer; let end, late;
+    const answer = new Promise((ok) => {
+      end = async (data) => { clearTimeout(late); wants.delete(h); if (typeof data !== 'string') return ok(null); let bytes; try { bytes = unb64(data); } catch { return ok(null); } ok(b64(await sha256(bytes)) === h ? bytes : null); }; late = setTimeout(() => end(null), 45_000); late.unref?.();
     });
+    wants.set(h, { end, answer }); link.pass({ need: h, ...(far && link.kind !== 'holder' && { far }) }); return answer;
   }
   /** A link is gone, or starts over: whatever was asked there is asked somewhere else. */
-  lost(l) { const wants = this.wants.get(l); this.wants.delete(l); for (const end of [...(wants?.values() ?? [])]) end(null); l.answers?.splice(0).forEach((x) => x.ok(null)); }
+  lost(l) { const wants = this.wants.get(l); this.wants.delete(l); for (const w of [...(wants?.values() ?? [])]) w.end(null); l.answers?.splice(0).forEach((x) => x.ok(null)); }
   lostSome() { for (const l of [...this.wants.keys(), ...this.space.links]) if (!this.space.links.has(l) || (l.kind === 'holder' && l.state !== 'open')) this.lost(l); }
 
   async hear(m, link) {
     if (isPart(m.need)) {
-      let bytes = await this.store.get(m.need).catch(() => null); if (!bytes && m.far === 1 && link.kind !== 'holder') bytes = await this.fetch(m.need, link, 0); // in the extension only one hidden page has the connections, and it asks for all tabs
+      let bytes = await this.store.get(m.need).catch(() => null);
+      if (!bytes && m.far === 1 && link.kind !== 'holder') { // in the extension only one hidden page has the connections, and it asks for all tabs
+        const own = this.coming.get('1' + m.need); if (own) bytes = (await Promise.race([own, sleep(300)])) ?? null; bytes ??= await this.fetch(m.need, link, 0); // on its way here, perhaps; but it may be coming from them
+      }
       link.pass?.({ file: [m.need, bytes ? b64(bytes) : null] });
     }
-    if (Array.isArray(m.file)) this.wants.get(link)?.get(m.file[0])?.(m.file[1]);
+    if (Array.isArray(m.file)) this.wants.get(link)?.get(m.file[0])?.end(m.file[1]);
     if (Array.isArray(m.stocked) || isPart(m.kept) || isPart(m.full)) { const h = m.kept ?? m.full ?? null, i = (link.answers ?? []).findIndex((x) => x.h === h); const no = (link.refused ??= new Map()); if (m.full) no.set(m.full, Date.now()); else for (const x of m.kept ? [m.kept] : m.stocked) no.delete(x); link.full = no.size > 0; if (i >= 0) link.answers.splice(i, 1)[0].ok(m.stocked ?? !m.full); }
   }
 
@@ -112,5 +116,5 @@ export class Files {
   }
   /** Some were erased for good. */
   forget(parts) { for (const l of this.space.links) for (const h of parts) { l.stocked?.delete(h); if (l.refused?.delete(h)) l.full = l.refused.size > 0; } return this.store.drop(parts).catch(() => {}); }
-  close() { this.over = true; clearTimeout(this.again); this.offs.forEach((f) => f()); for (const wants of this.wants.values()) for (const end of [...wants.values()]) end(null); for (const l of this.space.links) l.answers?.splice(0).forEach((x) => x.ok(null)); }
+  close() { this.over = true; clearTimeout(this.again); this.offs.forEach((f) => f()); for (const wants of this.wants.values()) for (const w of [...wants.values()]) w.end(null); for (const l of this.space.links) l.answers?.splice(0).forEach((x) => x.ok(null)); }
 }

@@ -106,10 +106,11 @@ function plan_(host, read, { target, pieces, box, text, shown, look }) {
 }
 
 /** Clicks through a copy of a piece: what it did, or null if the piece got stuck. A small computer may need long for all of it, and it is told after each step; so only
- * what says nothing for five seconds is stuck. Time in which this page itself did not run doesn't count. */
+ * what says nothing for five seconds is stuck. Time in which this page itself did not run doesn't count, and the end wakes it: in a tab that is out of sight the clocks tick
+ * once a minute only. */
 async function through(f, signal) {
-  let did, heard = f.heard, quiet = 0, last = performance.now(); f.request('poke', 30_000).then((v) => { did = v ?? []; });
-  while (did === undefined && !signal.aborted) { await sleep(30); const now = performance.now(); if (f.heard !== heard) { heard = f.heard; quiet = 0; } else quiet += Math.min(now - last, 1000); last = now; if (quiet > 5000) return null; }
+  let did, heard = f.heard, quiet = 0, last = performance.now(); const end = f.request('poke', 30_000).then((v) => { did = v ?? []; });
+  while (did === undefined && !signal.aborted) { await Promise.race([end, sleep(200)]); const now = performance.now(); if (f.heard !== heard) { heard = f.heard; quiet = 0; } else quiet += Math.min(now - last, 1000); last = now; if (quiet > 5000) return null; }
   return did ?? [];
 }
 

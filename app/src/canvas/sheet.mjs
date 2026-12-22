@@ -165,10 +165,15 @@ export class Sheet {
   // --- a copy in a file: everything, still sealed, with the key to it and this person's own, so that whoever has the file can go on as they were
   async save() {
     const { space } = this, { seed, pub, name, color } = space.me, urls = homesOf(space).flatMap((h) => h.urls), link = linkOf({ address: space.address, key: space.history.keys.get(space.history.kid), hints: { name: this.title, began: space.history.began, ...(urls.length && { homes: urls.slice(0, 4) }) } });
-    // Files go with it as far as they are here and the whole stays small enough to be opened again.
-    const own = JSON.stringify({ kind: 'canvas', link, me: { seed, pub, name, color }, changes: [...space.history.log.values()].sort(later).map((e) => e.s) }), bits = [own.slice(0, -1), ',"parts":{']; let room = 250_000_000, n = 0, left = 0; const all = [...new Set(space.files.list.flatMap(partsOf))];
-    for (const h of all) { const bytes = room > 0 ? await space.store.parts.get(h).catch(() => null) : null; if (!bytes) { left++; continue; } const s = b64(bytes); room -= s.length; bits.push(`${n++ ? ',' : ''}"${h}":"${s}"`); } bits.push('}}');
-    const a = el('a', { href: URL.createObjectURL(new Blob(bits, { type: 'application/json' })), download: `${this.title.replace(/[^\w -]+/g, '').trim() || 'canvas'}.${NAME.toLowerCase()}` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); this.canvas.note(`Saved. ${left ? 'Some large files are not in it: they stay on the machines that have them. It' : 'It'} holds the whole canvas and the key to it: whoever has it can do what you can. Keep it somewhere safe.`, null, null, 12_000);
+    // Files go with it, the small ones first, as long as the whole stays small enough to be opened again. What is not here yet is fetched.
+    const own = JSON.stringify({ kind: 'canvas', link, me: { seed, pub, name, color }, changes: [...space.history.log.values()].sort(later).map((e) => e.s) }), bits = [own.slice(0, -1), ',"parts":{']; let room = 250_000_000, left = 0; const all = space.files.list.sort((x, y) => x.size - y.size), taken = new Set(), slow = setTimeout(() => this.canvas.note('Getting the files together…'), 1500);
+    for (const f of all) {
+      const mine = new Map(); let size = 0, whole = f.size * 1.34 < room; // what the record says of its size need not be true
+      for (const h of whole ? partsOf(f) : []) { if (taken.has(h) || mine.has(h)) continue; const bytes = (await space.store.parts.get(h).catch(() => null)) ?? (await space.files.fetch(h)); size += (bytes?.length ?? 0) * 1.34; if (!bytes || size > room) { whole = false; break; } mine.set(h, b64(bytes)); }
+      if (!whole) { left++; continue; } for (const [h, s] of mine) { bits.push(`${taken.size ? ',' : ''}"${h}":"${s}"`); taken.add(h); room -= s.length; }
+    }
+    clearTimeout(slow); bits.push('}}');
+    const a = el('a', { href: URL.createObjectURL(new Blob(bits, { type: 'application/json' })), download: `${this.title.replace(/[^\w -]+/g, '').trim() || 'canvas'}.${NAME.toLowerCase()}` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); this.canvas.note(`Saved. ${left ? `${left} of its ${all.length} files ${left > 1 ? 'are' : 'is'} not in it: too large, or nobody who has ${left > 1 ? 'them' : 'it'} is here now. It` : 'It'} holds the whole canvas and the key to it: whoever has it can do what you can. Keep it somewhere safe.`, null, null, 12_000);
   }
   load() { const i = el('input', { type: 'file' }); i.onchange = async () => { try { this.open(await this.restore(await i.files[0].text())); } catch (e) { this.canvas.note(`That file could not be opened: ${e.message}`); } }; i.click(); }
   /** Puts a saved canvas on this computer. Whoever saved it lets this computer in, as another device of theirs. */

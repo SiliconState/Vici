@@ -31,6 +31,13 @@ test('it comes from several computers at once, and from another when one goes aw
   const { a } = await begin(), [b, c, d] = [await welcome(a), await welcome(a, 'Cy'), await welcome(a, 'Di')], file = some(5_000_000), id = await a.files.add(file); for (const s of [b, c, d]) { s.files.small = 0; await give(a, s); } for (const h of partsOf(a.state.get(id))) { const x = await a.store.parts.get(h); await b.store.parts.put(h, x); await c.store.parts.put(h, x); }
   const asked = { b: 0, c: 0 }; let apart = null; for (const [k, s] of Object.entries({ b, c })) { const hear = s.files.hear.bind(s.files); s.files.hear = async (m, l) => { if (m.need) { asked[k]++; await sleep(5); if (k === 'b' && asked.b > 5) return apart?.(); } return hear(m, l); }; } apart = wire(b, d); wire(c, d); const got = await d.files.open(id); assert.equal(sum(await bytes(got)), sum(await bytes(file))); assert(asked.b > 2 && asked.c > 2, JSON.stringify(asked)); for (const s of [a, b, c, d]) await s.close();
 });
+test('two, or three in a ring, who both lack it and ask each other first do not wait for one another', async () => {
+  for (const n of [2, 3]) {
+    const { a } = await begin(), all = await Promise.all(Array.from({ length: n }, (_, i) => welcome(a, 'P' + i))), file = some(700_000), id = await a.files.add(file); for (const s of all) { s.files.small = 0; await give(a, s); } for (const [i, s] of all.entries()) for (const o of all.slice(i + 1)) wire(s, o); for (const s of all) wire(a, s); await sleep(50);
+    for (const [i, s] of all.entries()) for (const l of s.links) s.files.pace.set(l, { ms: l.peer === all[(i + 1) % n].sid ? 1 : 5000, busy: 0 }); // each asks the next one first
+    const t = Date.now(), got = await Promise.race([Promise.all(all.map((s) => s.files.open(id))), sleep(5000)]); assert(got, `${n} people were still waiting after ${Date.now() - t} ms`); for (const f of got) assert.equal(sum(await bytes(f)), sum(await bytes(file))); for (const s of [a, ...all]) await s.close();
+  }
+});
 test('a part that was changed on the way is not taken, and asked for elsewhere', async () => {
   const { a } = await begin(), b = await welcome(a), c = await welcome(a, 'Cy'), file = some(400_000), id = await a.files.add(file); await give(a, b); await give(a, c); for (const h of partsOf(a.state.get(id))) { const x = Uint8Array.from(await a.store.parts.get(h)); x[40] ^= 1; await c.store.parts.put(h, x); } wire(c, b); await sleep(50); assert.equal(await b.files.fetch(partsOf(a.state.get(id))[0]), null); wire(a, b); assert.equal(sum(await bytes(await b.files.open(id))), sum(await bytes(file))); for (const s of [a, b, c]) await s.close();
 });
