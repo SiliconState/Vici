@@ -37,7 +37,7 @@ Without options it opens a window. `install` puts it in the menu and starts it w
 
 ## A link that opens in any browser
 
-Somebody in another home needs Burgus or its extension to open your link, unless the web version stands on a web address. `dist/web` is that version: a folder of plain files, about 490 KB, with nothing to run on the server.
+Somebody in another home needs Burgus or its extension to open your link, unless the web version stands on a web address. `dist/web` is that version: a folder of plain files, about 500 KB, with nothing to run on the server.
 
 1. Put the folder on any web host with HTTPS. One that takes a `_headers` file, such as Cloudflare Pages or Netlify, is best: with it, Chrome itself keeps tools sealed off, and tools start even when the host can't be reached. On others, such as GitHub Pages, tools are sealed by the page alone, and those that other people wrote ask before they start.
 2. Write the address into `SITE` in `src/name.mjs` and build again. From then on your links open in any browser. (Phones have not been tried yet, only pages as narrow as one.)
@@ -78,8 +78,8 @@ It keeps everything in `~/.burgus`. For heavy work it needs Chrome, Edge or Chro
 
 ## Test it
 
-    node test/all.mjs          # everything, about 95 seconds; needs Chrome
+    node test/all.mjs          # everything, about two minutes; needs Chrome
     node test/all.mjs quick    # without Chrome
     node test/canvas.mjs ice   # one part of one suite
 
-`SHOTS=folder` saves screenshots. The checks for the Rust machine and the downloads are left out when those haven't been built. `node test/hunt.mjs 60` spends a minute on random stories of people writing, leaving and coming back, and reports any that ends differently for two of them.
+`SHOTS=folder` saves screenshots. The checks for the Rust machine and the downloads are left out when those haven't been built. On Windows, `node test/NAME.mjs` runs one suite at a time; `nat` and `site` need Linux. `node test/hunt.mjs 60` spends a minute on random stories of people writing, leaving and coming back, and reports any that ends differently for two of them.
