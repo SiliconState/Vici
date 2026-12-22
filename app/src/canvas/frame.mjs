@@ -136,7 +136,10 @@ export class Frame {
     catch (e) { if (e.message !== 'stuck') this.trouble('Not saved: ' + e.message); if (!host.space.may('set', { [id]: {} })) host.refused(e.message); this.post({ records: [[id, host.row(id)]] }); this.post({ answer: n, error: e.message }); }
   }
   /** Records changed, by anyone. */
-  tell(ids) { const list = ids.filter((id) => this.kinds.has(kindOf(id))).map((id) => [id, this.host.row(id)]); if (list.length) this.post({ records: list }); }
+  tell(ids) {
+    for (const kind of new Set(ids.map(kindOf))) if (!this.kinds.has(kind) && !this.host.hidden(kind) && this.names(kind)) this.need(kind); // of a kind that was not there yet when the tool started
+    const list = ids.filter((id) => this.kinds.has(kindOf(id))).map((id) => [id, this.host.row(id)]); if (list.length) this.post({ records: list });
+  }
   whole() { const out = {}; for (const kind of this.kinds) out[kind] = this.host.hidden(kind) ? [] : this.host.rows(kind); this.post({ whole: out }); }
   request(what, most = 3000) { const n = 'q' + ++this.n; return new Promise((ok) => { this.looks.set(n, ok); this.post({ [what]: n }); setTimeout(() => { if (this.looks.delete(n)) ok(null); }, most); }); }
   look() { return this.request('look'); }
