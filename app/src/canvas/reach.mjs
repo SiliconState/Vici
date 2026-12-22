@@ -11,7 +11,9 @@ export function reach(kv, { far = location.protocol === 'https:' } = {}) {
     /** Somebody pressed the button for it, so the browser may put its question. It takes no for an answer. */
     async ask() { await call(11434, 60_000).catch(() => {}); /* nobody need be there: it is only for the question */ doors.open = (await told()) === 'granted'; await kv.set('knocks', doors.open); return doors.open; },
     /** Which of these programs are there at all, whatever they say. Some answer no page that they were not told about. */
-    there: async (ports) => (await Promise.all(ports.map(([name, port]) => call(port, 1500).then(() => name, () => null)))).filter(Boolean),
+    there: async (ports) => (await Promise.all(ports.map((p) => call(p[1], 1500).then(() => p, () => null)))).filter(Boolean),
+    /** Whether what is there would answer this page, if it had a key. */
+    locked: async (port) => { try { return [401, 403].includes((await fetch(`http://127.0.0.1:${port}/v1/models`, { targetAddressSpace: 'loopback', signal: AbortSignal.timeout(1500) })).status); } catch { return false; } },
   };
   return doors;
 }

@@ -1,9 +1,9 @@
 // Choosing a model: the ones that were found, a provider with a sign-in or a key, a server by its address, or what runs on this computer.
 import { NAME } from '../name.mjs'; import { el } from './canvas.mjs'; import { quoted } from './lend.mjs';
-import { PROVIDERS, nameOf, offered } from '../models/providers.mjs'; import { canSignIn, signIn } from '../models/signin.mjs';
+import { PROVIDERS, nameOf, offered } from '../models/providers.mjs'; import { canSignIn, signIn } from '../models/signin.mjs'; import { HERE, isHere } from '../models/models.mjs';
 const OPEN = 'https://openrouter.ai/api/v1';
-/** What to do about a program that is there and does not answer this page. The other ports are used by all kinds of programs, so nothing is said about those. */
-const SHY = [['Ollama', 11434, () => `Start it with OLLAMA_ORIGINS=${location.origin} set, then look again.`], ['LM Studio', 1234, () => 'Switch on “Enable CORS” in its server settings, then look again.']];
+/** What to do about a program that is there and does not answer this page. All kinds of programs use llama.cpp's port, so it may be another one; about the ports that are left out nothing is known. */
+const none = (who) => `${who}, but answers no page from the web that it was not told about.`, SHY = [[11434, () => `${none('Ollama runs on this computer')} Start it with OLLAMA_ORIGINS=${location.origin} set, then look again.`], [1234, () => `${none('LM Studio runs on this computer')} Switch on “Enable CORS” in its server settings, then look again.`], [8080, () => `${none('Something is at port 8080 on this computer')} If it is llama.cpp, start it with --cors-origins ${location.origin}, then look again.`]];
 
 export class Choice {
   constructor(sheet) { this.sheet = sheet; this.adding = null; this.says = ''; }
@@ -44,12 +44,16 @@ export class Choice {
   /** Back from signing in. The first one answers at once, so nobody has to choose who does not want to. */
   async arrive(key) { const { sheet } = this; sheet.toggle(true); try { const list = await offered({ base: OPEN, key }); await this.take({ base: OPEN, key, name: nameOf(OPEN), model: list[0].id }, true); this.show(this.which(OPEN, key, list.slice(1), list[0].name)); } catch (e) { this.say(e.message); } sheet.el.querySelector('[data-part=model]')?.scrollIntoView({ block: 'start' }); }
 
-  async byAddress(v) { const [at, key] = (/^https?:\/\//.test(v) ? v : 'http://' + v).split(/\s+/); let base = at.replace(/\/+$/, ''); if (!/\/v\d/.test(base)) base += '/v1'; if (!(await this.take({ base, key: key ?? null }))) throw Error('No models answered there. If it needs a key, type it after the address, with a space between.'); }
+  async byAddress(v) { const [at, key] = (/^https?:\/\//.test(v) ? v : 'http://' + v).split(/\s+/); let base = at.replace(/\/+$/, ''); if (!/\/v\d/.test(base)) base += '/v1'; if (!(await this.take({ base, key: key ?? null }))) throw Error((this.sheet.doors.far && isHere(base) && (await this.shy(key))) || 'No models answered there. If it needs a key, type it after the address, with a space between.'); }
   /** On this computer, from a page on the web: only when the person says so, for their browser asks them. */
   async here(b) {
     const { doors, models } = this.sheet; b.disabled = true; this.says = '';
     if (!(await doors.ask())) return this.say('Your browser was not allowed to look. You can change that beside the address of this page.');
-    if ((await models.look()).some((r) => r.near === 0)) return this.say(''); const there = await doors.there(SHY), shy = SHY.find(([name]) => there.includes(name));
-    this.say(shy ? `${shy[0]} runs on this computer, but answers no page from the web that it was not told about. ${shy[2]()}` : 'Nothing answered on this computer. Start Ollama, LM Studio or llama.cpp there, then look again.');
+    if ((await models.look()).some((r) => r.near === 0)) return this.say(''); this.say((await this.shy()) ?? 'Nothing answered on this computer. Start Ollama, LM Studio or llama.cpp there, then look again.');
+  }
+  /** Why something that is there gave this page no model, as far as one can tell from here. */
+  async shy(key = null) {
+    const { doors } = this.sheet, there = (await doors.there(HERE)).map(([, port]) => port); for (const port of there) if (await doors.locked(port)) return key ? `What is at port ${port} on this computer does not take that key.` : `What is at port ${port} on this computer wants a key. Press “Add one by address” and type 127.0.0.1:${port}, a space, and the key.`;
+    return SHY.find(([port]) => there.includes(port))?.[1]() ?? null;
   }
 }
