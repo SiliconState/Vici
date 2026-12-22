@@ -1,13 +1,13 @@
 // The host's own panel, under the name in the corner. No piece can draw over the name or change what it opens, so whatever
 // happens on the canvas, this always gets you back.
-import { FORMER, HOUSE, NAME, VERSION } from '../name.mjs';
+import { FORMER, GET, HOUSE, NAME, SOURCE, VERSION } from '../name.mjs';
 import { findLink, linkOf, newInvite, newSpace, proveInvite, readLink, withHints } from '../core/invite.mjs';
 import { b64, unb64 } from '../core/bytes.mjs'; import { boxKey, sha256 } from '../core/crypto.mjs'; import { isPart, partsOf } from '../core/files.mjs';
 import { homesOf } from '../core/connect.mjs'; import { MEET } from '../core/meet.mjs'; import { homeOf } from '../core/jobs.mjs';
 import { greet, handOver, readPair } from '../core/pair.mjs';
 import { shortId } from '../core/space.mjs';
 import { later } from '../core/state.mjs';
-import { el } from './canvas.mjs'; import { Floating } from './float.mjs'; import { choose, chosen } from './look.mjs'; import { houseLink } from './front.mjs';
+import { el } from './canvas.mjs'; import { Floating } from './float.mjs'; import { choose, chosen } from './look.mjs'; import { houseLink } from './front.mjs'; import { ask } from './nearby.mjs';
 import { Code } from './code.mjs'; import { Work } from './work.mjs'; import { Loans } from './lend.mjs'; import { Choice } from './choose.mjs';
 import { another } from './make.mjs'; import { SHELL } from './start.mjs'; import { READY } from './ready.mjs';
 const when = (at) => { const d = new Date(at), today = new Date().toDateString() === d.toDateString(); return d.toLocaleString([], today ? { hour: '2-digit', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
@@ -70,11 +70,11 @@ export class Sheet {
       canvas.work.part(),
       this.back()].filter(Boolean)), el('div', { className: 'half' }, ...[
       this.choice.part(company),
-      this.part('machines', 'Machines', ...homes.map((h) => { const l = held.find((x) => x.urls?.some((u) => h.urls.includes(u))) ?? held.find((x) => x.url && h.urls.some((u) => x.url.includes(new URL(u).host))); return this.row(el('span', { className: 'grow' }, el('i', { className: 'light ' + (l?.state === 'open' ? 'on' : '') }), h.name), el('small', { textContent: l?.no ?? (l?.state === 'open' && l.machine && !h.id.endsWith(l.machine) ? 'another machine is there now, with a sealed copy' : l?.state === 'open' ? (l.left ? 'taking in files' : l.full ? 'has no room for more files' : l.saved ? 'has everything' : 'saving') + (this.keyholder(h) ? '' : ', sealed') : 'away') }), may ? this.button('⋯', () => this.machine(h), 'plain') : null); }), homes.length ? null : el('p', { className: 'small', textContent: 'A machine that stays on keeps the canvas reachable when everyone else is away: a PC at home, a cheap cloud box, a Raspberry Pi. It can also lend you its models.' }), !may ? null : this.extras.pair && !homes.length ? this.row(this.button('Use this computer', () => this.pair(this.extras.pair), 'primary')) : this.addingMachine ?? this.row(this.button('Add a machine', () => this.addMachine()))),
+      this.part('machines', 'Machines', ...homes.map((h) => { const l = held.find((x) => x.urls?.some((u) => h.urls.includes(u))) ?? held.find((x) => x.url && h.urls.some((u) => x.url.includes(new URL(u).host))); return this.row(el('span', { className: 'grow' }, el('i', { className: 'light ' + (l?.state === 'open' ? 'on' : '') }), h.name), el('small', { textContent: l?.no ?? (l?.state === 'open' && l.machine && !h.id.endsWith(l.machine) ? 'another machine is there now, with a sealed copy' : l?.state === 'open' ? (l.left ? 'taking in files' : l.full ? 'has no room for more files' : l.saved ? 'has everything' : 'saving') + (this.keyholder(h) ? '' : ', sealed') : 'away') }), may ? this.button('⋯', () => this.machine(h), 'plain') : null); }), this.abroad, homes.length ? null : el('p', { className: 'small', textContent: 'A machine that stays on keeps the canvas reachable when everyone else is away: a PC at home, a cheap cloud box, a Raspberry Pi. It can also lend you its models.' }), !may ? null : this.extras.pair && !homes.length ? this.row(this.button('Use this computer', () => this.pair(this.extras.pair), 'primary')) : this.addingMachine ?? this.row(this.button('Add a machine', () => this.addMachine()), this.extras.abroad && !this.abroad ? this.button('Use this computer elsewhere', () => this.lineOut()) : null)),
       this.heavy(),
       this.part('canvas', 'This canvas', this.cells(2, [['New canvas', () => this.create()], ['Open one', () => { this.opening = this.field('Paste an invite', 'Open', async (v) => { readLink(v); this.open(findLink(v)); }); this.draw(); }], ['Switch', () => this.pick()], ['Leave this canvas', () => this.leave()], ['Save a copy', () => this.save()], ['Load a copy', () => this.load()]]), this.opening ?? null, may && space.state.get(MEET) ? this.tick('Can be found from other places, with a link', space.state.get(MEET).on === true, (on) => space.set({ [MEET]: { on } }, on ? 'Can be found from other places' : 'Can no longer be found from other places', false)) : null),
       this.part('look', 'Look', this.cells(3, Object.entries(LOOKS).map(([v, text]) => [text, () => { choose(v); this.draw(); }]), LOOKS[chosen()]), may ? this.row(this.button('Plain bar and background', () => space.set(SHELL, 'Put back the plain bar and background'))) : null)].filter(Boolean)),
-      el('footer', {}, el('small', { textContent: `${NAME} ${VERSION} · ${space.history.log.size} changes · you are ${canvas.nameOf(space.me.pub)}, ${ROLE[space.role] ?? (space.outside === 'copy' ? 'looking at a copy' : 'no longer in it')}` }), this.house));
+      el('footer', {}, el('small', { textContent: `${NAME} ${VERSION} · ${space.history.log.size} changes · you are ${canvas.nameOf(space.me.pub)}, ${ROLE[space.role] ?? (space.outside === 'copy' ? 'looking at a copy' : 'no longer in it')}` }), el('span', { className: 'ways' }, this.page ? this.program('Desktop app') : null, el('a', { href: `${SOURCE}/tree/main/docs`, target: '_blank', rel: 'noopener', textContent: 'Help' }), this.house)));
     this.body.scrollTop = scroll; back?.();
   }
   /** Where the keyboard is in the panel. What it returns puts it there again once everything is drawn anew: on the same button of the same part. */
@@ -82,7 +82,23 @@ export class Sheet {
     const at = document.activeElement; if (at === this.el || !this.el.contains(at)) return null; const part = at.closest('[data-part]')?.dataset.part, name = (e) => e.ariaLabel ?? e.textContent;
     const alike = () => [...((part ? this.el.querySelector(`[data-part=${part}]`) : this.el)?.querySelectorAll(at.tagName) ?? [])].filter((e) => name(e) === name(at)), n = alike().indexOf(at); return () => { const to = at.isConnected ? at : alike()[n] ?? alike()[0] ?? this.el; if (document.activeElement !== to) to.focus({ preventScroll: true }); };
   }
-  addMachine() { this.addingMachine = el('div', {}, el('p', { className: 'small', textContent: `Start ${NAME} on it and paste the line it prints. One that should only keep a sealed copy, and read nothing, is added by its address alone:` }), this.field('http://192.168.1.20:4747/#pair=…', 'Add', (v) => this.pair(v))); this.draw(); this.el.querySelector('[data-part=machines]')?.scrollIntoView({ block: 'start' }); this.addingMachine.querySelector('input')?.focus(); }
+  addMachine() {
+    const line = this.field('http://192.168.1.20:4747/#pair=…', 'Add', (v) => this.pair(v)), small = (textContent) => el('p', { className: 'small', textContent });
+    this.addingMachine = el('div', {}, ...(this.doors.far ? [small(`On this computer, open ${NAME} and connect it. Your browser and ${NAME} will each ask you once.`), this.thisComputer(), small(`On another one, start ${NAME} there and paste the line it gives you:`)] : [el('p', { className: 'small' }, `Start `, this.program(), ` on it and paste the line it gives you:`)]), line, small('A machine that should only keep a sealed copy, and read nothing, is added by its address alone.'));
+    if (this.doors.far) line.querySelector('button').className = ''; /* one black button at a time */ this.draw(); this.el.querySelector('[data-part=machines]')?.scrollIntoView({ block: 'start' }); (this.doors.far ? this.addingMachine.querySelector('button') : line.querySelector('input')).focus();
+  }
+  /** Where one gets the program. */
+  program(text = NAME) { return el('a', { href: GET, target: '_blank', rel: 'noopener', textContent: text }); }
+  /** For a page from the web: the program on this very computer joins in with two presses, and nothing to copy. `then`: what they were about to do. */
+  thisComputer(then = null) {
+    const why = el('p', { className: 'small bad' }), b = this.button('Connect this computer', async () => { b.disabled = true; why.textContent = ''; try { await this.canvas.saveNow(); await ask({ kv: this.kv, doors: this.doors, address: this.address, then }); } catch (e) { why.textContent = e.message; } b.disabled = false; }, 'primary');
+    return el('div', {}, this.row(b, this.program(`Get ${NAME}`)), why);
+  }
+  /** At the program itself: the line with which another computer, or a page from the web in another browser, can use this one. */
+  lineOut() {
+    const i = el('input', { value: this.extras.abroad, readOnly: true, ariaLabel: 'The line for the other computer', onfocus: () => i.select() }); this.abroad = el('div', {}, el('p', { className: 'small', textContent: 'Copy this line. On the other computer, choose “Add a machine” and paste it. Whoever has it can use this computer as you do in a canvas of theirs, so treat it like a password.' }), this.row(i, this.button('Copy', (b) => copy(this.extras.abroad, b), 'primary'), this.button('×', () => { this.abroad = null; this.draw(); }, 'plain')));
+    this.draw();
+  }
   tick(text, on, run) { return el('label', { className: 'tick' }, el('input', { type: 'checkbox', checked: on, onchange: (e) => run(e.currentTarget.checked) }), el('span', { textContent: text })); }
   /** What is being worked out for the tools right now, and whether this computer does its part for others. Drawn on its own, because it changes all the time. */
   heavy() { const { together, mine } = this.canvas; return this.part('heavy', 'Heavy work', ...together.lines().map((l) => this.row(el('span', { className: 'grow', textContent: l.text }), el('small', { textContent: l.small }), this.button('Stop', l.stop))), this.tick('This computer helps others', mine.helps === true, (on) => together.helps(on)), el('p', { className: 'small', textContent: 'When a tool has a lot to work out, the computers that help share it, with up to half their power. The work is sealed off: it cannot see your files or reach the web. Your own devices always help each other.' })); }

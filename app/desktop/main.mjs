@@ -2,7 +2,7 @@
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite'; import { spawn } from 'node:child_process';
 import { NAME, VERSION } from '../src/name.mjs'; import { HELP, options, start } from '../src/home/home.mjs';
-import { install, log, short } from '../src/home/install.mjs'; import { openWindow } from '../src/home/window.mjs';
+import { install, log, short } from '../src/home/install.mjs'; import { openWindow, screens } from '../src/home/window.mjs';
 import icon from '../src/extension/icons/icon-128.png';
 
 const help = HELP.replace('node home.mjs [options]', `${short} [options]      with no options, open a window
@@ -22,6 +22,13 @@ function lock(file, timeout) {
 }
 const url = (port, secure) => `http${secure ? 's' : ''}://localhost:${port}/`;
 const remove = (file) => fs.rmSync(file, { force: true });
+/** The line that lets another computer use this one, as the running copy gives it to whoever sits here. */
+const lineOf = async (at) => { try { const { abroad } = await (await fetch(at + 'pair', { signal: AbortSignal.timeout(2000) })).json(); return abroad ? `\n\nTo use it from another computer, choose “Add a machine” there and paste this line. Treat it like a password:\n  ${abroad}` : ''; } catch { return ''; } };
+/** Whoever opens it with a double-click sees no console: so what went wrong comes in a window as well. */
+function tell(why) {
+  const plain = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;'); if (!screens().length) return;
+  openWindow('data:text/html;charset=utf-8,' + encodeURIComponent(`<!doctype html><title>${NAME}</title><style>body{margin:0;height:100vh;display:grid;place-content:center;gap:14px;padding:0 9vw;font:17px/1.6 system-ui,sans-serif;color:#171717;background:#fff}h1{margin:0;font-size:34px;font-weight:500;letter-spacing:-.04em}p{margin:0;max-width:36em;color:#5c5c5c}</style><h1>${NAME} could not start</h1><p>${plain(why)}</p>`));
+}
 
 // Wait for the replacement to be serving, not just for the file to have been copied. Only the installer
 // gives its child a channel back. It still holds the lock on changes until the child answers.
@@ -71,7 +78,7 @@ async function main(args) {
         console.log(file ? `Installed ${NAME} at ${file}.` : `Removed ${NAME}. Your canvases are still in ${dir}.`);
       } else if (!running) console.log(`${NAME} is not running.`);
       else if (command === 'stop') { stop(); console.log(`Stopped ${NAME}.`); }
-      else console.log(`${NAME} ${running.version} is running at ${running.url} (pid ${running.pid}).`);
+      else console.log(`${NAME} ${running.version} is running at ${running.url} (pid ${running.pid}).${await lineOf(running.url)}`);
       return;
     }
     if (running) {
@@ -109,5 +116,5 @@ async function main(args) {
 
 main(process.argv.slice(2)).catch((e) => {
   if (process.send) process.send({ error: e.message }, () => process.exit(1));
-  else { console.error(e.message); process.exit(1); }
+  else { console.error(e.message); if (process.argv.length < 3) tell(e.message); process.exit(1); }
 });

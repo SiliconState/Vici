@@ -44,7 +44,7 @@ ChatGPT: in the canvas, press the name at the top left and then “Continue with
 wants it so. The same goes for "dext" and "dext:chatgpt", behind which there may be one, and for whatever you write "own": true to.
 `;
 export function options(argv) {
-  const o = { port: 4747, name: null, urls: [], dir: null, lend: false, model: [], models: true, open: false, local: false, cert: null, key: null, quiet: false, window: false }, a = [...argv];
+  const o = { port: 4747, name: null, urls: [], dir: null, lend: false, model: [], models: true, open: false, local: false, cert: null, key: null, quiet: false, window: false, any: !argv.includes('--port') && !argv.includes('--url') }, a = [...argv];
   while (a.length) { const x = a.shift(), v = () => { if (!a.length) throw Error(`${x} needs a value.`); return a.shift(); }; switch (x) { case '--port': o.port = +v(); if (!(o.port >= 0 && o.port < 65536)) throw Error('--port needs a number.'); break; case '--name': o.name = v(); break; case '--url': o.urls.push(new URL(v()).origin); break; case '--site': { const s = v(); o.site = s === 'none' ? null : new URL(s).href.replace(/[?#].*$/, '').replace(/\/$/, ''); if (o.site && !/^https:/.test(o.site)) throw Error('--site needs an address that begins with https, or none.'); break; } case '--dir': o.dir = v(); break; case '--lend': o.lend = true; break; case '--model': { const m = v(), d = /^dext(?::(.+))?$/i.exec(m); o.model.push(d ? (d[1] ? { dext: d[1] } : 'dext') : { base: new URL(m).href.replace(/\/$/, '') }); break; } case '--no-models': o.models = false; break; case '--no-heavy': o.heavy = false; break; case '--open': o.open = true; break; case '--local': o.local = true; break; case '--cert': o.cert = v(); break; case '--key': o.key = v(); break; case '--quiet': o.quiet = true; break; case '--window': o.window = true; break; case '--help': case '-h': o.help = true; break; case '--version': case '-v': o.version = true; break; default: throw Error(`There is no option ${x}. Try --help.`); } }
   return o;
 }
@@ -63,7 +63,7 @@ const inner = (hold) => class {
 };
 
 export async function start(o = {}) {
-  o = { ...options([]), ...o }; const say = o.quiet ? () => {} : o.say ?? ((...a) => console.log(...a)), dir = o.dir ?? path.join(os.homedir(), '.' + NAME.toLowerCase()), file = path.join(dir, 'home.json');
+  o = { ...options([]), any: false, ...o }; const say = o.quiet ? () => {} : o.say ?? ((...a) => console.log(...a)), dir = o.dir ?? path.join(os.homedir(), '.' + NAME.toLowerCase()), file = path.join(dir, 'home.json');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); let me; try { me = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw Error(`${file} cannot be read: ${e.message}`); }
   const save = () => { const t = file + '.new'; fs.writeFileSync(t, JSON.stringify(me, null, 1), { mode: 0o600 }); swap(t, file); };
   if (!me) { me = { ...(await newKey()), secret: b64(random(32)), canvases: [] }; save(); } if (o.name) me.name = o.name; me.name ??= os.hostname().split('.')[0] || 'Home';
@@ -141,13 +141,15 @@ export async function start(o = {}) {
     })().finally(() => { splitting = null; });
   }
 
+  /** The line that lets another computer use this one. */
+  const abroad = () => pairLine(o.urls[0] ?? urls().at(-1) ?? `http://127.0.0.1:${port}`, me.secret);
   // --- what it serves
   const pages = new Map(FILES.map(([p, type, data]) => ['/' + p, { type, body: Buffer.from(data, 'base64') }]));
   function serve(req, res) {
     const url = req.url.split('?')[0], send = (code, body, head = {}) => { res.writeHead(code, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-opener-policy': 'same-origin', ...head }); res.end(req.method === 'HEAD' ? undefined : body); };
     if (!['GET', 'HEAD'].includes(req.method)) return send(405, '{}');
     if (url === '/health') return send(200, JSON.stringify({ ok: true, holds: true, id: me.pub.slice(0, 10), name: me.name, version: VERSION, ...(o.site !== undefined && { site: o.site }) }), { 'access-control-allow-origin': '*' });
-    if (url === '/pair') return near(req) === 'here' && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? '') ? send(200, JSON.stringify({ line: pairLine(`http://127.0.0.1:${port}`, me.secret) }), { 'cache-control': 'no-store' }) : send(403, '{}'); // only to this computer, and only by its own name
+    if (url === '/pair') return near(req) === 'here' && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? '') ? send(200, JSON.stringify({ line: pairLine(`http://127.0.0.1:${port}`, me.secret), abroad: abroad() }), { 'cache-control': 'no-store' }) : send(403, '{}'); // only to this computer, and only by its own name
     if (url === CALLBACK) { // the browser of whoever signs in at OpenAI, on this very computer
       const show = (title, text, code = 200) => send(code, plain(title, text), { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" });
       if (near(req) !== 'here' || !/^127\.0\.0\.1(:\d+)?$/.test(req.headers.host ?? '')) return send(403, '{}'); if (req.method === 'HEAD') return send(200, '');
@@ -159,10 +161,13 @@ export async function start(o = {}) {
   const make = () => (o.cert ? https.createServer({ cert: fs.readFileSync(o.cert), key: fs.readFileSync(o.key ?? o.cert) }, serve) : http.createServer(serve)), server = make(); Object.assign(server, { headersTimeout: 10_000, requestTimeout: 15_000, keepAliveTimeout: 5000, maxHeadersCount: 60 }); server.maxConnections = 5000;
   const visiting = new Set(); // Node leaves upgraded sockets open, even visitors who have not yet asked for a canvas.
   server.on('upgrade', (req, socket, head) => { const ws = accept(req, socket, head); if (ws) { visiting.add(ws); socket.once('close', () => visiting.delete(ws)); hold.visit(ws, { near: near(req) }); } }); server.on('clientError', (e, socket) => { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); else socket.destroy(); });
-  await new Promise((ok, no) => { server.once('error', (e) => no(e.code === 'EADDRINUSE' ? Error(`Port ${port} is in use. Is ${NAME} running already? Choose another with --port.`) : e)); server.listen(port, o.local ? '127.0.0.1' : undefined, ok); }); port = server.address().port; const udp = stun(port, { ...(o.local && { host: '::1' }), taken: () => o.local || say(`Another program uses UDP port ${port}, so this machine cannot help browsers find a direct way to each other. Everything else works.`) }); up = true; fs.writeFileSync(last, JSON.stringify({ port }));
+  const listen = (p) => new Promise((ok, no) => { const wrong = (e) => no(e.code === 'EADDRINUSE' ? Object.assign(Error(`Port ${p} is in use. Is ${NAME} running already? Choose another with --port.`), { taken: true }) : e); server.once('error', wrong); server.listen(p, o.local ? '127.0.0.1' : undefined, () => { server.off('error', wrong); ok(); }); });
+  /** Nobody said where. The very first time it goes one door on if somebody else is there, and stays at that one: a browser keeps what it knows for one address only. */
+  const ports = !o.any ? [o.port] : me.port !== undefined ? [me.port] : me.canvases.length ? [o.port] : [o.port, o.port + 1, o.port + 2]; for (const p of ports) try { await listen(p); break; } catch (e) { if (!e.taken || p === ports.at(-1)) throw e; }
+  port = server.address().port; if (o.any && me.port !== port) { me.port = port; save(); } const udp = stun(port, { ...(o.local && { host: '::1' }), taken: () => o.local || say(`Another program uses UDP port ${port}, so this machine cannot help browsers find a direct way to each other. Everything else works.`) }); up = true; fs.writeFileSync(last, JSON.stringify({ port }));
   await lend.look(); for (const c of me.canvases) await join(c).catch((e) => say(`One canvas could not be opened: ${e.message}`));
   const again = setInterval(async () => { await lend.look(); for (const a of spaces.keys()) renew(a); }, 30_000); again.unref();
-  const line = pairLine(o.urls[0] ?? urls().at(-1) ?? `http://127.0.0.1:${port}`, me.secret), lent = (to, whose) => { const all = lend.offers().filter((m) => (o.lend && !m.own) === whose); return all.length ? `\n  Models it lends ${to}:  ${all.map((m) => m.name).join(', ')}\n` : ''; };
+  const line = abroad(), lent = (to, whose) => { const all = lend.offers().filter((m) => (o.lend && !m.own) === whose); return all.length ? `\n  Models it lends ${to}:  ${all.map((m) => m.name).join(', ')}\n` : ''; };
   say(`${NAME} ${VERSION} is running on ${me.name}.\n\n  On this computer:   http://localhost:${port}\n  To add it elsewhere, paste this line under Machines:\n                      ${line}\n${lent('you', false)}${lent('to everyone', true)}`);
   return { port, me, hold, spaces, lend, plan, power, browser, line, urls, get up() { return up; }, async close() { if (!up) return; up = false; clearInterval(again); await splitting; for (const s of spaces.values()) await s.stop(); await browser.close(); hold.close(); for (const ws of visiting) ws.close(1001); udp.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); } };
 }

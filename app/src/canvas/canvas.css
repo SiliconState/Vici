@@ -114,6 +114,7 @@ html:not(.entering) body:not(.ready) #home { visibility: hidden; }
 #sheet .row { justify-content: flex-start; margin-top: 8px; }
 #sheet .cells { margin-top: 8px; }
 #sheet .cells + p, #sheet section .row + p { margin-top: 9px; }
+#sheet section div > div + p { margin-top: 13px; } #sheet .row a, #sheet p a { font-size: 13px; text-underline-offset: 3px; } #sheet .row > a { margin-left: 4px; } #sheet .row > .link { margin-right: 8px; }
 #sheet .row input { flex: 1; }
 #sheet .row select { flex: 1; min-width: 0; }
 #sheet .row > small { flex: none; margin-left: auto; text-align: right; }
@@ -121,8 +122,8 @@ html:not(.entering) body:not(.ready) #home { visibility: hidden; }
 #sheet .row > :is(.gap, button.plain) { flex: none; width: 28px; padding: 2px 0; text-align: center; }
 #sheet header .plain { font-size: 17px; line-height: 1; padding: 5px 9px; }
 #sheet summary { cursor: pointer; margin-top: 8px; }
-#sheet footer { display: flex; align-items: baseline; gap: 10px; margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--line); }
-#sheet footer small { flex: 1; } #sheet footer a { font-size: 12.5px; color: var(--muted); text-underline-offset: 3px; } #sheet footer a:hover { color: var(--ink); }
+#sheet footer { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 10px; margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--line); }
+#sheet footer small { flex: 1 1 200px; } #sheet footer .ways { display: flex; flex: none; gap: 14px; } #sheet footer a { font-size: 12.5px; color: var(--muted); text-underline-offset: 3px; } #sheet footer a:hover { color: var(--ink); }
 
 /* --- cards, menus and questions */
 #cards { position: fixed; right: 14px; bottom: var(--low, 56px); width: min(340px, calc(100vw - 28px)); display: flex; flex-direction: column; gap: 8px; z-index: 1000003; pointer-events: none; }
@@ -187,7 +188,8 @@ html[data-look=dark] #welcome { background-color: var(--desk); }
 #welcome .lede { max-width: 36em; margin: 0 0 32px; font-size: clamp(16px, 1.3vw, 18px); line-height: 1.6; color: var(--muted); }
 #welcome form .row { justify-content: flex-start; flex-wrap: nowrap; gap: 10px; max-width: 460px; }
 #welcome input { flex: 1; height: 50px; padding: 0 16px; font-size: 16px; }
-#welcome form button { height: 50px; padding: 0 27px; font-size: 14.5px; }
+#welcome :is(form, .choice) button { height: 50px; padding: 0 27px; font-size: 14.5px; }
+#welcome .choice { display: flex; gap: 10px; }
 #welcome .facts { display: flex; flex-wrap: wrap; gap: 6px 26px; margin: 44px 0 0; padding: 18px 0 0; list-style: none; border-top: 1px solid var(--line); font: 400 10.6px/1.6 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 #welcome .plainly { max-width: 34em; margin: 0 0 24px; font-size: 18px; line-height: 1.6; }
 @media (min-width: 1400px) { :root { --edge: calc(72px + clamp(32px, 4vw, 72px)); } #welcome::before, #welcome::after { content: ''; position: fixed; top: 0; bottom: 0; width: 72px; z-index: 2; background: var(--desk); border: 0 solid var(--line); } #welcome::before { left: 0; border-right-width: 1px; } #welcome::after { right: 0; border-left-width: 1px; } }

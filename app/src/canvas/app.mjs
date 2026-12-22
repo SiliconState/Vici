@@ -10,7 +10,7 @@ import { Canvas, el } from './canvas.mjs';
 import { Sheet } from './sheet.mjs';
 import { SHELL, STARTERS, firstBoard } from './start.mjs';
 import { FILES, READY } from './ready.mjs'; import { renewed } from './former.mjs'; import { reach } from './reach.mjs'; import { signedIn } from '../models/signin.mjs'; import PICTURE from '../pieces/picture.html';
-import { settle } from './look.mjs'; import { Front } from './front.mjs';
+import { settle } from './look.mjs'; import { Front } from './front.mjs'; import { given } from './nearby.mjs';
 /** The canvas itself is black on white: colour belongs to the people on it. White can be read on each of these. */
 const COLORS = ['#2f7d3b', '#c84a12', '#0a66d0', '#8a43d3', '#946100', '#0b7a75', '#c22a68', '#4a55c8'], sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -34,7 +34,7 @@ async function whoAmI(front, invited, brings, as = null) {
 /** network: whether this page itself connects to others; in the extension a hidden page does that for it. here: a machine known to be nearest. guest: the page comes from
  * the web, and whoever opens it may know nothing about this yet. */
 export async function boot({ root = document.body, frameUrl, boxed = false, sources = () => [], web = null, linux = null, here = null, network = true, guest = false, site = SITE, extras = {} }) {
-  settle(); const front = new Front(root, guest), brings = brought(), back = await signedIn(kv); let want = await asked(); const me = await whoAmI(front, want.link && (want.link.hints.name || 'a canvas'), brings, want.link?.hints.as); if (!front.el) front.leave();
+  settle(); const front = new Front(root, guest), brings = brought(), back = await signedIn(kv), joins = await given(kv); let want = await asked(); const me = await whoAmI(front, want.link && (want.link.hints.name || 'a canvas'), brings, want.link?.hints.as); if (!front.el) front.leave();
   if (document.prerendering) await new Promise((ok) => document.addEventListener('prerenderingchange', ok, { once: true })); // made ready in case somebody comes: until they do, no canvas is opened and nobody is called
   if (!want.link) want = await asked(); // meanwhile another tab may have changed or deleted some
   let address, text = want.text ?? want.have?.link, fresh = false;
@@ -53,6 +53,7 @@ export async function boot({ root = document.body, frameUrl, boxed = false, sour
   const canvas = new Canvas({ space, root, keep: notesFor(address), models, starters: [...STARTERS, ...READY.map((r) => r.code)], shell: SHELL, renewed, frameUrl, boxed, web, linux, near, kit: { files: FILES, picture: PICTURE } }); await canvas.open();
   const sheet = new Sheet({ canvas, space, net, models, plans, root, kv, spaces, address, here, beside: here ? (extras.pair ? here : null) : near, extras, doors, site, page: guest, open: go });
   if (fresh && extras.pair) sheet.pair(extras.pair, true).catch(() => {}); // started on the very computer that runs the program: it holds the canvas and lends its models without being asked
+  if (joins) sheet.pair(joins.line).then(() => { if (joins.then === 'chatgpt') sheet.choice.gpt.soon(); }, (e) => canvas.note(e.message, null, null, 20_000));
   space.on('people', () => sheet.outside()); sheet.outside();
   const title = () => { const name = space.state.get('_canvas:main')?.name ?? 'Canvas'; document.title = `${name} · ${NAME}`; spaces.update(address, (r) => (r && r.name !== name ? { ...r, name } : null)); }; title(); space.on('change', (ids) => { if (ids.has('_canvas:main')) title(); });
   let left = null; addEventListener('pagehide', () => { for (const f of canvas.frames.values()) if (!f.trial) f.flush(); const kept = canvas.saveNow(); net.close(); left = Promise.allSettled([kept, space.close()]); });

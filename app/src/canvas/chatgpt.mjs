@@ -41,13 +41,16 @@ export class ChatGPT {
   }
   /** On a page from the web, with no machine: OpenAI signs nobody in there. */
   elsewhere() {
-    const { sheet } = this; return el('div', {}, el('p', { className: 'small', textContent: `ChatGPT signs you in through a program on a computer of your own, and not through a page on the web. Start ${NAME} on yours and add it here as a machine: then ChatGPT answers on this page too, for you alone.` }), sheet.row(sheet.button('Add a machine', () => { sheet.choice.show(null); sheet.addMachine(); }, 'primary'), sheet.button('×', () => sheet.choice.show(null), 'plain')));
+    const { sheet } = this; return el('div', {}, el('p', { className: 'small', textContent: `ChatGPT signs you in through a program on a computer of your own, and not through a page on the web. Open ${NAME} on this computer and connect it: then ChatGPT answers on this page too, for you alone.` }), sheet.thisComputer('chatgpt'), sheet.row(sheet.button('It is on another computer', () => { sheet.choice.show(null); sheet.addMachine(); }, 'link'), sheet.button('Never mind', () => sheet.choice.show(null), 'link')));
   }
+  /** The program has just been connected because they wanted to sign in: on with that, as soon as it says that it can. */
+  soon() { this.wants = Date.now(); this.came(); }
 
   /** Back from there in the same tab: which machine it was, and when. */
   back(went) { if (went && Date.now() - went.at < 900_000) this.began = { by: went.by, back: true }; this.came(); }
   /** A machine has told how it stands. If a sign-in began here, that may be the end of it. */
   async came() {
+    if (this.wants && this.sheet.plans.all.some((y) => y.how)) { const late = Date.now() - this.wants > 60_000; this.wants = null; if (!late && !this.sheet.plans.in) return this.go(); }
     const { sheet, began: b } = this, { plans, models, canvas, choice } = sheet, x = b && plans.all.find((y) => y.by === b.by && y.how); if (!x) return; const { on, wrong, seen, models: list } = x.how;
     if (!on || wrong) { if (!wrong && !b.back) return; this.began = null; if (wrong) { choice.show(null); choice.say(wrong); canvas.panel('model'); } return; } // whoever only pressed Back finds everything as it was
     this.began = null; await models.look(); const id = `${x.sid ? `machine:${x.by}|` : ''}${list[0]?.id}`, r = models.all.find((m) => m.id === id || m.also.includes(id)) ?? models.all.find(isPlan); if (r) await models.choose(r.id); choice.show(null); if (!r) return; if (!seen) return this.welcome(x, r);

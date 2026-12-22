@@ -1,5 +1,5 @@
 // The way in, laid out as stackhaus.xyz is: the same floor, the same type, the name in the same place, and one thing to do.
-import { HOUSE } from '../name.mjs'; import { el } from './canvas.mjs'; import { isDark, onLook } from './look.mjs'; import { scene } from './scene.mjs';
+import { GET, HOUSE } from '../name.mjs'; import { el } from './canvas.mjs'; import { isDark, onLook } from './look.mjs'; import { scene } from './scene.mjs';
 
 /** A way to the house, which then has the look one is in now. Where this is a program and not a page, it opens beside it. */
 export function houseLink(text, beside = false) { const a = el('a', { textContent: text, ...(beside && { target: '_blank', rel: 'noopener' }) }), aim = () => { a.href = `${HOUSE.site}/?theme=${isDark() ? 'dark' : 'light'}${HOUSE.at}`; }; aim(); onLook(aim); return a; }
@@ -10,7 +10,7 @@ export class Front {
   /** Puts something in front. What was there gives way, and the rest of the page stays as it is. */
   open(over, title, ...kids) {
     document.documentElement.classList.add('entering'); const copy = el('div', { className: 'copy' }, el('p', { className: 'eyebrow', textContent: over }), el('h1', {}, title), kids);
-    if (this.el) this.el.querySelector('.copy').replaceWith(copy); else this.root.append(this.el = el('div', { id: 'welcome' }, el('nav', {}, houseLink(HOUSE.name, !this.page)), el('div', { className: 'hero' }, copy, scene())));
+    if (this.el) this.el.querySelector('.copy').replaceWith(copy); else this.root.append(this.el = el('div', { id: 'welcome' }, el('nav', {}, this.page ? el('a', { href: GET, textContent: 'Desktop app' }) : null, houseLink(HOUSE.name, !this.page)), el('div', { className: 'hero' }, copy, scene())));
   }
   /** Asks for a name. `invited` is what the canvas is called, for whoever comes with a link; `brings` is what they said they want, on the way here. */
   ask(invited, brings) {
