@@ -20,7 +20,7 @@ export class Loans {
   /** What this person could let the others use: at their machines that are there now, and in this browser. */
   mine() {
     const { space } = this, me = space.self(space.me.pub), out = [];
-    for (const s of space.sessions.values()) { const p = space.people.get(s.by); if (p?.machine && p.owner === me && space.inside(s.by) && s.offers) { const x = out.find((y) => y.pub === s.by) ?? out[out.push({ pub: s.by, name: p.name, sids: [] }) - 1]; Object.assign(x, { think: Array.isArray(s.offers.think) ? s.offers.think : [], lends: s.offers.lends ?? {}, crew: s.offers.crew > 0 }).sids.push(s.sid); } } // one that has just started again may be listed twice: the later one counts
+    for (const s of space.present) { const p = space.people.get(s.by); if (p?.machine && p.owner === me && space.inside(s.by) && s.offers) { const x = out.find((y) => y.pub === s.by) ?? out[out.push({ pub: s.by, name: p.name, sids: [] }) - 1]; Object.assign(x, { think: Array.isArray(s.offers.think) ? s.offers.think : [], lends: s.offers.lends ?? {}, crew: s.offers.crew > 0 }).sids.push(s.sid); } } // one that has just started again may be listed twice: the later one counts
     if (this.own.routes.size) out.push({ pub: null, name: 'this browser', think: this.own.offers(), lends: this.canvas.mine.lends ?? {}, crew: false }); return out;
   }
   async turn(x, more) { const lends = (x.lends = { ...x.lends, ...more }); if (x.sids) { for (const sid of x.sids) await this.space.say('lend', lends, sid); return; } this.canvas.mine.lends = lends; this.canvas.saveMine(); this.offer(); }

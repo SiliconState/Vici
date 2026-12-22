@@ -39,10 +39,10 @@ export const kindOf = (route) => (route.free === false ? 'paid' : 'free');
 /** Who here has models that this person may not use yet: [{ by, name, models, sids }], where sids are the places they could be asked at now. */
 export function lenders(space) {
   const me = space.self(space.me.pub), all = new Map(), owner = (pub) => { const p = space.people.get(pub); return p?.machine ? p.owner : space.self(pub); };
-  for (const s of space.sessions.values()) {
+  for (const s of space.present) {
     const by = owner(s.by); if (!by || by === me || !space.inside(s.by) || !Array.isArray(s.offers?.think)) continue; const names = s.offers.think.slice(0, 20).filter((m) => typeof m?.id === 'string' && !m.all).map((m) => String(m.name ?? m.id).slice(0, 50)); if (!names.length) continue;
     const l = all.get(by) ?? { by, name: space.people.get(by)?.name ?? 'Someone', models: [], sids: [] }; l.models = [...new Set([...l.models, ...names])]; all.set(by, l);
   }
-  for (const s of space.sessions.values()) if (!space.people.get(s.by)?.machine) all.get(space.self(s.by))?.sids.push(s.sid);
+  for (const s of space.present) if (!space.people.get(s.by)?.machine) all.get(space.self(s.by))?.sids.push(s.sid);
   return [...all.values()];
 }

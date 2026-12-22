@@ -200,7 +200,7 @@ export class Canvas {
   pointer(frame, [x, y]) { this.hover(frame.id); this.cursor(...this.screen(frame, num(x, 0), num(y, 0))); }
   /** Where this person points, for the others. Told a few times a second, and only when someone is there to see it. */
   cursor(x, y) { this.last = this.world(x, y); if (this.pointing || !this.company()) return; this.pointing = setTimeout(() => { this.pointing = null; this.space.say('cursor', this.last.map(Math.round)).catch(() => {}); }, 60); }
-  company() { for (const s of this.space.sessions.values()) if (s.by !== this.space.me.pub && !this.space.people.get(s.by)?.machine) return true; return false; }
+  company() { for (const s of this.space.present) if (s.by !== this.space.me.pub && !this.space.people.get(s.by)?.machine) return true; return false; }
   key({ key, shift, held, up }) {
     if (key === 'escape') { if (up) { clearTimeout(this.escape); this.escape = null; return; } if (held || this.escape) return; this.escape = setTimeout(() => this.onDot?.(), 700); if (this.box) this.box.close(); return; }
     if (key === 'z') return shift ? this.space.redo() : this.space.undo();

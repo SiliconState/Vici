@@ -118,7 +118,7 @@ export class Crew {
     /** Looks who could help. */
     const look = () => {
       if (!wide || over || alone()) return;
-      for (const s of space.sessions.values()) {
+      for (const s of space.present) {
         const cores = Math.min(64, Math.floor(s.offers?.crew ?? 0)); if (s.kind === 'tab' || !(cores > 0) || seats.has(s.sid) || gone.has(s.sid) || this.near(s.by) || !space.inside(s.by)) continue; const p = space.people.get(s.by), own = this.own(s.by), who = p?.device ? space.people.get(space.self(s.by))?.name : p?.name;
         if (!own && !s.offers.all) { if (!p.machine && !asked.has(s.sid)) { asked.add(s.sid); this.send(s.sid, j, 'ask', { name }); } continue; }
         const seat = { j: `${j}.${++turns}`, sid: s.sid, by: s.by, own, name: who ?? 'Someone', cores, flying: new Map(), b: 0, way: 0 }; seat.give = (b, tasks) => { const size = this.send(s.sid, seat.j, 'do', { b, tasks }); seat.flying.get(b).size = size; seat.way += size; }; seats.set(s.sid, seat); this.send(s.sid, seat.j, 'work', { code, data, name }); fill(seat); this.tell('change');
