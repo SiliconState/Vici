@@ -283,7 +283,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     if (m.said) for (const run of ears.get(m.said[0]) ?? []) safely(() => run(m.said[1], m.said[2]));
     if (m.feed) { const f = told.get(m.feed[0]); if (f) { f.now = m.feed[1]; for (const run of f.runs) safely(() => run(clone(f.now))); } }
     if (m.theme) { info.theme = m.theme; dress(m.theme); } if ('column' in m) { info.column = m.column; dress(info.theme); } // one tool under another, as on a phone
-    if (m.me) info.me = m.me;
+    if (m.me) info.me = m.me; if (m.real) info.trial = false; // it was tried out, and is the tool itself now
     if (m.look) send({ answer: m.look, value: seen() });
     if (m.poke) poke().then((did) => send({ answer: m.poke, value: did }));
   }

@@ -76,19 +76,19 @@
       spot = col && { state: col.dataset.state, after: [...col.querySelectorAll('.task:not(.held)')].filter((c) => { const r = c.getBoundingClientRect(); return r.y + r.height / 2 < at[1]; }).at(-1)?.dataset.record ?? null };
     };
     const raise = () => { ghost = el.cloneNode(true); ghost.id = 'ghost'; ghost.style.width = box.width + 'px'; document.body.append(ghost); el.classList.add('held'); held = t.id; follow(); };
-    const move = (x) => { at = [x.clientX, x.clientY]; if (ghost) follow(); else if (Math.hypot(at[0] - from[0], at[1] - from[1]) > 5) touch ? up() : raise(); };
+    const move = (x) => { if (x.pointerId !== e.pointerId) return; at = [x.clientX, x.clientY]; if (ghost) follow(); else if (Math.hypot(at[0] - from[0], at[1] - from[1]) > 5) touch ? up() : raise(); };
     const hold = touch && setTimeout(raise, 280), roll = setInterval(() => { const r = cols.getBoundingClientRect(), by = at[0] > r.right - 36 ? 10 : at[0] < r.left + 36 ? -10 : 0; if (ghost && by) { cols.scrollLeft += by; follow(); } }, 16); // at an edge, what lies beyond it comes along
-    const up = () => {
-      clearTimeout(hold); clearInterval(roll); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); held = null;
+    const up = (x) => {
+      if (x && x.pointerId !== e.pointerId) return; clearTimeout(hold); clearInterval(roll); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); held = null;
       if (!ghost) return; ghost.remove(); for (const c of cols.children) c.classList.remove('over');
-      if (!spot || Math.hypot(at[0] - from[0], at[1] - from[1]) < 5) return draw(space.list('task'));
-      const rest = space.list('task').filter((x) => x.id !== t.id && x.state === spot.state).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0)), i = rest.findIndex((x) => x.id === spot.after), a = rest[i]?.rank, b = rest[i + 1]?.rank;
+      const now = space.list('task'); if (!spot || x.type === 'pointercancel' || Math.hypot(at[0] - from[0], at[1] - from[1]) < 5 || !now.some((c) => c.id === t.id)) return draw(now); // let go elsewhere, called off, or somebody has removed the card meanwhile
+      const rest = now.filter((x) => x.id !== t.id && x.state === spot.state).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0)), i = rest.findIndex((x) => x.id === spot.after), a = rest[i]?.rank, b = rest[i + 1]?.rank;
       space.set(t.id, { state: spot.state, rank: a === undefined ? (b ?? Date.now()) - 1000 : b === undefined ? a + 1000 : (a + b) / 2 });
     };
     addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   }
 
   mine.onclick = () => { piece.keep({ mine: !piece.kept.mine }); draw(space.list('task')); };
-  space.people((list) => { people = list; draw(space.list('task')); });
+  space.people((list) => { people = list; if (!held) draw(space.list('task')); });
   space.watch('task', (tasks) => { if (!held) draw(tasks); });
 </script>

@@ -64,6 +64,8 @@ export class Who {
     }
     this.people = new Map(); this.waiting = new Map(); // waiting: came with a link that had just stopped working. An admin may still let them in
     for (const p of all.values()) { const now = newest(on.get(p.pub) ?? [], this.known); if (!now.length) { this.waiting.set(p.pub, p); continue; } p.role = ROLES[Math.min(...now.map((x) => x.level))]; this.people.set(p.pub, p); }
+    // Two may have chosen one name, and the tools know people by theirs: whoever came later is shown with a number, the same in every copy. It stays theirs when the other one leaves.
+    const taken = new Set(); for (const p of this.people.values()) { p.said = p.name; if (p.machine || p.device) continue; for (let n = 2; taken.has(p.name.toLowerCase()); n++) p.name = `${p.said} ${n}`; taken.add(p.name.toLowerCase()); }
   }
 
   /** What someone may do at change `e`: by the newest that `e` knew of, the strictest when several are newest. What happened at the same

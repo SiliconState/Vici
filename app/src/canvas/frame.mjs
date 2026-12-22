@@ -31,7 +31,7 @@ export class Frame {
   post(m) { this.port?.postMessage(m); }
   trouble(text, line = null) { const p = { text: String(text).slice(0, 500), line: line ? this.back(line) : null, doing: this.doing }; if (this.problems.length < 30) this.problems.push(p); this.host.trouble(this, p); }
   close() { clearTimeout(this.timer); this.timer = -1; if (!this.trial && !this.dead) this.flush(); this.dead = true; // what it wrote last is still saved
-    clearTimeout(this.watch); removeEventListener('message', this.start); for (const job of this.spreads ?? []) job.stop(); this.port?.close(); this.el.remove(); this.show(null); }
+    clearTimeout(this.watch); this.unask?.(); removeEventListener('message', this.start); for (const job of this.spreads ?? []) job.stop(); this.port?.close(); this.el.remove(); this.show(null); }
 
   async become() {
     this.begin(); const { host } = this, ready = await host.dressed(this); // libraries put in, or a reason why not
@@ -148,5 +148,5 @@ export class Frame {
   request(what, most = 3000) { const n = 'q' + ++this.n; return new Promise((ok) => { this.looks.set(n, ok); this.post({ [what]: n }); setTimeout(() => { if (this.looks.delete(n)) ok(null); }, most); }); }
   look() { return this.request('look'); }
   /** The trial went well: it is the real piece now, and what it wrote while being tried is written. */
-  accept() { this.trial = false; for (const v of this.held.splice(0)) this.write(++this.n + 1e9, v); if (this.keptHere) this.host.keepFor(this.id, this.keptHere); }
+  accept() { this.trial = false; this.post({ real: true }); for (const v of this.held.splice(0)) this.write(++this.n + 1e9, v); if (this.keptHere) this.host.keepFor(this.id, this.keptHere); }
 }

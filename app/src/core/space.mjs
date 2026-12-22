@@ -52,23 +52,24 @@ export class Space {
   async join() {
     const h = this.history, done = await this.next(async () => { // looked at and written in one go, so that two who ask at once write it once
       const looks = { name: this.me.name, ...(this.me.color && { color: this.me.color }) }, p = this.people.get(this.me.pub);
-      if (this.member) return p.name === this.me.name && p.color === (this.me.color ?? null) ? null : this.put('join', { ...looks, box: p.box });
+      if (this.member) return p.said === this.me.name && p.color === (this.me.color ?? null) ? null : this.put('join', { ...looks, box: p.box });
       if (this.starts && !h.log.size) return this.came(await h.start(this.me, looks), null);
       const open = h.who.invites(), pass = h.passes.find((x) => open.some((i) => i.v.p === x.pub)); if (!pass) return null; // not heard of yet, or it no longer works
       return this.put('join', { ...looks, box: await boxKey(this.me.seed), via: open.find((i) => i.v.p === pass.pub).id, proof: await proveInvite(this.address, pass.seed, this.me) });
     });
     if (done) this.here();
   }
-  /** Why this person is not in: 'left', 'out' (someone took them out), 'late' (the lock was changed just as they came) or 'over' (their link has ended).
+  /** Why this person is not in: 'left', 'out' (someone took them out), 'late' (the lock was changed just as they came), 'over' (their link has ended)
+   * or 'copy' (all they have is a saved copy, and nothing that lets them in).
    * Null as long as they are in, or may still be let in. */
   get outside() {
     const h = this.history, p = this.people.get(this.me.pub); if (this.member) return null;
     if (!p && this.shut) return 'over'; // a machine has told all there is about the lock, and no key for this link was among it
     if (h.passes.some((x) => !h.who.arrivals.some((i) => i.do === 'invite' && i.v.p === x.pub))) return null; // a link nobody has told us of yet may be a good one
     if (p) return h.who.leaves.some((l) => l.by === p.pub) && !h.who.turns.some((t) => t.names.get(p.pub) === 0) ? 'left' : 'out';
-    return h.who.waiting.has(this.me.pub) ? 'late' : h.passes.length ? 'over' : null;
+    return h.who.waiting.has(this.me.pub) ? 'late' : h.passes.length ? 'over' : h.log.size && !this.starts ? 'copy' : null;
   }
-  get why() { return { left: 'You left this canvas.', out: 'You were taken out of this canvas.', late: 'The lock was changed just as you came in. An admin can still let you in.', over: 'This link no longer works. Ask whoever sent it for a new one.' }[this.outside] ?? null; }
+  get why() { return { left: 'You left this canvas.', out: 'You were taken out of this canvas.', late: 'The lock was changed just as you came in. An admin can still let you in.', over: 'This link no longer works. Ask whoever sent it for a new one.', copy: 'This is a saved copy, to look at. To take part, open a link from somebody who is in it.' }[this.outside] ?? null; }
   /** A link for somebody else: how it lets them in was written down here first, so it can be cancelled. kind: 'machine' for a computer of one's own that stays on,
    * 'agent' for one that works by itself, 'device' for this same person elsewhere. */
   async invite({ role = 'member', kind = null, name = '', hints = {} } = {}) {

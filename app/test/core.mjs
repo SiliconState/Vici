@@ -76,6 +76,10 @@ await check('a removed record comes back when someone who knows it is gone write
   await b.set({ 'task:1': { title: 'two' } }); await give(a, b); await give(b, a); assert.equal(a.state.get('task:1'), null); assert.equal(b.state.get('task:1'), null);
   await a.set({ 'task:1': { state: 'done' } }); await give(a, b); for (const s of [a, b]) assert.deepEqual([s.state.get('task:1').title, s.state.get('task:1').state], ['two', 'done']); await a.undo(); assert.equal(a.state.get('task:1'), null); await a.close(); await b.close();
 });
+await check('two people with one name are told apart: the same on every copy, and for good', async () => {
+  const { a } = await begin(), names = (s) => [...s.people.values()].map((p) => p.name), bo = await welcome(a, 'ana'), cy = await welcome(a, 'Ana'); await give(a, bo); for (const s of [a, bo, cy]) assert.deepEqual(names(s), ['Ana', 'ana 2', 'Ana 3']);
+  const n = bo.history.log.size; await bo.join(); assert.equal(bo.history.log.size, n, 'the number is not a new name of theirs'); await a.turn({ out: [bo.me.pub] }); assert.deepEqual(names(a), ['Ana', 'ana 2', 'Ana 3']);
+});
 await check('someone who asks twice at once to come in comes in once', async () => { const { a } = await begin(), b = await Space.open({ link: await a.invite(), me: await person('Bo') }); await give(a, b); const n = b.history.log.size; await Promise.all([b.join(), b.join(), b.join()]); assert.equal(b.history.log.size, n + 1); b.me = { ...b.me, name: 'Bob' }; await Promise.all([b.join(), b.join()]); assert.equal(b.history.log.size, n + 2); await a.close(); await b.close(); });
 await check('records that came into being together keep the order they were given in, on every copy', async () => {
   const { a } = await begin(), b = await welcome(a); await a.set(Object.fromEntries(['q', 'c', 'z', 'a', 'm', 'b'].map((x, n) => ['row:' + x, { n }]))); await a.set({ 'row:0': { n: 6 }, 'row:c': { n: 1, note: 'again' } }); await give(a, b); for (const s of [a, b]) assert.deepEqual(s.state.list('row').map((r) => r.n), [0, 1, 2, 3, 4, 5, 6]); await a.close(); await b.close();

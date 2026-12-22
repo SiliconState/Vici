@@ -23,7 +23,7 @@ export class Choice {
   is(s, id) { return id === `url:${s.base}|${s.model}` || (!s.model && id.startsWith(`url:${s.base}|`)); }
   async forget(s) { await this.sheet.kv.set('servers', (await this.saved()).filter((x) => x.base !== s.base || x.model !== s.model)); await this.sheet.models.look(); this.sheet.draw(); }
 
-  show(form) { this.says = ''; this.adding = form; if (form) { form.addEventListener('focusin', () => { this.sheet.busy = true; }); form.addEventListener('focusout', () => { this.sheet.busy = false; }); } else this.sheet.busy = false; this.sheet.draw(); }
+  show(form) { this.says = ''; this.adding = form; this.sheet.draw(); }
   say(text) { this.says = text; this.sheet.draw(); }
   async take(s, stay = false) {
     const { kv, models } = this.sheet, saved = (await this.saved()).filter((x) => x.base !== s.base || (x.model && s.model && x.model !== s.model)); await kv.set('servers', [...saved, s]); const found = (await models.look()).find((r) => this.is(s, r.id) || r.also.some((id) => this.is(s, id)));

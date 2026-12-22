@@ -9,7 +9,7 @@ import { shortId } from '../core/space.mjs';
 import { later } from '../core/state.mjs';
 import { el } from './canvas.mjs'; import { choose, chosen } from './look.mjs'; import { houseLink } from './front.mjs';
 import { Work } from './work.mjs'; import { Loans } from './lend.mjs'; import { Choice } from './choose.mjs';
-import { SHELL } from './start.mjs'; import { READY } from './ready.mjs';
+import { another } from './make.mjs'; import { SHELL } from './start.mjs'; import { READY } from './ready.mjs';
 const when = (at) => { const d = new Date(at), today = new Date().toDateString() === d.toDateString(); return d.toLocaleString([], today ? { hour: '2-digit', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
 /** Whether an address can be reached from anywhere, and not only at home. */
 const wide = (u) => { let { protocol, hostname: h } = new URL(u); return !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|\[)|\.(local|lan|home|internal)$|^[^.]+$/.test(h); };
@@ -27,7 +27,8 @@ export class Sheet {
     this.home = Object.assign(this.root.querySelector('#home'), { disabled: false, title: `${NAME}: people, tools, models, machines, looking back`, ariaExpanded: 'false', onclick: () => this.toggle() }); this.el = el('aside', { id: 'sheet', hidden: true, ariaLabel: 'Canvas settings', tabIndex: -1 }); this.home.after(this.el); // so that Tab leads from the name into it
     canvas.onDot = () => { this.toggle(true); this.el.focus(); }; canvas.onEscape = () => this.escape(); canvas.onTouch = () => { if (!this.el.hidden && !canvas.looking) this.toggle(false); }; canvas.onPanel = (what) => { if (what === 'borrow') return void this.loans.borrow(); this.toggle(true); if (what === 'people') return this.invite(); this.el.querySelector(`[data-part=${what}]`)?.scrollIntoView({ block: 'start' }); }; canvas.onVersions = (p) => this.versions(p); canvas.onCode = (p) => this.code(p); canvas.onBoth = (p, others) => this.both(p, others); canvas.onLost = (d) => this.lost(d);
     this.house = houseLink(HOUSE.name, true); canvas.work = new Work(this); this.loans = canvas.loans = new Loans(this); this.choice = new Choice(this);
-    const again = () => { this.light(); if (!this.el.hidden && !this.busy) this.draw(); }; let clock = null; const soon = () => { clearTimeout(clock); clock = setTimeout(again, 150); };
+    const again = () => { this.light(); if (this.el.hidden) return; if (this.busy) this.missed = true; else this.draw(); }; let clock = null; const soon = () => { clearTimeout(clock); clock = setTimeout(again, 150); }, later = () => { if (this.missed) soon(); }, free = () => { this.pressed = false; later(); };
+    this.el.addEventListener('focusout', later); this.el.addEventListener('pointerdown', () => { this.pressed = true; }); this.el.addEventListener('pointerleave', free); addEventListener('pointerup', free); addEventListener('pointercancel', free); // a button let go over a tool is not heard of here, but that the pointer has left is
     space.on('links', soon); space.on('people', () => { const p = this.inviting && this.passes?.get(this.pass); if (p?.id && !space.history.who.invites().some((i) => i.id === p.id)) this.inviting = null; soon(); }); // the link on show has just ended: nobody should copy that one
     space.on('change', (ids) => { if ([...ids].some((id) => id[0] === '_')) soon(); }); models.on('change', soon); canvas.onTogether = () => { if (!this.el.hidden) this.el.querySelector('[data-part=heavy]')?.replaceWith(this.heavy()); }; this.light();
     addEventListener('pointerdown', (e) => { if (!this.el.hidden && !canvas.looking && !this.el.contains(e.target) && !this.home.contains(e.target) && !canvas.cards.contains(e.target)) this.toggle(false); });
@@ -50,11 +51,13 @@ export class Sheet {
   /** Several of one kind, in one box. `on` is the one that is chosen, where one is. */
   cells(n, list, on) { const e = el('div', { className: 'cells' }, list.filter(Boolean).map(([text, run]) => { const b = this.button(text, run); if (on !== undefined) b.ariaPressed = String(text === on); return b; })); e.style.setProperty('--n', n); return e; }
   button(text, run, cls = '') { const says = { '×': 'Close', '⋯': 'More' }[text]; return el('button', { textContent: text, className: cls, ...(says && { title: says, ariaLabel: says }), onclick: (e) => run(e.currentTarget) }); }
+  /** Somebody is writing in here, or has just hold of something: until they are done, nothing is drawn anew under their hands. */
+  get busy() { const at = document.activeElement; return !!this.pressed || (this.el.contains(at) && at.matches('select, textarea, input:not([type=checkbox], [type=radio], [type=range])')); }
   /** A field that asks for one thing and says what went wrong in words. */
-  field(place, label, run, value = '') { const i = el('input', { placeholder: place, value, spellcheck: false }), why = el('p', { className: 'small bad' }), go = this.button(label, async () => { if (!i.value.trim()) return i.focus(); why.textContent = ''; go.disabled = true; try { await run(i.value.trim()); i.value = ''; } catch (e) { why.textContent = e.message; } go.disabled = false; }, 'primary'); i.onkeydown = (e) => { if (e.key === 'Enter') go.click(); }; i.onfocus = () => { this.busy = true; }; i.onblur = () => { this.busy = false; }; return el('div', {}, this.row(i, go), why); }
+  field(place, label, run, value = '') { const i = el('input', { placeholder: place, value, spellcheck: false }), why = el('p', { className: 'small bad' }), go = this.button(label, async () => { if (!i.value.trim()) return i.focus(); why.textContent = ''; go.disabled = true; try { await run(i.value.trim()); i.value = ''; } catch (e) { why.textContent = e.message; } go.disabled = false; }, 'primary'); i.onkeydown = (e) => { if (e.key === 'Enter') go.click(); }; return el('div', {}, this.row(i, go), why); }
 
   draw() {
-    const { space, canvas, models } = this, scroll = this.el.scrollTop, main = space.state.get('_canvas:main'), homes = homesOf(space), held = [...this.net.homes.values()], may = space.may('set', { '_piece:x': 1 }), boss = space.role === 'admin';
+    this.missed = false; const back = this.place(), { space, canvas, models } = this, scroll = this.el.scrollTop, main = space.state.get('_canvas:main'), homes = homesOf(space), held = [...this.net.homes.values()], may = space.may('set', { '_piece:x': 1 }), boss = space.role === 'admin';
     const name = el('input', { className: 'title', value: main?.name ?? 'Canvas', maxLength: 60, readOnly: !may, ariaLabel: 'Name of this canvas', onchange: () => space.set({ '_canvas:main': { name: name.value.trim() || 'Canvas' } }, 'Renamed the canvas') });
     const company = space.everyone().some((p) => !p.machine && !space.isMe(p.pub)), kept = held.filter((h) => h.state === 'open' && h.saved).map((h) => h.name ?? 'a machine'), state = kept.length ? `Kept here and on ${kept.join(' and ')}.` : held.some((h) => h.state === 'open') ? 'Saving to your machine…' : homes.length ? 'Kept here. Your machine cannot be reached now; it will catch up.' : 'Kept on this computer.';
     this.el.replaceChildren(...[el('header', {}, name, this.button('×', () => { this.toggle(false); this.home.focus(); }, 'plain')), el('p', { className: 'small', textContent: state }),
@@ -67,13 +70,18 @@ export class Sheet {
       this.heavy(),
       this.part('canvas', 'This canvas', this.cells(2, [['New canvas', () => this.create()], ['Open one', () => { this.opening = this.field('Paste an invite', 'Open', async (v) => { readLink(v); this.open(findLink(v)); }); this.draw(); }], ['Switch', () => this.pick()], ['Leave this canvas', () => this.leave()], ['Save a copy', () => this.save()], ['Load a copy', () => this.load()]]), this.opening ?? null, may && space.state.get(MEET) ? this.tick('Can be found from other places, with a link', space.state.get(MEET).on === true, (on) => space.set({ [MEET]: { on } }, on ? 'Can be found from other places' : 'Can no longer be found from other places', false)) : null),
       this.part('look', 'Look', this.cells(3, Object.entries(LOOKS).map(([v, text]) => [text, () => { choose(v); this.draw(); }]), LOOKS[chosen()]), may ? this.row(this.button('Plain bar and background', () => space.set(SHELL, 'Put back the plain bar and background'))) : null),
-      el('footer', {}, el('small', { textContent: `${NAME} ${VERSION} · ${space.history.log.size} changes · you are ${space.me.name}, ${ROLE[space.role] ?? 'no longer in it'}` }), this.house)].filter(Boolean));
-    this.el.scrollTop = scroll;
+      el('footer', {}, el('small', { textContent: `${NAME} ${VERSION} · ${space.history.log.size} changes · you are ${canvas.nameOf(space.me.pub)}, ${ROLE[space.role] ?? (space.outside === 'copy' ? 'looking at a copy' : 'no longer in it')}` }), this.house)].filter(Boolean));
+    this.el.scrollTop = scroll; back?.();
+  }
+  /** Where the keyboard is in the panel. What it returns puts it there again once everything is drawn anew: on the same button of the same part. */
+  place() {
+    const at = document.activeElement; if (at === this.el || !this.el.contains(at)) return null; const part = at.closest('[data-part]')?.dataset.part, name = (e) => e.ariaLabel ?? e.textContent;
+    const alike = () => [...((part ? this.el.querySelector(`[data-part=${part}]`) : this.el)?.querySelectorAll(at.tagName) ?? [])].filter((e) => name(e) === name(at)), n = alike().indexOf(at); return () => { if (!at.isConnected) (alike()[n] ?? alike()[0] ?? this.el).focus({ preventScroll: true }); };
   }
   tick(text, on, run) { return el('label', { className: 'tick' }, el('input', { type: 'checkbox', checked: on, onchange: (e) => run(e.currentTarget.checked) }), el('span', { textContent: text })); }
   /** What is being worked out for the tools right now, and whether this computer does its part for others. Drawn on its own, because it changes all the time. */
   heavy() { const { together, mine } = this.canvas; return this.part('heavy', 'Heavy work', ...together.lines().map((l) => this.row(el('span', { className: 'grow', textContent: l.text }), el('small', { textContent: l.small }), this.button('Stop', l.stop))), this.tick('This computer helps others', mine.helps === true, (on) => together.helps(on)), el('p', { className: 'small', textContent: 'When a tool has a lot to work out, the computers that help share it, with up to half their power. The work is sealed off: it cannot see your files or reach the web. Your own devices always help each other.' })); }
-  async addModel(v) { await this.choice.byAddress(v); this.busy = false; this.draw(); }
+  async addModel(v) { await this.choice.byAddress(v); this.draw(); }
 
   // --- letting others in
   async invite() {
@@ -128,7 +136,7 @@ export class Sheet {
   /** Someone who is out keeps what was here until then, and is told so for as long as they look at it. */
   outside() {
     const { space, canvas } = this; if (space.member) { if (this.gone) { this.gone.remove(); this.gone = null; canvas.layAll(); } return; } if (this.gone?.dataset.why === space.why) return; this.gone?.remove(); if (!space.why) return;
-    this.gone = el('div', { id: 'gone' }, el('span', { textContent: `${space.why} What was here until then is still on this computer.` }), this.button('Delete it here', () => this.forget({ address: this.address, name: this.title })), this.button('Open another', () => this.pick())); this.gone.dataset.why = space.why; this.root.append(this.gone); canvas.layAll();
+    this.gone = el('div', { id: 'gone' }, el('span', { textContent: space.why + (space.outside === 'copy' ? '' : ' What was here until then is still on this computer.') }), this.button('Delete it here', () => this.forget({ address: this.address, name: this.title })), this.button('Open another', () => this.pick())); this.gone.dataset.why = space.why; this.root.append(this.gone); canvas.layAll();
   }
   /** Deletes a canvas from this browser, and only from here. */
   forget(s) {
@@ -136,15 +144,15 @@ export class Sheet {
     function space_(p) { return p.me || p.machine; }
   }
   /** Puts a ready-made tool on the canvas. One after the other: the second finds the place of the first one taken. */
-  add({ name, w, h, code }) { const { canvas, space } = this, id = '_piece:' + shortId(); return (this.adding = (this.adding ?? Promise.resolve()).catch(() => {}).then(async () => { const [x, y] = canvas.spot(w, h); await space.set({ [id]: { name, code, x, y, w, h } }, `Added ${name}`); this.toggle(false); canvas.focus(id); canvas.lookAt(id, true); })); }
+  add({ name, w, h, code }) { const { canvas, space } = this, id = '_piece:' + shortId(); return (this.adding = (this.adding ?? Promise.resolve()).catch(() => {}).then(async () => { const [x, y] = canvas.spot(w, h); await space.set({ [id]: { name: another(name, canvas.pieces().map((p) => p.name)), code, x, y, w, h } }, `Added ${name}`); this.toggle(false); canvas.focus(id); canvas.lookAt(id, true); })); }
   async pair(line, quiet = false) {
     if (!line.includes('#')) return this.keepAt(line); const { space } = this, link = await space.invite({ kind: 'machine', hints: { name: this.title } }), got = await handOver(line, link); if (/^\s*http:\/\/(localhost|127\.)/.test(line)) await this.kv.set('near', { id: got.pub.slice(0, 10), url: readPair(line).url }); // on this very computer: tried first, and only by this browser
-    await space.set({ ['_canvas:home-' + got.pub.slice(0, 10)]: { name: got.name, urls: got.urls } }, `${got.name} holds this canvas now`, false); this.net.tell({ again: space.address }); this.addingMachine = null; this.busy = false; if (!quiet) this.canvas.note(`${got.name} holds this canvas now.`); this.draw();
+    await space.set({ ['_canvas:home-' + got.pub.slice(0, 10)]: { name: got.name, urls: got.urls } }, `${got.name} holds this canvas now`, false); this.net.tell({ again: space.address }); this.addingMachine = null; if (!quiet) this.canvas.note(`${got.name} holds this canvas now.`); this.draw();
   }
   /** A machine that is told nothing but where the sealed changes go. */
   async keepAt(text) {
     let url; try { url = new URL(/^https?:\/\//.test(text) ? text : 'http://' + text).origin; } catch { throw Error('That is not an address. It looks like http://192.168.1.20:4747'); }
-    const got = await greet(url), id = '_canvas:home-' + got.id; await this.space.set({ [id]: { name: got.name, urls: [url] } }, `${got.name} keeps a sealed copy now`, false); this.addingMachine = null; this.busy = false; this.canvas.note(`${got.name} keeps a sealed copy now. It cannot read it.`); this.draw();
+    const got = await greet(url), id = '_canvas:home-' + got.id; await this.space.set({ [id]: { name: got.name, urls: [url] } }, `${got.name} keeps a sealed copy now`, false); this.addingMachine = null; this.canvas.note(`${got.name} keeps a sealed copy now. It cannot read it.`); this.draw();
   }
   async create() { const link = await newSpace(this.space.me, { name: 'New canvas' }); this.open(link); }
   async pick() { const all = (await this.spaces.all()).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)), d = this.dialog('Your canvases', el('div', { className: 'list' }, all.map((s) => el('div', { className: 'item' }, el('button', { className: 'item grow', onclick: () => this.open(s.address.slice(0, 12)) }, el('b', { textContent: s.name ?? 'Canvas' }), el('small', { textContent: s.address === this.address ? 'open now' : s.at ? when(s.at) : '' })), this.button('Delete', () => { d.remove(); this.forget(s); }))))); }
@@ -153,8 +161,8 @@ export class Sheet {
   back() {
     const { space, canvas } = this, order = space.history.order(), n = canvas.looking ? order.findIndex((e) => e.id === canvas.looking.last) + 1 : order.length, range = el('input', { type: 'range', min: 1, max: Math.max(order.length, 2), value: n, ariaLabel: 'Look back' }), said = el('p', { className: 'small' });
     const tell = (k) => { range.style.setProperty('--at', `${(100 * (k - 1)) / Math.max(order.length - 1, 1)}%`); const e = order[k - 1]; said.textContent = k >= order.length ? `Now. ${order.length} changes so far.` : `${when(e.at)} · ${space.people.get(e.by)?.name ?? 'Someone'}: ${e.why || (e.do === 'join' ? 'came in' : 'a change')}`; }; tell(n);
-    range.oninput = () => { this.busy = true; tell(+range.value); clearTimeout(this.sliding); this.sliding = setTimeout(() => { canvas.look(+range.value >= order.length ? null : +range.value, order); this.acts.hidden = !canvas.looking; }, 90); }; range.onchange = () => { this.busy = false; };
-    const may = space.may('set', { '_piece:x': 1 }), boss = space.role === 'admin'; const acts = this.row(may && this.button('Bring all of it back', () => canvas.bringBack(canvas.looking.n).then(() => this.draw())), may && this.button('Only the tools', () => canvas.bringBack(canvas.looking.n, ['_piece', '_theme']).then(() => this.draw())), boss && this.button('Erase this for good…', () => this.erase(order[canvas.looking.n - 1])), this.button('Back to now', () => { canvas.look(null); this.draw(); }, 'primary')); this.acts = acts; /* it may be drawn anew while the slider is still settling */ acts.hidden = !canvas.looking;
+    range.oninput = () => { tell(+range.value); clearTimeout(this.sliding); this.sliding = setTimeout(() => { canvas.look(+range.value >= order.length ? null : +range.value, order); this.acts.hidden = !canvas.looking; }, 90); };
+    const may = space.may('set', { '_piece:x': 1 }), boss = space.role === 'admin'; const acts = this.row(may && this.button('Bring all of it back', () => canvas.bringBack(canvas.looking.n).then(() => this.draw())), may && this.button('Only the tools', () => canvas.bringBack(canvas.looking.n, ['_piece', '_theme']).then(() => this.draw())), boss && this.button('Erase this for good…', () => this.erase(space.history.order().find((e) => e.id === canvas.looking?.last))), this.button('Back to now', () => { canvas.look(null); this.draw(); }, 'primary')); this.acts = acts; /* it may be drawn anew while the slider is still settling */ acts.hidden = !canvas.looking;
     return this.part('back', 'Look back', range, said, acts, this.row(this.button('Undo', () => space.undo()), this.button('Redo', () => space.redo())));
   }
   /** What one change wrote, with everything that was ever in the same records, is erased from every copy. */
@@ -191,7 +199,7 @@ export class Sheet {
       if (!whole) { left++; continue; } for (const [h, s] of mine) { bits.push(`${taken.size ? ',' : ''}"${h}":"${s}"`); taken.add(h); room -= s.length; }
     }
     clearTimeout(slow); bits.push('}}');
-    const a = el('a', { href: URL.createObjectURL(new Blob(bits, { type: 'application/json' })), download: `${this.title.replace(/[^\w -]+/g, '').trim() || 'canvas'}.${NAME.toLowerCase()}` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); this.canvas.note(`Saved. ${left ? `${left} of its ${all.length} files ${left > 1 ? 'are' : 'is'} not in it: too large, or nobody who has ${left > 1 ? 'them' : 'it'} is here now. It` : 'It'} holds the whole canvas and the key to it: whoever has it can do what you can. Keep it somewhere safe.`, null, null, 12_000);
+    const a = el('a', { href: URL.createObjectURL(new Blob(bits, { type: 'application/json' })), download: `${this.title.replace(/[^\w -]+/g, '').trim() || 'canvas'}.${NAME.toLowerCase()}` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); this.canvas.note(`Saved. ${left ? `${left} of its ${all.length} files ${left > 1 ? 'are' : 'is'} not in it: too large, or nobody who has ${left > 1 ? 'them' : 'it'} is here now. It` : 'It'} holds the whole canvas and the key to it: whoever has it can ${space.may('invite') ? 'do what you can' : 'read all of it'}. Keep it somewhere safe.`, null, null, 12_000);
   }
   load() { const i = el('input', { type: 'file' }); i.onchange = async () => { try { this.open(await this.restore(await i.files[0].text())); } catch (e) { this.canvas.note(`That file could not be opened: ${e.message}`); } }; i.click(); }
   /** Puts a saved canvas on this computer. Whoever saved it lets this computer in, as another device of theirs. */

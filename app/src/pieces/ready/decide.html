@@ -63,14 +63,15 @@ function mvBy(id,d){const o=myOrd(),i=o.indexOf(id),j=i+d;if(i>=0&&j>=0&&j<o.len
 function lift(e,id,card){
   const f=[e.clientX,e.clientY],bx=card.getBoundingClientRect();let g=0,ix=-1;
   const mv=x=>{
-    if(!g&&Math.hypot(x.clientX-f[0],x.clientY-f[1])<5)return;
+    if(x.pointerId!==e.pointerId)return;if(!g&&Math.hypot(x.clientX-f[0],x.clientY-f[1])<5)return;
     if(!g){g=card.cloneNode(true);g.id='ghost';g.style.width=bx.width+'px';D.body.append(g);card.classList.add('held');held=id}
     g.style.left=bx.x+x.clientX-f[0]+'px';g.style.top=bx.y+x.clientY-f[1]+'px';
     ix=[...$('#list').children].filter(c=>c!==card&&c.getBoundingClientRect().y+c.offsetHeight/2<x.clientY).length;
   };
-  const up=()=>{
+  const up=x=>{
+    if(x.pointerId!==e.pointerId)return;
     removeEventListener('pointermove',mv);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);held=0;
-    if(!g)return;g.remove();card.classList.remove('held');if(ix<0)return draw();
+    if(!g)return;g.remove();card.classList.remove('held');if(ix<0||x.type==='pointercancel')return draw();
     const o=myOrd().filter(x=>x!==id);o.splice(ix,0,id);saveOrd(o,1);
   };
   addEventListener('pointermove',mv);addEventListener('pointerup',up);addEventListener('pointercancel',up);
@@ -128,6 +129,6 @@ let tt=0;const svT=()=>{clearTimeout(tt);const v=$('#ttl').value.trim();v!==(pol
 $('#ttl').oninput=()=>{clearTimeout(tt);tt=setTimeout(svT,220)};$('#ttl').onblur=svT;
 $('#cast').onclick=()=>saveOrd(myOrd(),1);
 $('#reopen').onclick=()=>{S.set('poll:main',{title:poll?.title||'',round:rd()+1});$('#addI').focus()};
-S.people(l=>{ppl=l;draw()});S.watch('poll:main',r=>{poll=r||{title:'',round:1};held||draw()});
+S.people(l=>{ppl=l;held||draw()});S.watch('poll:main',r=>{poll=r||{title:'',round:1};held||draw()});
 S.watch('opt',l=>{opts=l;held||draw()});S.watch('vote',l=>{votes=l;held||draw()});
 </script>

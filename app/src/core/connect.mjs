@@ -20,6 +20,9 @@ function mirror(space, near) {
   line.postMessage({ open: space.address }); return net;
 }
 
+/** Whoever has gone, or only has a copy, calls nobody and listens to nobody. */
+const apart = (space) => ['left', 'copy'].includes(space.outside);
+
 /** What reaches further than machines whose address one knows: a line of one's own to everybody who is there, and the places to find them.
  * `urls`: machines known at the moment, which can tell the address one is seen from. */
 export function outside(space, { Peer, urls = () => [] } = {}) {
@@ -27,7 +30,7 @@ export function outside(space, { Peer, urls = () => [] } = {}) {
   const look = () => {
     if (over) return; if (near && !space.member && Date.now() - born < 1200) return soon(1300); // a machine at home answers sooner, if one is at home
     const off = !onDuty(space); if (off && places.size && lines.busy()) return soon(1000); // a call that began there is finished there
-    const at = space.outside === 'left' || off ? [] : placesOf(space).at, was = !!space.waits; for (const [u, l] of places) if (!at.includes(u)) { places.delete(u); l.close(); }
+    const at = apart(space) || off ? [] : placesOf(space).at, was = !!space.waits; for (const [u, l] of places) if (!at.includes(u)) { places.delete(u); l.close(); }
     space.waits = at.length > 0; for (const u of at) if (!places.has(u)) places.set(u, meeting(space, u)); if (space.waits !== was) space.here();
   };
   const soon = (ms = 300) => { clock ??= setTimeout(() => { clock = null; look(); }, ms); clock.unref?.(); }, offs = [space.on('met', () => soon()), space.on('left', () => soon()), space.on('people', () => soon()), space.on('change', (ids) => { if (ids.has(MEET)) soon(); })];
@@ -41,7 +44,7 @@ export function connect(space, { here = null, network = true, secure = false, lo
   if (!network) return mirror(space, near);
   const fine = (u) => !secure || u.startsWith('https:') || (local && /^http:\/\/(localhost|127\.)/.test(u)); // a page that came over https may not call a plain address, nor this computer unless somebody said so (`local`)
   const look = () => {
-    if (space.outside === 'left') { far?.close(); far = null; for (const l of homes.values()) l.close(); homes.clear(); return; } // whoever has gone listens no more
+    if (apart(space)) { far?.close(); far = null; for (const l of homes.values()) l.close(); homes.clear(); return; }
     const want = new Map(), gone = former(space), shut = new Set([...gone].flatMap((id) => space.state.records.get(id)?.fields.get('urls')?.[0].v ?? [])); if (here && !gone.has('_canvas:home-' + here.id)) want.set('_canvas:home-' + here.id, [here.url]);
     for (const h of [...homesOf(space, gone), { id: 'link', urls: hinted(space.link.hints, shut) }]) { const urls = h.urls.filter(fine), now = want.get(h.id) ?? []; if (h.id === 'link' && [...want.values()].flat().some((u) => urls.includes(u))) continue; if (urls.length) want.set(h.id, [...new Set([...now, ...urls])]); }
     for (const [id, link] of homes) if (!want.has(id) || String(want.get(id)) !== String(link.urls)) { if (gone.has(id)) link.last(); else link.close(); homes.delete(id); }

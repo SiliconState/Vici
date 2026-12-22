@@ -34,7 +34,9 @@ export async function make(host, { text, target = null, recent = null, near = nu
       }
       told ||= read.says; // what it is for is said with the first version; later ones speak of what was mended
       if (plan.why) { if (!again(plan.why)) throw Error(plan.tell); continue; }
-      if (!host.shapes && plan.some((p) => !p.was)) throw Error('You are a guest here: you can change the tools for yourself, but not add new ones.');
+      if (just && plan.some((p) => !p.was)) { // a new tool would be everyone's
+        if (target && again(ALONE(target), 2)) continue; throw Error(host.shapes ? 'That would be a new tool, and a new tool is there for everyone, so it was not made. Ask again without “Only for me”.' : 'You are a guest here: you can change the tools for yourself, but not add new ones.');
+      }
       show({ state: 'Trying it out', words: answer.text.length }, true);
       live = await Promise.all(plan.map((p) => tryOut(host, p, signal, { first: round === 1, pieces }))); signal.throwIfAborted();
       const bad = live.filter((t) => t.problems.length), broken = live.filter((t) => t.broken);
@@ -47,14 +49,15 @@ export async function make(host, { text, target = null, recent = null, near = nu
         if (pick === 'keep') { drop(); return { ok: false, says: `Kept ${t.name} as it was.`, pieces: [] }; }
         if (pick === 'mend') { if (!again(`It works, but it no longer shows ${t.lost.length} of the ${t.had} records it showed before: ${t.lost.slice(0, 12).map((x) => `${x.id} (${x.name})`).join(', ')}. Show them all again. ${DECIDE_REPAIR}`, ROUNDS + 2)) { drop(); return { ok: false, says: `The model could not show them all. ${t.name} is as it was.`, pieces: [] }; } drop(); continue; }
       }
-      const v = {}, worn = [], libs = host.space.state.list('_lib');
+      const v = {}, worn = [], shared = [], libs = host.space.state.list('_lib');
       for (const t of live) {
         if (host.shapes) for (const l of t.frame.brought ?? []) if (!libs.some((x) => x.url === l.url)) v['_lib:' + l.hash] = { url: l.url, text: l.text };
-        if (just && t.was) { worn.push(t); continue; }
+        if (just) { worn.push(t); continue; } if (t.was?.mine) shared.push(t);
         v[t.id] = t.was ? { code: t.code, ...(t.w && t.sized && { w: t.w, h: t.h }), ...(t.dock !== undefined && t.dock !== t.was.dock && { dock: t.dock }), ...(t.align !== t.was.align && { align: t.align }) } : { name: t.name, code: t.code, x: t.x, y: t.y, w: t.w, h: t.h, ...(t.dock && { dock: t.dock, align: t.align }) };
       }
       const now = live; live = []; for (const t of now) { t.poke?.close(); host.coming.set(t.id, t.frame); }
-      for (const t of worn) host.wear(t.id, t.code); if (Object.keys(v).length) await host.space.set(v, text);
+      for (const t of worn) host.wear(t.id, t.code); if (Object.keys(v).length) await host.space.set(v, just ? 'Keeps a library' : text); // what somebody wants only for themselves is not told to all
+      for (const t of shared) host.wear(t.id, null); // everyone has it now, so there is no version of one's own to go on with
       for (const t of now) { host.coming.delete(t.id); t.frame.at = null; t.frame.accept(); host.settle(host.piece(t.id) ?? { id: t.id, dock: null, x: 0, y: 0, w: 400, h: 400, z: 0 }, t.frame); }
       host.refresh(); const born = now.filter((t) => !t.was && !t.dock).at(-1), other = now.find((t) => !t.dock); let away = null;
       if (born ?? (!target && other)) { const { id } = born ?? other; if (!born) back(); stay = true; if (gone()) away = host.inView(id) ? null : id; else host.lookAt(id, !!born); if (born && !gone()) host.focus(id, target?.id ?? null); }
@@ -71,7 +74,7 @@ function spotFor(host, near) { const w = 440, h = 520, [x, y] = host.spot(w, h, 
 const CONTROL = /<(button|input|select|textarea|form)\b/i, JOBS = ['space.build(', 'space.people(', 'space.hear('], does = (code) => JOBS.find((x) => code.includes(x)) ?? '';
 export const mistaken = (was, code) => !!was.dock && ((['back', 'over'].includes(was.dock) && CONTROL.test(code) && !CONTROL.test(was.code)) || !code.includes(does(was.code)));
 /** The name itself, or with a number behind it if it is taken. */
-const another = (name, taken) => { let n = 1, own = name; while (taken.some((t) => same(t, own))) own = `${name} ${++n}`; return own; };
+export const another = (name, taken) => { let n = 1, own = name; while (taken.some((t) => same(t, own))) own = `${name} ${++n}`; return own; };
 /** A name for a tool whose model gave it none of its own: its heading, or the first words of what was asked for. */
 export function nameFor(code, text, taken) {
   const head = /<(h[1-3]|title)\b[^>]*>\s*([^<]{2,40}?)\s*<\/\1>/i.exec(code)?.[2], words = text.replace(/^\W*(please\s+)?((make|add|build|create|give)\s+(me\s+|us\s+)?)?((an?|the)\s+)?/i, '').split(/\s+/).slice(0, 4).join(' ').replace(/\W+$/u, '').slice(0, 40), name = head ?? (words ? words[0].toUpperCase() + words.slice(1) : 'New piece'); return another(name, taken);
@@ -79,12 +82,15 @@ export function nameFor(code, text, taken) {
 /** A model that reaches for a piece whose code it was not given can only invent it anew. So it gets to see it first. */
 const LOOK = (p) => `You have not seen the code of ${p.name} yet. This is it:\n\`\`\`html\n${p.code}\n\`\`\`\nNow answer the request again. Change this piece where it has to change and keep everything else in it. If you meant a new piece, give that a name of its own.`;
 
+/** Only what is there already can be another for one person than for the rest. */
+const ALONE = (p) => `This change is for one person alone. A new piece would be there for everyone, so do not make one. Change ${p.name} itself, and give it under that name.`;
+
 /** Whether one piece grew out of the other: how many of its lines are still there. */
 export const grewFrom = (old, now) => { const lines = (s) => s.split('\n').map((l) => l.trim()).filter((l) => l.length > 8), had = lines(old), has = new Set(lines(now)); return had.length > 0 && had.filter((l) => has.has(l)).length / had.length >= 0.25; };
 
 /** Which pieces the answer makes and which it changes; or { why, tell }, why it cannot be used: in words for the model, and for the person, should this be the last try. */
 function plan_(host, read, { target, pieces, box, text, shown, look }) {
-  const out = [], unseen = (p) => p.id !== target?.id && !shown.has(p.id), taken = () => [...pieces, ...out].map((p) => p.name), find = (name) => pieces.find((p) => same(p.name, name)) ?? null; let shift = 0;
+  const out = [], unseen = (p) => p.id !== target?.id && !shown.has(p.id), taken = () => [...pieces, ...out].map((p) => p.name), find = (name) => (target && same(target.name, name) ? target : pieces.find((p) => same(p.name, name)) ?? null); let shift = 0; // two may bear one name: then the one that was clicked is meant
   // What this answer has made so far goes by the name that the answer gave it, though it may have got another one here.
   const draft = (name) => out.findLast((x) => (name ? same(x.said, name) || same(x.name, name) : !target));
   for (const r of [...read.edits, ...read.pieces].sort((a, b) => a.at - b.at)) { // in the order it was said: an edit after a whole piece is an edit to that
