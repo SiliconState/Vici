@@ -30,7 +30,7 @@ Without options it opens a window. `install` puts it in the menu and starts it w
 - **Let someone in:** click `+` at the top and send the link. It can let them change everything, use the tools, or only look, and there is one for another device of yours. The same place ends a link, takes someone out, or makes them an admin. Until a link is ended, whoever has it can come in.
 - **Give a job to an agent:** add one in the settings, on a machine that lends a model, then type `@`, its name and the job into the bar. It carries on when every laptop is closed. It asks you before it reaches any website.
 - **Use somebody's model:** if you have none, the bar offers to ask whoever has one. They agree with one press.
-- **Work with somebody in another home:** copy the link with the box "It works in other places too" ticked. They paste it into their own Burgus or its extension. You find each other through public servers, the ones BitTorrent uses, and then your computers talk directly. Those servers see your network addresses and a number that means nothing to them, and nothing of the canvas. You can switch it off again under "This canvas".
+- **Work with somebody in another home:** copy the link with the box "It works in other places too" ticked. Send the message it copies. They paste all of it into their own Burgus or its extension. You find each other through public servers, the ones BitTorrent uses, and then your computers talk directly. Those servers see your network addresses and a number that means nothing to them, and nothing of the canvas. You can switch it off again under "This canvas".
 - **When that is not enough:** some office and phone networks allow no direct line. Then it takes one machine that both of you can reach, such as a small cloud server or a PC behind a tunnel, started with `--url` and that address, or a third person whom you can both reach. Burgus passes things on by itself, and tells you when nobody can.
 - **Files:** drop them on the canvas, up to 2 GB each. Tools can read them, and run a WebAssembly engine that lies there as a `.wasm` file, sealed off like everything else.
 - **Heavy work:** a tool with a lot to work out shares it among your own devices. Someone else's computer joins in after they say yes. "Deep zoom" shows it.
@@ -69,7 +69,7 @@ It keeps everything in `~/.burgus`. For heavy work it needs Chrome, Edge or Chro
 
 ## Test it
 
-    node test/all.mjs          # everything, about 80 seconds; needs Chrome
+    node test/all.mjs          # everything, about 95 seconds; needs Chrome
     node test/all.mjs quick    # without Chrome
     node test/canvas.mjs ice   # one part of one suite
 
