@@ -1,35 +1,73 @@
 # Burgus 0.0.1
 
-A shared canvas that becomes the tools you ask for, on the computers of the people using it. The name is set in one place, `src/name.mjs`.
+A shared canvas that becomes the tools you ask for, on the computers of the people using it. Burgus is the code name, set in one place: `src/name.mjs`. The plan is in `../CHARTER.md`.
 
 ## Open it
 
+**On this computer.** You need Node 22 or later, and Chrome, Edge or Chromium.
+
+    npm install                                       # once, if there is no node_modules folder
     node build.mjs                                    # half a second
-    node dist/home.mjs --window --model dext:local    # your PC holds the canvas and lends the model that Dext calls "local"
+    node dist/home.mjs --window --model dext:local    # holds your canvases, and lends the model that Dext calls "local"
 
-It opens in a window of its own, and any browser on this computer can use http://localhost:4747. Without `--model`, it uses Ollama, LM Studio, llama.cpp, vLLM or Jan if one is running. `node dist/home.mjs --help` lists the rest.
+It opens in a window of its own, and any browser on this computer can use http://localhost:4747. Without `--model` it uses Ollama, LM Studio, llama.cpp, vLLM or Jan if one is running. `node dist/home.mjs --help` lists the rest.
 
-**The Chrome extension:** open `chrome://extensions`, switch on Developer mode, choose "Load unpacked", and pick `dist/extension`. It holds Wasm Spindle 0.2.0, so tools can also run Linux, and it uses Wasm Spindle's own keys and sign-ins.
+**As one file that needs nothing installed.** `node build.mjs --desktop` makes them in `dist/desktop/`.
 
-**Someone else:** click `+` at the top, and send the link. It holds the key to the canvas and can't be cancelled yet, so send it only to people you trust.
+| System | File |
+| :--- | :--- |
+| Windows | `burgus-windows-x64.exe` |
+| Mac | `burgus-macos-arm64.zip` (M1 and later), `burgus-macos-x64.zip` (Intel) |
+| Linux | `burgus-linux-x64`, `burgus-linux-arm64` |
 
-**A machine that stays on:** run `node dist/home.mjs` there, and paste the line it prints under Machines (the round button). For a small device that should not be able to read anything, see `tiny/README.md`.
+Without options it opens a window. `install` puts it in the menu and starts it when you sign in. `status` and `stop` do what they say, and `uninstall` removes the program but keeps your canvases. The Windows and Mac files have no certificate yet, so both systems warn about them, and a company's rules may block them. The Mac files have not been run on a Mac.
+
+**In Chrome, as an extension.** Open `chrome://extensions`, switch on Developer mode, choose "Load unpacked", and pick `dist/extension`. It has Wasm Spindle 0.2.0 inside, so tools can also run Linux, and it uses Wasm Spindle's own keys and sign-ins.
+
+## Use it
+
+- **Make a tool:** type what you want into the bar. To change a tool, click it first. The round button at the bottom right has ready-made ones, the model, and everything else.
+- **Let someone in:** click `+` at the top and send the link. It can let them change everything, use the tools, or only look, and there is one for another device of yours. The same place ends a link, takes someone out, or makes them an admin. Until a link is ended, whoever has it can come in.
+- **Give a job to an agent:** add one in the settings, on a machine that lends a model, then type `@`, its name and the job into the bar. It carries on when every laptop is closed. It asks you before it reaches any website.
+- **Files:** drop them on the canvas, up to 2 GB each.
+- **Heavy work:** a tool with a lot to work out shares it among your own devices. Someone else's computer joins in after they say yes. "Deep zoom" shows it.
+
+## A machine that stays on
+
+Any computer will do: a PC at home, a cloud machine, a Raspberry Pi. Without one, a canvas can only be reached while somebody has it open.
+
+| | Full machine | Sealed machine |
+| :--- | :--- | :--- |
+| Start it | `node dist/home.mjs`, or the one-file program with `--quiet` | `dist/holder-linux-arm64 --web web`, see `tiny/README.md` |
+| Add it | Paste the line it prints under Machines | Type its address under Machines |
+| What it can do | Read your canvas, lend models, run jobs, help with heavy work | Hold a copy and serve the page. It has no key |
+
+    --url URL      an address it can be reached at from elsewhere
+    --lend         lend its models and its share of heavy work to everyone in your canvases, not only to you
+    --no-heavy     take no part in heavy work
+    --no-models    lend no models
+    --local        let nothing but this computer reach it, for a laptop on the road
+
+It keeps everything in `~/.burgus`. For heavy work it needs Chrome, Edge or Chromium. Without one, it leaves that part out.
 
 ## Change it
 
 | Folder | What is in it |
 | :--- | :--- |
-| `src/core/` | The signed history, keys, links, and connections. No screen, no browser needed |
-| `src/canvas/` | The canvas: sealed frames, making and mending tools, settings |
+| `src/core/` | The signed history, keys, roles, links, files, shared text, jobs, sharing out work, connections. No screen, no browser needed |
+| `src/canvas/` | The canvas: sealed frames, making and mending tools, settings. `guide.mjs` is what a model reads about writing a tool, so read it before writing one by hand |
 | `src/pieces/` | The first tools: bar, board, people, cursors, background, and the ready-made ones |
 | `src/models/` | Finding a model, nearest first |
-| `src/home/` | The program for a machine that stays on |
+| `src/home/` | The full machine: serving, lending, agents, its share of heavy work, installing itself |
 | `src/extension/`, `src/web/` | What only the extension or the web page needs |
-| `tiny/` | The small sealed machine, in Rust |
+| `desktop/` | Making the one-file programs. It needs the official Node 22.22.1 archives, unpacked in `dist/node/` |
+| `tiny/` | The sealed machine, in Rust. `node build.mjs --tiny` builds it for this computer, `--tiny=all` for the others |
 | `vendor/` | Wasm Spindle 0.2.0, copied from its release and never changed here |
 
-    node test/all.mjs          # everything, about 45 seconds; needs Chrome
+## Test it
+
+    node test/all.mjs          # everything, about 80 seconds; needs Chrome
     node test/all.mjs quick    # without Chrome
     node test/canvas.mjs ice   # one part of one suite
 
-`node build.mjs --tiny` also builds the Rust machine, and its tests are left out when it isn't there. `SHOTS=folder` saves screenshots.
+`SHOTS=folder` saves screenshots. The checks for the Rust machine and the downloads are left out when those haven't been built. `node test/hunt.mjs 60` spends a minute on random stories of people writing, leaving and coming back, and reports any that ends differently for two of them.
