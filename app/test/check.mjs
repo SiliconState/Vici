@@ -5,7 +5,7 @@ export async function check(what, run, most = 15_000) {
   const t = performance.now();
   let clock; const late = new Promise((_, no) => { clock = setTimeout(() => no(Error('took too long')), most); });
   try { const note = await Promise.race([run(), late]); good++; console.log(`  ok   ${what}${note ? `  (${note})` : ''}`); }
-  catch (e) { bad++; console.log(`  FAIL ${what}\n         ${String(e.stack ?? e).split('\n').slice(0, 5).join('\n         ')}`); }
+  catch (e) { bad++; const said = String(e.stack ?? e); console.log(`  FAIL ${what}\n         ${(said.includes(e.message ?? '') ? said : `${e.message}\n${said}`).split('\n').slice(0, 7).join('\n         ')}`); }
   clearTimeout(clock); return performance.now() - t;
 }
 export function done() { console.log(`${good} passed${bad ? `, ${bad} FAILED` : ''}`); process.exit(bad ? 1 : 0); }

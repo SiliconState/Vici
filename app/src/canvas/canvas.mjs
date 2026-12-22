@@ -58,6 +58,10 @@ export class Canvas {
   }
 
   // --- what there is
+  /** Whether this person may change the tools for everyone. Guests may still change them for themselves. */
+  get shapes() { return this.space.may('set', { 'piece:x': 1 }); }
+  /** Something was not written because of who this is here: said once in a while, not at every key. */
+  refused(why) { if (Date.now() - (this.toldNo ?? 0) < 8000) return; this.toldNo = Date.now(); this.note(why); }
   get state() { return this.looking?.state ?? this.space.state; }
   hidden(kind) { return SYSTEM.has(kind); }
   nameOf(pub) { return this.space.people.get(pub)?.name ?? 'Someone'; }
@@ -194,7 +198,7 @@ export class Canvas {
 
   /** Dragging, from the handle above a piece or from inside it ([data-grab]). Saved once, when let go. */
   grab(frame, m) {
-    const p = this.piece(frame.id); if (!p || p.dock || this.narrow || this.looking) return;
+    const p = this.piece(frame.id); if (!p || p.dock || this.narrow || this.looking || !this.shapes) return;
     if (m.grab) { frame.from = { x: p.x, y: p.y }; frame.lastInput = Date.now(); this.focus(p.id); }
     if (m.drag && frame.from) { const snap = (n) => Math.round(n / 8) * 8; frame.at = { x: snap(frame.from.x + num(m.drag[0], 0) / this.cam.k), y: snap(frame.from.y + num(m.drag[1], 0) / this.cam.k) }; this.lay(p, frame); this.drawHands(); }
     if (m.drop && frame.from) { const at = frame.at; frame.from = null; if (at && (at.x !== p.x || at.y !== p.y)) this.space.set({ [p.id]: { x: at.x, y: at.y } }, `Moved ${p.name}`).then(() => { frame.at = null; }); else frame.at = null; }
@@ -213,7 +217,7 @@ export class Canvas {
     for (const [id, [p, why, text]] of want) {
       let c = had.get(id); if (!c) {
         const press = (name, run) => el('button', { textContent: name, onclick: run }), mend = () => this.build(why === 'rests' ? 'This piece stops answering: something in it goes on for ever. Find it and mend it.' : `This piece does not work. ${this.stale.get(id)?.problems.map((x) => x.text).join(' ') || 'It does not draw anything.'} Mend it.`, id);
-        had.set(id, (c = { says: String([why, text]), card: why === 'slow' ? el('div', { className: 'making in' }, el('span', { textContent: text })) : el('div', { className: 'making in resting' }, el('div', {}, el('p', { textContent: text }), press(why === 'rests' ? 'Run it again' : 'Try again', () => this.wake(id)), ...(why === 'never' ? [] : [press('Have it mended', mend)]), press('Remove', () => this.remove(id)))) })); this.stage.append(c.card);
+        had.set(id, (c = { says: String([why, text]), card: why === 'slow' ? el('div', { className: 'making in' }, el('span', { textContent: text })) : el('div', { className: 'making in resting' }, el('div', {}, el('p', { textContent: text }), press(why === 'rests' ? 'Run it again' : 'Try again', () => this.wake(id)), ...(why === 'never' ? [] : [press('Have it mended', mend)]), ...(this.shapes ? [press('Remove', () => this.remove(id))] : []))) })); this.stage.append(c.card);
       }
       const { x, y, k } = this.cam; c.card.style.cssText = this.narrow ? `order:${p.order}` : `width:${Math.max(p.w, 300)}px;height:${Math.max(p.h, 160)}px;z-index:${10 + clamp(p.z, 0, 700000)};transform:translate(${x + p.x * k}px,${y + p.y * k}px) scale(${k})`;
     }
@@ -230,7 +234,7 @@ export class Canvas {
     const r = f.el.getBoundingClientRect(), old = this.stale.get(id), both = this.state.others(id, 'code'), tab = el('div', { className: 'tab' + (p.dock ? ' docked' : ''), style: p.dock ? `right:${innerWidth - r.right}px;top:${Math.max(4, r.top - 27)}px` : `left:${r.left}px;top:${Math.max(4, r.top - 29)}px;min-width:${Math.min(r.width, 210)}px` });
     const name = el('span', { className: 'name', textContent: p.name, title: 'Drag to move. Double-click to rename.' }), change = el('button', { textContent: 'Change', title: `Say what ${p.name} should do differently`, onclick: () => this.write(p, tab.getBoundingClientRect()) }), more = el('button', { textContent: '⋯', title: 'More', onclick: () => this.openMenu(p, more) });
     tab.append(...(p.dock ? [] : [name]), ...(old ? [el('button', { className: 'warn', textContent: 'Newer version fails here', title: old.problems[0]?.text ?? 'It did not draw anything.', onclick: () => this.build(`The newest version of this piece does not work. ${old.problems.map((x) => x.text).join(' ')} Mend it.`, id) })] : []), ...(both.length ? [el('button', { className: 'warn', textContent: `${both.length + 1} versions`, title: 'Two people changed this at the same time', onclick: () => this.onBoth?.(p, both) })] : []), ...(this.coming.get(id)?.ready ? [el('button', { className: 'warn', textContent: 'New version: switch now', onclick: () => { f.lastInput = 0; } })] : []), ...(p.mine ? [el('button', { textContent: 'Yours', title: 'Only you see this version. Click for more.', onclick: (e) => this.openMenu(p, e.currentTarget) })] : []), change, more); hand.append(tab);
-    if (p.dock) return;
+    if (!this.shapes) { name.title = ''; name.style.cursor = 'default'; } if (p.dock || !this.shapes) return;
     let at = null; name.onpointerdown = (e) => { at = [e.clientX, e.clientY]; this.grabbing(true); this.grab(f, { grab: true }); const mv = (x) => this.grab(f, { drag: [x.clientX - at[0], x.clientY - at[1]] }), up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); this.grabbing(false); this.grab(f, { drop: true }); this.drawHands(); }; addEventListener('pointermove', mv); addEventListener('pointerup', up); e.preventDefault(); };
     name.ondblclick = () => { const i = el('input', { value: p.name, maxLength: 60 }), end = (save) => { if (!i.isConnected) return; const v = i.value.trim(); this.sizing = false; i.remove(); if (save && v && v !== p.name) this.space.set({ [id]: { name: v } }, `Renamed ${p.name} to ${v}`); this.drawHands(); }; this.sizing = true; name.replaceChildren(i); i.select(); i.onblur = () => end(true); i.onkeydown = (e) => { if (e.key === 'Enter') end(true); if (e.key === 'Escape') end(false); }; };
     const grip = el('div', { className: 'grip', title: 'Drag to resize', style: `left:${r.right - 15}px;top:${r.bottom - 15}px` }); hand.append(grip);
@@ -239,14 +243,14 @@ export class Canvas {
   grabbing(on) { this.root.classList.toggle('grabbing', on); }
   openMenu(p, by) {
     this.menu?.remove(); const r = by.getBoundingClientRect(), item = (text, run, cls = '') => el('button', { textContent: text, className: cls, onclick: () => { shut(); run(); } }), shut = () => { this.menu?.remove(); this.menu = null; removeEventListener('pointerdown', out, true); }, out = (e) => { if (!this.menu?.contains(e.target)) shut(); };
-    this.menu = el('div', { className: 'menu', style: `left:${Math.min(r.left, innerWidth - 200)}px;top:${r.bottom + 4}px` }, item('Versions', () => this.onVersions?.(p)), item('See its code', () => this.onCode?.(p)), ...(p.mine ? [item('Give everyone my version', () => { this.space.set({ [p.id]: { code: p.code } }, `Shared a version of ${p.name}`).then(() => this.wear(p.id, null)); }), item('Back to everyone’s version', () => this.wear(p.id, null))] : [item('Change it only for me', () => this.write(p, r, null, true))]), !p.dock && this.pieces().some((o) => !o.dock && o.id !== p.id) && item('Combine with…', () => this.combine(p, r)), !p.dock && item('Make a copy', () => { const [x, y] = this.spot(p.w, p.h); this.space.set({ ['piece:' + shortId()]: { name: p.name + ' copy', code: p.code, libs: p.libs, x, y, w: p.w, h: p.h } }, `Copied ${p.name}`); }), item('Remove', () => this.remove(p.id), 'bad')); this.cards.append(this.menu); setTimeout(() => addEventListener('pointerdown', out, true));
+    this.menu = el('div', { className: 'menu', style: `left:${Math.min(r.left, innerWidth - 200)}px;top:${r.bottom + 4}px` }, item('Versions', () => this.onVersions?.(p)), item('See its code', () => this.onCode?.(p)), ...(p.mine ? [this.shapes && item('Give everyone my version', () => { this.space.set({ [p.id]: { code: p.code } }, `Shared a version of ${p.name}`).then(() => this.wear(p.id, null)); }), item('Back to everyone’s version', () => this.wear(p.id, null))] : [item('Change it only for me', () => this.write(p, r, null, true))]), this.shapes && !p.dock && this.pieces().some((o) => !o.dock && o.id !== p.id) && item('Combine with…', () => this.combine(p, r)), this.shapes && !p.dock && item('Make a copy', () => { const [x, y] = this.spot(p.w, p.h); this.space.set({ ['piece:' + shortId()]: { name: p.name + ' copy', code: p.code, libs: p.libs, x, y, w: p.w, h: p.h } }, `Copied ${p.name}`); }), this.shapes && item('Remove', () => this.remove(p.id), 'bad')); this.cards.append(this.menu); setTimeout(() => addEventListener('pointerdown', out, true));
   }
   remove(id) { const p = this.piece(id); if (!p) return; this.space.set({ [id]: { $gone: true } }, `Removed ${p.name}`); this.note(`Removed ${p.name}.`, 'Undo', () => this.space.undo()); }
 
   // --- saying what you want
   /** A small box to type in, beside a piece or on the empty canvas. It is the host's own, so it works whatever happens to the bar. */
   write(p, at = null, where = null, just = false) {
-    this.box?.close(); const t = el('textarea', { rows: 2, placeholder: p ? `What should ${p.name} do differently${just ? ', only for you' : ''}?` : 'What should be here?' }), only = el('input', { type: 'checkbox', checked: just || !!p?.mine }), go = el('button', { className: 'primary', textContent: p ? 'Change it' : 'Make it', onclick: () => { const text = t.value.trim(); if (!text) return t.focus(); box.close(); this.build(text, p?.id ?? null, where, only.checked); } });
+    this.box?.close(); const t = el('textarea', { rows: 2, placeholder: p ? `What should ${p.name} do differently${just ? ', only for you' : ''}?` : 'What should be here?' }), only = el('input', { type: 'checkbox', checked: just || !!p?.mine || !this.shapes, disabled: !this.shapes }), go = el('button', { className: 'primary', textContent: p ? 'Change it' : 'Make it', onclick: () => { const text = t.value.trim(); if (!text) return t.focus(); box.close(); this.build(text, p?.id ?? null, where, only.checked); } });
     const box = el('div', { className: 'card ask' }, t, el('div', { className: 'row' }, p ? el('label', { className: 'only', title: 'You get your own version; everyone else keeps theirs' }, only, 'Only for me') : el('small', { textContent: this.models.label() }), go)); box.close = () => { box.remove(); if (this.box === box) this.box = null; }; this.box = box;
     if (at) Object.assign(box.style, { position: 'fixed', left: clamp(at.left ?? at.x, 8, innerWidth - 348) + 'px', top: clamp((at.bottom ?? at.y) + 4, 8, innerHeight - 150) + 'px' });
     t.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go.click(); } if (e.key === 'Escape') { e.stopPropagation(); box.close(); } }; this.cards.append(box); t.focus();
@@ -258,7 +262,7 @@ export class Canvas {
   }
   /** Has a model make or change pieces. Resolves to { ok, says, pieces }. */
   async build(text, target = null, near = null, just = false) {
-    if (this.looking) throw Error('You are looking at the past. Come back to now first.');
+    if (this.looking) throw Error('You are looking at the past. Come back to now first.'); if (!this.shapes) just = true;
     const piece = target ? this.piece(target) : null, stop = new AbortController(), w = { id: shortId(6), text: String(text).slice(0, 4000), piece: piece?.id ?? null, name: piece?.name ?? null, state: 'Thinking', words: 0, says: '', model: this.models.label(), on: true, at: Date.now(), stop };
     this.works.unshift(w); this.works.length = Math.min(this.works.length, 30); let last = 0; const show = (more, now = false) => { Object.assign(w, more); if (now || Date.now() - last > 90) { last = Date.now(); this.tellAll('work'); this.drawHands(); } };
     show({}, true); this.tellOthers();
@@ -307,7 +311,7 @@ export class Canvas {
   async styleFor(f, tokens) { await this.allow(f, 'canvas', { title: `Let “${f.name}” change how the canvas looks?` }); await this.style(tokens); }
   style(tokens) { const ok = Object.fromEntries(Object.entries(tokens ?? {}).filter(([, v]) => v === null || typeof v === 'string')); return Object.keys(ok).length ? this.space.set({ 'theme:main': ok }, 'Changed the look') : null; }
   async renameFor(f, name) { if (!f.trial && name.trim()) await this.space.set({ [f.id]: { name: name.trim().slice(0, 60) } }, `Renamed ${f.name}`); }
-  meFor() { const p = this.space.people.get(this.space.me.pub); return { name: p?.name ?? this.space.me.name, color: p?.color ?? this.space.me.color ?? null, id: this.space.me.pub, sid: this.space.sid }; }
+  meFor() { const p = this.space.people.get(this.space.me.pub); return { name: p?.name ?? this.space.me.name, color: p?.color ?? this.space.me.color ?? null, role: this.space.role, id: this.space.self(this.space.me.pub), sid: this.space.sid }; }
   keptFor(id) { return this.mine.kept[id] ?? {}; }
   keepFor(id, v) { if (JSON.stringify(v ?? null).length < 500_000) { this.mine.kept[id] = v; this.saveMine(); } }
   /** Where the browser cannot seal a page completely, code that someone else wrote waits for a yes. */
@@ -319,7 +323,7 @@ export class Canvas {
 
   // --- what pieces are told
   feedOf(what) {
-    if (what === 'people') return this.space.everyone().map((p) => ({ id: p.pub, name: p.name, color: p.color, me: p.me, here: p.here, machine: p.machine, owner: p.owner && this.nameOf(p.owner) }));
+    if (what === 'people') { const all = this.space.everyone(); return all.filter((p) => !p.device).map((p) => ({ id: p.pub, name: p.name, color: p.color, role: p.role, me: this.space.isMe(p.pub) && !p.machine, here: p.here || all.some((d) => d.device && d.owner === p.pub && d.here), machine: p.machine, agent: p.agent, owner: p.machine && p.owner ? this.nameOf(p.owner) : null })); } // someone's laptop and phone are one person
     if (what === 'pieces') return this.pieces().map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, w: p.w, h: p.h, dock: p.dock, by: this.nameOf(p.$by), mine: p.mine, focused: p.id === this.focused, fails: this.stale.has(p.id) }));
     if (what === 'camera') return { ...this.cam, w: innerWidth, h: innerHeight };
     if (what === 'theme') return this.theme;

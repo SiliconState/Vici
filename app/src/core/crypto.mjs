@@ -1,6 +1,6 @@
 // SHA-256, Ed25519 and AES-GCM. The browser's own where it may be used; the same three in JavaScript where it may not,
 // because a page served by a machine at home over plain HTTP has no crypto.subtle. A private key is always its 32-byte seed.
-import { b64, concat, unb64 } from './bytes.mjs';
+import { b64, concat, toBytes, unb64 } from './bytes.mjs';
 
 const HEAD = Uint8Array.from([0x30, 0x2e, 2, 1, 0, 0x30, 5, 6, 3, 0x2b, 0x65, 0x70, 4, 0x22, 4, 0x20]); // PKCS#8, up to the seed
 export const random = (n) => crypto.getRandomValues(new Uint8Array(n));
@@ -40,3 +40,16 @@ export const verify = async (pub, sig, bytes) => { try { return await (await use
 export async function seal(key, bytes) { const iv = random(12); return concat(iv, await (await use()).encrypt(key, iv, bytes)); }
 export const open = async (key, sealed) => (await use()).decrypt(key, sealed.subarray(0, 12), sealed.subarray(12));
 export async function newKey() { const seed = random(32); return { seed: b64(seed), pub: b64(await publicKey(seed)) }; }
+
+// --- a box: something sealed for one person alone, who only has to have said their box key in public once
+const boxSeed = (seed) => sha256(toBytes('box:' + seed));
+export const boxKey = async (seed) => b64(await publicKey(await boxSeed(seed)));
+const between = async (seed, pub, from, to) => sha256(toBytes(['box', from, to, b64((await import('./crypto-plain.mjs')).agree(seed, unb64(pub)))].join('\n')));
+/** Seals `what` for each of `to` ({ name: box key }). One public key goes with all of the boxes. */
+export async function box(what, to) {
+  const seed = random(32), from = b64(await publicKey(seed)), boxes = {};
+  for (const [name, pub] of Object.entries(to)) try { boxes[name] = b64(await seal(await between(seed, pub, from, pub), what)); } catch { /* not a key: whoever said so gets nothing */ }
+  return { from, boxes };
+}
+/** Opens the box made for `seed`, or gives null. */
+export async function unbox(seed, from, sealed) { try { const s = await boxSeed(seed); return await open(await between(s, from, from, b64(await publicKey(s))), unb64(sealed)); } catch { return null; } }

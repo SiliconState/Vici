@@ -23,7 +23,7 @@ export function tabs(space, Channel = globalThis.BroadcastChannel) {
 /** A machine that holds a sealed copy and is always there: at home, in the cloud, anywhere. It also passes messages on
  * and introduces people. `urls` are its addresses, nearest first (ws:// or wss://): each is tried in turn until closed. */
 export function holder(space, urls, { Socket = globalThis.WebSocket, wait = 400 } = {}) {
-  const list = [urls].flat(); let turn = 0, over = false, pause = wait, timer = null, told = '', reread = false;
+  const list = [urls].flat(); let turn = 0, over = false, pause = wait, timer = null, told = '', reread = false, rest = 0;
   let now = { ws: null, log: null, taking: false, unsaved: 0 }; // what belongs to the connection in use, and to no other
   const out = (c, m) => { if (c.ws?.readyState === 1) c.ws.send(JSON.stringify(m)); };
   const link = { kind: 'holder', url: list[0], state: 'connecting', saved: false, name: null,
@@ -38,14 +38,26 @@ export function holder(space, urls, { Socket = globalThis.WebSocket, wait = 400 
   };
   async function hear(c, m) {
     const old = () => c !== now; // the connection was replaced while we were busy: what is still said on it counts for nothing
-    if (m.hello) { // it sends a fresh number; we sign it, so nothing overheard can be used again
-      link.name = m.hello.name ?? null; const text = toBytes(`${m.hello.nonce}|${space.address}|${space.me.pub}|${space.sid}`), door = b64(await sign(space.door.seed, text)), mine = b64(await sign(unb64(space.me.seed), text));
-      if (!old()) out(c, { open: { room: space.address, me: space.me.pub, sid: space.sid, had: space.cursors }, door, mine });
+    /** Shows that we have the key of the day, and who we are. */
+    const knock = async (door = space.door) => {
+      const text = toBytes(`${c.nonce}|${space.address}|${door.pub}|${space.me.pub}|${space.sid}`), began = space.history.began ?? space.link.hints.began, a = b64(await sign(door.seed, text)), mine = b64(await sign(unb64(space.me.seed), text));
+      if (!old()) out(c, { open: { room: space.address, me: space.me.pub, sid: space.sid, door: door.pub, ...(began && { first: [String(began.root), String(began.door)] }), had: space.cursors }, door: a, mine });
+    };
+    // It sends a fresh number and we sign it, so nothing overheard can be used again. When the lock was changed it asks once more.
+    if (m.hello) { link.name = m.hello.name ?? null; c.nonce = m.hello.nonce; c.taking = false; c.unsaved = 1; c.cards = 0; if (link.state === 'open') show('open'); await knock(); }
+    if (m.hall) { // our key is an old one: among these is the new one, if we are to have it
+      await space.receive(m.hall, link); if (!m.end || old()) return; const door = await space.history.doorFor(m.door); if (door) return knock(door);
+      const out = space.people.has(space.me.pub) && !space.member; link.no = out ? 'You are no longer in this canvas.' : 'The lock was changed. Someone who is in has to be there to let this computer in.'; space.tell('links'); if (out) rest = 60_000; return c.ws.close();
     }
-    if (m.log) c.log = m.log;
+    if (m.behind) { // it missed a change of the lock: the cards of the admins tell it which door counts
+      const first = c.cards === 1 && (await space.history.doorFor(space.history.began?.door)); if (first) { c.cards++; return knock(first); } // two changed it at once, and it took the other: every machine knows the first door, and says there what came after
+      if (c.cards++) { link.no = 'This machine does not know this lock. Whoever started the canvas can put that right by opening it.'; space.tell('links'); space.stuck(); rest = 3000; return c.ws.close(); }
+      let part = [], size = 0; const go = () => { if (part.length) out(c, { cards: part }); part = []; size = 0; }; for (const x of space.history.cards()) { const n = JSON.stringify(x).length; if (size + n > 15_000) go(); part.push(x); size += n; } go(); return knock();
+    }
+    if (m.log) { c.log = m.log; link.no = null; }
     if (m.s) { await space.receive(m.s, link); if (Number.isSafeInteger(m.n) && !space.unsaved.length) await space.setCursor(c.log, m.n); }
     if (m.end) { // it has told us everything; now it gets what only we have, which also refills a machine that lost its disk
-      const known = new Set(m.end.have), mine = [], all = [...space.history.log.values()]; let shared = 0; c.taking = true; // whatever is written from here on goes straight out
+      const known = new Set(m.end.have), mine = [], all = [...space.history.log.values()]; let shared = await space.useless(known); c.unsaved = 0; c.taking = true; // whatever is written from here on goes straight out
       for (const e of all) if (known.has(await space.mark(e))) shared++; else mine.push(e.s);
       if (old()) return;
       if (shared < known.size && !reread) { reread = true; await space.setCursor(c.log, 0); return c.ws.close(); } // it has something we lost: start from its beginning, once
@@ -66,7 +78,7 @@ export function holder(space, urls, { Socket = globalThis.WebSocket, wait = 400 
     c.ws.onmessage = (e) => { line = line.then(() => (c === now ? hear(c, JSON.parse(e.data)) : null)).catch(() => {}); };
     c.ws.onclose = () => { if (c === now) again(); }; c.ws.onerror = () => {};
   };
-  const again = () => { if (over) return; if (link.state !== 'open') turn++; show('away'); clearTimeout(timer); timer = setTimeout(go, pause * (0.7 + Math.random() * 0.6)); pause = Math.min(pause * 1.7, 8000); };
+  const again = () => { if (over) return; if (link.state !== 'open') turn++; show('away'); clearTimeout(timer); timer = setTimeout(go, rest || pause * (0.7 + Math.random() * 0.6)); rest = 0; pause = Math.min(pause * 1.7, 8000); };
   const wake = () => { if (!over && link.state === 'away') { pause = wait; clearTimeout(timer); go(); } }, on = ['online', 'focus', 'pageshow']; for (const w of on) globalThis.addEventListener?.(w, wake); // someone is back: no more waiting
   space.attach(link); go();
   return link;

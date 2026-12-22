@@ -70,7 +70,7 @@ export function machines(space) {
   space.on('left', (sid) => { for (const c of calls.values()) if (c.sid === sid) c.no(Error('That machine went away.')); });
   return {
     on: (run) => space.on('people', run),
-    async routes() { const out = []; for (const s of space.sessions.values()) { const p = space.people.get(s.by); if (!p?.machine || !Array.isArray(s.offers?.think)) continue; const mine = owner(s.by) === space.me.pub; if (!mine && !s.offers.all) continue; for (const m of s.offers.think.slice(0, 20)) if (typeof m?.id === 'string') out.push({ id: `machine:${s.by}|${m.id}`, name: String(m.name ?? m.id).slice(0, 50), where: p.name, near: mine ? 1 : 2, free: m.free !== false, ...(Number.isFinite(m.room) && { room: m.room }), think: (r) => think(s.sid, m.id, r) }); } return out; },
+    async routes() { const out = []; for (const s of space.sessions.values()) { const p = space.people.get(s.by); if (!p?.machine || !Array.isArray(s.offers?.think)) continue; const mine = owner(s.by) === space.self(space.me.pub); if (!mine && !s.offers.all) continue; for (const m of s.offers.think.slice(0, 20)) if (typeof m?.id === 'string') out.push({ id: `machine:${s.by}|${m.id}`, name: String(m.name ?? m.id).slice(0, 50), where: p.name, near: mine ? 1 : 2, free: m.free !== false, ...(Number.isFinite(m.room) && { room: m.room }), think: (r) => think(s.sid, m.id, r) }); } return out; },
   };
   function think(sid, model, { system, messages, signal, onText }) {
     const id = Math.random().toString(36).slice(2) + Date.now().toString(36);

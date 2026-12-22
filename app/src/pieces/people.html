@@ -16,7 +16,7 @@
       el.className = 'p' + (p.here ? ' on' : ' away') + (p.machine ? ' machine' : '');
       el.style.background = p.color || 'var(--accent)';
       el.textContent = p.machine ? '⌂' : p.name.trim().slice(0, 1).toUpperCase();
-      el.title = p.name + (p.me ? ' (you)' : p.machine ? `, ${p.owner}'s machine` : '') + (p.here ? '' : ', away');
+      el.title = p.name + (p.me ? ' (you)' : p.machine ? `, ${p.owner}'s ${p.agent ? 'agent' : 'machine'}` : '') + ({ guest: ', guest', viewer: ', looks on' }[p.role] || '') + (p.here ? '' : ', away');
       return el;
     }), Object.assign(document.createElement('button'), { textContent: '+', title: 'Invite someone', onclick: () => space.panel('people') }));
   });

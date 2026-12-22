@@ -108,7 +108,7 @@ export class Frame {
     if (this.wrote.length > 50 && now - this.lastInput > 20_000) { this.trouble('It keeps changing records by itself, over and over, so its changes are no longer saved. Do not call space.set, add or remove inside space.watch.'); this.stuck = true; }
     if (this.stuck) return;
     if (!this.timer) this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 300);
-    const done = await this.host.space.set(v, this.name).catch((e) => { this.trouble('Not saved: ' + e.message); return null; });
+    const done = await this.host.space.set(v, this.name).catch((e) => { this.trouble('Not saved: ' + e.message); if (!this.host.space.may('set', v)) this.host.refused(e.message); return null; });
     this.post({ saved: n, ...(done === null && { records: Object.keys(v).map((id) => [id, this.host.row(id)]) }) });
   }
   /** Records changed, by anyone. */

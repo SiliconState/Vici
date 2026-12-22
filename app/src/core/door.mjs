@@ -1,0 +1,42 @@
+// The door of a canvas, for the machines that keep it without being able to read it. Whoever has the key of the day can work out
+// the door's key and sign with it, so a machine can tell members from strangers without learning who anyone is. When the lock is
+// changed, the door changes with it, and the admin who did that leaves a card, signed, that says which door counts from now on.
+import { b64, toBytes, unb64 } from './bytes.mjs';
+import { publicKey, sha256, sign, verify } from './crypto.mjs';
+
+const KEY = /^[\w-]{43}$/, whole = (n) => Number.isSafeInteger(n) && n >= 0;
+/** A key's short name, so that it can be said which one opens a change without saying the key. */
+export const kidOf = async (key) => b64(await sha256(toBytes('kid:' + b64(key)))).slice(0, 12);
+export async function doorOf(key) { const seed = await sha256(toBytes('door:' + b64(key))); return { seed, pub: b64(await publicKey(seed)) }; }
+/** The canvas's address for as long as it lives, whatever happens to its keys: made from who started it and its first door. */
+export const addressOf = async (root, door) => b64(await sha256(toBytes(`canvas\n${root}\n${door}`)));
+
+const said = (address, c) => toBytes(['lock', address, c.r, c.n, c.door, ...c.admins].join('\n'));
+/** r counts the cards of whoever started the canvas, n all of them. */
+export async function makeCard(address, me, { r, n, door, admins }) { const c = { r, n, door, admins }; return { ...c, by: me.pub, sig: b64(await sign(unb64(me.seed), said(address, c))) }; }
+
+export const firstLock = (root, door) => ({ root, r: 0, n: 0, door, admins: [root] });
+/** What the lock is after this card, or null when the card does not count. Only an admin's counts. A card by whoever started the canvas
+ * always beats the others, so an admin who turns against the rest can be put out for good. */
+export async function nextLock(address, lock, c) {
+  if (c === null || typeof c !== 'object' || !whole(c.r) || !whole(c.n) || !KEY.test(c.door ?? '') || !KEY.test(c.by ?? '') || typeof c.sig !== 'string' || !Array.isArray(c.admins) || c.admins.length > 200 || !c.admins.every((a) => KEY.test(a ?? ''))) return null;
+  if (c.by === lock.root) { if (c.r <= lock.r) return null; }
+  else if (c.r !== lock.r || !lock.admins.includes(c.by) || c.n > lock.n + 1000 || !(c.n > lock.n || (c.n === lock.n && c.door > lock.door))) return null; // of two made at the same moment, every machine picks the same one
+  return (await verify(unb64(c.by), unb64(c.sig), said(address, c))) ? { root: lock.root, r: c.r, n: c.n, door: c.door, admins: c.admins } : null;
+}
+
+// --- erasing: the machine is told which changes to empty. It keeps the empty shell, so the history can still be checked.
+const gone = (address, heads) => toBytes(['erase', address, ...heads].join('\n'));
+/** What a change is called when its content is to go: by the part of it that stays. */
+export const headOf = async (s) => b64(await sha256(toBytes(s.split('.', 2).join('.')))).slice(0, 16);
+export async function makeOrder(address, me, heads) { return { heads, by: me.pub, sig: b64(await sign(unb64(me.seed), gone(address, heads))) }; }
+export async function orderCounts(address, lock, o) {
+  if (o === null || typeof o !== 'object' || !KEY.test(o.by ?? '') || typeof o.sig !== 'string' || !Array.isArray(o.heads) || !o.heads.every((h) => /^[\w-]{16}$/.test(h ?? ''))) return false;
+  return (o.by === lock.root || lock.admins.includes(o.by)) && verify(unb64(o.by), unb64(o.sig), gone(address, o.heads));
+}
+
+/** A sealed change as it travels: the name of its key, the signed shell, the content (nothing once it has been erased), and for some
+ * a part that machines may read. */
+const SHAPE = /^([\w-]{12})\.([\w-]{40,})\.([\w-]*)(?:\.([\w-]+))?$/;
+export function parts(s) { const m = typeof s === 'string' ? SHAPE.exec(s) : null; return m && { s, kid: m[1], head: m[2], body: m[3], open: m[4] ?? '' }; }
+export const emptied = (s) => { const p = parts(s); return `${p.kid}.${p.head}.${p.open ? '.' + p.open : ''}`; };

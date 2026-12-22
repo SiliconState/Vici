@@ -13,7 +13,8 @@ import { fileURLToPath } from 'node:url';
 
 import { b64, toBytes, unb64 } from '../src/core/bytes.mjs';
 import { newKey, sign } from '../src/core/crypto.mjs';
-import { doorOf, makeLink, newSpace, readLink } from '../src/core/invite.mjs';
+import { doorOf } from '../src/core/door.mjs';
+import { newSpace, readLink } from '../src/core/invite.mjs';
 import { holder, tabs } from '../src/core/links.mjs';
 import { greet } from '../src/core/pair.mjs';
 import { memory, Space } from '../src/core/space.mjs';
@@ -124,11 +125,12 @@ async function member(link, name, at, { me, store, waitOpen = true } = {}) {
   const s = await Space.open({ link, me: p, store: store ?? memory() });
   await s.join();
   if (at) s.home = holder(s, at.url, { wait: 60 });
-  if (at && waitOpen) await until('member saved', () => s.home.saved);
+  if (at && waitOpen) await until(`${name} is in`, async () => { if (!s.member) await s.join(); return s.member && s.home.saved; });
   return s;
 }
 const same = (...spaces) => until('all copies agree', () => new Set(spaces.map((s) => JSON.stringify([s.state.list('task'), [...s.people.keys()].sort()]))).size === 1);
-const begin = async (at, opts = {}) => { const me = await person('Ana'), link = await newSpace(me), a = await member(link, 'Ana', at, { me, ...opts }); return { a, link }; };
+/** A new canvas: whoever started it, their own link, and one that lets others in. */
+const begin = async (at, opts = {}) => { const me = await person('Ana'), own = await newSpace(me), a = await member(own, 'Ana', at, { me, ...opts }); return { a, own, link: await a.invite() }; };
 
 const raw = (port) => new Promise((ok, no) => {
   const w = new WebSocket(`ws://127.0.0.1:${port}`), got = [];
@@ -139,18 +141,23 @@ const raw = (port) => new Promise((ok, no) => {
   w.gone = new Promise((r) => (w.onclose = (e) => r(e.code)));
 });
 
+/** What a visitor sends to be let in: they sign the machine's number with the door's key and with their own. `first`, when they know it, says how the canvas began. */
+async function openMsg(nonce, link, me, sid, { first = null, door: d = null, says = null, room = null } = {}) {
+  const L = readLink(link), door = d ?? (await doorOf(L.key)), name = says ?? door.pub, at = room ?? L.address;
+  const said = toBytes(`${nonce}|${at}|${name}|${me.pub}|${sid}`);
+  return JSON.stringify({
+    open: { room: at, me: me.pub, sid, door: name, had: {}, ...(first && { first }) },
+    door: b64(await sign(door.seed, said)),
+    mine: b64(await sign(unb64(me.seed), said)),
+  });
+}
+/** Whoever started a canvas can say how it began: with their own key and its first door. */
+const startOf = async (link, me) => [me.pub, (await doorOf(readLink(link).key)).pub];
 /** Authenticate a raw WebSocket client using real door + member keys (no holder internals needed). */
-async function rawAuthed(port, link, me, sid) {
-  const L = readLink(link);
-  const door = await doorOf(L.key);
+async function rawAuthed(port, link, me, sid, more = {}) {
   const w = await raw(port);
   await until('hello', () => w.got.length >= 1);
-  const said = `${w.got[0].hello.nonce}|${door.address}|${me.pub}|${sid}`;
-  w.send(JSON.stringify({
-    open: { room: door.address, me: me.pub, sid, had: {} },
-    door: b64(await sign(door.seed, toBytes(said))),
-    mine: b64(await sign(unb64(me.seed), toBytes(said))),
-  }));
+  w.send(await openMsg(w.got[0].hello.nonce, link, me, sid, more));
   await until('end', () => w.got.some((m) => m.end));
   return w;
 }
@@ -389,26 +396,44 @@ test('a hundred changes a second from three people at once all arrive', async ()
 });
 
 test('a stranger is turned away, whatever they send, and the machine goes on', async () => {
-  const m = await machine(), { a } = await begin(m), eve = await newKey();
-  await until('open', () => a.home.saved);
+  const m = await machine(), { a, own } = await begin(m), eve = await newKey(), other = await newKey(), hers = { pub: other.pub, seed: unb64(other.seed) };
   for (const junk of [
     '{', 'null', '[]', '5', '"x"', '{"open":1}', '{"open":{"room":"x"}}', '{"put":["x"]}',
-    JSON.stringify({ open: { room: a.address, me: eve.pub, sid: 's' }, door: 'x', mine: 'x' }),
+    JSON.stringify({ open: { room: a.address, me: eve.pub, sid: 's', door: a.door.pub }, door: 'x', mine: 'x' }),
     'x'.repeat(30000),
-    JSON.stringify({ open: { room: '../../etc/passwd'.padEnd(43, 'x'), me: eve.pub, sid: 's' }, door: 'x', mine: 'x' }),
+    JSON.stringify({ open: { room: '../../etc/passwd'.padEnd(43, 'x'), me: eve.pub, sid: 's', door: eve.pub }, door: 'x', mine: 'x' }),
+    '{"cards":[]}', '{"hall":[]}',
   ]) {
     const w = await raw(m.port);
     w.send(junk);
     assert((await Promise.race([w.gone, sleep(3000).then(() => 'still open')])) !== 'still open', junk.slice(0, 40));
   }
-  // Signed by wrong key
+  // Says it has the key of the door, and does not: hears nothing
   const w = await raw(m.port);
   await until('hello', () => w.got.length);
-  const text = `${w.got[0].hello.nonce}|${a.address}|${eve.pub}|s`;
-  const s = b64(await sign(unb64(eve.seed), toBytes(text)));
-  w.send(JSON.stringify({ open: { room: a.address, me: eve.pub, sid: 's' }, door: s, mine: s }));
+  w.send(await openMsg(w.got[0].hello.nonce, own, eve, 's', { door: hers, says: a.door.pub }));
   assert.equal(await w.gone, 1008);
   assert.equal(w.got.length, 1);
+
+  // A door of their own: told no more than that it is not known here, and nothing they add makes it known
+  const v = await raw(m.port), nonce = () => v.got.findLast((x) => x.hello).hello.nonce;
+  await until('hello', () => v.got.length);
+  v.send(await openMsg(nonce(), own, eve, 's', { door: hers }));
+  await until('told', () => v.got.length === 2);
+  assert.deepEqual(v.got[1], { behind: true });
+  v.send(JSON.stringify({ cards: [null, 5, {}, { r: 1, n: 1, door: other.pub, admins: [eve.pub], by: eve.pub, sig: 'x' }] }));
+  v.send(await openMsg(nonce(), own, eve, 's', { door: hers }));
+  await until('told again', () => v.got.length === 3);
+  assert.deepEqual(v.got[2], { behind: true });
+  v.send(JSON.stringify({ put: ['x'] }));
+  assert.equal(await v.gone, 1008);
+
+  // A canvas that did not begin as they say
+  const u = await raw(m.port);
+  await until('hello', () => u.got.length);
+  u.send(await openMsg(u.got[0].hello.nonce, own, eve, 's', { door: hers, room: eve.pub, first: [eve.pub, other.pub] }));
+  assert.equal(await u.gone, 1008);
+  assert.match(u.got[1].no, /does not keep/);
 
   // Replay of a valid signed open on a different connection fails
   const seen = [];
@@ -416,15 +441,9 @@ test('a stranger is turned away, whatever they send, and the machine goes on', a
   let first;
   spy.onmessage = (e) => { seen.push(JSON.parse(e.data)); first ??= seen[0]; };
   await until('hello', () => first);
-  const said = `${first.hello.nonce}|${a.address}|${a.me.pub}|zz`;
-  const openMsg = JSON.stringify({
-    open: { room: a.address, me: a.me.pub, sid: 'zz' },
-    door: b64(await sign(a.door.seed, toBytes(said))),
-    mine: b64(await sign(unb64(a.me.seed), toBytes(said))),
-  });
   const w2 = await raw(m.port);
   await until('hello', () => w2.got.length);
-  w2.send(openMsg);
+  w2.send(await openMsg(first.hello.nonce, own, a.me, 'zz'));
   assert.equal(await w2.gone, 1008);
   assert.equal(w2.got.length, 1);
   spy.close();
@@ -495,7 +514,7 @@ test('a member cannot crash it, fill it with rubbish, or take another\'s place',
   }
   const file = path.join(m.dir, a.address + '.space');
   const linesBefore = fs.readFileSync(file, 'utf8').trimEnd().split('\n').length;
-  const bigA = 'A'.repeat(150_000), bigB = 'B'.repeat(150_000);
+  const big = (x) => `${x.repeat(12)}.${x.repeat(40)}.${x.repeat(150_000)}`, bigA = big('A'), bigB = big('B');
   rawB.send(JSON.stringify({ put: [bigA] }));
   rawB.send(JSON.stringify({ put: [bigB] }));
   await until('no room message', () => rawB.got.some((x) => x.no && /no more room/.test(x.no)));
@@ -550,7 +569,7 @@ test('a write cut off by a crash (kill -9) costs that write only', async () => {
 
 test('a machine that keeps only its own workspaces refuses others, and says so', async () => {
   const allowedMe = await person('Allowed'), allowedLink = await newSpace(allowedMe);
-  const allowedAddr = (await doorOf(readLink(allowedLink).key)).address;
+  const allowedAddr = readLink(allowedLink).address;
   const m = await machine({ open: false, only: allowedAddr });
   const { a } = await begin(m, { waitOpen: false });
   await until('told', () => a.home.no);
@@ -565,9 +584,9 @@ test('a machine that keeps only its own workspaces refuses others, and says so',
   await okMember.close(); await m.stop();
 });
 
-test('links made by hand work, and a machine\'s link says whose it is', async () => {
-  const m = await machine(), { a, link } = await begin(m), L = readLink(link);
-  const pc = await member(await makeLink({ root: L.root, key: L.key, by: a.me, kind: 'machine' }), 'Home PC', m);
+test('a machine\'s link says whose it is', async () => {
+  const m = await machine(), { a } = await begin(m);
+  const pc = await member(await a.invite({ kind: 'machine' }), 'Home PC', m);
   await until('seen', () => a.everyone().find((p) => p.machine)?.owner === a.me.pub);
   await pc.close(); await a.close(); await m.stop();
 });
@@ -713,18 +732,12 @@ test('UDP STUN binding requests answer XOR-MAPPED-ADDRESS (IPv4 and IPv6) and ig
 
 test('default local-only policy rejects forwarding headers for new workspaces, allows local & existing', async () => {
   const m = await machine({ open: false });
-  const me = await person('Ana'), link = await newSpace(me);
-  const L = readLink(link), door = await doorOf(L.key);
+  const me = await person('Ana'), link = await newSpace(me), { address } = readLink(link), first = await startOf(link, me);
 
   async function tryOpen(extraHeader) {
     const c = await tcpWsConnect(m.port, extraHeader);
     await until('hello', () => c.msgs.length >= 1);
-    const said = `${c.msgs[0].hello.nonce}|${door.address}|${me.pub}|s1`;
-    c.sendText(JSON.stringify({
-      open: { room: door.address, me: me.pub, sid: 's1', had: {} },
-      door: b64(await sign(door.seed, toBytes(said))),
-      mine: b64(await sign(unb64(me.seed), toBytes(said))),
-    }));
+    c.sendText(await openMsg(c.msgs[0].hello.nonce, link, me, 's1', { first }));
     return c;
   }
 
@@ -743,7 +756,7 @@ test('default local-only policy rejects forwarding headers for new workspaces, a
   // Local visitor without forwarding header CAN create the workspace
   const local = await tryOpen('');
   await until('local opened', () => local.msgs.some((x) => x.end));
-  assert.deepEqual(spacesIn(m.dir), [door.address + '.space']);
+  assert.deepEqual(spacesIn(m.dir), [address + '.space']);
   local.close();
 
   // Now that the workspace exists on disk, even a forwarded visitor can open it!
@@ -757,18 +770,11 @@ test('default local-only policy rejects forwarding headers for new workspaces, a
 test('slow reader is dropped once 16 MB waits for it', async () => {
   const m = await machine();
   const me = await person('Ana'), link = await newSpace(me);
-  const L = readLink(link), door = await doorOf(L.key);
-  const fast = await rawAuthed(m.port, link, me, 'fast-sid');
+  const fast = await rawAuthed(m.port, link, me, 'fast-sid', { first: await startOf(link, me) });
 
   const slow = await tcpWsConnect(m.port);
   await until('slow hello', () => slow.msgs.length >= 1);
-  const me2 = await person('Slow');
-  const said = `${slow.msgs[0].hello.nonce}|${door.address}|${me2.pub}|slow-sid`;
-  slow.sendText(JSON.stringify({
-    open: { room: door.address, me: me2.pub, sid: 'slow-sid', had: {} },
-    door: b64(await sign(door.seed, toBytes(said))),
-    mine: b64(await sign(unb64(me2.seed), toBytes(said))),
-  }));
+  slow.sendText(await openMsg(slow.msgs[0].hello.nonce, link, await person('Slow'), 'slow-sid'));
   await until('slow ready', () => slow.msgs.some((x) => x.end));
 
   // Stop reading from slow's TCP socket completely!
@@ -791,7 +797,7 @@ test('slow reader is dropped once 16 MB waits for it', async () => {
 test('clean stop on SIGTERM closes visitors with 1001 and exits 0', async () => {
   const m = await machine();
   const me = await person('Ana'), link = await newSpace(me);
-  const w = await rawAuthed(m.port, link, me, 'sigterm-sid');
+  const w = await rawAuthed(m.port, link, me, 'sigterm-sid', { first: await startOf(link, me) });
   const exitPromise = m.stop();
   const closeCode = await w.gone;
   const { code, signal } = await exitPromise;
@@ -811,7 +817,7 @@ test('disk format interoperability: HOLDER and given/holder.mjs take over each o
 
   const file = path.join(dir, a.address + '.space');
   const logLine1 = fs.readFileSync(file, 'utf8').split('\n')[0];
-  assert.match(logLine1, /^log [\w-]+$/);
+  assert.equal(logLine1.replace(/^log [\w-]+ /, ''), [a.history.began.root, a.history.began.door].join(' ')); // how the canvas began, so that a new start of the program knows whom to believe
 
   // Step 2: start given/holder.mjs directly on the EXACT same folder!
   const refH = new RefHolder({ dir });
@@ -842,21 +848,15 @@ test('disk format interoperability: HOLDER and given/holder.mjs take over each o
 test('unwritable workspace closes visitors with 1011 and never says ok', async () => {
   const dir = place();
   fs.mkdirSync(dir, { recursive: true });
-  const me = await person('FullDisk'), link = await newSpace(me);
-  const door = await doorOf(readLink(link).key);
-  const spaceFile = path.join(dir, door.address + '.space');
-  fs.writeFileSync(spaceFile, '');
+  const me = await person('FullDisk'), link = await newSpace(me), first = await startOf(link, me);
+  const spaceFile = path.join(dir, readLink(link).address + '.space');
+  fs.writeFileSync(spaceFile, `log abcdefghijkl ${first.join(' ')}\n`);
   fs.chmodSync(spaceFile, 0o400);
 
   const m = await machine({ dir });
   const w = await raw(m.port);
   await until('hello', () => w.got.length >= 1);
-  const said = `${w.got[0].hello.nonce}|${door.address}|${me.pub}|full-sid`;
-  w.send(JSON.stringify({
-    open: { room: door.address, me: me.pub, sid: 'full-sid', had: {} },
-    door: b64(await sign(door.seed, toBytes(said))),
-    mine: b64(await sign(unb64(me.seed), toBytes(said))),
-  }));
+  w.send(await openMsg(w.got[0].hello.nonce, link, me, 'full-sid', { first }));
   const code = await w.gone;
   assert.equal(code, 1011);
   assert(!w.got.some((x) => x.ok !== undefined), 'must never say ok on failed disk write');

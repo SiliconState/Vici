@@ -1,8 +1,8 @@
 // Finds the other copies of a workspace: tabs of this browser, machines that hold it, and members' computers directly.
 import { direct, holder, tabs } from './links.mjs';
 export const wsOf = (url) => url.replace(/^http/, 'ws').replace(/\/+$/, '') + '/';
-/** The machines that hold this workspace: written down in it, so everyone knows them. */
-export const homesOf = (space) => space.state.list('canvas').filter((r) => r.id.startsWith('canvas:home-') && Array.isArray(r.urls)).map((r) => ({ id: r.id, name: String(r.name ?? 'Machine').slice(0, 60), urls: r.urls.filter((u) => typeof u === 'string' && /^https?:\/\/[^\s/]+$/.test(u)).slice(0, 6) }));
+/** The machines that hold this canvas: written down in it, so everyone knows them. Not those of somebody who is no longer in it. */
+export const homesOf = (space) => space.state.list('canvas').filter((r) => r.id.startsWith('canvas:home-') && Array.isArray(r.urls) && ![...space.people.values()].some((p) => p.role === 'out' && r.id === 'canvas:home-' + p.pub.slice(0, 10)) && space.inside(space.state.records.get(r.id).fields.get('urls')[0].e.by)).map((r) => ({ id: r.id, name: String(r.name ?? 'Machine').slice(0, 60), urls: r.urls.filter((u) => typeof u === 'string' && /^https?:\/\/[^\s/]+$/.test(u)).slice(0, 6) }));
 
 /** In the extension a hidden page holds the connections, so they outlive the tab. The tab hears from it how they are. */
 function mirror(space, near) {
@@ -24,6 +24,6 @@ export function connect(space, { here = null, network = true, secure = false } =
     for (const [id, urls] of want) if (!homes.has(id) && homes.size < 6) homes.set(id, Object.assign(holder(space, urls.map(wsOf)), { urls }));
     if (!straight) straight = direct(space, { stun: [...want.values()].flat().slice(0, 4).map((u) => { const x = new URL(u); return `stun:${x.hostname}:${x.port || (x.protocol === 'https:' ? 443 : 80)}`; }) });
   };
-  look(); const off = space.on('change', (ids) => { if ([...ids].some((id) => id.startsWith('canvas:home-'))) look(); });
-  return { homes, near, get direct() { return straight; }, get count() { return straight?.count() ?? 0; }, tell() {}, close() { off(); near.close(); straight?.close(); for (const l of homes.values()) l.close(); homes.clear(); } };
+  look(); const offs = [space.on('change', (ids) => { if ([...ids].some((id) => id.startsWith('canvas:home-'))) look(); }), space.on('people', look)];
+  return { homes, near, get direct() { return straight; }, get count() { return straight?.count() ?? 0; }, tell() {}, close() { offs.forEach((off) => off()); near.close(); straight?.close(); for (const l of homes.values()) l.close(); homes.clear(); } };
 }

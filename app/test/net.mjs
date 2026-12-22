@@ -1,21 +1,14 @@
 // Several members and a machine that is always there, over real sockets. What must survive: any one of them.
 import assert from 'node:assert/strict'; import fs from 'node:fs'; import http from 'node:http'; import net from 'node:net'; import os from 'node:os'; import path from 'node:path';
-import { newKey } from '../src/core/crypto.mjs'; import { newSpace, makeLink, readLink } from '../src/core/invite.mjs'; import { Space, memory } from '../src/core/space.mjs'; import { holder, tabs } from '../src/core/links.mjs';
+import { b64, toBytes, unb64 } from '../src/core/bytes.mjs'; import { newKey, sign } from '../src/core/crypto.mjs'; import { newSpace } from '../src/core/invite.mjs'; import { Space, memory } from '../src/core/space.mjs'; import { holder, tabs } from '../src/core/links.mjs'; import { begin, give, member, person, same, sleep, until, welcome } from './crowd.mjs';
 import { Holder } from '../src/home/holder.mjs'; const spacesIn = (dir) => fs.readdirSync(dir).filter((f) => f.endsWith('.space')); import { accept } from '../src/home/ws.mjs'; import { check, done } from './check.mjs';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'space-net-')); process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
-export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-export const until = async (what, test, ms = 6000) => { const end = Date.now() + ms; while (!(await test())) { if (Date.now() > end) throw Error('never happened: ' + what); await sleep(10); } };
 let dirs = 0; const place = () => path.join(tmp, 'h' + dirs++);
 async function machine({ dir = place(), port = 0, ...rest } = {}) {
   const h = new Holder({ dir, ...rest }), s = http.createServer((q, r) => r.end('ok')); s.on('upgrade', (q, sock, head) => { const ws = accept(q, sock, head); if (ws) h.visit(ws, {}); });
   await new Promise((ok, no) => { s.once('error', no); s.listen(port, '127.0.0.1', ok); }); const at = s.address().port, socks = new Set(); s.on('connection', (k) => { socks.add(k); k.on('close', () => socks.delete(k)); });
   return { open: () => socks.size, h, dir, port: at, url: `ws://127.0.0.1:${at}`, stop: async () => { h.close(); s.closeAllConnections(); await new Promise((r) => s.close(r)); } };
 }
-const person = async (name) => ({ ...(await newKey()), name });
-async function member(link, name, at, { me, store } = {}) { const p = me ?? (await person(name)), s = await Space.open({ link, me: p, store: store ?? memory() }); if (at) { s.home = holder(s, at.url, { wait: 60 }); } await s.join(); return s; }
-const same = (...spaces) => until('all copies agree', () => new Set(spaces.map((s) => JSON.stringify([s.state.list('task'), [...s.people.keys()].sort()]))).size === 1);
-const begin = async (at) => { const me = await person('Ana'), link = await newSpace(me), a = await member(link, 'Ana', at, { me }); return { a, link }; };
-
 const jobs = [];
 const test = (what, run) => jobs.push([what, run]);
 test('two people see each other\'s changes, and who is here', async () => {
@@ -75,7 +68,7 @@ test('a change made while a machine is being caught up reaches it before it says
   const mark = a.mark.bind(a); let once = false; a.mark = async (e) => { const x = await mark(e); if (!once) { once = true; await a.set({ 'task:late': { title: 'late' } }); } return x; }; a.home = holder(a, m.url, { wait: 60 }); await until('saved', () => a.home.saved); const kept = m.h.rooms.get(a.address).list.length; assert.equal(kept, a.history.log.size); await a.close(); await m.stop();
 });
 test('a machine that has no more room never says "saved"', async () => {
-  const m = await machine({ most: 6000 }), { a } = await begin(m); await until('open', () => a.home.saved); await a.set({ 'task:1': { title: 'x'.repeat(9000) } }); await until('it says so', () => a.home.no); await sleep(150); assert.equal(a.home.saved, false); await a.close(); await m.stop();
+  const m = await machine({ most: 9000 }), { a } = await begin(m); await a.set({ 'task:1': { title: 'x'.repeat(9000) } }); await until('it says so', () => a.home.no); await sleep(150); assert.equal(a.home.saved, false); await a.close(); await m.stop();
 });
 test('a disk that takes only part of a write is written to until it has all of it', async () => {
   const m = await machine(), { a, link } = await begin(m); await until('open', () => a.home.saved); const real = fs.writeSync; let cut = 0; fs.writeSync = (fd, data, at = 0, n) => { if (fd !== m.h.rooms.get(a.address)?.fd) return n === undefined ? real(fd, data) : real(fd, data, at, n); const b = Buffer.from(data); const some = Math.max(1, Math.ceil((b.length - at) / 3)); cut++; return real(fd, b, at, some); };
@@ -84,21 +77,24 @@ test('a disk that takes only part of a write is written to until it has all of i
 // --- strangers and bad luck
 const raw = (port) => new Promise((ok, no) => { const w = new WebSocket(`ws://127.0.0.1:${port}`), got = []; w.got = got; w.onmessage = (e) => got.push(JSON.parse(e.data)); w.onopen = () => ok(w); w.onerror = no; w.gone = new Promise((r) => (w.onclose = (e) => r(e.code))); });
 test('a stranger is turned away, whatever they send, and the machine goes on', async () => {
-  const m = await machine(), { a, link } = await begin(m), eve = await newKey(), L = readLink(link); await until('open', () => a.home.saved); const { sign } = await import('../src/core/crypto.mjs'), { b64, unb64, toBytes } = await import('../src/core/bytes.mjs');
-  for (const junk of ['{', 'null', '[]', '5', '"x"', '{"open":1}', '{"open":{"room":"x"}}', '{"put":["x"]}', JSON.stringify({ open: { room: a.address, me: eve.pub, sid: 's' }, door: 'x', mine: 'x' }), 'x'.repeat(30000), JSON.stringify({ open: { room: '../../etc/passwd'.padEnd(43, 'x'), me: eve.pub, sid: 's' }, door: 'x', mine: 'x' })]) { const w = await raw(m.port); w.send(junk); assert((await Promise.race([w.gone, sleep(3000).then(() => 'still open')])) !== 'still open', junk.slice(0, 40)); }
-  const w = await raw(m.port); await until('hello', () => w.got.length); const text = `${w.got[0].hello.nonce}|${a.address}|${eve.pub}|s`, s = b64(await sign(unb64(eve.seed), toBytes(text))); w.send(JSON.stringify({ open: { room: a.address, me: eve.pub, sid: 's' }, door: s, mine: s })); await w.gone; assert.equal(w.got.length, 1); // signed by the wrong key: hears nothing
+  const m = await machine(), { a } = await begin(m), eve = await newKey(), other = await newKey();
+  for (const junk of ['{', 'null', '[]', '5', '"x"', '{"open":1}', '{"open":{"room":"x"}}', '{"put":["x"]}', JSON.stringify({ open: { room: a.address, me: eve.pub, sid: 's', door: a.door.pub }, door: 'x', mine: 'x' }), 'x'.repeat(30000), JSON.stringify({ open: { room: '../../etc/passwd'.padEnd(43, 'x'), me: eve.pub, sid: 's', door: eve.pub }, door: 'x', mine: 'x' }), '{"cards":[]}', '{"hall":[]}']) { const w = await raw(m.port); w.send(junk); assert((await Promise.race([w.gone, sleep(3000).then(() => 'still open')])) !== 'still open', junk.slice(0, 40)); }
+  const knock = async (w, { me = eve, door = other, says = door.pub, room = a.address, first } = {}) => { await until('hello', () => w.got.some((x) => x.hello)); const said = toBytes(`${w.got.findLast((x) => x.hello).hello.nonce}|${room}|${says}|${me.pub}|s`); w.send(JSON.stringify({ open: { room, me: me.pub, sid: 's', door: says, ...(first && { first }) }, door: b64(await sign(unb64(door.seed), said)), mine: b64(await sign(unb64(me.seed), said)) })); };
+  const w = await raw(m.port); await knock(w, { says: a.door.pub }); await w.gone; assert.equal(w.got.length, 1); // says it has the key, and does not: hears nothing
+  const v = await raw(m.port); await knock(v); await until('told', () => v.got.length === 2); assert.deepEqual(v.got[1], { behind: true }); v.send(JSON.stringify({ cards: [null, 5, {}, { r: 1, n: 1, door: other.pub, admins: [eve.pub], by: eve.pub, sig: 'x' }] })); await knock(v); await until('told again', () => v.got.length === 3); assert.deepEqual(v.got[2], { behind: true }); assert.equal(m.h.rooms.get(a.address).lock.door, a.door.pub); v.send(JSON.stringify({ put: ['x'] })); await v.gone; assert.equal(v.got.length, 3); // a key of their own: no more than that it is not known
+  const u = await raw(m.port); await knock(u, { room: eve.pub, first: [eve.pub, other.pub] }); await u.gone; assert.match(u.got[1].no, /does not keep/); // a canvas that did not begin as they say
   // what a member once sent cannot be used by anyone else, on another connection
-  const seen = []; const spy = new WebSocket(m.url); let first; spy.onmessage = (e) => { seen.push(JSON.parse(e.data)); first ??= seen[0]; }; await until('hello', () => first); const said = `${first.hello.nonce}|${a.address}|${a.me.pub}|zz`, open = JSON.stringify({ open: { room: a.address, me: a.me.pub, sid: 'zz' }, door: b64(await sign(a.door.seed, toBytes(said))), mine: b64(await sign(unb64(a.me.seed), toBytes(said))) }); const w2 = await raw(m.port); await until('hello', () => w2.got.length); w2.send(open); await w2.gone; assert.equal(w2.got.length, 1); spy.close();
-  assert.deepEqual(spacesIn(m.dir), [a.address + '.space']); await a.set({ 'task:1': { title: 'still fine' } }); await until('saved', () => a.home.saved); void L; await a.close(); await m.stop();
+  const seen = []; const spy = new WebSocket(m.url); let first; spy.onmessage = (e) => { seen.push(JSON.parse(e.data)); first ??= seen[0]; }; await until('hello', () => first); const said = `${first.hello.nonce}|${a.address}|${a.door.pub}|${a.me.pub}|zz`, open = JSON.stringify({ open: { room: a.address, me: a.me.pub, sid: 'zz', door: a.door.pub }, door: b64(await sign(a.door.seed, toBytes(said))), mine: b64(await sign(unb64(a.me.seed), toBytes(said))) }); const w2 = await raw(m.port); await until('hello', () => w2.got.length); w2.send(open); await w2.gone; assert.equal(w2.got.length, 1); spy.close();
+  assert.deepEqual(spacesIn(m.dir), [a.address + '.space']); await a.set({ 'task:1': { title: 'still fine' } }); await until('saved', () => a.home.saved); await a.close(); await m.stop();
 });
 test('broken frames, half requests and floods of connections do not stop it', async () => {
-  const m = await machine(), { a, link } = await begin(m); void link; const head = (x) => `GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${x}\r\nSec-WebSocket-Version: 13\r\n\r\n`, ok = Buffer.alloc(16, 7).toString('base64'), send = (first, then) => new Promise((r) => { const s = net.connect(m.port, '127.0.0.1', () => { s.write(first); if (then) setTimeout(() => s.write(then), 15); }); s.on('data', () => {}); s.on('error', r); s.on('close', r); setTimeout(() => { s.destroy(); r(); }, 250); });
+  const m = await machine(), { a } = await begin(m), head = (x) => `GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${x}\r\nSec-WebSocket-Version: 13\r\n\r\n`, ok = Buffer.alloc(16, 7).toString('base64'), send = (first, then) => new Promise((r) => { const s = net.connect(m.port, '127.0.0.1', () => { s.write(first); if (then) setTimeout(() => s.write(then), 15); }); s.on('data', () => {}); s.on('error', r); s.on('close', r); setTimeout(() => { s.destroy(); r(); }, 250); });
   await Promise.all([send('GET / HTTP/1.1\r\n\r\n'), send('\0\0\0\0'), send(head('short')), send(head(ok), Buffer.from([0x81, 5, 1, 2])), send(head(ok), Buffer.from([0x81, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff])), send(head(ok), Buffer.from([0xf1, 0x80, 0, 0, 0, 0])), send(head(ok), Buffer.from([0x80, 0x80, 0, 0, 0, 0])), send(head(ok), Buffer.from([0x82, 0x81, 0, 0, 0, 0, 1])), send(head(ok), Buffer.concat(Array(5000).fill(Buffer.from([0x01, 0x80, 0, 0, 0, 0])))), ...Array.from({ length: 150 }, () => send(head(ok)))]);
   await a.set({ 'task:1': { title: 'fine' } }); await until('saved', () => a.home.saved); await until('nothing of theirs is left open', () => m.open() <= 1); await a.close(); await m.stop();
 });
 test('a member cannot crash it, fill it with rubbish, or take another\'s place', async () => {
   const m = await machine({ most: 200_000 }), { a, link } = await begin(m), b = await member(link, 'Bo', m); await same(a, b); const ws = () => [...m.h.rooms.values()][0].live.get(b.sid).ws; for (const junk of [{ put: [null, 5, {}, '../x', 'a b', ''] }, { put: 'x' }, { say: 5, sid: b.sid, n: 1 }, { say: 'x', sid: a.sid, n: 1 }, { say: 'x', sid: b.sid, n: 1, to: 'nobody' }, {}, []]) ws().onmessage(JSON.stringify(junk));
-  const before = [...m.h.rooms.values()][0].list.length; ws().onmessage(JSON.stringify({ put: ['A'.repeat(150_000)] })); ws().onmessage(JSON.stringify({ put: ['B'.repeat(150_000)] })); await sleep(50); assert.equal([...m.h.rooms.values()][0].list.length, before + 1); // rubbish that fits is kept (it cannot tell) but has a limit
+  const before = [...m.h.rooms.values()][0].list.length; for (const x of 'AB') ws().onmessage(JSON.stringify({ put: [`${x.repeat(12)}.${x.repeat(40)}.${x.repeat(150_000)}`] })); await sleep(50); assert.equal([...m.h.rooms.values()][0].list.length, before + 1); // rubbish that fits is kept (it cannot tell) but has a limit
   const c = await Space.open({ link, me: await person('Cy'), sid: a.sid }); c.home = holder(c, m.url, { wait: 60 }); await sleep(150); assert.notEqual(c.home.state, 'open'); assert.equal([...m.h.rooms.values()][0].live.get(a.sid).me, a.me.pub); await c.close(); const d = await member(link, 'Di', m); await until('a newcomer is not stopped by the rubbish', () => d.people.size >= 3); for (const s of [a, b, d]) await s.close(); await m.stop();
 });
 test('a write cut off by a crash costs that write only', async () => {
@@ -106,10 +102,10 @@ test('a write cut off by a crash costs that write only', async () => {
   const third = await machine({ dir: m.dir }), c = await member(link, 'Cy', third); await until('both', () => c.state.get('task:1') && c.state.get('task:2')); await c.close(); await third.stop();
 });
 test('a machine that keeps only its own workspaces refuses others, and says so', async () => {
-  const m = await machine({ may: () => false }), { a } = await begin(m); await until('told', () => a.home.no); assert.match(a.home.no, /does not keep/); assert.equal(spacesIn(m.dir).length, 0); await a.close(); await m.stop();
+  const m = await machine({ may: () => false }), { a } = await begin(m, { wait: false }); await until('told', () => a.home.no); assert.match(a.home.no, /does not keep/); assert.equal(spacesIn(m.dir).length, 0); await a.close(); await m.stop();
 });
-test('links made by hand work, and a machine\'s link says whose it is', async () => {
-  const m = await machine(), { a, link } = await begin(m), L = readLink(link), pc = await member(await makeLink({ root: L.root, key: L.key, by: a.me, kind: 'machine' }), 'Home PC', m); await until('seen', () => a.everyone().find((p) => p.machine)?.owner === a.me.pub); await pc.close(); await a.close(); await m.stop();
+test('a machine\'s link says whose it is', async () => {
+  const m = await machine(), { a } = await begin(m), pc = await member(await a.invite({ kind: 'machine' }), 'Home PC', m); await until('seen', () => a.everyone().find((p) => p.machine)?.owner === a.me.pub); await pc.close(); await a.close(); await m.stop();
 });
 const only = process.argv[2]; await Promise.all(jobs.filter(([w]) => !only || w.includes(only)).map(([w, r]) => check(w, r))); 
 await check('live words are heard in the order they were said, each once, even when they overtake each other on the way', async () => {

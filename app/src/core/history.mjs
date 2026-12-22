@@ -1,105 +1,219 @@
-// The shared history: every change is signed by its author, names the changes it follows, and is sealed with the
-// workspace's key. A copy trusts nothing it is told; it checks each change by itself, so any copy can refill any other.
+// The shared history: every change is signed by its author, names the changes it follows, and is sealed with the canvas's key of the
+// day. A copy trusts nothing it is told; it checks each change by itself, so any copy can refill any other.
 import { b64, toBytes, toText, unb64 } from './bytes.mjs';
-import { open, seal, sha256, sign, verify } from './crypto.mjs';
-import { mayJoin } from './invite.mjs';
+import { box, boxKey, open, random, seal, sha256, sign, unbox, verify } from './crypto.mjs';
+import { addressOf, doorOf, emptied, firstLock, headOf, kidOf, makeCard, makeOrder, parts } from './door.mjs';
+import { holdsInvite, inviteKey } from './invite.mjs';
 import { State, later } from './state.mjs';
+import { ACTS, LEVEL, Who, needs } from './who.mjs';
 
 /** The most characters one sealed change may have. */
 export const MOST = 6_000_000;
-const isText = (x) => typeof x === 'string', isThing = (x) => x !== null && typeof x === 'object' && !Array.isArray(x), nobody = new Set();
+const isText = (x) => typeof x === 'string', isThing = (x) => x !== null && typeof x === 'object' && !Array.isArray(x), texts = (x) => Array.isArray(x) && x.every(isText), NOTHING = new Set();
+const boxed = (v) => isText(v.kid) && isText(v.from) && isThing(v.boxes) && Object.values(v.boxes).every(isText);
 
 /** Shaped like a change? One malformed change must never stop a copy, for nobody can take it out of the history again. */
 function fits(o) {
-  if (!isThing(o) || !isText(o.by) || !Number.isSafeInteger(o.t) || !Array.isArray(o.after) || !o.after.every(isText) || !isText(o.do)) return false;
-  if (o.do === 'set') return isThing(o.v) && Object.values(o.v).every(isThing);
-  if (o.do === 'join') return isThing(o.v) && isText(o.v.name);
+  if (!isThing(o) || !isText(o.by) || !Number.isSafeInteger(o.t) || !texts(o.after) || !isText(o.do) || !isText(o.p)) return false;
   return true;
+}
+function contentFits(what, v) {
+  if (!isThing(v)) return false;
+  switch (what) {
+    case 'set': return Object.values(v).every(isThing);
+    case 'join': return isText(v.name) && isText(v.box);
+    case 'invite': return isText(v.p) && isText(v.box) && ['viewer', 'guest', 'member'].includes(v.role);
+    case 'turn': return boxed(v) && texts(v.past) && texts(v.out) && texts(v.cancel) && isThing(v.role) && Object.values(v.role).every((r) => Object.hasOwn(LEVEL, r) && r !== 'out');
+    case 'give': return boxed(v);
+    case 'erase': return texts(v.ids);
+    default: return true;
+  }
 }
 
 export class History {
-  constructor({ address, key, root }) {
-    Object.assign(this, { address, key, root, log: new Map(), refused: [], waiting: new Map(), held: new Map() });
-    this.state = new State(this.log);
+  /** me and the invites in the links: whose boxes this copy can open. `older`: links to the same canvas that this person had before. */
+  constructor({ address, key, me = null, invite = null, older = [] }) {
+    Object.assign(this, { address, first: key, links: [{ key, invite }, ...older], me, log: new Map(), refused: [], junk: new Set(), doors: new Map(), waiting: new Map(), held: new Map(), keys: new Map(), locked: new Map(), knowers: new Map(), kid: null, door: null, behind: false, changed: [] });
+    this.who = new Who((e, act) => this.before(e, act)); this.state = new State(this.log);
   }
   get heads() { return [...this.state.heads]; }
-
-  /** Signs and seals. `what` keeps a live message from ever passing as a change. */
-  async wrap(seed, what, body) {
-    return b64(await seal(this.key, toBytes(JSON.stringify([body, b64(await sign(unb64(seed), this.said(what, body)))]))));
+  get people() { return this.who.people; }
+  /** Learns its own names and first key. Everything else waits for this, once. */
+  ready() {
+    return (this.opening ??= (async () => {
+      this.kid = await this.learn(this.first); this.door = await doorOf(this.first); this.mine = this.me ? [[this.me.pub, this.me.seed]] : []; this.passes = [];
+      for (const l of this.links) { await this.learn(l.key); if (l.invite) { const pub = await inviteKey(l.invite); this.passes.push({ pub, seed: l.invite }); this.mine.push([pub, b64(l.invite)]); } }
+    })());
   }
+  async learn(key) { const kid = await kidOf(key); if (!this.keys.has(kid)) this.keys.set(kid, key); return kid; }
+  refuse(why, s = null) { this.refused.push(why); if (this.refused.length > 200) this.refused.shift(); if (isText(s) && s.length <= MOST && this.junk.size < 5000) this.junk.add(s); }
+
+  // --- sealing and opening
   said(what, body) { return toBytes(`${this.address}\n${what}\n${body}`); }
+  /** Signs and seals. `what` keeps a live message from ever passing as a change. */
+  async wrap(seed, what, body, kid = this.kid) { await this.ready(); return `${kid}.${b64(await seal(this.keys.get(kid), toBytes(JSON.stringify([body, b64(await sign(unb64(seed), this.said(what, body)))]))))}`; }
   /** Opens and checks. The name of a change is the hash of what was signed, so a second envelope around it adds nothing. */
   async unwrap(s, what, checked = false) {
-    if (!isText(s) || s.length > MOST) throw Error('too large');
-    let body, sig, o;
-    try { [body, sig] = JSON.parse(toText(await open(this.key, unb64(s)))); o = JSON.parse(body); } catch { throw Error('cannot open'); }
+    if (!isText(s) || s.length > MOST) throw Error('too large'); await this.ready();
+    const [kid, head] = s.split('.', 2), key = this.keys.get(kid); if (!key) throw Error('no key'); let body, sig, o;
+    try { [body, sig] = JSON.parse(toText(await open(key, unb64(head)))); o = JSON.parse(body); } catch { throw Error('cannot open'); }
     if (!isThing(o) || !isText(o.by) || !isText(sig)) throw Error('malformed');
-    const said = this.said(what, body);
-    let good = checked;
+    const said = this.said(what, body); let good = checked;
     if (!good) try { good = await verify(unb64(o.by), unb64(sig), said); } catch { /* not even a key */ }
     if (!good) throw Error('bad signature');
     return { o, id: b64(await sha256(said)) };
   }
-
-  /** Opens sealed changes side by side: the slow part, and it needs no order. `checked` when this machine checked them before it saved them. */
-  async read(list, checked = false) {
-    const out = await Promise.all(list.map(async (s) => {
-      try {
-        const { o, id } = await this.unwrap(s, 'change', checked);
-        if (!fits(o)) throw Error('malformed');
-        return { id, s, by: o.by, t: o.t, at: Number.isSafeInteger(o.at) ? o.at : 0, after: o.after, do: o.do, v: o.v, why: isText(o.why) ? o.why.slice(0, 300) : '' };
-      } catch (e) { this.refuse(e.message); return null; }
-    }));
-    return out.filter(Boolean);
+  async openOne(p, checked) {
+    try {
+      const { o, id } = await this.unwrap(p.s, 'change', checked); if (!fits(o)) throw Error('malformed');
+      if (!checked && (o.c ?? '') !== (p.open && b64(await sha256(toBytes(p.open))))) throw Error('altered'); // what machines may read is signed too
+      const e = { id, s: p.s, kid: p.kid, by: o.by, t: o.t, at: Number.isSafeInteger(o.at) ? o.at : 0, after: o.after, do: o.do, v: {}, why: '', bare: !p.body, card: p.card };
+      if (e.bare) { if (o.do !== 'set') throw Error('empty'); return e; } // its content was erased; what it is and who signed it can still be checked
+      const text = await open(this.keys.get(p.kid), unb64(p.body)).then(toText).catch(() => { throw Error('cannot open'); });
+      if (!checked && b64(await sha256(toBytes(text))) !== o.p) throw Error('altered'); const c = JSON.parse(text);
+      if (!isThing(c) || !contentFits(o.do, c.v)) throw Error('malformed'); e.v = c.v; if (isText(c.why)) e.why = c.why.slice(0, 300); return e;
+    } catch (x) { this.refuse(x.message, p.s); return null; }
   }
-  refuse(why) { this.refused.push(why); if (this.refused.length > 200) this.refused.shift(); }
+  /** Opens sealed changes side by side: the slow part, and it needs no order. `checked` when this machine checked them before it saved
+   * them. Keys come first: an older one is sealed under the newer, and a newer one waits in a box for each who may have it. */
+  async read(list, checked = false) {
+    await this.ready(); const out = []; let left = [];
+    for (const s of list) {
+      const p = isText(s) && s.length <= MOST ? parts(s) : null; if (!p) { this.refuse(isText(s) && s.length > MOST ? 'too large' : 'malformed', s); continue; }
+      if (p.open) try { p.card = JSON.parse(toText(unb64(p.open))); } catch { /* not for us */ } left.push(p);
+    }
+    for (;;) {
+      while (await this.older(left)); // what a newer key opens
+      for (const [kid, set] of [...this.locked]) if (this.keys.has(kid)) { this.locked.delete(kid); left.push(...set.values()); }
+      const able = left.filter((p) => this.keys.has(p.kid)), keyed = able.filter((p) => p.open), now = new Set(keyed.length ? keyed : able); if (!now.size) break;
+      left = left.filter((p) => !now.has(p)); const read = (await Promise.all([...now].map((p) => this.openOne(p, checked && !p.waited)))).filter(Boolean); for (const e of read) out.push(e);
+      for (const e of read) if (e.do === 'turn' || e.do === 'give') for (const [name, seed] of this.mine) if (!this.keys.has(e.v.kid) && e.v.boxes[name]) { const key = await unbox(seed, e.v.from, e.v.boxes[name]); if (key && (await kidOf(key)) === e.v.kid) { this.keys.set(e.v.kid, key); this.learned = true; } }
+    }
+    for (const p of left) { p.waited = true; if (!this.locked.has(p.kid)) this.locked.set(p.kid, new Map()); this.locked.get(p.kid).set(p.head + p.body.slice(0, 16), p); } // sealed with a key we were not given, or not yet
+    return out;
+  }
+  async older(list) {
+    let more = false;
+    for (const p of list) if (isThing(p.card?.back) && this.keys.has(p.card.kid)) for (const [kid, sealed] of Object.entries(p.card.back)) if (!this.keys.has(kid) && isText(sealed)) try { const key = await open(this.keys.get(p.card.kid), unb64(sealed)); if ((await kidOf(key)) === kid) { this.keys.set(kid, key); this.learned = more = true; } } catch { /* not a key */ }
+    return more;
+  }
 
+  // --- letting changes in
   /** Lets in every change whose past is here, and then those that waited for it. Returns what came in, in order. One call at a time. */
   async take(entries) {
-    const came = [], todo = entries.length > 1 ? [...entries].sort((a, b) => b.t - a.t) : [...entries];
+    const came = [], filled = [], todo = entries.length > 1 ? [...entries].sort((a, b) => b.t - a.t) : [...entries];
     while (todo.length) {
-      const e = todo.pop();
-      if (this.log.has(e.id)) continue;
+      const e = todo.pop(), old = this.log.get(e.id);
+      if (old) { if (old.bare && !e.bare && !old.gone) { Object.assign(old, { s: e.s, v: e.v, why: e.why, bare: false, mark: null }); filled.push(old); } continue; } // somebody still had what was missing here
       const missing = e.after.find((a) => !this.log.has(a));
       if (missing) {
         if (!this.held.has(e.id)) { this.held.set(e.id, e); if (!this.waiting.has(missing)) this.waiting.set(missing, []); this.waiting.get(missing).push(e.id); }
         continue;
       }
       if (!(await this.admit(e))) continue;
-      this.log.set(e.id, e);
-      e.touched = this.state.apply(e);
-      came.push(e);
+      e.i = this.log.size; this.log.set(e.id, e); came.push(e); if (ACTS.has(e.do)) this.who.note(e);
       for (const id of this.waiting.get(e.id) ?? []) { todo.push(this.held.get(id)); this.held.delete(id); }
       this.waiting.delete(e.id);
     }
+    if (came.length || filled.length) await this.settle(came, filled); if (this.learned) { this.learned = false; await this.choose(); }
     return came;
   }
 
-  /** Who was a member is judged from this change's own past, never from what this copy has happened to see: otherwise copies would disagree. */
+  /** Whether a change may stand in the history at all. Judged from its own past only, never from what this copy happens to have seen:
+   * otherwise copies would disagree. Whether it then has any effect is another question; that is for Who. */
   async admit(e) {
-    const past = e.after.map((a) => this.log.get(a));
-    if (e.t !== 1 + past.reduce((m, p) => Math.max(m, p.t), 0)) { this.refuse('wrong counter'); return false; }
-    let who = past[0]?.who ?? nobody;
-    for (const p of past) if (p.who !== who && ![...p.who].every((x) => who.has(x))) who = new Set([...who, ...p.who]);
-    if (e.do === 'join' && !who.has(e.by)) {
-      const now = who;
-      if (!(await mayJoin(this.root, e.by, e.v, (x) => now.has(x)))) { this.refuse('not invited'); return false; }
-      who = new Set([...now, e.by]);
-      // Who a machine belongs to is part of the proof, not something it may claim later.
-      if (e.v.machine) e.v = { ...e.v, from: e.v.from ?? this.root };
+    const past = e.after.map((a) => this.log.get(a)); let knows = past[0]?.knows ?? NOTHING;
+    if (e.t !== 1 + past.reduce((m, p) => Math.max(m, p.t), 0)) { this.refuse('wrong counter', e.s); return false; }
+    for (const p of past) if (p.knows !== knows && ![...p.knows].every((x) => knows.has(x))) knows = new Set([...knows, ...p.knows]);
+    if (!past.length) { if (e.do !== 'join' || !isText(e.v.door) || (await addressOf(e.by, e.v.door)) !== this.address) { this.refuse('not how this canvas began', e.s); return false; } } // only one person can have started it
+    else {
+      const been = this.who.came(e.by, knows), via = e.do === 'join' && isText(e.v.via) ? this.log.get(e.v.via) : null;
+      if (via ? via.do !== 'invite' || !knows.has(via.id) || !(await holdsInvite(this.address, via.v.p, e.by, e.v.proof)) : !been) { this.refuse(e.do === 'join' ? 'not invited' : 'not a member', e.s); return false; }
     }
-    if (!who.has(e.by)) { this.refuse('not a member'); return false; }
-    e.who = who;
-    return true;
+    if (ACTS.has(e.do)) knows = new Set([...knows, e.id]); e.knows = knows; return true;
+  }
+  /** Whether change `e` is part of the past of `act`. */
+  before(e, act) {
+    if (!act.past) { const bits = (act.past = new Uint8Array((act.i >> 3) + 1)), todo = [...act.after]; while (todo.length) { const x = this.log.get(todo.pop()), b = 1 << (x.i & 7); if (bits[x.i >> 3] & b) continue; bits[x.i >> 3] |= b; todo.push(...x.after); } }
+    return e.i < act.i && (act.past[e.i >> 3] & (1 << (e.i & 7))) !== 0;
+  }
+  knower(kid, name) { let s = this.knowers.get(kid); if (!s) this.knowers.set(kid, (s = new Set())); s.add(name); }
+
+  /** After changes came in: who is in now, what no longer counts, what is to be erased, and what it all adds up to. */
+  async settle(came, filled = []) {
+    const acts = came.filter((e) => ACTS.has(e.do)), hard = came.some((e) => e.do === 'turn' || e.do === 'leave' || e.do === 'erase') || filled.length > 0, touched = new Set(); this.changed = [];
+    for (const e of came) { this.knower(e.kid, e.by); if (e.do === 'invite') this.knower(e.kid, e.v.p); if (e.do === 'turn' || e.do === 'give') for (const name of [e.by, ...Object.keys(e.v.boxes)]) this.knower(e.v.kid, name); }
+    if (acts.length) { this.who.settle((id) => this.log.get(id)); await this.choose(); }
+    let again = filled.length > 0; const fresh = new Set(came);
+    for (const e of hard ? this.log.values() : came) { const off = !this.who.counts(e); if (!fresh.has(e) && !!e.void !== off && (e.do === 'set' || e.do === 'erase')) { again = true; for (const id of Object.keys(e.v)) touched.add(id); } e.void = off; }
+    if (hard) for (const x of this.log.values()) if (x.do === 'erase' && !x.void && !x.done) { x.done = true; for (const id of x.v.ids) { const e = this.log.get(id); if (e && e.do === 'set' && this.before(e, x)) { if (!fresh.has(e)) { again = true; for (const k of Object.keys(e.v)) touched.add(k); } this.empty(e); } } }
+    for (const e of filled) for (const id of Object.keys(e.v)) touched.add(id);
+    if (again) { this.state = new State(this.log); for (const e of this.log.values()) e.touched = this.state.apply(e); } else for (const e of came) e.touched = this.state.apply(e);
+    if (again && came.length) came[0].touched = [...new Set([...came[0].touched, ...touched])]; this.changed.push(...filled); this.rebuilt = again;
+  }
+  /** Drops the content of a change for good. What stays says who made it, when, and after what, so the rest can still be checked. */
+  empty(e) { e.gone = true; if (e.bare) return; Object.assign(e, { s: emptied(e.s), v: {}, why: '', bare: true, mark: null }); this.changed.push(e); }
+
+  // --- which key is in use
+  /** The key that new changes are sealed with: the one from the newest turn that counts and that nobody has turned further. */
+  async choose() {
+    const { start, turns, valid } = this.who; if (!start) return; const all = [{ kid: start.kid, e: start, past: [] }, ...[...valid].map((t) => ({ kid: t.v.kid, e: t, past: t.v.past }))], over = new Set(all.flatMap((x) => x.past)), ends = all.filter((x) => !over.has(x.kid)).sort((a, b) => later(a.e, b.e));
+    const now = ends.filter((x) => this.keys.has(x.kid)).at(-1) ?? all.filter((x) => this.keys.has(x.kid)).sort((a, b) => later(a.e, b.e)).at(-1); this.behind = !ends.some((x) => this.keys.has(x.kid));
+    const turned = new Set(turns.flatMap((t) => t.v.past)); this.ends = [start.kid, ...turns.map((t) => t.v.kid)].filter((k, i, a) => a.indexOf(k) === i && !turned.has(k));
+    if (now && now.kid !== this.kid) { this.kid = now.kid; this.door = await doorOf(this.keys.get(now.kid)); }
+  }
+  /** Those who should have the key of the day: { name: box key }. */
+  entitled() { return Object.fromEntries([...[...this.people.values()].filter((p) => p.role !== 'out').map((p) => [p.pub, p.box]), ...this.who.invites().map((i) => [i.v.p, i.v.box])]); }
+  /** Those who should have it and, as far as this copy can tell, do not. */
+  lacking() { const has = this.knowers.get(this.kid) ?? NOTHING; return Object.fromEntries(Object.entries(this.entitled()).filter(([name]) => !has.has(name))); }
+  /** Whether an admin has to turn the lock once more: two did at the same moment, or someone has the key who should not. */
+  loose() {
+    if (!this.who.start || this.behind) return false; const has = this.knowers.get(this.kid) ?? NOTHING, may = this.entitled();
+    return (this.ends?.length ?? 1) > 1 || [...this.people.keys(), ...this.who.waiting.keys()].some((pub) => has.has(pub) && !(pub in may)) || this.who.arrivals.some((i) => i.do === 'invite' && i.open && has.has(i.v.p) && !(i.v.p in may));
   }
 
-  /** Writes a change that follows everything here. */
-  async write(me, what, v, why = '') {
-    const after = this.heads, t = 1 + after.reduce((m, h) => Math.max(m, this.log.get(h).t), 0);
-    const body = JSON.stringify({ by: me.pub, t, at: Date.now(), after, do: what, v, ...(why && { why }) });
-    return this.take(await this.read([await this.wrap(me.seed, 'change', body)], true));
+  // --- writing
+  /** Writes a change that follows everything here. `open`: the part that machines may read. */
+  async write(me, what, v, why = '', open = null, kid = null) {
+    await this.ready(); const after = this.heads, t = 1 + after.reduce((m, h) => Math.max(m, this.log.get(h).t), 0), shut = open ? b64(toBytes(JSON.stringify(open))) : '';
+    const text = JSON.stringify({ v, ...(why && { why }), x: b64(random(9)) }); // the grain of salt keeps anyone from guessing erased content by its hash
+    const body = JSON.stringify({ by: me.pub, t, at: Date.now(), after, do: what, p: b64(await sha256(toBytes(text))), ...(shut && { c: b64(await sha256(toBytes(shut))) }) }), use = kid ?? this.kid;
+    const s = `${await this.wrap(me.seed, 'change', body, use)}.${b64(await seal(this.keys.get(use), toBytes(text)))}${shut && '.' + shut}`;
+    return this.take(await this.read([s], true));
   }
+  async start(me, v) { await this.ready(); return this.write(me, 'join', { ...v, box: await boxKey(me.seed), door: this.door.pub }); }
+
+  /** Changes the lock: takes people out, gives roles, cancels invites. There is a new key, and only those who are in after this get it. */
+  async turn(me, { out = [], role = {}, cancel = [] } = {}, why = '') {
+    await this.ready(); const { who } = this, key = random(32), kid = await kidOf(key), door = await doorOf(key), gone = new Set(out), was = this.kid, has = this.knowers.get(was) ?? NOTHING;
+    if (out.length) cancel = [...new Set([...cancel, ...who.invites().map((i) => i.v.p)])]; // whoever is taken out may have seen any link sent until now, so all of them end
+    // Only those who can open this change find a box in it. The others are handed the key right after, under one they have.
+    const to = Object.fromEntries(Object.entries({ ...this.entitled(), ...Object.fromEntries(Object.keys(role).map((pub) => [pub, (this.people.get(pub) ?? who.waiting.get(pub))?.box])) }).filter(([name, pub]) => pub && has.has(name) && !gone.has(name) && !cancel.includes(name)));
+    const past = [...new Set([...(this.ends ?? []), was])], back = {}; for (const k of past) if (this.keys.has(k)) back[k] = b64(await seal(key, this.keys.get(k)));
+    const cards = who.turns.map((t) => t.card?.card).filter(isThing), most = (f) => cards.reduce((m, c) => (Number.isSafeInteger(c[f]) ? Math.max(m, c[f]) : m), 0);
+    const next = new Map([...this.people.values()].map((p) => [p.pub, gone.has(p.pub) ? 'out' : role[p.pub] ?? p.role])), admins = [...who.admins().filter((a) => next.get(a) === 'admin'), ...Object.keys(role).filter((a) => next.get(a) === 'admin' && who.role(a) !== 'admin').sort()];
+    const card = await makeCard(this.address, me, { r: most('r') + (me.pub === who.root ? 1 : 0), n: most('n') + 1, door: door.pub, admins }), { from, boxes } = await box(key, to); this.keys.set(kid, key);
+    const came = await this.write(me, 'turn', { kid, past, from, boxes, out: [...gone], role, cancel }, why, { kid, back, card }); return [...came, ...(await this.give(me))];
+  }
+  /** Hands the key of the day to those who should have it and were missed: someone who came in, or a link that was made, just as the lock was
+   * changed. Each is told under a key they have. */
+  async give(me) {
+    const need = Object.entries(this.lacking()), out = []; if (!need.length || this.behind) return out; const under = new Map();
+    for (const [name, pub] of need) { let kid = null; for (const [k, names] of this.knowers) if (names.has(name) && this.keys.has(k)) kid = k; if (kid) { if (!under.has(kid)) under.set(kid, {}); under.get(kid)[name] = pub; } }
+    const kid = this.kid; for (const [k, to] of under) { const { from, boxes } = await box(this.keys.get(kid), to); out.push(...(await this.write(me, 'give', { kid, from, boxes }, '', { give: true }, k))); }
+    return out;
+  }
+  /** Drops the content of these changes on every copy, also on machines that cannot read them. */
+  async erase(me, ids, why = '') {
+    const list = ids.map((id) => this.log.get(id)).filter((e) => e?.do === 'set'), heads = await Promise.all(list.map((e) => headOf(e.s)));
+    return this.write(me, 'erase', { ids: list.map((e) => e.id) }, why, { erase: await makeOrder(this.address, me, heads) });
+  }
+
+  /** The door with this name, if one of the keys known here opens it. */
+  async doorFor(pub) { for (const key of [...this.keys.values()].reverse()) { const d = this.doors.get(key) ?? (await doorOf(key)); this.doors.set(key, d); if (d.pub === pub) return d; } return null; }
+  /** What a machine that keeps this canvas has to know before it can tell who may come in: how it began, and every card since. */
+  get began() { const s = this.who.start; return s ? { root: s.by, door: s.v.door } : null; }
+  cards() { return [...this.log.values()].map((e) => e.card?.card).filter(isThing); }
 
   /** What someone whose newest changes are `heads` does not have. The log keeps the order changes came in, so each one goes after those it follows. */
   missing(heads) {
@@ -114,3 +228,4 @@ export class History {
   /** The state as it was after the first `n` of them. */
   past(n, order = this.order()) { const s = new State(this.log); for (const e of order.slice(0, n)) s.apply(e); return s; }
 }
+export { firstLock, needs };

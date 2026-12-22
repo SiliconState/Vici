@@ -11,3 +11,8 @@ export default {
   encrypt: async (k, iv, bytes) => gcm(k, iv).encrypt(bytes),
   decrypt: async (k, iv, bytes) => gcm(k, iv).decrypt(bytes),
 };
+/** What two people can both work out, each from their own secret and the other's public key, and nobody else can. */
+export function agree(seed, pub) {
+  const p = ed.Point.fromBytes(pub).clearCofactor(); if (p.is0()) throw Error('not a key'); // a made-up "key" that would give the same answer for everyone
+  return p.multiply(ed.utils.getExtendedPublicKey(seed).scalar).toBytes();
+}

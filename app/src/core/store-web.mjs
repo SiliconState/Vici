@@ -1,5 +1,5 @@
 // This browser's own disk. Changes are kept sealed and under their own names, so several tabs can save the same one without harm.
-const NAME = 'space-canvas'; let opening = null;
+const NAME = 'canvases'; let opening = null;
 const base = () => (opening ??= new Promise((ok, no) => { const r = indexedDB.open(NAME, 1); r.onupgradeneeded = () => { for (const s of ['spaces', 'changes', 'kv']) r.result.createObjectStore(s); }; r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); opening = null; }; ok(r.result); }; r.onerror = () => no(r.error); }).catch((e) => { opening = null; throw e; }));
 const run = async (store, mode, work, how) => { const db = await base(); return new Promise((ok, no) => { const tx = db.transaction(store, mode, how), r = work(tx.objectStore(store)); tx.oncomplete = () => ok(r?.result); tx.onerror = tx.onabort = () => no(tx.error ?? Error('The browser could not save.')); }); };
 export const kv = { get: (k) => run('kv', 'readonly', (s) => s.get(k)), set: (k, v) => run('kv', 'readwrite', (s) => s.put(v, k)),

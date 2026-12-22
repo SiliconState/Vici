@@ -20,7 +20,7 @@ space.list('task'); space.get(id)          // a record: { id, ...your fields, $b
 What only this person sees (a filter, an open tab): piece.keep({ filter: 'mine' }), later piece.kept.filter.
 
 LIVE AND MORE
-space.me.name; space.people(list => ...)   // [{ name, color, me, here }]
+space.me.name; space.people(list => ...)   // [{ name, color, me, here, role }]
 space.say('ping', data); space.hear('ping', (data, from) => ...)  // reaches everyone now, not saved: games, pointers
 await space.ask('Summarise: ' + text)      // this person's own AI model; add { json: true } to get a value
 await space.fetch('https://...')           // the web, like fetch(); the person allows each site once

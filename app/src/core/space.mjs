@@ -1,50 +1,106 @@
 // A workspace as one member has it: the shared history, the copy on this machine's own disk, and the links to other copies.
 // Links come and go (tabs, direct connections, machines that hold a copy). The space works with any of them, or none.
 import { b64, toBytes, unb64 } from './bytes.mjs';
-import { random, sha256 } from './crypto.mjs';
+import { boxKey, random, sha256 } from './crypto.mjs';
+import { addressOf, doorOf } from './door.mjs';
 import { History } from './history.mjs';
-import { doorOf, joinWith, readLink } from './invite.mjs';
+import { linkOf, newInvite, proveInvite, readLink } from './invite.mjs';
+import { ACTS, LEVEL, needs } from './who.mjs';
 
-export const memory = (saved = []) => ({ saved, load: async () => saved, add: async (list) => { saved.push(...list.map((e) => e.s)); }, at: {}, async cursors() { return this.at; }, async setCursor(log, n) { this.at[log] = n; } });
+export const memory = (saved = []) => { const at = new Map(); return { saved, load: async () => saved, add: async (list) => { for (const e of list) if (at.has(e.id)) saved[at.get(e.id)] = e.s; else { at.set(e.id, saved.length); saved.push(e.s); } }, at: {}, async cursors() { return this.at; }, async setCursor(log, n) { this.at[log] = n; } }; };
+/** A sealed change by its first characters, which are random. One whose content is gone is not the same as the whole one. */
+const tag = (s) => { const i = s.indexOf('.', 13); return s.slice(13, 29) + (i < 0 || s[i + 1] === undefined || s[i + 1] === '.' ? '-' : ''); };
 const NEWEST = new Set(['here', 'cursor', 'on']); // of these only the last one counts
 export const shortId = (n = 9) => b64(random(n)).replace(/[-_]/g, 'x');
 const CHUNK = 200_000; // characters in one message between copies
 const network = (link) => link.kind !== 'tab';
 /** How much one sealed change takes up, roughly, before it is sealed. */
-const weight = (x) => toBytes(JSON.stringify(JSON.stringify(x))).length, ROOM = 4_300_000;
+const weight = (x) => toBytes(JSON.stringify(x)).length, ROOM = 4_300_000;
 
 export class Space {
-  /** Opens the copy on this machine at once. Nothing waits for a network. */
+  /** Opens the copy on this machine at once. Nothing waits for a network. `link` may be a list: the newest first, then others to the same canvas. */
   static async open({ link, me, store = memory(), offers = null, sid = shortId() }) {
-    const l = typeof link === 'string' ? readLink(link) : link, door = await doorOf(l.key), it = new Space();
+    const links = [link].flat().map((x) => (typeof x === 'string' ? readLink(x) : x)), l = links[0], it = new Space(), history = new History({ address: l.address, key: l.key, me, invite: l.invite, older: links.slice(1) });
     Object.assign(it, { cursors: { ...(await store.cursors()) } }); // read before the changes are, so it never claims more than this copy knows
-    Object.assign(it, { link: l, me, store, offers, sid, door, own: new Set(), stands: new Map(), address: door.address, history: new History({ address: door.address, key: l.key, root: l.root }),
+    Object.assign(it, { link: l, me, store, offers, sid, own: new Set(), stands: new Map(), address: l.address, history, starts: (await addressOf(me.pub, (await doorOf(l.key)).pub)) === l.address,
       links: new Set(), sessions: new Map(), early: new Map(), coming: new Set(), heard: new Map(), hearing: Promise.resolve(), said: Promise.resolve(), hears: new Map(), done: [], undone: [], n: Date.now() * 1000, line: Promise.resolve(), seen: new Set(), pulling: null, unsaved: [] });
     const mine = await it.history.take(await it.history.read(await store.load(), true));
-    for (const e of mine) it.seen.add(e.s.slice(0, 16));
-    it.beat = setInterval(() => it.here(), 20_000); it.beat.unref?.();
+    for (const e of mine) it.seen.add(tag(e.s)); if (history.changed.length) await store.add(history.changed.splice(0)).catch(() => {}); // erased just before it was closed
+    it.beat = setInterval(() => it.here(), 20_000); it.beat.unref?.(); it.tend();
     return it;
   }
   get state() { return this.history.state; }
-  get people() { return this.state.people; }
-  get member() { return this.people.has(this.me.pub); }
+  get people() { return this.history.people; }
+  get door() { return this.history.door; }
+  /** What this person may do here: 'admin', 'member', 'guest', 'viewer', or 'out'. */
+  get role() { return this.people.get(this.me.pub)?.role ?? 'out'; }
+  get member() { return this.role !== 'out'; }
+  inside(pub) { return (this.people.get(pub)?.role ?? 'out') !== 'out'; }
+  may(what, v = {}) { return LEVEL[this.role] >= needs(what, v); }
 
   // --- events
   on(what, run) { if (!this.hears.has(what)) this.hears.set(what, new Set()); this.hears.get(what).add(run); return () => this.hears.get(what).delete(run); }
   tell(what, ...args) { for (const run of [...(this.hears.get(what) ?? [])]) try { run(...args); } catch (e) { console.error(e); } }
 
   // --- writing
-  /** Comes in as a member: the first time with the link's proof, later just to change name or colour. */
+  /** Comes in: the first time with the link's proof, later just to change name or colour. */
   async join() {
-    const p = this.people.get(this.me.pub);
-    if (p && p.name === this.me.name && p.color === (this.me.color ?? null)) return;
-    await this.write('join', { name: this.me.name, ...(this.me.color && { color: this.me.color }), ...(p ? {} : await joinWith(this.link, this.me)) });
-    this.here();
+    const h = this.history, done = await this.next(async () => { // looked at and written in one go, so that two who ask at once write it once
+      const looks = { name: this.me.name, ...(this.me.color && { color: this.me.color }) }, p = this.people.get(this.me.pub);
+      if (this.member) return p.name === this.me.name && p.color === (this.me.color ?? null) ? null : this.put('join', { ...looks, box: p.box });
+      if (this.starts && !h.log.size) return this.came(await h.start(this.me, looks), null);
+      const open = h.who.invites(), pass = h.passes.find((x) => open.some((i) => i.v.p === x.pub)); if (!pass) return null; // not heard of yet, or it no longer works
+      return this.put('join', { ...looks, box: await boxKey(this.me.seed), via: open.find((i) => i.v.p === pass.pub).id, proof: await proveInvite(this.address, pass.seed, this.me) });
+    });
+    if (done) this.here();
+  }
+  /** Why this person is not in, in words. Null as long as they still may be let in. */
+  get why() {
+    const h = this.history, p = this.people.get(this.me.pub), known = (x) => h.who.arrivals.some((i) => i.do === 'invite' && i.v.p === x.pub); if (this.member || h.passes.some((x) => !known(x))) return null; // a link nobody has told us of yet may be a good one
+    if (p) return h.who.leaves.some((l) => l.by === p.pub) && !h.who.turns.some((t) => t.names.get(p.pub) === 0) ? 'You left this canvas.' : 'You were taken out of this canvas.';
+    if (h.who.waiting.has(this.me.pub)) return 'The lock was changed just as you came in. An admin can still let you in.'; return h.passes.length ? 'This link no longer works. Ask whoever sent it for a new one.' : null;
+  }
+  /** A link for somebody else: how it lets them in was written down here first, so it can be cancelled. kind: 'machine' for a computer of one's own that stays on,
+   * 'agent' for one that works by itself, 'device' for this same person elsewhere. */
+  async invite({ role = 'member', kind = null, name = '', hints = {} } = {}) {
+    if (!this.may('invite')) throw Error('Only members can let others in.'); const { seed, pub } = await newInvite();
+    const [e] = await this.write('invite', { p: pub, box: await boxKey(b64(seed)), role, ...(kind && { kind }), ...(name && { name }) }, kind ? '' : `Made a link${name && ` for ${name}`}`); if (!e || e.void) throw Error('Only members can let others in.');
+    return linkOf({ address: this.address, key: this.history.keys.get(e.kid), invite: seed, hints: { ...(kind === 'machine' && { began: this.history.began }), ...hints } }); // a machine may be the first to keep it, so it has to know how it began
+  }
+  /** Changes the lock. out: people who may not come in any more; role: what somebody may do from now on; cancel: links that no longer work. */
+  turn({ out = [], role = {}, cancel = [] } = {}, why = '') {
+    return this.next(async () => { if (!this.may('turn')) throw Error('Only an admin can do that.'); const list = await this.history.turn(this.me, { out, role, cancel }, why); await this.came(list, null); return list[0]?.id; });
+  }
+  /** Goes, by one's own wish. */
+  leave() { return this.write('leave', {}); }
+  /** Who that is as a person: someone may be here with a laptop and a phone, each with a key of its own, so that one can be taken out when it is lost. */
+  self(pub) { const p = this.people.get(pub); return p?.device ? p.owner : pub; }
+  isMe(pub) { return this.self(pub) === this.self(this.me.pub); }
+  /** Whoever belongs to a person: their other devices, their machines and agents. */
+  belongings(pub) { const top = this.self(pub); return [...this.people.values()].filter((p) => (p.owner === top || p.pub === top) && p.pub !== pub && p.role !== 'out').map((p) => p.pub); }
+  /** Erases records for good: from every copy, from the machines that keep them, and out of the past. What was changed together with
+   * them, and still counts, is written again first. */
+  erase(ids, why = '') {
+    return this.next(async () => {
+      if (!this.may('erase')) throw Error('Only an admin can erase something for good.'); const want = new Set(ids), hit = new Set(), keep = {};
+      for (const e of this.history.log.values()) if (e.do === 'set' && !e.bare && Object.keys(e.v).some((id) => want.has(id))) hit.add(e); if (!hit.size) return;
+      for (const r of this.state.records.values()) if (!want.has(r.id)) for (const [f, live] of r.fields) if (hit.has(live[0].e)) (keep[r.id] ??= {})[f] = live[0].v; for (const id of want) if (this.state.records.has(id)) keep[id] = { $gone: true };
+      for (const list of [this.done, this.undone]) for (let i = list.length; i--;) if (Object.keys(list[i].v).some((id) => want.has(id))) list.splice(i, 1);
+      for (const part of this.split(keep)) await this.put('set', part, why); await this.came(await this.history.erase(this.me, [...hit].map((e) => e.id), why), null);
+    });
+  }
+  /** Another device of somebody who is an admin becomes one too. Once: if it is ever given another role, that stands. */
+  devices() { return this.role !== 'admin' ? [] : [...this.people.values()].filter((p) => p.device && p.role !== 'out' && p.role !== 'admin' && this.isMe(p.pub) && !this.history.who.turns.some((t) => t.names.has(p.pub))).map((p) => p.pub); }
+  /** What somebody has to see to: handing the key to someone who was missed when the lock was changed, and changing it once more when two did
+   * so at the same moment. Whoever is there does it, each after a wait of their own, so that it is mostly done once. */
+  tend() {
+    const h = this.history, needed = () => (this.role === 'admin' && (h.loose() || this.devices().length) ? 'turn' : this.member && !h.behind && Object.keys(h.lacking()).length ? 'give' : null); if (this.tending || this.over || !needed()) return;
+    this.tending = setTimeout(() => this.next(async () => { this.tending = null; const what = needed(); if (!what || this.over) return; this.tended = Math.min((this.tended ?? 0) + 1, 8); const own = this.devices(); await this.came(what === 'turn' ? await h.turn(this.me, { role: Object.fromEntries(own.map((pub) => [pub, 'admin'])) }, own.length ? 'Added a device' : 'Changed the lock') : await h.give(this.me), null); }).catch(() => {}).then(() => this.tend()), (100 + Math.random() * 900) * 2 ** (this.tended ?? 0)); this.tending.unref?.();
   }
   /** Changes records: { 'task:1': { title: 'x' }, ... }. One call is one change, whole or not at all. */
   set(v, why = '', undoable = true) {
     return this.next(async () => {
-      v = this.revive(v); const back = this.now(v), before = this.origins(back), [e] = await this.put('set', v, why);
+      v = this.revive(v); this.check(v); const back = this.now(v), before = this.origins(back), [e] = await this.put('set', v, why);
       if (!e) throw Error(this.history.refused.at(-1) === 'too large' ? 'That is too much for one change.' : 'This canvas has not let you in yet.');
       if (!undoable) return e.id;
       const needs = Object.fromEntries(Object.entries(back).map(([id, fields]) => [id, Object.fromEntries(Object.keys(fields).map((f) => [f, f in v[id] ? e.id : before[id][f]]))]));
@@ -52,6 +108,8 @@ export class Space {
       return e.id;
     });
   }
+  /** Says at once what the others would not let count. */
+  check(v) { if (!this.may('set', v)) throw Error(!this.member ? (this.people.has(this.me.pub) ? 'You are no longer in this canvas.' : 'This canvas has not let you in yet.') : this.role === 'viewer' ? 'You can look at this canvas, but not change it.' : 'You are a guest here: you can use the tools, but not change them.'); }
   /** Writing to a record that is known here to be removed brings it back. One that somebody removed in the meantime, unknown here, stays removed. */
   revive(v) { return Object.fromEntries(Object.entries(v).map(([id, fields]) => [id, this.state.records.get(id)?.fields.get('$gone')?.[0].v === true && !('$gone' in fields) ? { ...fields, $gone: false } : fields])); }
   /** What these fields hold now, as a change that would put them back. Asked in line, so of two quick changes the second knows the first. */
@@ -73,7 +131,7 @@ export class Space {
       const last = from.at(-1); if (!last) return null;
       const v = this.still(last), pick = (o) => Object.fromEntries(Object.entries(v).map(([id, fields]) => [id, Object.fromEntries(Object.keys(fields).map((f) => [f, o[id][f]]))]));
       if (!Object.keys(v).length) { from.pop(); this.tell('note', `Someone has changed that since, so it stays as it is${last.why ? `: ${last.why}` : '.'}`); return null; }
-      const back = this.now(v); let t = 0;
+      this.check(v); const back = this.now(v); let t = 0;
       for (const part of this.split(v)) {
         const [e] = await this.put('set', part, `${word}: ${last.why || 'a change'}`); if (!e) throw Error('This could not be taken back.');
         t ||= e.t; for (const [id, fields] of Object.entries(part)) for (const f of Object.keys(fields)) this.stands.set(`${e.id}|${id}|${f}`, last.gives[id][f]);
@@ -108,23 +166,26 @@ export class Space {
 
   // --- changes coming in
   receive(list, from) {
-    const fresh = list.filter((s) => typeof s === 'string' && !this.seen.has(s.slice(0, 16))); if (!fresh.length) return Promise.resolve();
+    const fresh = list.filter((s) => typeof s === 'string' && !this.seen.has(tag(s))); if (!fresh.length) return Promise.resolve();
     const done = this.history.read(fresh).then((read) => this.next(async () => this.came(await this.history.take(read), from, new Set(fresh)))); this.coming.add(done); return done.finally(() => this.coming.delete(done));
   }
   /** What to do with changes that are now part of the history: keep them, pass them on, say so. `given`: what `from` has sent, and so has
    * already. Others may have come out of waiting only now, and those it may lack. */
   async came(entries, from, given = null) {
-    if (!entries.length) return entries;
-    for (const e of entries) this.seen.add(e.s.slice(0, 16));
-    this.unsaved.push(...entries); await this.save();
+    const h = this.history, changed = h.changed.splice(0); if (!entries.length && !changed.length) return entries;
+    for (const e of [...entries, ...changed]) this.seen.add(tag(e.s)); const acts = entries.some((e) => ACTS.has(e.do));
+    if (acts) for (const s of [...this.sessions.values()]) if (!this.inside(s.by)) this.gone(s.sid); // before anything new is passed on
+    if (entries.some((e) => e.do === 'erase')) for (const list of [this.done, this.undone]) for (let i = list.length; i--;) if (Object.values(list[i].gives).some((f) => Object.values(f).some((id) => h.log.get(id)?.gone))) list.splice(i, 1); // what is erased cannot be brought back by undo either
+    this.unsaved.push(...entries, ...changed); await this.save();
     const list = entries.map((e) => e.s), rest = given ? list.filter((s) => !given.has(s)) : [];
     for (const l of this.links) if (l !== from) l.changes(list); else if (rest.length) l.changes(rest);
     const touched = new Set(entries.flatMap((e) => e.touched));
     if (touched.size) this.tell('change', touched, entries);
-    if (entries.some((e) => e.do === 'join')) {
-      for (const [sid, [o, link]] of this.early) if (this.people.has(o.by)) { this.early.delete(sid); this.met(o, link); }
-      this.tell('people'); if (from) this.here();
+    if (acts) {
+      for (const [sid, [o, link]] of this.early) if (this.inside(o.by)) { this.early.delete(sid); this.met(o, link); }
+      this.tell('people'); if (from) this.here(); if (!this.member && this.people.has(this.me.pub)) this.tell('out');
     }
+    if (acts || entries.some((e) => e.do === 'give')) { if (!h.loose() && !Object.keys(h.lacking()).length) this.tended = 0; this.tend(); }
     return entries;
   }
 
@@ -194,7 +255,7 @@ export class Space {
     // One browser's tabs and the outside world reach each other through whoever is connected to both. A machine does the same for all its links.
     if (o.to !== this.sid) this.pass(m, (l) => l !== from && (this.bridge || network(l) !== network(from)));
     if (o.to && o.to !== this.sid) return; if (NEWEST.has(o.topic)) { if (o.n < (h.last[o.topic] ?? 0)) return; h.last[o.topic] = o.n; }
-    if (!this.people.has(o.by)) { if (o.topic === 'here' && this.early.size < 100) this.early.set(o.sid, [o, from]); return; } // live words travel faster than changes: someone new may be heard before their arrival is known
+    if (!this.inside(o.by)) { if (o.topic === 'here' && this.early.size < 100) this.early.set(o.sid, [o, from]); return; } // live words travel faster than changes: someone new may be heard before their arrival is known
     if (o.topic === 'here') this.met(o, from);
     else if (o.topic === 'bye') this.gone(o.sid);
     else this.tell('say:' + o.topic, o.d, { by: o.by, sid: o.sid });
@@ -214,17 +275,21 @@ export class Space {
   }
   gone(sid) { if (this.sessions.delete(sid)) { this.tell('left', sid); this.tell('people'); } }
 
-  /** Everyone who has ever come in, newest state: who they are, and whether they are here now. */
+  /** Everyone who is in: who they are, what they may do, and whether they are here now. */
   everyone() {
     const here = new Map([[this.me.pub, [this.sid]]]);
     for (const s of this.sessions.values()) here.set(s.by, [...(here.get(s.by) ?? []), s.sid]);
-    return [...this.people.values()].map((p) => ({ pub: p.pub, name: p.name, color: p.color, machine: p.machine, owner: p.owner, me: p.pub === this.me.pub, here: here.has(p.pub), sids: here.get(p.pub) ?? [] }));
+    return [...this.people.values()].filter((p) => p.role !== 'out').map((p) => ({ pub: p.pub, name: p.name, color: p.color, role: p.role, machine: p.machine, agent: p.agent, device: p.device, owner: p.owner, by: p.by, me: p.pub === this.me.pub, here: here.has(p.pub), sids: here.get(p.pub) ?? [] }));
   }
+  /** How many of what a machine has are things this copy was given and could not use. They are no sign that something was lost here. */
+  async useless(known) { let n = 0; for (const s of [...this.history.junk, ...[...this.history.locked.values()].flatMap((m) => [...m.values()].map((p) => p.s)), ...[...this.history.held.values()].map((e) => e.s)]) if (known.has(b64(await sha256(toBytes(s))).slice(0, 12))) n++; return n; }
+  /** A machine believes a card that the rest of us do not. Only whoever started the canvas can overrule that. */
+  stuck() { if (this.starts && this.role === 'admin' && Date.now() - (this.freed ?? 0) > 60_000) { this.freed = Date.now(); this.turn({}, 'Changed the lock').catch(() => {}); } }
   /** The short name of a sealed change, by which a machine without the key lists what it has. */
   async mark(e) { return (e.mark ??= b64(await sha256(toBytes(e.s))).slice(0, 12)); }
 
   async close() {
-    clearInterval(this.beat); await Promise.allSettled([...this.coming]); await this.next(() => this.save()); clearTimeout(this.later);
+    this.over = true; clearInterval(this.beat); clearTimeout(this.tending); await Promise.allSettled([...this.coming]); await this.next(() => this.save()); clearTimeout(this.later);
     if (this.links.size) await this.say('bye').catch(() => {});
     for (const l of [...this.links]) l.close();
   }

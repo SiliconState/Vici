@@ -44,7 +44,7 @@ export class Lend {
   serve(space, owner) {
     const key = (sid, id) => sid + '|' + id, offs = [
       space.on('say:think', (d, from) => {
-        if (typeof d?.id !== 'string' || !Array.isArray(d.messages) || (from.by !== owner() && !this.all)) return; const r = this.routes.get(d.model), say = (m) => space.say('thought', { id: d.id, ...m }, from.sid).catch(() => {});
+        if (typeof d?.id !== 'string' || !Array.isArray(d.messages) || (space.self(from.by) !== owner() && !this.all)) return; const r = this.routes.get(d.model), say = (m) => space.say('thought', { id: d.id, ...m }, from.sid).catch(() => {});
         if (!r) return void say({ error: 'This machine no longer has that model.' }); const k = key(from.sid, d.id); if (this.running.has(k)) return; if (this.queue.length > 50) return void say({ error: 'This machine has too much to do.' });
         const job = { k, stop: new AbortController(), run: async () => {
           let part = '', timer = null; const push = () => { timer = null; const t = part; part = ''; if (t) say({ t }); }, alive = setInterval(() => say({ t: '' }), 15_000);

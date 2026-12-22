@@ -7,21 +7,14 @@ const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
 export class State {
   /** `log` finds a change by its name: needed to tell whether one write knew of another. */
-  constructor(log) { this.log = log; this.records = new Map(); this.people = new Map(); this.heads = new Set(); }
+  constructor(log) { this.log = log; this.records = new Map(); this.heads = new Set(); }
 
   /** Takes in one change whose own past is already here. Returns the records it touched. */
   apply(e) {
     const all = e.after.length === this.heads.size && e.after.every((h) => this.heads.has(h)); // it knew of everything here
     for (const a of e.after) this.heads.delete(a);
     this.heads.add(e.id);
-    if (e.do === 'join') {
-      // Name and colour come from the newest; whose machine it is, from the first (its proof). Never from the order they came in.
-      const now = this.people.get(e.by), first = now && later(now.first, e) < 0 ? now.first : e, last = now && later(now.last, e) > 0 ? now.last : e;
-      this.people.set(e.by, { pub: e.by, first, last, name: last.v.name.slice(0, 60), color: typeof last.v.color === 'string' ? last.v.color.slice(0, 30) : null,
-        machine: first.v.machine === true, owner: first.v.machine === true ? (first.v.from ?? null) : null });
-      return [];
-    }
-    if (e.do !== 'set') return []; // a kind this version does not know: kept and passed on, so a newer version loses nothing
+    if (e.do !== 'set' || e.void || e.bare) return []; // others decide who is in, or are of a kind this version does not know; one that does not count, or was erased, does nothing
     const touched = [];
     for (const [id, fields] of Object.entries(e.v)) { this.put(e, id, fields, all, touched.length); touched.push(id); }
     return touched;

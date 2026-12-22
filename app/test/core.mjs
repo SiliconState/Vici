@@ -1,21 +1,10 @@
 // The history and everything it promises, in Node, with nothing around it.
 import assert from 'node:assert/strict';
-import { b64, unb64, toBytes } from '../src/core/bytes.mjs';
-import * as C from '../src/core/crypto.mjs';
-import plain from '../src/core/crypto-plain.mjs';
-import { History } from '../src/core/history.mjs';
-import { doorOf, joinWith, makeLink, newSpace, readLink } from '../src/core/invite.mjs';
-import { Space } from '../src/core/space.mjs';
-import { newKey } from '../src/core/crypto.mjs';
-import { check, done } from './check.mjs';
+import { b64, toBytes } from '../src/core/bytes.mjs'; import * as C from '../src/core/crypto.mjs'; import plain, { agree } from '../src/core/crypto-plain.mjs'; import { sha256 } from '../src/core/crypto.mjs';
+import { History } from '../src/core/history.mjs'; import { linkOf, newInvite, newSpace, proveInvite, readLink } from '../src/core/invite.mjs'; import { check, done } from './check.mjs'; import { Copy, person, same, show, sync, trio } from './copies.mjs'; import { begin, give, welcome } from './crowd.mjs'; import { Space } from '../src/core/space.mjs';
 
-const start = async () => {
-  const ana = await C.newKey(), text = await newSpace(ana, { name: 'Test' }), link = readLink(text), { address } = await doorOf(link.key);
-  const copy = () => new History({ address, key: link.key, root: link.root });
-  return { ana, text, link, address, copy };
-};
-const sync = async (from, to, checked = false) => to.take(await to.read(from.missing(to.heads).map((e) => e.s), checked));
-const show = (h) => JSON.stringify([[...h.state.records.keys()].sort().map((id) => h.state.get(id)), [...h.state.people.keys()].sort()]);
+/** A change made by hand, as somebody might who does not use this program: the signed part as it is given, and any content. */
+const forge = async (h, seed, o, { v = Object(o).hasOwnProperty('v') ? o.v : {}, what = 'change', kid = h.kid, swap = null } = {}) => { const text = JSON.stringify({ v, x: 'salt' }), body = JSON.stringify(o === null || typeof o !== 'object' || Array.isArray(o) ? o : { p: b64(await sha256(toBytes(text))), ...o, v: undefined }); return `${await h.wrap(seed, what, body, kid)}.${b64(await C.seal(h.keys.get(kid), toBytes(swap ?? text)))}`; };
 
 await check('browser and plain-JavaScript cryptography agree', async () => {
   const seed = C.random(32), msg = toBytes('hello'), pub = await C.publicKey(seed);
@@ -26,69 +15,69 @@ await check('browser and plain-JavaScript cryptography agree', async () => {
   assert.equal(b64(await C.open(key, new Uint8Array([...iv, ...sealed]))), b64(msg));
   assert.equal(b64(await C.sha256(msg)), b64(await plain.sha256(msg)));
 });
-await check('a link opens to the same workspace, inside a longer address too', async () => {
-  const { text, link } = await start(); assert.equal(readLink('http://x.y:1/#' + text).root, link.root); assert.equal(link.hints.name, 'Test'); assert.throws(() => readLink('nonsense'));
+await check('a box opens for the one it is for, and for nobody else', async () => {
+  const [a, b] = [await person('a'), await person('b')], what = C.random(32), { from, boxes } = await C.box(what, { a: await C.boxKey(a.seed), b: await C.boxKey(b.seed), bad: 'nonsense', zero: b64(new Uint8Array(32)), one: b64(Uint8Array.from([1, ...Array(31).fill(0)])) }); assert.deepEqual(Object.keys(boxes), ['a', 'b']); // made-up keys get no box
+  assert.equal(b64(await C.unbox(a.seed, from, boxes.a)), b64(what)); assert.equal(b64(await C.unbox(b.seed, from, boxes.b)), b64(what)); for (const [seed, f, x] of [[b.seed, from, boxes.a], [a.seed, from, boxes.b], [a.seed, a.pub, boxes.a], [a.seed, from, boxes.a.slice(0, -4) + 'AAAA'], [a.seed, 'x', 'y']]) assert.equal(await C.unbox(seed, f, x), null);
+  const x = C.random(32), y = C.random(32); assert.equal(b64(agree(x, await C.publicKey(y))), b64(agree(y, await C.publicKey(x))));
+});
+await check('a link opens to the same canvas, inside a longer address too; half a link says so', async () => {
+  const me = await person('Ana'), text = await newSpace(me, { name: 'Test' }), link = readLink(text); assert.deepEqual(readLink('http://x.y:1/#' + text), link); assert.equal(link.hints.name, 'Test'); assert.equal(link.invite, null); for (const bad of ['nonsense', '', text.slice(0, 90), text.slice(5), null]) assert.throws(() => readLink(bad), /not a whole link/);
+  const { seed } = await newInvite(), l = linkOf({ address: link.address, key: link.key, invite: seed }); assert(l.length < 140, `it is ${l.length} long`); assert.deepEqual(readLink(l).invite, seed); assert.equal(readLink(l.split('~')[0]).address, link.address); assert.deepEqual(readLink(l.split('~')[0] + '~broken').hints, {});
 });
 await check('a newcomer comes in with nobody online, by their own proof', async () => {
-  const { ana, link, copy } = await start(), a = copy(), b = copy(), bo = await C.newKey();
-  await a.write(ana, 'join', { name: 'Ana' }); await a.write(ana, 'set', { 'task:1': { title: 'one' } });
-  await sync(a, b); await b.write(bo, 'join', { name: 'Bo', ...(await joinWith(link, bo)) }); await b.write(bo, 'set', { 'task:1': { done: true } });
-  await sync(b, a); assert.equal(a.state.people.size, 2); assert.equal(a.state.get('task:1').done, true); assert.equal(a.state.get('task:1').title, 'one'); assert.equal(show(a), show(b));
+  const a = await Copy.start('Ana'), link = await a.invite(); await a.set({ 'task:1': { title: 'one' } }); const b = await Copy.open(await person('Bo'), link); await b.from(a); await b.join(); await b.set({ 'task:1': { done: true } });
+  await a.from(b); assert.deepEqual(a.in, { Ana: 'admin', Bo: 'member' }); assert.equal(a.h.state.get('task:1').done, true); assert.equal(a.title(), 'one'); same(a, b);
 });
 await check('a member can invite others; a stranger with the key alone cannot come in or write', async () => {
-  const { ana, link, copy } = await start(), a = copy(), bo = await C.newKey(), cy = await C.newKey(), eve = await C.newKey();
-  await a.write(ana, 'join', { name: 'Ana' }); await a.write(bo, 'join', { name: 'Bo', ...(await joinWith(link, bo)) });
-  const fromBo = readLink(await makeLink({ root: link.root, key: link.key, by: bo })); assert.equal((await a.write(cy, 'join', { name: 'Cy', ...(await joinWith(fromBo, cy)) })).length, 1);
-  assert.equal((await a.write(eve, 'set', { 'task:1': { title: 'x' } })).length, 0); assert.equal((await a.write(eve, 'join', { name: 'Eve' })).length, 0);
-  const forged = readLink(await makeLink({ root: link.root, key: link.key, by: eve })); assert.equal((await a.write(eve, 'join', { name: 'Eve', ...(await joinWith(forged, eve)) })).length, 0);
-  assert.deepEqual([...a.state.people.values()].map((p) => p.name), ['Ana', 'Bo', 'Cy']);
+  const a = await Copy.start('Ana'), bo = await a.welcome('Bo'), cy = await bo.welcome('Cy'); await a.from(bo); await a.from(cy); assert.deepEqual(a.in, { Ana: 'admin', Bo: 'member', Cy: 'member' });
+  const eve = await person('Eve'), box = await C.boxKey(eve.seed), mine = await newInvite(), i = a.h.who.arrivals.find((e) => e.do === 'invite'), n = a.h.log.size, tries = [['set', { 'task:1': { title: 'x' } }], ['join', { name: 'Eve', box }], ['join', { name: 'Eve', box, via: i.id, proof: 'x' }], ['join', { name: 'Eve', box, via: i.id, proof: await proveInvite(a.h.address, mine.seed, eve) }], ['join', { name: 'Eve', box, via: 'nothing', proof: 'x' }], ['join', { name: 'Eve', box, door: a.h.door.pub }], ['invite', { p: mine.pub, box, role: 'member' }], ['turn', { kid: 'x', past: [], from: 'x', boxes: {}, out: [a.me.pub], cancel: [], role: { [eve.pub]: 'admin' } }], ['leave', {}]];
+  for (const [what, v] of tries) assert.equal((await a.h.write(eve, what, v)).length, 0, what); assert.equal(a.h.log.size, n); assert.equal(Object.keys(a.in).length, 3);
+  const used = a.h.who.arrivals.find((e) => e.do === 'join' && e.by === bo.me.pub); assert.equal((await a.h.write(eve, 'join', { name: 'Eve', box, via: used.v.via, proof: used.v.proof })).length, 0); // somebody else's proof is of no use
 });
 await check('a machine belongs to whoever made its link, and cannot change that later', async () => {
-  const { ana, link, copy } = await start(), a = copy(), pc = await C.newKey(), bo = await C.newKey(); await a.write(ana, 'join', { name: 'Ana' });
-  const m = readLink(await makeLink({ root: link.root, key: link.key, by: ana, kind: 'machine' })); await a.write(pc, 'join', { name: 'Home PC', ...(await joinWith(m, pc)) });
-  assert.equal(a.state.people.get(pc.pub).owner, ana.pub); await a.write(pc, 'join', { name: 'PC', machine: true, from: bo.pub }); assert.equal(a.state.people.get(pc.pub).owner, ana.pub); assert.equal(a.state.people.get(pc.pub).name, 'PC');
-  await a.write(bo, 'join', { name: 'Bo', ...(await joinWith(link, bo)), machine: true }); assert.equal(a.state.people.has(bo.pub), false); // an ordinary invite is not a machine's
+  const a = await Copy.start('Ana'), pc = await a.welcome('Home PC', 'member', 'machine'), bo = await a.welcome('Bo'), who = () => a.h.people.get(pc.me.pub), box = who().box;
+  assert.equal(who().owner, a.me.pub); await a.h.write(pc.me, 'join', { name: 'PC', box, machine: true, kind: 'x', owner: bo.me.pub }); assert.equal(who().owner, a.me.pub); assert.equal(who().name, 'PC'); await a.h.write(bo.me, 'join', { name: 'Bo', box: a.h.people.get(bo.me.pub).box, machine: true }); assert.equal(a.h.people.get(bo.me.pub).machine, false); // an ordinary invite is not a machine's
+  const second = await pc.welcome('PC 2', 'member', 'machine'); await a.from(second); assert.equal(a.h.people.get(second.me.pub).owner, a.me.pub); // one that a machine let in belongs to the same person
 });
 await check('two people change one thing at once: both copies agree, and neither change is lost', async () => {
-  const { ana, link, copy } = await start(), a = copy(), b = copy(), bo = await C.newKey();
-  await a.write(ana, 'join', { name: 'Ana' }); await a.write(bo, 'join', { name: 'Bo', ...(await joinWith(link, bo)) }); await a.write(ana, 'set', { 'piece:1': { code: 'v1', x: 0 } }); await sync(a, b);
-  await a.write(ana, 'set', { 'piece:1': { code: 'ana' } }); await b.write(bo, 'set', { 'piece:1': { code: 'bo', x: 5 } }); await sync(a, b); await sync(b, a);
-  assert.equal(show(a), show(b)); const other = a.state.others('piece:1', 'code'); assert.equal(other.length, 1); assert.deepEqual([a.state.get('piece:1').code, other[0].v].sort(), ['ana', 'bo']); assert.equal(a.state.get('piece:1').x, 5);
-  await a.write(ana, 'set', { 'piece:1': { code: 'blend' } }); assert.equal(a.state.others('piece:1', 'code').length, 0);
-  await sync(a, b); await a.write(ana, 'set', { 'piece:1': { x: 9 } }); await b.write(bo, 'set', { 'piece:1': { x: 9 } }); await sync(a, b); assert.equal(b.state.others('piece:1', 'x').length, 0); // the same answer twice is not a disagreement
+  const a = await Copy.start('Ana'), b = await a.welcome('Bo'); await a.set({ 'piece:1': { code: 'v1', x: 0 } }); await b.from(a);
+  await a.set({ 'piece:1': { code: 'ana' } }); await b.set({ 'piece:1': { code: 'bo', x: 5 } }); await sync(a, b); same(a, b); const s = a.h.state, other = s.others('piece:1', 'code'); assert.equal(other.length, 1); assert.deepEqual([s.get('piece:1').code, other[0].v].sort(), ['ana', 'bo']); assert.equal(s.get('piece:1').x, 5);
+  await a.set({ 'piece:1': { code: 'blend' } }); assert.equal(a.h.state.others('piece:1', 'code').length, 0);
+  await b.from(a); await a.set({ 'piece:1': { x: 9 } }); await b.set({ 'piece:1': { x: 9 } }); await b.from(a); assert.equal(b.h.state.others('piece:1', 'x').length, 0); // the same answer twice is not a disagreement
 });
 await check('every order of arrival ends in the same state', async () => {
-  const { ana, link, copy } = await start(), a = copy(), b = copy(), bo = await C.newKey(); await a.write(ana, 'join', { name: 'Ana' }); await a.write(bo, 'join', { name: 'Bo', ...(await joinWith(link, bo)) }); await sync(a, b);
-  for (let i = 0; i < 24; i++) { await a.write(ana, 'set', { ['t:' + (i % 5)]: { n: i, a: i } }); await b.write(bo, 'set', { ['t:' + (i % 5)]: { n: -i, b: i }, ['t:' + (i % 7)]: { $gone: i % 3 === 0 } }); if (i % 6 === 5) { await sync(a, b); await sync(b, a); } }
-  await sync(a, b); await sync(b, a); const want = show(a); assert.equal(show(b), want); const all = [...a.log.values()].map((e) => e.s);
-  for (let k = 0; k < 12; k++) { const c = copy(), list = await c.read([...all].sort(() => Math.random() - 0.5)); for (const e of list) await c.take([e]); assert.equal(show(c), want); assert.equal(c.held.size, 0); }
+  const a = await Copy.start('Ana'), b = await a.welcome('Bo');
+  for (let i = 0; i < 24; i++) { await a.set({ ['t:' + (i % 5)]: { n: i, a: i } }); await b.set({ ['t:' + (i % 5)]: { n: -i, b: i }, ['t:' + (i % 7)]: { $gone: i % 3 === 0 } }); if (i % 6 === 5) await sync(a, b); if (i === 11) { await a.h.turn(a.me, {}); await sync(a, b); } }
+  await sync(a, b); const want = show(a.h); assert.equal(show(b.h), want); const all = [...a.h.log.values()].map((e) => e.s);
+  for (let k = 0; k < 12; k++) { const c = await a.again(), list = await c.h.read([...all].sort(() => Math.random() - 0.5)); for (const e of list) await c.h.take([e]); assert.equal(show(c.h), want); assert.equal(c.h.held.size, 0); }
 });
 await check('a change that is damaged, forged or malformed is refused and stops nothing', async () => {
-  const { ana, copy, link, address } = await start(), a = copy(); await a.write(ana, 'join', { name: 'Ana' }); const before = a.log.size;
-  const good = [...a.log.values()][0].s, bad = [good.slice(0, 40) + (good[40] === 'A' ? 'B' : 'A') + good.slice(41), 'x', '', '{}', null, 42, 'A'.repeat(50)]; await a.take(await a.read(bad));
-  const eve = await C.newKey(), body = JSON.stringify({ by: ana.pub, t: 2, after: a.heads, do: 'set', v: { x: { y: 1 } } }); await a.take(await a.read([await a.wrap(eve.seed, 'change', body), await a.wrap(ana.seed, 'say', body)])); // someone else's signature; a live message posing as a change
-  for (const o of [null, [], 5, { by: ana.pub }, { by: ana.pub, t: 2, after: 'x', do: 'set', v: {} }, { by: ana.pub, t: 2, after: a.heads, do: 'set', v: null }, { by: ana.pub, t: 2, after: a.heads, do: 'set', v: { a: 1 } }, { by: ana.pub, t: 9, after: a.heads, do: 'set', v: {} }, { by: ana.pub, t: 2, after: a.heads, do: 'join', v: {} }]) await a.take(await a.read([await a.wrap(ana.seed, 'change', JSON.stringify(o))]));
-  assert.equal(a.log.size, before); await a.write(ana, 'set', { __proto__x: { ok: 1 }, constructor: { toString: 1 } }); await a.write(ana, 'set', JSON.parse('{"__proto__":{"__proto__":{"evil":1}}}')); assert.equal({}.evil, undefined); assert.equal(a.log.size, before + 2);
-  await a.write(ana, 'from-the-future', { any: 'thing' }); assert.equal(a.log.size, before + 3); const other = new History({ address, key: C.random(32), root: link.root }); assert.equal((await other.read([good])).length, 0);
+  const a = await Copy.start('Ana'), { h, me: ana } = a, good = a.last.s, before = h.log.size, eve = await person('Eve'), at = { by: ana.pub, t: 2, after: h.heads, do: 'set' }, flip = (s, i) => s.slice(0, i) + (s[i] === 'A' ? 'B' : 'A') + s.slice(i + 1), take = async (...list) => { const n = h.refused.length; await h.take(await h.read(list)); return h.refused.length - n; };
+  assert.equal(await take(flip(good, 20), flip(good, good.lastIndexOf('.') + 30), 'x', '', '{}', null, 42, 'A'.repeat(50), good.split('.').slice(0, 2).join('.') + '.', good + '.AAAA'), 10); // damaged in the signed part or in the content, emptied though it is no work, given an open part nobody signed
+  assert.equal(await take(await forge(h, eve.seed, { ...at, v: { x: { y: 1 } } }), await forge(h, ana.seed, { ...at, v: { x: { y: 1 } } }, { what: 'say' }), await forge(h, ana.seed, { ...at, v: { x: { y: 1 } } }, { swap: JSON.stringify({ v: { x: { y: 2 } }, x: 'salt' }) })), 3); // someone else's signature; a live message posing as a change; other content than was signed
+  const odd = [null, [], 5, { by: ana.pub }, { ...at, after: 'x' }, { ...at, v: null }, { ...at, v: { a: 1 } }, { ...at, v: [] }, { ...at, t: 9 }, { ...at, t: 1.5 }, { ...at, by: 7 }, { ...at, do: 'join', v: {} }, { ...at, do: 'turn', v: { kid: 'x' } }, { ...at, do: 'turn', v: { kid: 'x', past: [], from: 'x', boxes: {}, out: [], cancel: [], role: { a: 'king' } } }, { ...at, do: 'invite', v: { p: 'x', box: 'x', role: 'admin' } }, { ...at, do: 'erase', v: { ids: 5 } }, { ...at, after: [] , t: 1, do: 'join', v: { name: 'x', box: 'x', door: 'x' } }]; for (const o of odd) assert.equal(await take(await forge(h, ana.seed, o)), 1, JSON.stringify(o));
+  assert.equal(h.log.size, before); await a.set({ __proto__x: { ok: 1 }, constructor: { toString: 1 } }); await a.set(JSON.parse('{"__proto__":{"__proto__":{"evil":1}}}')); assert.equal({}.evil, undefined); assert.equal(h.log.size, before + 2);
+  await h.write(ana, 'from-the-future', { any: 'thing' }); assert.equal(h.log.size, before + 3); const other = new History({ address: h.address, key: C.random(32), me: ana }); assert.equal((await other.read([good])).length, 0); assert.equal(other.locked.size, 1);
 });
 await check('the same change in a second envelope is still one change', async () => {
-  const { ana, copy } = await start(), a = copy(); await a.write(ana, 'join', { name: 'Ana' }); const body = JSON.stringify({ by: ana.pub, t: 2, after: a.heads, do: 'set', v: { a: { n: 1 } } });
-  await a.take(await a.read([await a.wrap(ana.seed, 'change', body)])); const n = a.log.size; await a.take(await a.read([await a.wrap(ana.seed, 'change', body)])); assert.equal(a.log.size, n);
+  const { h, me } = await Copy.start('Ana'), o = { by: me.pub, t: 2, after: h.heads, do: 'set', v: { a: { n: 1 } } }; await h.take(await h.read([await forge(h, me.seed, o)])); const n = h.log.size; assert.equal(n, 2); await h.take(await h.read([await forge(h, me.seed, o)])); assert.equal(h.log.size, n);
 });
 await check('looking back shows the past as it was; removing keeps the record for undo', async () => {
-  const { ana, copy } = await start(), a = copy(); await a.write(ana, 'join', { name: 'Ana' }); await a.write(ana, 'set', { 't:1': { n: 1 } }); await a.write(ana, 'set', { 't:1': { n: 2 } }); await a.write(ana, 'set', { 't:1': { $gone: true } });
-  assert.equal(a.state.get('t:1'), null); assert.equal(a.state.list('t').length, 0); assert.equal(a.past(2).get('t:1').n, 1); assert.equal(a.past(3).get('t:1').n, 2); await a.write(ana, 'set', { 't:1': { $gone: false } }); assert.equal(a.state.get('t:1').n, 2);
+  const a = await Copy.start('Ana'); await a.set({ 't:1': { n: 1 } }); await a.set({ 't:1': { n: 2 } }); await a.set({ 't:1': { $gone: true } }); const { h } = a;
+  assert.equal(h.state.get('t:1'), null); assert.equal(h.state.list('t').length, 0); assert.equal(h.past(2).get('t:1').n, 1); assert.equal(h.past(3).get('t:1').n, 2); await a.set({ 't:1': { $gone: false } }); assert.equal(h.state.get('t:1').n, 2);
 });
 await check('10,000 changes: written, opened again from disk, and sent to a newcomer', async () => {
-  const { ana, copy } = await start(), a = copy(); await a.write(ana, 'join', { name: 'Ana' }); let t = performance.now(); for (let i = 0; i < 10000; i++) await a.write(ana, 'set', { ['t:' + (i % 500)]: { title: 'Task ' + i, n: i } }); const wrote = performance.now() - t;
-  const all = [...a.log.values()].map((e) => e.s); t = performance.now(); const b = copy(); await b.take(await b.read([...all].reverse(), true)); const loaded = performance.now() - t; t = performance.now(); const c = copy(); await c.take(await c.read(all)); const checked = performance.now() - t;
-  assert.equal(show(b), show(a)); assert.equal(show(c), show(a)); t = performance.now(); a.past(5000); return `write ${(wrote / 10000).toFixed(2)} ms each, open ${loaded.toFixed(0)} ms, newcomer checks all in ${checked.toFixed(0)} ms, look back ${(performance.now() - t).toFixed(0)} ms, ${(all.reduce((n, s) => n + s.length, 0) / 1e6).toFixed(1)} MB`;
-});
+  const a = await Copy.start('Ana'), link = await a.invite(); let t = performance.now(); for (let i = 0; i < 10000; i++) await a.set({ ['t:' + (i % 500)]: { title: 'Task ' + i, n: i } }); const wrote = performance.now() - t;
+  const all = [...a.h.log.values()].map((e) => e.s); t = performance.now(); const b = await a.again(); await b.h.take(await b.h.read([...all].reverse(), true)); const loaded = performance.now() - t; t = performance.now(); const c = await Copy.open(await person('Cy'), link); await c.h.take(await c.h.read(all)); const checked = performance.now() - t;
+  same(a, b, c); t = performance.now(); a.h.past(5000); const back = performance.now() - t; t = performance.now(); await a.h.turn(a.me, { cancel: [c.pass] }); return `write ${(wrote / 10000).toFixed(2)} ms each, open ${loaded.toFixed(0)} ms, newcomer checks all in ${checked.toFixed(0)} ms, look back ${back.toFixed(0)} ms, new lock ${(performance.now() - t).toFixed(0)} ms, ${(all.reduce((n, s) => n + s.length, 0) / 1e6).toFixed(1)} MB`;
+}, 30_000);
 await check('a removed record comes back when someone who knows it is gone writes to it again; one removed meanwhile by another stays removed', async () => {
-  const me = await newKey(), bo = await newKey(), link = await newSpace({ ...me, name: 'Ana' }), a = await Space.open({ link, me: { ...me, name: 'Ana' } }), b = await Space.open({ link: await makeLink({ root: a.link.root, key: a.link.key, by: a.me }), me: { ...bo, name: 'Bo' } }), give = async (from, to) => to.receive([...from.history.log.values()].map((e) => e.s), null);
-  await a.join(); await a.set({ 'task:1': { title: 'one', state: 'next' } }); await give(a, b); await b.join(); await give(b, a); await a.set({ 'task:1': { $gone: true } }); assert.equal(a.state.get('task:1'), null);
+  const { a } = await begin(), b = await welcome(a); await a.set({ 'task:1': { title: 'one', state: 'next' } }); await give(a, b); await a.set({ 'task:1': { $gone: true } }); assert.equal(a.state.get('task:1'), null);
   await b.set({ 'task:1': { title: 'two' } }); await give(a, b); await give(b, a); assert.equal(a.state.get('task:1'), null); assert.equal(b.state.get('task:1'), null);
   await a.set({ 'task:1': { state: 'done' } }); await give(a, b); for (const s of [a, b]) assert.deepEqual([s.state.get('task:1').title, s.state.get('task:1').state], ['two', 'done']); await a.undo(); assert.equal(a.state.get('task:1'), null); await a.close(); await b.close();
 });
-await check('records that came into being together keep the order they were given in, on every copy', async () => { const me = { ...(await newKey()), name: 'Ana' }, link = await newSpace(me), a = await Space.open({ link, me }), b = await Space.open({ link, me }); await a.join(); await a.set(Object.fromEntries(['q', 'c', 'z', 'a', 'm', 'b'].map((x, n) => ['row:' + x, { n }]))); await a.set({ 'row:0': { n: 6 }, 'row:c': { seen: true } }); await b.receive(a.store.saved, {}); for (const s of [a, b]) assert.deepEqual(s.state.list('row').map((r) => r.n), [0, 1, 2, 3, 4, 5, 6]); });
+await check('someone who asks twice at once to come in comes in once', async () => { const { a } = await begin(), b = await Space.open({ link: await a.invite(), me: await person('Bo') }); await give(a, b); const n = b.history.log.size; await Promise.all([b.join(), b.join(), b.join()]); assert.equal(b.history.log.size, n + 1); b.me = { ...b.me, name: 'Bob' }; await Promise.all([b.join(), b.join()]); assert.equal(b.history.log.size, n + 2); await a.close(); await b.close(); });
+await check('records that came into being together keep the order they were given in, on every copy', async () => {
+  const { a } = await begin(), b = await welcome(a); await a.set(Object.fromEntries(['q', 'c', 'z', 'a', 'm', 'b'].map((x, n) => ['row:' + x, { n }]))); await a.set({ 'row:0': { n: 6 }, 'row:c': { n: 1, note: 'again' } }); await give(a, b); for (const s of [a, b]) assert.deepEqual(s.state.list('row').map((r) => r.n), [0, 1, 2, 3, 4, 5, 6]); await a.close(); await b.close();
+});
 done();

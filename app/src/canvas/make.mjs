@@ -21,6 +21,7 @@ export async function make(host, { text, target = null, near = null, just = fals
         if (round > 1 && !asked) throw Error('The model stopped answering with a piece.'); if (asked || isQuestion(text)) return { ok: true, says: read.says || 'The model gave no answer.', pieces: [] };
         asked = true; again(NO_PIECE); continue;
       }
+      if (!host.shapes && typeof plan !== 'string' && plan.some((p) => !p.was)) throw Error('You are a guest here: you can change the tools for yourself, but not add new ones.');
       if (typeof plan === 'string') { if (round >= ROUNDS) throw Error(plan); again(plan); continue; }
       show({ state: 'Trying it out', words: answer.text.length }, true);
       live = await Promise.all(plan.map((p) => tryOut(host, p, signal, { first: round === 1, pieces }))); signal.throwIfAborted();
@@ -36,7 +37,7 @@ export async function make(host, { text, target = null, near = null, just = fals
       }
       const v = {}, worn = [], libs = host.space.state.list('lib');
       for (const t of live) {
-        for (const l of t.frame.brought ?? []) if (!libs.some((x) => x.url === l.url)) v['lib:' + l.hash] = { url: l.url, text: l.text };
+        if (host.shapes) for (const l of t.frame.brought ?? []) if (!libs.some((x) => x.url === l.url)) v['lib:' + l.hash] = { url: l.url, text: l.text };
         if (just && t.was) { worn.push(t); continue; }
         v[t.id] = t.was ? { code: t.code, ...(t.w && t.sized && { w: t.w, h: t.h }), ...(t.dock !== undefined && t.dock !== t.was.dock && { dock: t.dock }) } : { name: t.name, code: t.code, x: t.x, y: t.y, w: t.w, h: t.h, ...(t.dock && { dock: t.dock }) };
       }
