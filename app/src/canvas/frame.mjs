@@ -63,7 +63,7 @@ export class Frame {
     if (m.do === 'need') return this.need(m.args[0]);
     if (m.do === 'feed') return this.feed(m.args[0]);
     if (m.do === 'ask') return this.post({ answer: m.id, value: m.args[1]?.json ? '{}' : 'Words from the model.' });
-    if (m.do === 'run') return this.post({ answer: m.id, value: { ok: true, output: '' } }); if (m.do === 'spread') return this.does(m);
+    if (m.do === 'run') return this.post({ answer: m.id, value: { ok: true, output: '' } }); if (m.do === 'spread' || m.do === 'unspread') return this.does(m);
     if (m.do === 'fetch') return this.post({ answer: m.id, value: { status: 200, headers: { 'content-type': 'application/json' }, body: '{}' } });
     if (m.do === 'file') return this.post({ answer: m.id, value: 'file:try' });
     if (m.do === 'type') return this.post({ answer: m.id, value: { text: String(m.args?.[2] ?? ''), wait: 300 } });
@@ -84,7 +84,7 @@ export class Frame {
       case 'say': return host.sayFor(this, a[0], a[1]);
       case 'ask': return answer(() => host.askFor(this, String(a[0]), a[1] ?? {}, (part) => this.post({ answer: m.id, part })));
       case 'run': return answer(() => host.runFor(this, String(a[0])));
-      case 'spread': return answer(() => { const job = host.together.spread(this, a[0], a[1], a[2], (got, how) => this.post({ answer: m.id, part: { got, ...how } })); (this.spreading ??= new Map()).set(m.id, job); return job; });
+      case 'spread': return answer(() => { const job = host.together.spread(this, a[0], a[1], a[2], (got, how) => this.post({ answer: m.id, part: { got, ...how } })); (this.spreading ??= new Map()).set(m.id, job); return job.finally(() => this.spreading.delete(m.id)); });
       case 'unspread': return this.spreading?.get(a[0])?.stop();
       case 'fetch': return answer(() => host.fetchFor(this, String(a[0]), a[1] ?? {}));
       case 'open': return host.openFor(this, String(a[0]));

@@ -1,33 +1,36 @@
 // Puts a stop into every loop of a piece, so that one which never ends stops itself instead of freezing the canvas. The code
 // people see and models change stays as it was written: this is done only to the copy that runs, and moves no line. In the same go
 // `space.spread(` is given a way to look around where it stands, because its work is taken elsewhere (around.mjs).
-const WORD = /[\w$\u0080-\uffff]/, BEFORE_REGEX = new Set(['return', 'typeof', 'case', 'in', 'of', 'delete', 'void', 'throw', 'new', 'else', 'do', 'await', 'yield', 'instanceof']);
+const WORD = /(?!\s)[\w$\u0080-\uffff]/, BEFORE_REGEX = new Set(['return', 'typeof', 'case', 'in', 'of', 'delete', 'void', 'throw', 'new', 'else', 'do', 'await', 'yield', 'instanceof']);
 
 /** JavaScript with `__go()` asked before each round of while, do-while and for(;;) loops. `seen` hears every word that is code. */
-export function guardLoops(js, seen = null) {
+export function guardLoops(js, seen = null, remove = false) {
   const puts = [], open = []; let i = 0, last = '', word = '', before = ''; // `last`: the last character that meant something; `word`: the word it ended, if it did
-  const skip = (j) => { for (;;) { while (/\s/.test(js[j] ?? '')) j++; if (js[j] === '/' && js[j + 1] === '/') { while (j < js.length && js[j] !== '\n') j++; } else if (js[j] === '/' && js[j + 1] === '*') { const e = js.indexOf('*/', j + 2); j = e < 0 ? js.length : e + 2; } else return j; } };
+  const stop = (at) => { if (!remove) puts.push([at, js[skip(at)] === ';' ? '__go()' : '__go(),']); else if (js.startsWith('__go()', at)) puts.push([at, '', js[at + 6] === ',' ? 7 : 6]); };
+  const skip = (j) => { for (;;) { while (/\s/.test(js[j] ?? '')) j++; if (js[j] === '/' && js[j + 1] === '/') { while (j < js.length && !/[\n\r\u2028\u2029]/.test(js[j])) j++; } else if (js[j] === '/' && js[j + 1] === '*') { const e = js.indexOf('*/', j + 2); j = e < 0 ? js.length : e + 2; } else return j; } };
   while (i < js.length) {
     i = skip(i); const c = js[i]; if (c === undefined) break;
     if (c === '"' || c === "'") { i++; while (i < js.length && js[i] !== c && js[i] !== '\n') i += js[i] === '\\' ? 2 : 1; i++; last = c; word = ''; continue; }
     if (c === '`') { i = text(i + 1); continue; }
+    if (c === '.' && js.startsWith('...', i)) { i += 3; last = '...'; word = ''; continue; }
+    if ((c === '+' || c === '-') && js[i + 1] === c) { i += 2; last = c; word = 'x'; continue; }
     if (c === '/' && (!last || (word ? BEFORE_REGEX.has(word) : !/[)\]}"'`]/.test(last)))) { let set = false; i++; while (i < js.length && js[i] !== '\n' && (set || js[i] !== '/')) { if (js[i] === '\\') i++; else if (js[i] === '[') set = true; else if (js[i] === ']') set = false; i++; } i++; last = '/'; word = 'x'; continue; }
     if (WORD.test(c)) {
-      let j = i; while (WORD.test(js[j] ?? '')) j++; const w = js.slice(i, j), dot = last === '.' && js[i - 2] !== '.'; let k = skip(j); seen?.(w, dot, last, js.slice(k, k + 2));
-      if (dot && w === 'spread' && before === 'space' && js[k] === '(') puts.push([j, '.call'], [k + 1, '(__n)=>eval(__n),']); before = w;
+      let j = i; while (WORD.test(js[j] ?? '')) j++; const w = js.slice(i, j), dot = last === '.'; let k = skip(j); seen?.(w, dot, last, js.slice(k, k + 2));
+      if (!remove && dot && w === 'spread' && before === 'space') { const call = js.startsWith('?.', k) ? skip(k + 2) : k; if (js[call] === '(') puts.push([call, call === k ? '.call' : 'call'], [call + 1, '(__n)=>eval(__n),']); } before = dot ? '' : w;
       if (!dot && w === 'for' && js.startsWith('await', k)) k = skip(k + 5);
-      if (!dot && (w === 'while' || w === 'for') && js[k] === '(') { if (w === 'while') puts.push([k + 1, '__go(),']); open.push(w === 'for' ? { loop: true } : {}); i = k + 1; last = '('; word = ''; continue; }
-      i = j; last = js[j - 1]; word = w; continue;
+      if (!dot && (w === 'while' || w === 'for') && js[k] === '(') { if (w === 'while') stop(k + 1); open.push(w === 'for' ? { loop: true } : {}); i = k + 1; last = '('; word = ''; continue; }
+      i = j; last = js[j - 1]; word = dot ? 'x' : w; continue;
     }
     if (c === '(' || c === '[' || c === '{') open.push({});
     if (c === ')' || c === ']') open.pop();
     if (c === '}') { const was = open.pop(); if (was?.text) { i = text(i + 1); continue; } }
-    if (c === ';' && open.at(-1)?.loop) { open.at(-1).loop = false; const k = skip(i + 1); puts.push([i + 1, js[k] === ';' ? '__go()' : '__go(),']); }
+    if (c === ';' && open.at(-1)?.loop) { open.at(-1).loop = false; stop(i + 1); }
     i++; last = c; word = '';
   }
   /** The rest of a template from `j` on; code inside ${ } is read as code. */
   function text(j) { while (j < js.length) { if (js[j] === '\\') j += 2; else if (js[j] === '`') { last = '`'; word = ''; return j + 1; } else if (js[j] === '$' && js[j + 1] === '{') { open.push({ text: true }); last = '{'; word = ''; return j + 2; } else j++; } return j; }
-  let out = '', at = 0; for (const [p, what] of puts) { out += js.slice(at, p) + what; at = p; } return out + js.slice(at);
+  let out = '', at = 0; for (const [p, what, drop = 0] of puts) { out += js.slice(at, p) + what; at = p + drop; } return out + js.slice(at);
 }
 /** The names in some JavaScript that stand on their own, each with what is read from it: in `cv.width * 2`, cv with { width }. */
 export function names(js) {

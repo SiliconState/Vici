@@ -16,6 +16,82 @@ await part('core', async () => {
     assert.deepEqual(unpack(pack(x)), x); assert.equal(Object.is(unpack(pack(-0)), -0), true); assert.throws(() => pack(() => 1)); assert.equal(unpack('{"__proto__":{"evil":1}}').evil, undefined); assert.equal(({}).evil, undefined);
     assert(alike({ a: [1, 2.0000000000001] }, { a: [1, 2] })); assert(alike([NaN, new Uint8ClampedArray([5])], [NaN, new Uint8ClampedArray([6])])); assert(!alike([1, 2], [1, 3])); assert(!alike({ a: 1 }, { a: 1, b: 2 })); assert(!alike({}, [])); assert(!alike(null, {}));
   });
+  await check('an object can use the same key as a packed value', () => {
+    const x = { '\0': 'number', d: '2', rest: [{ '\0': 'nothing' }] }; assert.deepEqual(unpack(pack(x)), x);
+  });
+  await check('a list can have gaps', () => { const list = [, undefined, null]; assert.deepEqual(unpack(pack(list)), list); assert(!alike(list, [undefined, undefined, null])); });
+  await check('a missing date stays missing', () => { const d = new Date(NaN), back = unpack(pack(d)); assert(Number.isNaN(+back)); assert(alike(d, back)); });
+  await check('a view of part of a buffer stays a view', () => {
+    const v = new DataView(new Uint8Array([1, 2, 3]).buffer, 1); assert.deepEqual(unpack(pack(v)), new DataView(new Uint8Array([2, 3]).buffer)); assert(!alike(v, new DataView(new Uint8Array([8, 9]).buffer)));
+  });
+  await check('infinity does not agree with a finite answer, even in a list of small floats', () => {
+    for (const wrap of [(x) => x, (x) => new Float32Array([x])]) { assert(!alike(wrap(Infinity), wrap(2))); assert(!alike(wrap(-Infinity), wrap(Infinity))); assert(alike(wrap(NaN), wrap(NaN))); }
+  });
+  await check('stopping before an engine is ready gives it no work', async () => {
+    const [a] = await crowd(); let ran = 0, stopped = 0; const c = new Crew(a, { engine: () => ({ run() { ran++; return { got: [] }; }, stop() { stopped++; } }) });
+    const p = c.spread({ code: square, items: [1] }); p.stop(); await assert.rejects(p, /Stopped/); c.close(); assert.deepEqual([ran, stopped], [0, 1]);
+  });
+  await check('closing while about to help leaves no warm engine or half message', async () => {
+    const [a, b] = await crowd('Bo'), c = crew(b, {}), from = { sid: a.sid, by: a.me.pub }; let stopped = 0; c.engine = () => ({ stop() { stopped++; } });
+    c.hear({ j: 'one', what: 'work', i: 0, of: 1, t: pack({ code: square }) }, from); assert.equal(c.helping.size, 1); c.hear({ j: 'one', what: 'do', part: 'p', i: 0, of: 2, t: '{' }, from);
+    c.close(); await sleep(0); assert.deepEqual([stopped, c.warm.size, c.parts.size], [1, 0, 0]);
+  });
+  await check('an engine that cannot be given fresh data is stopped', async () => {
+    const [a] = await crowd(); let stopped = 0; const c = new Crew(a, { engine: () => ({ load() { throw Error('gone'); }, stop() { stopped++; } }) });
+    const w = { code: square, key: 'work' }; c.rest(await c.start(w)); await assert.rejects(c.start(w), /gone/); c.close(); assert.equal(stopped, 1);
+  });
+  await check('one hundred thousand fast answers, once each and in place', async () => {
+    const [a] = await crowd(), c = new Crew(a, { cores: () => 4, engine: () => ({ run: (tasks) => ({ got: tasks, ms: 0 }), stop() {} }) }), list = items(100000), out = [];
+    await c.spread({ code: '(x) => x', items: list, onGot(g) { for (const [i, x] of g) { assert.equal(out[i], undefined); out[i] = x; } } }); c.close(); assert.deepEqual(out, list);
+  });
+  await check('a last answer held up on two computers is still worked out here', async () => {
+    const [a, b, d] = await crowd('Bo', 'Cy'); let finish, count = 0;
+    const c = new Crew(a, { engine: () => ({ run: (tasks) => tasks[0][0] === 4 ? new Promise((ok) => { finish = () => ok({ got: tasks, ms: 0 }); }) : { got: tasks, ms: 400 }, stop() {} }) });
+    for (const s of [b, d]) a.sessions.set(s.sid, { sid: s.sid, by: s.me.pub, offers: { crew: 1, all: true } });
+    c.send = (_, j, what) => { if (what === 'do') count++; return 1; };
+    a.sessions.delete(d.sid); const p = c.spread({ code: '(x) => x', items: items(5) });
+    try { await until('last item here', () => finish); await sleep(1600); a.sessions.set(d.sid, { sid: d.sid, by: d.me.pub, offers: { crew: 1, all: true } }); a.tell('people'); assert(count > 3); finish(); await until('all done', () => !c.jobs.size, 1200); await p; } finally { c.close(); p.catch(() => {}); }
+  });
+  await check('a wrong answer is still checked if the helper leaves at once', async () => {
+    const [a, b] = await crowd('Bo'), c = new Crew(a, { engine: () => ({ run: (tasks) => ({ got: tasks, ms: 2000 }), stop() {} }) }), out = [];
+    a.sessions.set(b.sid, { sid: b.sid, by: b.me.pub, offers: { crew: 1, all: true } }); let first = true;
+    c.send = (sid, j, what, x) => { if (what === 'do' && first) { first = false; queueMicrotask(() => { c.hear({ j, what: 'did', part: 'one', i: 0, of: 1, t: pack({ b: x.b, got: [[x.tasks[0][0], -1]] }) }, { sid, by: b.me.pub }); a.gone(sid); }); } return 1; };
+    await c.spread({ code: '(x) => x', items: items(8), onGot(g) { for (const [i, v] of g) out[i] = v; } }); c.close(); assert.deepEqual(out, items(8));
+  });
+  await check('a last progress call that fails does not leave the job waiting', async () => {
+    const [a] = await crowd(), c = crew(a, {}); const p = run(c, 1, { onGot() { throw Error('gone'); } }); await assert.rejects(Promise.race([p, sleep(100).then(() => 'still waiting')]), /gone/); c.close();
+  });
+  const { Engine, Together } = await import('../src/canvas/crew.mjs'), { Frame } = await import('../src/canvas/frame.mjs');
+  await check('idle tells a waiting caller that its work stopped', async () => {
+    const e = Object.assign(Object.create(Engine.prototype), { b: 0, flying: new Map(), post() {} }); const p = e.run([[0, 1]]); e.idle(); await assert.rejects(Promise.race([p, sleep(20)]), /stopped/);
+  });
+  await check('a frame forgets finished jobs and a trial can stop work too', async () => {
+    let stopped = 0; const f = Object.assign(Object.create(Frame.prototype), { post() {}, host: { together: { spread: () => Object.assign(Promise.resolve(), { stop() { stopped++; } }) } } });
+    await f.does({ do: 'spread', id: 1 }); const kept = f.spreading.size; f.spreading.set(2, f.host.together.spread()); f.pretend({ do: 'unspread', args: [2] }); assert.deepEqual([kept, stopped], [0, 1]);
+  });
+  await check('closing a canvas forgets battery changes, even before the first reading', async () => {
+    const [space] = await crowd(), battery = new EventTarget(); battery.charging = true; let n = 0; space.here = () => n++; navigator.getBattery = async () => battery;
+    try { for (const early of [true, false]) { const c = new Together({ space, mine: {} }); if (!early) await sleep(0); c.close(); const was = n; await sleep(0); battery.charging = false; battery.level = 0.1; battery.dispatchEvent(new Event('levelchange')); assert.equal(n, was); battery.charging = true; } } finally { delete navigator.getBattery; }
+  });
+  await check('an end that overtakes the work leaves neither pieces nor a helper behind', async () => {
+    const [a, b] = await crowd('Bo'), c = crew(b, {}), from = { sid: a.sid, by: a.me.pub }, work = { j: 'one', what: 'work', part: 'p', of: 2 };
+    c.hear({ ...work, i: 0, t: '{' }, from); c.hear({ j: 'one', what: 'end', of: 1, i: 0, t: '{}' }, from); const held = c.parts.size;
+    c.hear({ ...work, i: 1, t: pack({ code: square }).slice(1) }, from); const result = [held, c.parts.size, c.helping.size]; c.close(); assert.deepEqual(result, [0, 0, 0]);
+  });
+  await check('a late piece of a finished answer is not saved', async () => {
+    const [a] = await crowd(), c = crew(a, {}); const p = c.spread({ code: square, items: [1] }), part = { j: p.id, what: 'did', part: 'p', of: 3, i: 0, t: '{' };
+    c.hear(part, { sid: 'b' }); await p; const held = c.parts.size; c.hear({ ...part, i: 1 }, { sid: 'b' }); const result = [held, c.parts.size]; c.close(); assert.deepEqual(result, [0, 0]);
+  });
+  await check('a helper whose line breaks for a moment helps again, and an answer from the time before does not count', async () => {
+    const [a, b] = await crowd('Bo'), from = { sid: b.sid, by: b.me.pub }, s = { ...from, offers: { crew: 1, all: true } }, turns = [], out = [], by = new Set(); let first = null; a.sessions.set(s.sid, s);
+    const c = new Crew(a, { engine: () => ({ run: async (tasks) => { await sleep(15); return { got: tasks, ms: 2000 }; }, stop() {} }) }), say = (j, n, got) => c.hear({ j, what: 'did', part: `${j}/${n}`, i: 0, of: 1, t: pack({ b: n, got, ms: 1 }) }, from);
+    c.send = (sid, j, what, x) => {
+      if (what !== 'do') return 1; if (!turns.includes(j)) turns.push(j);
+      if (j === turns[0]) { first ??= setTimeout(() => { a.gone(s.sid); a.sessions.set(s.sid, s); a.tell('people'); }, 5); return 1; } // it says nothing the first time, and is back at once
+      for (let n = 1; n <= x.b; n++) say(turns[0], n, x.tasks.map(([k]) => [k, -1])); setTimeout(say, 5, j, x.b, x.tasks); return 1; // its late words from the first time come just before the right ones
+    };
+    await c.spread({ code: '(x) => x', items: items(40), onGot(g) { for (const [i, v, who] of g) { out[i] = v; by.add(who); } } }); c.close(); assert.deepEqual(out, items(40)); assert.equal(turns.length, 2); assert(by.has('Bo'), 'it helped again');
+  });
   await check('three computers share the work, and the answers are in order', async () => {
     const [a, b, c] = await crowd('Bo', 'Cy'), [x, y, z] = [{}, {}, {}], ca = crew(a, x), cb = crew(b, y), cc = crew(c, z); wire(a, b, c); await until('they see each other', () => a.sessions.size === 2); const { out, how } = await run(ca, 3000); assert.deepEqual(out, right(3000)); assert(y.n > 200 && z.n > 200, `${x.n} ${y.n} ${z.n}`); assert.deepEqual(how.helpers.sort(), ['Bo', 'Cy']); assert.equal(how.done, 3000);
     await until('and rest after it', () => !cb.helping.size && !cc.helping.size); for (const k of [ca, cb, cc]) k.close(); return `${x.n} here, ${y.n} and ${z.n} elsewhere`;

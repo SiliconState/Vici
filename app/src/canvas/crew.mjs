@@ -13,7 +13,7 @@ export class Engine extends Frame {
   }
   run(tasks) { return new Promise((ok, no) => { if (this.dead) return no(Error('It was stopped.')); const b = ++this.b; this.flying.set(b, { tasks, ok, no }); if (this.up) this.post({ engine: { b, tasks } }); }); }
   load(work) { this.work = work; if (this.up) this.post({ engine: { work } }); }
-  idle() { if (this.flying.size) { this.flying.clear(); this.post({ engine: { end: true } }); } } // what nobody waits for any more
+  idle() { if (this.flying.size) { this.fail('It was stopped.'); this.post({ engine: { end: true } }); } } // what nobody waits for any more
   fail(why) { for (const f of this.flying.values()) f.no(Error(why)); this.flying.clear(); }
   stop() { this.fail('It was stopped.'); this.close(); }
 }
@@ -27,9 +27,10 @@ export class Together {
     const { space } = canvas, here = near && /^\w+:\/\/(localhost|127\.|\[::1\])/.test(near.url ?? '') ? near.id : null; this.canvas = canvas; this.cards = new Map(); this.cores = cores;
     this.crew = new Crew(space, { cores, engine: (work) => new Engine(canvas, work), helps: (by) => !this.tired && (this.crew.own(by) || canvas.mine.helps === true), near: (by) => !!here && by.startsWith(here) });
     this.crew.on('ask', (x) => this.asked(x)); this.crew.on('change', (x) => this.changed(x)); this.offer();
-    navigator.getBattery?.().then((b) => { const look = () => { const was = this.tired; this.tired = !b.charging && b.level < 0.3; if (was !== this.tired) this.offer(); }; for (const e of ['levelchange', 'chargingchange']) b.addEventListener(e, look); look(); }).catch(() => {});
+    this.battery = new AbortController(); const { signal } = this.battery;
+    navigator.getBattery?.().then((b) => { if (signal.aborted) return; const look = () => { const was = this.tired; this.tired = !b.charging && b.level < 0.3; if (was !== this.tired) this.offer(); }; for (const e of ['levelchange', 'chargingchange']) b.addEventListener(e, look, { signal }); look(); }).catch(() => {});
   }
-  close() { this.crew.close(); }
+  close() { this.battery.abort(); this.crew.close(); clearTimeout(this.telling); }
   /** Says to the others what this computer would do for them. */
   offer() { const { space } = this.canvas, { crew, all, ...rest } = space.offers ?? {}; space.offers = { ...rest, ...(!this.tired && { crew: this.cores(false) }), ...(this.canvas.mine.helps === true && { all: true }) }; space.here(); }
   helps(yes) { this.canvas.mine.helps = yes; this.canvas.saveMine(); this.offer(); if (!yes) for (const h of [...this.crew.helping.values()]) if (!h.own) this.crew.drop(h, true); }

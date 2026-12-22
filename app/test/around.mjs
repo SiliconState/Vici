@@ -29,4 +29,26 @@ await check('things that do not let themselves be looked at are no trouble eithe
 });
 await check('data may hold helpers too', () => { const K = 2; assert.deepEqual(there(takeAlong((x, { f, n }) => f(x) + n, (n) => eval(n), { f: (x) => x * K, n: 1 }), 4), [9]); });
 await check('the call is told how to look around, on the same line', () => { const js = 'const a = 2;\nfor (;;) {\n  const b = 3; space.spread(list, (x) => x * a * b); break; }'; const out = guardLoops(js); assert.equal(out.split('\n').length, 3); let got; const space = { spread(items, work) { got = there(takeAlong(work, this), ...items); } }; Function('space', 'list', '__go', out)(space, [1, 2], () => true); assert.deepEqual(got, [6, 12]); assert.equal(guardLoops('other.spread(a); [...space.list("x")]'), 'other.spread(a); [...space.list("x")]'); });
+await check('division by an outside number after counting still takes the number along', () => {
+  const by = 3; assert.deepEqual(there(takeAlong((x) => x++ / by, (n) => eval(n)), 12), [4]);
+});
+await check('a loop stop in a quoted example is part of the answer', () => {
+  const work = eval(guardLoops('(x) => { while (x > 1) x--; return `__go(),${x} __go()`; }')); assert.deepEqual(there(takeAlong(work, (n) => eval(n)), 2), ['__go(),1 __go()']);
+});
+await check('a function the worker already has can be the work itself', () => {
+  assert.deepEqual(there(takeAlong(Math.sqrt, (n) => eval(n)), 16, 25), [4, 5]);
+});
+await check('a helper can have its own way of printing itself', () => {
+  const more = (x) => x + 2; more.toString = () => 'more'; assert.deepEqual(there(takeAlong((x) => more(x), (n) => eval(n)), 2), [4]);
+});
+await check('an instance still belongs to the class that went with it', () => {
+  class Count { constructor(n) { this.n = n; } } const count = new Count(4); assert.deepEqual(there(takeAlong(() => count instanceof Count && count.n, (n) => eval(n)), 0), [4]);
+});
+await check('spreading with a space before the name and division after a property', () => {
+  const list = [2, 3], by = 4; assert.deepEqual(there(takeAlong((x) => [...  list, x.of / by], (n) => eval(n)), { of: 8 }), [[2, 3, 2]]);
+});
+await check('an optional call still looks up local names', () => {
+  const space = { spread(list, work) { return there(takeAlong(work, this), ...list); } };
+  assert.deepEqual(Function('space', guardLoops('const factor = 3; return space.spread?.([4], x => x * factor);'))(space), [12]);
+});
 done();
