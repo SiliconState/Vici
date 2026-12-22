@@ -36,10 +36,20 @@ export class Lend {
     this.source = servers({ knock, saved: async () => list.filter((x) => x.base) }); this.commands = list.filter((x) => Array.isArray(x.command));
   }
   async look() {
-    this.routes = new Map(); for (const c of this.commands) this.routes.set('run:' + (c.name ?? c.command[0]), { name: c.name ?? path.basename(c.command[0]), think: command(c), room: c.room, free: c.free !== false });
-    for (const r of await this.source.routes()) this.routes.set(r.id, r); return this.offers();
+    const routes = new Map(); for (const c of this.commands) routes.set('run:' + (c.name ?? c.command[0]), { name: c.name ?? path.basename(c.command[0]), think: command(c), room: c.room, free: c.free !== false });
+    for (const r of await this.source.routes()) routes.set(r.id, r); this.routes = routes; return this.offers();
   }
   offers() { return { think: [...this.routes].slice(0, 20).map(([id, r]) => ({ id, name: r.name, free: r.free !== false, ...(r.room && { room: r.room }) })), ...(this.all && { all: true }) }; }
+  /** An agent on this computer waits its turn too. A stopped job can leave the line without waiting for the model. */
+  think(route, question) {
+    const { signal } = question; signal.throwIfAborted();
+    if (this.queue.length > 50) throw Error('This machine has too much to do.');
+    return new Promise((ok, no) => {
+      const leave = () => { this.queue = this.queue.filter((x) => x !== job); no(signal.reason); };
+      const job = { run: async () => { try { ok(await route.think(question)); } catch (e) { no(e); } finally { signal.removeEventListener('abort', leave); } } };
+      signal.addEventListener('abort', leave, { once: true }); this.queue.push(job); this.next();
+    });
+  }
   /** Answers questions that come through a canvas. `owner` is who this machine belongs to. */
   serve(space, owner) {
     const key = (sid, id) => sid + '|' + id, offs = [

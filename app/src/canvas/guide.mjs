@@ -25,6 +25,8 @@ space.say('ping', data); space.hear('ping', (data, from) => ...)  // reaches eve
 await space.ask('Summarise: ' + text)      // this person's own AI model; add { json: true } to get a value
 await space.fetch('https://...')           // the web, like fetch(); the person allows each site once
 await space.run('python3 -c "print(1)"')   // Linux; gives { ok, output }
+const id = await space.hand('Scout', text) // give a job to an existing agent by name or id; asks permission first
+space.watch(id, job => draw(job))          // job.state, job.step and job.says.
 
 FILES
 const id = await space.addFile(file)       // a File from <input type="file">, a drop or a paste. It is a record too: { id: 'file:…', name, type, size }

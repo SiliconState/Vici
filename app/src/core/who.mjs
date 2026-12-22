@@ -11,7 +11,7 @@ import { kindOf, later } from './state.mjs';
 export const ROLES = ['out', 'viewer', 'guest', 'member', 'admin'];
 export const LEVEL = Object.fromEntries(ROLES.map((r, i) => [r, i]));
 /** What only members change: the tools themselves, and what the canvas does by itself. Guests use what is there; viewers look. */
-const SHAPE = new Set(['piece', 'theme', 'lib', 'canvas', 'agent', 'step', 'yes']);
+const SHAPE = new Set(['piece', 'theme', 'lib', 'canvas', '_agent', '_step', '_yes']);
 export const needs = (what, v) => (what === 'set' ? (Object.keys(v).some((id) => SHAPE.has(kindOf(id))) ? LEVEL.member : LEVEL.guest) : { invite: LEVEL.member, turn: LEVEL.admin, erase: LEVEL.admin }[what] ?? LEVEL.viewer);
 export const ACTS = new Set(['join', 'invite', 'turn', 'leave']);
 
@@ -60,7 +60,7 @@ export class Who {
       const i = typeof e.v.via === 'string' ? find(e.v.via) : null, comes = e !== start && !!i?.open && this.level(e.by, e) === 0 && !this.shut(i, e); if (comes) put(on, e.by, e, LEVEL[i.v.role]);
       const p = all.get(e.by); if (p && this.level(e.by, e) === 0) continue; const kind = i?.v.kind ?? null, host = i && all.get(i.by);
       // Name and colour come from the newest. Whose machine or device it is comes from the invite it first came with, never from what it says itself.
-      all.set(e.by, { pub: e.by, since: e.at, ...(!p || (comes && !p.in) ? { ...p, machine: kind === 'machine' || kind === 'agent', agent: kind === 'agent', device: kind === 'device', owner: kind ? host?.owner ?? i.by : null, by: i?.by ?? null } : p), in: comes || e === start || p?.in === true, name: e.v.name.slice(0, 60), color: typeof e.v.color === 'string' ? e.v.color.slice(0, 30) : null, box: e.v.box });
+      all.set(e.by, { pub: e.by, since: e.at, ...(!p || (comes && !p.in) ? { ...p, machine: kind === 'machine' || kind === 'agent', agent: kind === 'agent' && (i.v.name ?? true), device: kind === 'device', owner: kind ? host?.owner ?? i.by : null, by: i?.by ?? null } : p), in: comes || e === start || p?.in === true, name: e.v.name.slice(0, 60), color: typeof e.v.color === 'string' ? e.v.color.slice(0, 30) : null, box: e.v.box });
     }
     this.people = new Map(); this.waiting = new Map(); // waiting: came with a link that had just stopped working. An admin may still let them in
     for (const p of all.values()) { const now = newest(on.get(p.pub) ?? [], this.known); if (!now.length) { this.waiting.set(p.pub, p); continue; } p.role = ROLES[Math.min(...now.map((x) => x.level))]; this.people.set(p.pub, p); }

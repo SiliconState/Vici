@@ -7,6 +7,7 @@ import { newKey, random } from '../core/crypto.mjs'; import { b64, unb64 } from 
 import { readLink } from '../core/invite.mjs'; import { Space, memory } from '../core/space.mjs'; import { holder } from '../core/links.mjs'; import { homesOf, wsOf } from '../core/connect.mjs'; import { box, pairLine, unbox } from '../core/pair.mjs';
 import { Holder } from './holder.mjs'; import { swap } from './shelf.mjs'; import { accept } from './ws.mjs'; import { stun } from './stun.mjs'; import { Lend } from './lend.mjs'; import { openWindow } from './window.mjs';
 import { FRAME_HEADERS as FRAME } from '../extension/sealed.mjs';
+import { work } from './work.mjs';
 import FILES from 'web-files'; // the canvas itself: [path, type, base64], put in by build.mjs
 import FRAME_URL from 'frame-url';
 
@@ -101,7 +102,7 @@ export async function start(o = {}) {
     // The same key somewhere else means this machine was copied, from a snapshot or an image. Both carry on, as two machines.
     space.on('met', (sid) => { if (space.sessions.get(sid)?.by === me.pub) space.say('twin?', { x: (space.x ??= b64(random(9))) }, sid).catch(() => {}); }); space.on('say:twin?', (d, f) => { if (f.by === me.pub) space.say('twin', { x: d?.x }, f.sid).catch(() => {}); });
     space.on('say:twin', (d, f) => { if (f.by === me.pub && d?.x === space.x && space.sid > f.sid) split(); });
-    space.stop = async () => { space.closed = true; clearTimeout(clock); await space.close(); }; space.home = holder(space, 'here', { Socket: inner(hold) }); return space;
+    space.stop = async () => { space.closed = true; space.work.close(); clearTimeout(clock); await space.close(); }; space.home = holder(space, 'here', { Socket: inner(hold) }); space.work = work(space, lend, dir); return space;
   }
   /** Goes on under a key and a name of its own, in every canvas it holds. */
   let splitting = null, splitAt = 0;

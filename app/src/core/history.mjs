@@ -34,7 +34,7 @@ export class History {
   /** me and the invites in the links: whose boxes this copy can open. `older`: links to the same canvas that this person had before. */
   constructor({ address, key, me = null, invite = null, older = [] }) {
     Object.assign(this, { address, first: key, links: [{ key, invite }, ...older], me, log: new Map(), refused: [], junk: new Set(), doors: new Map(), waiting: new Map(), held: new Map(), keys: new Map(), locked: new Map(), knowers: new Map(), kid: null, door: null, behind: false, changed: [], freed: [] }); // freed: parts of files that were erased
-    this.who = new Who((e, act) => this.before(e, act)); this.state = new State(this.log);
+    this.who = new Who((e, act) => this.before(e, act)); this.state = new State(this.log, this.who);
   }
   get heads() { return [...this.state.heads]; }
   get people() { return this.who.people; }
@@ -148,7 +148,7 @@ export class History {
     for (const e of hard ? this.log.values() : came) { const off = !this.who.counts(e); if (!fresh.has(e) && !!e.void !== off && (e.do === 'set' || e.do === 'erase')) { again = true; for (const id of Object.keys(e.v)) touched.add(id); } e.void = off; }
     if (hard) for (const x of this.log.values()) if (x.do === 'erase' && !x.void && !x.done) { x.done = true; if (x.v.parts) this.freed.push(...x.v.parts); for (const id of x.v.ids) { const e = this.log.get(id); if (e && e.do === 'set' && this.before(e, x)) { if (!fresh.has(e)) { again = true; for (const k of Object.keys(e.v)) touched.add(k); } this.empty(e); } } }
     for (const e of filled) for (const id of Object.keys(e.v)) touched.add(id);
-    if (again) { this.state = new State(this.log); for (const e of this.log.values()) e.touched = this.state.apply(e); } else for (const e of came) e.touched = this.state.apply(e);
+    if (again) { this.state = new State(this.log, this.who); for (const e of this.log.values()) e.touched = this.state.apply(e); } else for (const e of came) e.touched = this.state.apply(e);
     if (again && came.length) came[0].touched = [...new Set([...came[0].touched, ...touched])]; this.changed.push(...filled); this.rebuilt = again;
   }
   /** Drops the content of a change for good. What stays says who made it, when, and after what, so the rest can still be checked. */
@@ -169,6 +169,7 @@ export class History {
   /** Whether an admin has to turn the lock once more: two did at the same moment, or someone has the key who should not. */
   loose() {
     if (!this.who.start || this.behind) return false; const has = this.knowers.get(this.kid) ?? NOTHING, may = this.entitled();
+    if ([...this.people.values()].some((p) => p.agent && p.role !== 'out' && (this.people.get(p.by)?.role ?? 'out') === 'out')) return true; // its machine has gone
     return (this.ends?.length ?? 1) > 1 || [...this.people.keys(), ...this.who.waiting.keys()].some((pub) => has.has(pub) && !(pub in may)) || this.who.arrivals.some((i) => i.do === 'invite' && i.open && has.has(i.v.p) && !(i.v.p in may));
   }
 
@@ -185,7 +186,8 @@ export class History {
 
   /** Changes the lock: takes people out, gives roles, cancels invites. There is a new key, and only those who are in after this get it. */
   async turn(me, { out = [], role = {}, cancel = [] } = {}, why = '') {
-    await this.ready(); const { who } = this, key = random(32), kid = await kidOf(key), door = await doorOf(key), gone = new Set(out), was = this.kid, has = this.knowers.get(was) ?? NOTHING;
+    await this.ready(); for (const p of this.people.values()) if (p.agent && p.role !== 'out' && !out.includes(p.pub) && (out.includes(p.by) || (this.people.get(p.by)?.role ?? 'out') === 'out')) out = [...out, p.pub]; // a machine's agents live on it, and go with it
+    const { who } = this, key = random(32), kid = await kidOf(key), door = await doorOf(key), gone = new Set(out), was = this.kid, has = this.knowers.get(was) ?? NOTHING;
     if (out.length) cancel = [...new Set([...cancel, ...who.invites().map((i) => i.v.p)])]; // whoever is taken out may have seen any link sent until now, so all of them end
     // Only those who can open this change find a box in it. The others are handed the key right after, under one they have.
     const to = Object.fromEntries(Object.entries({ ...this.entitled(), ...Object.fromEntries(Object.keys(role).map((pub) => [pub, (this.people.get(pub) ?? who.waiting.get(pub))?.box])) }).filter(([name, pub]) => pub && has.has(name) && !gone.has(name) && !cancel.includes(name)));
@@ -226,6 +228,6 @@ export class History {
   /** All changes in the order every copy agrees on, for looking back. */
   order() { return [...this.log.values()].sort(later); }
   /** The state as it was after the first `n` of them. */
-  past(n, order = this.order()) { const s = new State(this.log); for (const e of order.slice(0, n)) s.apply(e); return s; }
+  past(n, order = this.order()) { const s = new State(this.log, this.who); for (const e of order.slice(0, n)) s.apply(e); return s; }
 }
 export { firstLock, needs };

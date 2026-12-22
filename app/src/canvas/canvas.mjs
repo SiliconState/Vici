@@ -9,6 +9,7 @@ import { guardPage } from './loops.mjs';
 import { b64, toBytes } from '../core/bytes.mjs';
 import { sha256 } from '../core/crypto.mjs';
 import { shortId } from '../core/space.mjs';
+import { ownKind } from '../core/jobs.mjs';
 
 const SYSTEM = new Set(['piece', 'theme', 'lib', 'canvas']), EDGES = new Set(['top', 'bottom', 'left', 'right']), DOCKS = new Set([...EDGES, 'back', 'over']);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), num = (x, or) => (Number.isFinite(x) ? x : or), kindOf = (id) => (id.indexOf(':') < 0 ? id : id.slice(0, id.indexOf(':')));
@@ -278,12 +279,12 @@ export class Canvas {
     catch (e) { const quit = stop.signal.aborted; Object.assign(w, { on: false, ok: false, box: null, state: quit ? 'Stopped' : 'Not done', says: quit ? 'Stopped.' : String(e?.message ?? e) }); return { ok: false, says: w.says, pieces: [] }; }
     finally { show({}, true); this.tellOthers(); this.onWork?.(w); }
   }
-  stopWork(id) { for (const w of this.works) if (w.on && (!id || w.id === id)) w.stop.abort(); }
+  stopWork(id, frame) { for (const w of this.works) if (w.on && (!id || w.id === id) && (!w.job || !frame || frame === w.frame)) w.stop.abort(); }
 
   // --- what a piece may ask for
   wrongWrite(v) {
     if (v === null || typeof v !== 'object' || Array.isArray(v)) return 'space.set needs fields.';
-    for (const [id, fields] of Object.entries(v)) { if (!id || id.length > 200 || !/^[^\s:]{1,60}(:[^\n]*)?$/.test(id)) return `"${id.slice(0, 40)}" cannot be a record's id: use "kind:name".`; if (SYSTEM.has(kindOf(id))) return `"${kindOf(id)}" is the canvas's own kind. Use another word.`; if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) return 'A record needs fields.'; }
+    for (const [id, fields] of Object.entries(v)) { if (!id || id.length > 200 || !/^[^\s:]{1,60}(:[^\n]*)?$/.test(id)) return `"${id.slice(0, 40)}" cannot be a record's id: use "kind:name".`; if (ownKind(kindOf(id))) return `"${kindOf(id)}" begins with _, as the canvas's own kinds do. Leave the _ out.`; if (SYSTEM.has(kindOf(id))) return `"${kindOf(id)}" is the canvas's own kind. Use another word.`; if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) return 'A record needs fields.'; }
     return JSON.stringify(v).length > 2_000_000 ? 'That is too much for one change (2 MB at most).' : null;
   }
   /** Whether a piece may use something of this person's. Asked once; asked again when someone else changes the piece. */
@@ -329,7 +330,9 @@ export class Canvas {
     const r = await (this.web ?? fetch)(u.href, { method: o.method ?? 'GET', headers: o.headers, body: o.body, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' }), body = await r.arrayBuffer(); if (body.byteLength > 25_000_000) throw Error('That is too large to load.'); return { status: r.status, headers: Object.fromEntries(r.headers), body };
   }
   openFor(f, url) { let u; try { u = new URL(url); } catch { return; } if (/^https?:$/.test(u.protocol) && Date.now() - f.lastInput < 5000) this.ask({ title: `Open ${u.host}?`, text: u.href.slice(0, 200), yes: 'Open' }).then((ok) => { if (ok) window.open(u.href, '_blank', 'noopener,noreferrer'); }); }
-  async buildFor(f, text, target, just = false) { const id = target === f.id || this.frames.has(target) ? target : null; await this.allow(f, 'canvas', { title: `Let “${f.name}” change the canvas?`, text: `It can then have your model (${this.models.label()}) make and change pieces.` }); return this.build(text, id, null, just); }
+  async buildFor(f, text, target, just = false) {
+    if (this.work && text.trimStart().startsWith('@')) return this.work.request(f, text.trim());
+    const id = target === f.id || this.frames.has(target) ? target : null; await this.allow(f, 'canvas', { title: `Let “${f.name}” change the canvas?`, text: `It can then have your model (${this.models.label()}) make and change pieces.` }); return this.build(text, id, null, just); }
   async placeFor(f, id, where) {
     const p = this.piece(id); if (!p || where === null || typeof where !== 'object') return; const at = Object.fromEntries(['x', 'y', 'w', 'h'].filter((k) => Number.isFinite(where[k])).map((k) => [k, Math.round(where[k])]));
     if (id === f.id && p.dock) { f.want = { w: at.w ?? f.want?.w, h: at.h ?? f.want?.h }; return this.layAll(); } // its own room at the edge of this screen is nobody else's business
@@ -351,7 +354,7 @@ export class Canvas {
 
   // --- what pieces are told
   feedOf(what) {
-    if (what === 'people') { const all = this.space.everyone(); return all.filter((p) => !p.device).map((p) => ({ id: p.pub, name: p.name, color: p.color, role: p.role, me: this.space.isMe(p.pub) && !p.machine, here: p.here || all.some((d) => d.device && d.owner === p.pub && d.here), machine: p.machine, agent: p.agent, owner: p.machine && p.owner ? this.nameOf(p.owner) : null })); } // someone's laptop and phone are one person
+    if (what === 'people') { const all = this.space.everyone(); return all.filter((p) => !p.device).map((p) => ({ id: p.pub, name: p.name, color: p.color, role: p.role, me: this.space.isMe(p.pub) && !p.machine, here: p.here || all.some((d) => d.here && (p.agent ? d.pub === p.by : d.device && d.owner === p.pub)), machine: p.machine, agent: !!p.agent, owner: p.machine && p.owner ? this.nameOf(p.owner) : null })); } // someone's laptop and phone are one person
     if (what === 'pieces') return this.pieces().map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, w: p.w, h: p.h, dock: p.dock, by: this.nameOf(p.$by), mine: p.mine, focused: p.id === this.focused, fails: this.stale.has(p.id) }));
     if (what === 'camera') return { ...this.cam, w: innerWidth, h: innerHeight };
     if (what === 'theme') return this.theme;

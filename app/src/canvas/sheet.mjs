@@ -8,6 +8,7 @@ import { greet, handOver, readPair } from '../core/pair.mjs';
 import { shortId } from '../core/space.mjs';
 import { later } from '../core/state.mjs';
 import { el } from './canvas.mjs';
+import { Work } from './work.mjs';
 import { SHELL } from './start.mjs'; import { READY } from './ready.mjs';
 const when = (at) => { const d = new Date(at), today = new Date().toDateString() === d.toDateString(); return d.toLocaleString([], today ? { hour: '2-digit', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
 const ROLE = { admin: 'admin', member: 'member', guest: 'guest', viewer: 'looks on' };
@@ -20,9 +21,10 @@ export class Sheet {
     Object.assign(this, o); const { canvas, space, models } = this;
     this.dot = el('button', { id: 'dot', title: `${NAME}: people, models, machines, looking back`, ariaLabel: 'Canvas settings', onclick: () => this.toggle() }); this.el = el('aside', { id: 'sheet', hidden: true }); this.root.append(this.el, this.dot);
     canvas.onDot = () => this.toggle(true); canvas.onTouch = () => { if (!this.el.hidden && !canvas.looking) this.toggle(false); }; canvas.onPanel = (what) => { this.toggle(true); if (what === 'people') return this.invite(); this.el.querySelector(`[data-part=${what}]`)?.scrollIntoView({ block: 'start' }); }; canvas.onVersions = (p) => this.versions(p); canvas.onCode = (p) => this.code(p); canvas.onBoth = (p, others) => this.both(p, others); canvas.onLost = (d) => this.lost(d);
+    canvas.work = new Work(this);
     const again = () => { this.light(); if (!this.el.hidden && !this.busy) this.draw(); }; let clock = null; const soon = () => { clearTimeout(clock); clock = setTimeout(again, 150); };
     space.on('links', soon); space.on('people', () => { const p = this.inviting && this.passes?.get(this.pass); if (p?.id && !space.history.who.invites().some((i) => i.id === p.id)) this.inviting = null; soon(); }); // the link on show has just ended: nobody should copy that one
-    space.on('change', (ids) => { if ([...ids].some((id) => /^(canvas|piece|theme)/.test(id))) soon(); this.count(); }); models.on('change', soon); this.light();
+    space.on('change', (ids) => { if ([...ids].some((id) => /^(canvas|piece|theme|_)/.test(id))) soon(); this.count(); }); models.on('change', soon); this.light();
     addEventListener('pointerdown', (e) => { if (!this.el.hidden && !canvas.looking && !this.el.contains(e.target) && !this.dot.contains(e.target) && !canvas.cards.contains(e.target)) this.toggle(false); });
   }
   toggle(on = this.el.hidden) { this.el.hidden = !on; this.dot.classList.toggle('open', on); if (on) { this.models.look(); this.draw(); } else if (this.canvas.looking) this.canvas.look(null); }
@@ -41,6 +43,7 @@ export class Sheet {
     this.el.replaceChildren(...[el('header', {}, name, this.button('×', () => this.toggle(false), 'plain')), el('p', { className: 'small', textContent: state }),
       this.part('people', 'People', ...this.crowd(boss), this.inviting ?? (may ? this.row(this.button('Invite someone', () => this.invite(), 'primary')) : null)),
       may && this.part('ready', 'Ready-made', this.row(...READY.map((r) => this.button(r.name, () => this.add(r)))), el('p', { className: 'small', textContent: 'Use one as it is, or click it and say what it should do differently.' })),
+      canvas.work.part(),
       this.back(),
       this.part('model', 'Model', this.route(null, 'Nearest that is ready', models.all[0] ? `now ${models.all[0].name}` : 'none found yet'), ...models.all.slice(0, 14).map((r) => this.route(r.id, r.name, r.where ?? '')), this.addingModel ?? this.row(this.button('Add one by address', () => { this.addingModel = this.field('http://127.0.0.1:8080/v1', 'Add', (v) => this.addModel(v)); this.draw(); }), ...(this.extras.models ?? []).map((x) => this.button(x.text, x.run)))),
       this.part('machines', 'Machines', ...homes.map((h) => { const l = held.find((x) => x.urls?.some((u) => h.urls.includes(u))) ?? held.find((x) => x.url && h.urls.some((u) => x.url.includes(new URL(u).host))); return this.row(el('span', { className: 'grow' }, el('i', { className: 'light ' + (l?.state === 'open' ? 'on' : '') }), h.name), el('small', { textContent: l?.no ?? (l?.state === 'open' ? (l.left ? 'taking in files' : l.full ? 'has no room for more files' : l.saved ? 'has everything' : 'saving') + ([...space.people.keys()].some((k) => k.startsWith(h.id.slice(12))) ? '' : ', sealed') : 'away') }), may ? this.button('×', () => this.dropMachine(h), 'plain') : null); }), homes.length ? null : el('p', { className: 'small', textContent: 'A machine that stays on keeps the canvas reachable when everyone else is away: a PC at home, a cheap cloud box, a Raspberry Pi. It can also lend you its models.' }), !may ? null : this.extras.pair && !homes.length ? this.row(this.button('Use this computer', () => this.pair(this.extras.pair), 'primary')) : this.addingMachine ?? this.row(this.button('Add a machine', () => { this.addingMachine = el('div', {}, el('p', { className: 'small', textContent: `Start ${NAME} on it with “node home.mjs” and paste the line it shows. One that should only keep a sealed copy, and read nothing, is added by its address alone:` }), this.field('http://192.168.1.20:4747/#pair=…', 'Add', (v) => this.pair(v))); this.draw(); }))),

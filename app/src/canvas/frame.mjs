@@ -86,7 +86,8 @@ export class Frame {
       case 'bytes': return answer(() => host.space.files.open(String(a[0])));
       case 'save': return void host.saveFor(this, String(a[0])).catch((e) => host.note(e.message));
       case 'build': return answer(() => host.buildFor(this, String(a[0]), a[1], a[2] === true));
-      case 'stop': return host.stopWork(a[0]);
+      case 'hand': return answer(() => host.work.hand(this, a[0], a[1]));
+      case 'stop': return host.stopWork(a[0], this);
       case 'panel': return host.panel(a[0]);
       case 'place': return answer(() => host.placeFor(this, String(a[0]), a[1]));
       case 'close': return answer(() => host.closeFor(this, String(a[0])));

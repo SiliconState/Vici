@@ -7,7 +7,9 @@ const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
 export class State {
   /** `log` finds a change by its name: needed to tell whether one write knew of another. */
-  constructor(log) { this.log = log; this.records = new Map(); this.heads = new Set(); }
+  constructor(log, who = null) { this.log = log; this.who = who; this.records = new Map(); this.heads = new Set(); }
+  /** Everyone who ever came in, as things stand now. */
+  get people() { return this.who?.people ?? new Map(); }
 
   /** Takes in one change whose own past is already here. Returns the records it touched. */
   apply(e) {

@@ -5,17 +5,19 @@
   .p.away { opacity: .42; filter: grayscale(.7); }
   .p.machine { border-radius: 7px; background: var(--card) !important; color: var(--ink); border-color: var(--line); }
   .p.machine.on::after { content: ''; position: absolute; right: -4px; bottom: -4px; width: 9px; height: 9px; border-radius: 50%; background: var(--good); border: 2px solid var(--card); }
+  .p.agent { border-radius: 9px; }
+  .p.on.agent::after { content: ''; position: absolute; right: -4px; bottom: -4px; width: 9px; height: 9px; border-radius: 50%; background: var(--good); border: 2px solid var(--card); }
   button { width: 30px; height: 30px; border-radius: 50%; padding: 0; background: var(--card); font-size: 17px; line-height: 1; color: var(--muted); }
 </style>
 <div id="row"></div>
 <script>
   const row = document.getElementById('row');
   space.people((list) => {
-    row.replaceChildren(...list.sort((a, b) => a.machine - b.machine || b.here - a.here).slice(0, 9).map((p) => {
+    row.replaceChildren(...list.sort((a, b) => a.machine - b.machine || b.agent - a.agent || b.here - a.here).slice(0, 9).map((p) => {
       const el = document.createElement('div');
-      el.className = 'p' + (p.here ? ' on' : ' away') + (p.machine ? ' machine' : '');
+      el.className = 'p' + (p.here ? ' on' : ' away') + (p.agent ? ' agent' : p.machine ? ' machine' : '');
       el.style.background = p.color || 'var(--accent)';
-      el.textContent = p.machine ? '⌂' : p.name.trim().slice(0, 1).toUpperCase();
+      el.textContent = p.machine && !p.agent ? '⌂' : p.name.trim().slice(0, 1).toUpperCase();
       el.title = p.name + (p.me ? ' (you)' : p.machine ? `, ${p.owner}'s ${p.agent ? 'agent' : 'machine'}` : '') + ({ guest: ', guest', viewer: ', looks on' }[p.role] || '') + (p.here ? '' : ', away');
       return el;
     }), Object.assign(document.createElement('button'), { textContent: '+', title: 'Invite someone', onclick: () => space.panel('people') }));
