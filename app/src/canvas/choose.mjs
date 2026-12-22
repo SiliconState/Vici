@@ -1,19 +1,19 @@
 // Choosing a model: the ones that were found, a provider with a sign-in or a key, a server by its address, or what runs on this computer.
-import { NAME } from '../name.mjs'; import { el } from './canvas.mjs'; import { quoted } from './lend.mjs';
+import { NAME } from '../name.mjs'; import { el } from './canvas.mjs'; import { ChatGPT } from './chatgpt.mjs'; import { quoted } from './lend.mjs';
 import { PROVIDERS, nameOf, offered } from '../models/providers.mjs'; import { canSignIn, signIn } from '../models/signin.mjs'; import { HERE, isHere } from '../models/models.mjs';
 const OPEN = 'https://openrouter.ai/api/v1';
 /** What to do about a program that is there and does not answer this page. All kinds of programs use llama.cpp's port, so it may be another one; about the ports that are left out nothing is known. */
 const none = (who) => `${who}, but answers no page from the web that it was not told about.`, SHY = [[11434, () => `${none('Ollama runs on this computer')} Start it with OLLAMA_ORIGINS=${location.origin} set, then look again.`], [1234, () => `${none('LM Studio runs on this computer')} Switch on “Enable CORS” in its server settings, then look again.`], [8080, () => `${none('Something is at port 8080 on this computer')} If it is llama.cpp, start it with --cors-origins ${location.origin}, then look again.`]];
 
 export class Choice {
-  constructor(sheet) { this.sheet = sheet; this.adding = null; this.says = ''; }
+  constructor(sheet) { this.sheet = sheet; this.adding = null; this.says = ''; this.gpt = new ChatGPT(sheet); }
   part(company) {
-    const { sheet } = this, { models, loans, extras, doors } = sheet, all = models.all.slice(0, 14), own = !extras.models; // the extension has keys and sign-ins of its own
+    const { sheet } = this, { models, loans, extras, doors, plans } = sheet, all = models.all.slice(0, 14), own = !extras.models, gpt = this.gpt.ways(!all.length); // the extension has keys and sign-ins of its own
     return sheet.part('model', 'Model', ...[
-      all.length ? this.route(null, 'Nearest that is ready', `now ${all[0].name}`) : el('p', { className: 'small', textContent: `A model turns what you say into tools. There is none yet.${own && canSignIn() ? ' OpenRouter has free ones: sign in there, and you come back here with one.' : ''}` }), ...all.map((r) => this.route(r.id, r.name, r.where ?? '')),
+      all.length ? this.route(null, 'Nearest that is ready', `now ${all[0].name}`) : sheet.canvas.planEnded() ? null : el('p', { className: 'small', textContent: `A model turns what you say into tools. There is none yet.${plans.all.length ? ` Use the ChatGPT plan you have${own && canSignIn() ? ', or OpenRouter, which has free ones' : ', a key, or a model on this computer'}.` : own && canSignIn() ? ' OpenRouter has free ones: sign in there, and you come back here with one.' : ''}` }), ...all.map((r) => this.route(r.id, r.name, r.where ?? '')), this.gpt.view(),
       ...loans.lenders.map((l) => sheet.row(el('span', { className: 'grow', textContent: `${l.name} has ${quoted(l.models)}` }), l.sids.length ? sheet.button('Ask to use it', () => loans.borrow(l)) : el('small', { textContent: 'away now' }))), ...(company ? loans.mine().filter((x) => !x.pub).flatMap((x) => loans.switches(x)) : []),
       this.says ? el('p', { className: 'small', textContent: this.says }) : null,
-      this.adding ?? sheet.row(...(own ? [canSignIn() ? sheet.button('Sign in with OpenRouter', () => sheet.canvas.saveNow().then(() => signIn(sheet.kv, `${NAME} in this browser`)).catch((e) => this.say(e.message)), all.length ? '' : 'primary') : null, sheet.button('Use a key', () => this.show(this.withKey()))] : []), doors.far ? sheet.button('Look on this computer', (b) => this.here(b)) : null, sheet.button('Add one by address', () => this.show(sheet.field('http://127.0.0.1:8080/v1', 'Add', (v) => this.byAddress(v)))), ...(extras.models ?? []).map((x) => sheet.button(x.text, x.run)))].filter(Boolean));
+      this.adding ?? sheet.row(...gpt, ...(own ? [canSignIn() ? sheet.button('Sign in with OpenRouter', () => sheet.canvas.saveNow().then(() => signIn(sheet.kv, `${NAME} in this browser`)).catch((e) => this.say(e.message)), all.length || plans.all.length ? '' : 'primary') : null, sheet.button('Use a key', () => this.show(this.withKey()))] : []), doors.far ? sheet.button('Look on this computer', (b) => this.here(b)) : null, sheet.button('Add one by address', () => this.show(sheet.field('http://127.0.0.1:8080/v1', 'Add', (v) => this.byAddress(v)))), ...(extras.models ?? []).map((x) => sheet.button(x.text, x.run)))].filter(Boolean));
   }
   route(id, name, where) {
     const { models } = this.sheet, on = (models.picked?.id ?? null) === id, box = el('label', { className: 'pick' + (on ? ' on' : '') }, el('input', { type: 'radio', name: 'model', checked: on, onchange: () => models.choose(id).then(() => this.sheet.draw()) }), el('span', { textContent: name }), el('small', { textContent: where }));

@@ -4,7 +4,7 @@ A shared canvas that becomes the tools you ask for, on the computers of the peop
 
 ## Open it
 
-**In any browser, with nothing to install.** Open https://vicus.stackhaus.xyz. The canvas is kept in that browser. To make tools it needs a model: the bar offers one when you ask for something, by signing in at OpenRouter, which has free ones, with a key of your own, or from a model that runs on your computer.
+**In any browser, with nothing to install.** Open https://vicus.stackhaus.xyz. The canvas is kept in that browser. To make tools it needs a model: the bar offers one when you ask for something, by signing in at OpenRouter, which has free ones, with a key of your own, or from a model that runs on your computer. ChatGPT needs the program or the extension, see “Use your ChatGPT plan” below.
 
 **On this computer.** You need Node 22 or later, and Chrome, Edge or Chromium.
 
@@ -31,6 +31,7 @@ Without options it opens a window. `install` puts it in the menu and starts it w
 - **Make a tool:** type what you want into the bar. To change a tool, click it and say what should be different. Without a click, the model works out from your words which one you mean. If there is no model yet, your words wait in the bar and are carried out as soon as you have chosen one, also when signing in takes you to another page and back. If nothing comes of it, the bar says why and your words stand in it again. Press the name of the canvas at the top left for ready-made ones, the model, and everything else: this read-me calls that the panel.
 - **Only for you:** tick “Only for me” and you get your own version of a tool, while everyone else keeps theirs. The others are not shown what you asked for. To share it later, press “Yours” on the tool.
 - **Let someone in:** click Invite at the top right and send the link. It can let them change everything, use the tools, or only look, and there is one for another device of yours. The same place ends a link, takes someone out, or makes them an admin. Until a link is ended, whoever has it can come in. If two people have the same name, the second one is shown with a number.
+- **Use your ChatGPT plan:** press the name at the top left, and under Model “Continue with ChatGPT”. That works in the program's window and in the extension. OpenAI gives such sign-ins to programs on people's own computers and not to web pages. On a page from the web you therefore add the program on your computer as a machine first, with the line it prints, and then ChatGPT answers on that page too. It answers you alone, whatever you lend to others. An agent works with it only if you choose it for that agent, and then takes jobs from nobody but you. What was used, and a limit for it, are in ChatGPT's settings. Before Vicus is sold or offered as a hosted service with this in it, OpenAI wants to be asked: [their form](https://openai.com/form/sign-in-with-chatgpt-interest/).
 - **Give a job to an agent:** add one in the panel, on a machine that lends a model, then type `@`, its name and the job into the bar. It carries on when every laptop is closed. It asks you before it reaches any website.
 - **Use somebody's model:** if you have none, the bar offers to ask whoever has one. They agree with one press.
 - **Work with somebody in another home:** copy the link with the box "It works in other places too" ticked. Send the message it copies. The link in it opens in any browser, and can be pasted into their own Vicus too. You find each other through public servers, the ones BitTorrent uses, and then your computers talk directly. Those servers see your network addresses and a number that means nothing to them, and nothing of the canvas. You can switch it off again under "This canvas".
@@ -75,7 +76,7 @@ Any computer will do: a PC at home, a cloud machine, a Raspberry Pi. Without one
 | What it can do | Read your canvas, lend models, run jobs, help with heavy work | Hold a copy and serve the page. It has no key |
 
     --url URL      an address it can be reached at from elsewhere
-    --lend         lend its models and its share of heavy work to everyone in your canvases, not only to you (or decide it for each canvas, in the panel under Machines)
+    --lend         lend its models and its share of heavy work to everyone in your canvases, not only to you (or decide it for each canvas, in the panel under Machines); never a ChatGPT plan
     --no-heavy     take no part in heavy work
     --no-models    lend no models
     --local        let nothing but this computer reach it, for a laptop on the road

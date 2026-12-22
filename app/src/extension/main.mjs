@@ -2,7 +2,7 @@
 // beside it, and a hidden page that keeps the canvas connected when this tab is closed.
 import { THIS_COMPUTER, keepOriginRule, startEngine } from 'spindle/shared.mjs';
 import { boot } from '../canvas/app.mjs';
-import { spindle } from '../models/spindle.mjs';
+import { spindle } from '../models/spindle.mjs'; import { plan } from './plan.mjs';
 import { linux } from './linux.mjs';
 const engine = spindle(), up = startEngine().catch((e) => console.warn('The hidden page did not start:', e));
 /** The web, for a piece the person allowed: as any page would, and where a site does not let pages in, with Chrome's own leave for that one site. */
@@ -16,4 +16,4 @@ async function web(url, o) {
 async function letIn(host) { if (!/^[\d.]+$|\.(local|lan|internal)$|^[^.]+$/.test(host) || !chrome.declarativeNetRequest) return; const { id: tab } = await chrome.tabs.getCurrent(), rules = await chrome.declarativeNetRequest.getSessionRules(), id = 900_000 + rules.filter((r) => r.id >= 900_000).length; await chrome.declarativeNetRequest.updateSessionRules({ addRules: [{ id, priority: 10, action: { type: 'allow' }, condition: { tabIds: [tab], requestDomains: [host], resourceTypes: ['xmlhttprequest'] } }] }).catch(() => {}); }
 /** Model servers on this computer refuse pages they do not know, so Chrome is asked once for leave to reach them. */
 async function findHere() { if (await chrome.permissions.request({ origins: THIS_COMPUTER })) { await keepOriginRule(); await engine.ask('lookForModels', { local: true, force: true }).catch(() => {}); } }
-await up; await boot({ frameUrl: 'frame.html', network: false, sources: () => [engine], web, linux: linux('canvas'), extras: { models: [{ text: 'Find models on this computer', run: findHere }, { text: 'Keys and sign-ins', run: () => chrome.tabs.create({ url: chrome.runtime.getURL('panel.html') }) }] } });
+await up; await boot({ frameUrl: 'frame.html', network: false, sources: () => [engine], web, linux: linux('canvas'), extras: { plan: plan(engine), models: [{ text: 'Find models on this computer', run: findHere }, { text: 'Keys and sign-ins', run: () => chrome.tabs.create({ url: chrome.runtime.getURL('panel.html') }) }] } });

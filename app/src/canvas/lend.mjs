@@ -3,7 +3,7 @@
 import { el } from './canvas.mjs'; import { kindOf, lenders, Lending } from '../models/lend.mjs';
 
 export const quoted = (names) => { const q = names.slice(0, 3).map((n) => `“${n}”`), more = names.length - q.length; return more ? `${q.join(', ')} and ${more} more` : q.length > 1 ? `${q.slice(0, -1).join(', ')} and ${q.at(-1)}` : q[0] ?? ''; };
-const named = (x, kind) => x.think.filter((m) => kindOf(m) === kind).map((m) => m.name);
+const named = (x, kind) => x.think.filter((m) => kindOf(m) === kind && !m.own).map((m) => m.name); // what is this person's alone is not among what they could lend
 
 export class Loans {
   constructor({ canvas, space, models }) {
@@ -12,9 +12,9 @@ export class Loans {
     models.on('change', () => { this.offer(); this.arrived(); }); space.on('people', () => { for (const c of [...this.cards.values()]) if (c.done()) c.close(); if (!models.ready()) canvas.tellAll('work'); }); this.offer();
     models.lack = () => { const l = this.could; return l && `No model yet. ${l.name} has one here${l.here ? '' : ', but is away now'}. ${l.here ? 'You can ask for it' : 'You can ask for it when they are back'}, or ${models.far ? 'choose one of your own' : 'start Ollama, LM Studio or llama.cpp on this computer'}.`; };
   }
-  /** What the models of this very browser are to the others. The ones that come from others are not offered again. */
+  /** What the models of this very browser are to the others. The ones that come from others are not offered again, and neither is what a plan of this person's pays for. */
   offer() {
-    const { space, own } = this; own.routes = new Map(this.models.all.filter((r) => !r.id.startsWith('machine:')).map((r) => [r.id, r])); const { think, lends, ...rest } = space.offers ?? {}, now = own.routes.size ? { think: own.offers(this.canvas.mine.lends), lends: this.canvas.mine.lends ?? {} } : {};
+    const { space, own } = this; own.routes = new Map(this.models.all.filter((r) => !r.id.startsWith('machine:') && !r.only).map((r) => [r.id, r])); const { think, lends, ...rest } = space.offers ?? {}, now = own.routes.size ? { think: own.offers(this.canvas.mine.lends), lends: this.canvas.mine.lends ?? {} } : {};
     if (JSON.stringify({ think, lends }) !== JSON.stringify({ think: now.think, lends: now.lends })) { space.offers = { ...rest, ...now }; space.here(); }
   }
   /** What this person could let the others use: at their machines that are there now, and in this browser. */

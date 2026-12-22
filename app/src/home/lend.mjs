@@ -22,16 +22,21 @@ export function command({ command: line, name = path.basename(line[0]), env = {}
 let folder = null; const bare = () => { if (!folder || !fs.existsSync(folder)) { folder = fs.mkdtempSync(path.join(os.tmpdir(), 'lend-')); process.once('exit', () => fs.rmSync(folder, { recursive: true, force: true })); } return folder; };
 
 /** Dext by its name: "dext", or { "dext": "local" } for one of its providers, or { "dext": { provider, model, effort } }. It may only answer. What is in a
- * canvas was written by several people, and could ask an agent to look around in this computer: so at the first tool it reaches for, it is stopped. */
-export const dext = (o = {}) => { const { provider = null, model = null, effort = 'low' } = typeof o === 'string' ? { provider: o } : o; return { name: ['Dext', model ?? provider].filter(Boolean).join(', '), free: provider === 'local', env: { ...(provider && { DEXT_PROVIDER: provider }), ...(model && { DEXT_MODEL: model }) },
+ * canvas was written by several people, and could ask an agent to look around in this computer: so at the first tool it reaches for, it is stopped.
+ * Behind it may be a ChatGPT plan, which OpenAI lets nobody share: as "dext:chatgpt", or as "dext", whatever that is set to today. Those are their owner's alone. */
+export const dext = (o = {}) => { const { provider = null, model = null, effort = 'low' } = typeof o === 'string' ? { provider: o } : o; return { name: ['Dext', model ?? provider].filter(Boolean).join(', '), free: provider === 'local', own: !provider || /^chatgpt/.test(provider), env: { ...(provider && { DEXT_PROVIDER: provider }), ...(model && { DEXT_MODEL: model }) },
   command: ['dext', '-p', '--no-session', '--sandbox', 'read-only', '--approval', 'ask', '--effort', effort, '--output', 'stream-json'], answer: 'data', when: { event: 'text_delta' }, end: { event: 'text_block_complete' }, never: { event: 'tool_*' } }; };
 const known = (x) => (x === 'dext' ? dext() : x?.dext !== undefined ? { ...dext(x.dext === true ? {} : x.dext), ...Object.fromEntries(Object.entries(x).filter(([k]) => k !== 'dext')) } : x);
 
 export class Lend extends Lending {
   /** `list` is what the owner wrote down: [{ base, key, model } or { command: [...], name, env }]. Servers on the usual ports are found by themselves. */
-  constructor({ list = [], knock = true }) { super(); list = list.map(known); this.source = servers({ knock, saved: async () => list.filter((x) => x.base) }); this.commands = list.filter((x) => Array.isArray(x.command)); }
+  constructor({ list = [], knock = true, more = () => [] }) { super(); this.more = more; list = list.map(known); this.source = servers({ knock, saved: async () => list.filter((x) => x.base) }); this.commands = list.filter((x) => Array.isArray(x.command)); }
   async look() {
-    const routes = new Map(); for (const c of this.commands) routes.set('run:' + (c.name ?? c.command[0]), { name: c.name ?? path.basename(c.command[0]), think: command(c), room: c.room, free: c.free !== false });
-    for (const r of await this.source.routes()) routes.set(r.id, r); this.routes = routes;
+    const routes = new Map(); for (const c of this.commands) routes.set('run:' + (c.name ?? c.command[0]), { name: c.name ?? path.basename(c.command[0]), think: command(c), room: c.room, free: c.free !== false, own: c.own === true });
+    for (const r of await this.source.routes()) routes.set(r.id, r); this.found = routes; this.put();
   }
+  /** What was found, and after it what somebody signed in to. */
+  put() { this.routes = new Map([...(this.found ?? []), ...this.more().map((r) => [r.id, r])]); }
+  /** The model for a job: the one that was chosen for it, else the first. What is only for one person is never taken by itself. `other`: somebody else than the owner asked for the job, and no plan of the owner's works for them. */
+  pick(id, other = false) { const all = id ? [this.routes.get(id)] : [...this.routes.values()].filter((r) => !r.only); return all.find((r) => r && !(other && (r.only || r.own))); }
 }

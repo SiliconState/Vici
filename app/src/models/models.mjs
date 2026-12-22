@@ -4,7 +4,7 @@ import { isClaude, nameOf, pass, rowsOf, titleOf } from './providers.mjs';
 const PLACE = ['this computer', 'your machine', 'lent to you', 'the internet'];
 
 /** A route: { id, name, where, near: 0 to 3, free, room (characters it can take), is (see `whose`), think({ system, messages, signal, onText, talk }) -> { text } }.
- * A source: { routes() -> [route], on?(run), look?() }. */
+ * `only`: it answers this person alone, by a plan of theirs, and is never offered to others. A source: { routes() -> [route], on?(run), look?() }. */
 /** How many billion numbers a model is made of, as far as its server or its name says. Most that say nothing are of middling size. */
 export const billions = (name, size) => { const t = /^[\d.]+[BM]$/i.test(size ?? '') ? size : /(?:^|[^\w.])(\d+(?:\.\d+)?b|\d{3}m)(?![a-z\d])/i.exec(name)?.[1]; return t ? parseFloat(t) / (/m$/i.test(t) ? 1000 : 1) : 8; };
 /** The smallest ones answer, but cannot write a tool: a better one on another machine of one's own goes first. */
@@ -53,8 +53,10 @@ export class Models {
   lacking() { return this.lack?.() ?? (this.far ? 'This needs a model first. There are free ones too.' : 'No model yet. Start Ollama, LM Studio or llama.cpp on this computer, or choose one.'); }
   label() { const r = this.first; return r ? `${r.name} · ${r.where ?? PLACE[r.near]}` : 'no model yet'; }
 
-  async think({ system = '', messages, signal = null, onText = null, talk = {} }) {
-    const line = talk.route ? [talk.route] : this.line(); if (!line.length) throw Error(this.lacking());
+  /** `talk`: several questions that belong together, answered by one model; without it, this is the only one. `anyone`: this person did not ask for it just now, so what answers them alone is left out. */
+  async think({ talk, ...q }) { if (talk) return this.answer({ ...q, talk }); const once = {}; try { return await this.answer({ ...q, talk: once }); } finally { once.end?.(); } }
+  async answer({ system = '', messages, signal = null, onText = null, talk, anyone = false }) {
+    const line = talk.route ? [talk.route] : this.line().filter((r) => !anyone || !r.only); if (!line.length) throw Error(this.lacking());
     let why = null;
     for (const r of line) {
       let all = ''; const quiet = new AbortController(), stop = () => quiet.abort(); signal?.addEventListener('abort', stop); if (signal?.aborted) quiet.abort();
@@ -62,7 +64,7 @@ export class Models {
       catch (e) { if (signal?.aborted) throw signal.reason ?? e; why = e; if (all) break; } // it had begun to answer: another model would answer something else
       finally { signal?.removeEventListener('abort', stop); }
     }
-    throw Error(`${line.length > 1 ? 'No model answered. ' : ''}${why?.message ?? why}`);
+    throw Object.assign(Error(`${line.length > 1 ? 'No model answered. ' : ''}${why?.message ?? why}`), why?.why && { why: why.why }); // `why`: there is something the person can do about it
   }
 }
 
@@ -150,11 +152,11 @@ export function servers({ saved = async () => [], call = (...a) => fetch(...a), 
 /** Models that others here offer, from a machine or from their browser. The words go there sealed; nobody on the way can read them. */
 export function machines(space) {
   const owner = (pub) => { const p = space.people.get(pub); return p?.machine ? p.owner : space.self(pub); }, calls = new Map();
-  space.on('say:thought', (d, f) => { const c = calls.get(d?.id); if (!c || c.sid !== f.sid) return; c.seen = Date.now(); if (typeof d.t === 'string') c.onText(d.t); if (d.done) c.ok({ text: typeof d.text === 'string' ? d.text : undefined }); if (d.error) c.no(Error(String(d.error).slice(0, 300))); });
+  space.on('say:thought', (d, f) => { const c = calls.get(d?.id); if (!c || c.sid !== f.sid) return; c.seen = Date.now(); if (typeof d.t === 'string') c.onText(d.t); if (d.done) c.ok({ text: typeof d.text === 'string' ? d.text : undefined }); if (d.error) c.no(Object.assign(Error(String(d.error).slice(0, 300)), typeof d.why === 'string' && { why: d.why })); });
   space.on('left', (sid) => { for (const c of calls.values()) if (c.sid === sid) c.no(Error('That machine went away.')); });
   return {
-    on: (run) => space.on('people', run),
-    async routes() { const out = []; for (const s of space.present) { const p = space.people.get(s.by); if (!p || s.by === space.me.pub || !space.inside(s.by) || !Array.isArray(s.offers?.think)) continue; const mine = owner(s.by) === space.self(space.me.pub); for (const m of s.offers.think.slice(0, 20)) if (typeof m?.id === 'string' && (mine || m.all === true) && !out.some((r) => r.id === `machine:${s.by}|${m.id}`)) out.push({ id: `machine:${s.by}|${m.id}`, name: String(m.name ?? m.id).slice(0, 50), where: p.machine || !mine ? p.name : 'another device of yours', near: mine ? 1 : 2, free: m.free !== false, ...(Number.isFinite(m.room) && { room: m.room }), think: (r) => think(s.sid, m.id, r) }); } return out; },
+    think, on: (run) => space.on('people', run),
+    async routes() { const out = []; for (const s of space.present) { const p = space.people.get(s.by); if (!p || s.by === space.me.pub || !space.inside(s.by) || !Array.isArray(s.offers?.think)) continue; const mine = owner(s.by) === space.self(space.me.pub); for (const m of s.offers.think.slice(0, 20)) if (typeof m?.id === 'string' && (mine || m.all === true) && !out.some((r) => r.id === `machine:${s.by}|${m.id}`)) out.push({ id: `machine:${s.by}|${m.id}`, name: String(m.name ?? m.id).slice(0, 50), where: p.machine || !mine ? p.name : 'another device of yours', near: mine ? 1 : 2, free: m.free !== false, ...(Number.isFinite(m.room) && { room: m.room }), ...(m.own === true && { only: true }), think: (r) => think(s.sid, m.id, r) }); } return out; },
   };
   function think(sid, model, { system, messages, signal, onText }) {
     const id = Math.random().toString(36).slice(2) + Date.now().toString(36);

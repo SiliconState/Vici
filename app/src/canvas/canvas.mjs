@@ -47,7 +47,7 @@ export class Canvas {
     this.layAll(); this.pulse = setInterval(() => this.beat(), 2500);
   }
   /** Opens the host's own panel at a part of it, for a piece that has a button for that. */
-  panel(what) { if (['people', 'model', 'machines', 'back', 'borrow'].includes(what)) this.onPanel?.(what); }
+  panel(what) { if (['people', 'model', 'machines', 'back', 'borrow', 'plan'].includes(what)) this.onPanel?.(what); }
   /** Pieces are asked now and then whether they are there. One that no longer answers is put to rest. Where the browser runs all of
    * them in one process it holds up the others too: then all are started again, but for the one that did it. */
   beat() {
@@ -345,15 +345,15 @@ export class Canvas {
     box.close = () => { box.remove(); if (this.box === box) this.box = null; }; this.box = box; this.cards.append(box); this.beside(box, r); t.focus();
   }
   /** Has a model make or change pieces. Resolves to { ok, says, pieces }. typed: whether the person has written this just now, and not a tool. */
-  async build(text, target = null, near = null, just = false, typed = false) {
+  async build(text, target = null, near = null, just = false, typed = false, anyone = false) {
     just ||= !this.shapes; const piece = target ? this.piece(target) : null, asked = { text: String(text).slice(0, 4000), piece: piece?.id ?? null, name: piece?.name ?? null, just, typed };
     if (this.looking) return this.nothing('You are looking back, and nothing can be made there. Come back to now first.', asked); if (target && !piece) return this.nothing('The tool this was for is no longer here.', asked);
     if (piece && (this.coming.get(target)?.waiting || this.stale.get(target)?.refused)) return this.nothing(`There is a version of ${piece.name} that you have not let run. Run it first, then it can be changed.`, asked);
     const recent = !piece && this.recent?.at > Date.now() - 900_000 ? this.piece(this.recent.id) : null, stop = new AbortController(), w = { id: shortId(6), ...asked, state: 'Thinking', words: 0, says: '', model: this.models.label(), on: true, at: Date.now(), stop };
     this.works.unshift(w); this.works.length = Math.min(this.works.length, 30); let last = 0; const show = (more, now = false) => { Object.assign(w, more); if (now || Date.now() - last > 90) { last = Date.now(); this.tellAll('work'); this.drawHands(); } };
     show({}, true); this.tellOthers();
-    try { const done = await make(this, { text: w.text, target: piece, recent, near, just, signal: stop.signal, show }); if (done.pieces.length) this.recent = { id: done.pieces.at(-1), at: Date.now() }; Object.assign(w, { on: false, ok: done.ok, says: done.says, state: done.ok ? 'Done' : 'Not done', made: done.pieces, away: done.away ?? null, box: null, took: Date.now() - w.at }); return { ok: done.ok, says: done.says, pieces: done.pieces }; }
-    catch (e) { const quit = stop.signal.aborted; Object.assign(w, { on: false, ok: false, box: null, state: quit ? 'Stopped' : 'Not done', says: quit ? 'Stopped.' : String(e?.message ?? e) }); return { ok: false, says: w.says, pieces: [] }; }
+    try { const done = await make(this, { text: w.text, target: piece, recent, near, just, anyone, signal: stop.signal, show }); if (done.pieces.length) this.recent = { id: done.pieces.at(-1), at: Date.now() }; Object.assign(w, { on: false, ok: done.ok, says: done.says, state: done.ok ? 'Done' : 'Not done', made: done.pieces, away: done.away ?? null, box: null, took: Date.now() - w.at }); return { ok: done.ok, says: done.says, pieces: done.pieces }; }
+    catch (e) { const quit = stop.signal.aborted; Object.assign(w, { on: false, ok: false, box: null, state: quit ? 'Stopped' : 'Not done', says: quit ? 'Stopped.' : String(e?.message ?? e), why: quit ? null : e?.why ?? null }); return { ok: false, says: w.says, pieces: [] }; }
     finally { show({}, true); this.tellOthers(); }
   }
   /** There is no model for it, and one is chosen first. What was pressed is still there, to be pressed again. */
@@ -414,7 +414,14 @@ export class Canvas {
     if (!rest) return; const tool = this.pieces().find((p) => /space\.watch\(\s*['"]file['"]/.test(p.code)); if (tool) return this.show(tool.id); if (!this.shapes) return;
     const id = '_piece:' + shortId(), [x, y] = this.spot(this.kit.files.w, this.kit.files.h, start), { name, code, w, h } = this.kit.files; await this.space.set({ [id]: { name, code, x, y, w, h } }, 'Added Files'); this.show(id);
   }
-  async askFor(f, prompt, { json }, onText) { await this.allow(f, 'model', { title: `Let “${f.name}” use your model?`, text: `It wants to ask ${this.models.label()} something.` }); if ((f.asks = (f.asks ?? 0) + 1) > 3) { f.asks--; throw Error('Too many questions at once: wait for an answer first.'); } try { return (await this.models.think({ system: json ? 'Answer with JSON only.' : '', messages: [{ role: 'user', content: prompt.slice(0, 200_000) }], onText: (t) => onText(t) })).text; } finally { f.asks--; } }
+  /** A plan of this person's answers what they ask themselves. Where others are too, one of them may have set a tool off: then another model answers it, and if there is none the
+   * person is asked, each time. True: leave the plan out. */
+  async alone(f) {
+    if (Date.now() - f.lastInput < 30_000 || !this.models.line().some((r) => r.only) || ![...this.space.people.values()].some((p) => p.role !== 'out' && !p.machine && !p.agent && !this.space.isMe(p.pub))) return false; if (this.models.line().some((r) => !r.only)) return true;
+    const asked = (this.askingFor ??= new Map()), key = f.id + '|now'; if (!asked.has(key)) asked.set(key, this.ask({ title: `Let “${f.name}” use your plan now?`, text: `You pressed nothing in it just now. Something that somebody else did may have set it off, and ${this.models.label()} is for you alone.`, yes: 'This once' }).finally(() => asked.delete(key)));
+    if (!(await asked.get(key))) throw Error('This was not allowed.'); return false;
+  }
+  async askFor(f, prompt, { json }, onText) { await this.allow(f, 'model', { title: `Let “${f.name}” use your model?`, text: `It wants to ask ${this.models.label()} something.` }); const anyone = await this.alone(f); if ((f.asks = (f.asks ?? 0) + 1) > 3) { f.asks--; throw Error('Too many questions at once: wait for an answer first.'); } try { return (await this.models.think({ system: json ? 'Answer with JSON only.' : '', messages: [{ role: 'user', content: prompt.slice(0, 200_000) }], anyone, onText: (t) => onText(t) })).text; } catch (e) { if (e.why) this.onRefused?.(e); throw e; } finally { f.asks--; } }
   async runFor(f, command) { if (!this.linux) throw Error('No Linux here. It runs in the extension.'); await this.allow(f, 'run', { title: `Let “${f.name}” run commands?`, text: `They run in a sealed Linux inside your browser, not on your computer itself. First: ${command.slice(0, 160)}` }); return this.linux(command); }
   async fetchFor(f, url, o) {
     const u = new URL(url); if (!/^https?:$/.test(u.protocol)) throw Error('Only web addresses can be fetched.');
@@ -426,10 +433,10 @@ export class Canvas {
   /** once: what was asked for by pressing a button earlier, and goes on by itself now. Two tabs may have waited for the same: one of them does it. */
   async buildFor(f, text, target, just = false, once = null) {
     if (this.work && text.trimStart().startsWith('@')) return this.work.request(f, text.trim());
-    await this.allow(f, 'canvas', { title: `Let “${f.name}” change the canvas?`, text: `It can then have your model (${this.models.label()}) make and change pieces.` });
+    await this.allow(f, 'canvas', { title: `Let “${f.name}” change the canvas?`, text: `It can then have your model (${this.models.label()}) make and change pieces.` }); const anyone = f.id !== '_piece:bar' && (await this.alone(f));
     if (once !== null && !(await isFirst(`${this.space.address}:${once}`))) return { ok: true, says: '', pieces: [] };
     const starts = () => target !== f.id && !this.frames.has(target) && this.coming.has(target) && !this.coming.get(target).waiting; for (let i = 0; i < 250 && starts(); i++) await new Promise((r) => setTimeout(r, 60)); // somebody is just back from signing in, and the tool they meant is not there yet
-    return this.build(text, typeof target === 'string' && target.startsWith('_piece:') ? target : null, null, just, f.id === '_piece:bar');
+    return this.build(text, typeof target === 'string' && target.startsWith('_piece:') ? target : null, null, just, f.id === '_piece:bar', anyone);
   }
   async placeFor(f, id, where) {
     // While a window changes, what lies in a frame can measure nothing. A tool that took that for its size would never be drawn again, and so never measure anything else.
@@ -457,7 +464,7 @@ export class Canvas {
     if (what === 'pieces') return this.pieces().map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, w: p.w, h: p.h, dock: p.dock, align: p.dock ? p.align : null, by: this.nameOf(p.$by), mine: p.mine, focused: p.id === (p.dock ? this.focused : this.aim), fails: this.stale.has(p.id) }));
     if (what === 'camera') return { ...this.cam, w: innerWidth, h: innerHeight };
     if (what === 'theme') return this.theme;
-    if (what === 'work') return { model: this.models.label(), ready: this.models.ready(), ...(this.models.ready() ? { could: null } : { could: this.loans?.could ?? null, lack: this.models.lacking() }), list: this.works.slice(0, 12).map(({ id, text, piece, name, state, words, says, on, ok, took, model, made, away, just, typed, waits }) => ({ id, text, piece: piece ?? null, name, state, words, says, on, ok: ok ?? null, took: took ?? null, model, made: made ?? [], away: away ?? null, mine: !!just, lost: !!typed && !on && !ok && !made?.length, waits: !!waits })) }; // lost: nothing came of what they wrote
+    if (what === 'work') return { model: this.models.label(), ready: this.models.ready(), ...(this.models.ready() ? { could: null } : { could: this.loans?.could ?? null, lack: this.models.lacking(), ended: this.planEnded?.() ?? false }), list: this.works.slice(0, 12).map(({ id, text, piece, name, state, words, says, on, ok, took, model, made, away, just, typed, waits, why }) => ({ id, text, piece: piece ?? null, name, state, words, says, on, ok: ok ?? null, took: took ?? null, model, made: made ?? [], away: away ?? null, why: why ?? null, mine: !!just, lost: !!typed && !on && !ok && !made?.length, waits: !!waits })) }; // lost: nothing came of what they wrote
     return null;
   }
   tellAll(what) { let v; for (const f of this.running()) if (f.feeds.has(what)) f.post({ feed: [what, (v ??= this.feedOf(what))] }); }

@@ -5,7 +5,7 @@ import { newSpace, readLink } from '../core/invite.mjs';
 import { Space } from '../core/space.mjs';
 import { connect } from '../core/connect.mjs';
 import { kv, notesFor, spaces, storeFor } from '../core/store-web.mjs';
-import { Models, machines, servers } from '../models/models.mjs';
+import { Models, machines, servers } from '../models/models.mjs'; import { Plans } from '../models/plan.mjs';
 import { Canvas, el } from './canvas.mjs';
 import { Sheet } from './sheet.mjs';
 import { SHELL, STARTERS, firstBoard } from './start.mjs';
@@ -47,17 +47,17 @@ export async function boot({ root = document.body, frameUrl, boxed = false, sour
   if (fresh) { await space.join(); await begin(); }
   else { tint(space, me); if (!space.member || space.people.get(me.pub).said !== me.name) await arrive(space, me, front, !!want.link, had); if (space.starts && space.member && !space.state.list('_piece').length) await begin(); }
 
-  const models = await new Models({ sources: [servers({ saved: async () => (await kv.get('servers')) ?? [], knock: doors.may, ...(web && { typed: web }) }), ...sources(space), machines(space)], keep: kv, far: doors.far }).open();
+  const lent = machines(space), plans = new Plans(space, lent.think, extras.plan), models = await new Models({ sources: [servers({ saved: async () => (await kv.get('servers')) ?? [], knock: doors.may, ...(web && { typed: web }) }), ...sources(space), lent, plans], keep: kv, far: doors.far }).open();
   const bar_ = space.state.get('_piece:bar'), takes = typeof bar_?.code === 'string' && renewed(bar_.code).includes('piece.kept.draft'); // somebody may have made another bar of it, or none
   if (brings?.make && takes) await notesFor(address).change((n) => { const bar = n?.kept?.['_piece:bar'], had = bar?.draft ?? ''; return { ...n, kept: { ...n?.kept, '_piece:bar': { ...bar, wanted: null, draft: `\n${had}\n`.includes(`\n${brings.make}\n`) ? had : [had, brings.make].filter(Boolean).join('\n') } } }; }); // it stands in the bar, after what they had begun there: they press the button themselves
   const canvas = new Canvas({ space, root, keep: notesFor(address), models, starters: [...STARTERS, ...READY.map((r) => r.code)], shell: SHELL, renewed, frameUrl, boxed, web, linux, near, kit: { files: FILES, picture: PICTURE } }); await canvas.open();
-  const sheet = new Sheet({ canvas, space, net, models, root, kv, spaces, address, here, extras, doors, site, page: guest, open: go });
+  const sheet = new Sheet({ canvas, space, net, models, plans, root, kv, spaces, address, here, beside: here ? (extras.pair ? here : null) : near, extras, doors, site, page: guest, open: go });
   if (fresh && extras.pair) sheet.pair(extras.pair, true).catch(() => {}); // started on the very computer that runs the program: it holds the canvas and lends its models without being asked
   space.on('people', () => sheet.outside()); sheet.outside();
   const title = () => { const name = space.state.get('_canvas:main')?.name ?? 'Canvas'; document.title = `${name} · ${NAME}`; spaces.update(address, (r) => (r && r.name !== name ? { ...r, name } : null)); }; title(); space.on('change', (ids) => { if (ids.has('_canvas:main')) title(); });
   let left = null; addEventListener('pagehide', () => { for (const f of canvas.frames.values()) if (!f.trial) f.flush(); const kept = canvas.saveNow(); net.close(); left = Promise.allSettled([kept, space.close()]); });
   addEventListener('pageshow', (e) => { if (e.persisted && left) Promise.race([left, sleep(1500)]).then(() => location.reload()); }); // back from another page, and the browser had kept this one as it was: it let go of everybody when it was left, so it begins afresh
-  space.on('note', (t) => canvas.note(t)); space.on('trouble', (t) => canvas.note(t, null, null, 20_000)); if (want.wrong) canvas.note(want.wrong); if (back?.key) sheet.choice.arrive(back.key); else if (back) canvas.note(back.wrong);
+  space.on('note', (t) => canvas.note(t)); space.on('trouble', (t) => canvas.note(t, null, null, 20_000)); if (want.wrong) canvas.note(want.wrong); const went = await kv.get('planning'); if (went) { await kv.set('planning', undefined); sheet.choice.gpt.back(went); } if (back?.key) sheet.choice.arrive(back.key); else if (back) canvas.note(back.wrong);
   const app = { space, net, models, canvas, sheet, me, address }; globalThis.app = app; root.classList.add('ready'); Promise.race([canvas.settled(), sleep(1500)]).then(() => { front.leave(); sheet.light(); if (brings?.make) { if (takes && canvas.bar) canvas.key({ key: 'k' }); else canvas.write(null, null, null, false, brings.make); } });
   if (brings?.tool && !fresh && canvas.shapes) canvas.note(`${brings.tool.name}: put one on this canvas?`, 'Put it here', () => sheet.add(brings.tool), 30_000); // a link alone changes nothing in a canvas that is there already
   return app;

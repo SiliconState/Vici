@@ -11,7 +11,7 @@ const brief_ = (says, most = 240) => { const l = says.split('\n')[0]; if (l.leng
 
 /** target: the piece the request is about. recent: the one that was made or changed for this person a moment ago, and may be meant.
  * just: change the piece only for this person; everyone else keeps theirs. */
-export async function make(host, { text, target = null, recent = null, near = null, just = false, signal, show }) {
+export async function make(host, { text, target = null, recent = null, near = null, just = false, anyone = false, signal, show }) {
   const state = host.space.state, pieces = host.pieces(state), kinds = [...state.kinds()].filter(([k]) => !host.hidden(k) && !k.startsWith('_')).map(([kind, count]) => ({ kind, count, rows: state.list(kind).slice(-300).map((r) => { const { key, parts, step, ...plain } = r; return { ...(kind === 'file' ? plain : r), $by: host.nameOf(r.$by) }; }), used: usedBy(pieces, kind) }));
   const room = host.models.room?.() ?? 60_000; let { system, messages, shown } = brief({ text, pieces, kinds, people: host.space.everyone().filter((p) => !p.machine), target, recent, budget: room });
   const box = spotFor(host, near ?? (target && !target.dock ? [target.x + target.w + 24, target.y] : null)); let live = [], asked = false, told = ''; const drop = () => { for (const t of live.splice(0)) { t.frame?.close(); t.poke?.close(); if (t.frame && host.coming.get(t.id) === t.frame) host.coming.delete(t.id); } };
@@ -22,7 +22,7 @@ export async function make(host, { text, target = null, recent = null, near = nu
   try {
     for (let round = 1; ; round++) {
       show({ state: round === 1 ? 'Thinking' : 'Mending it' }, true);
-      const answer = await host.models.think({ system, messages, signal, talk, onText: (_, all) => { const r = readAnswer(all, { open: true }), at = r.pieces.at(-1); if (!target && at && (at.name ? !pieces.some((p) => same(p.name, at.name)) : at.code.length > 200)) place(); show({ state: at?.name ? `Writing ${at.name}` : r.pieces.length ? 'Writing' : 'Thinking', words: all.length }); } });
+      const answer = await host.models.think({ system, messages, signal, talk, anyone, onText: (_, all) => { const r = readAnswer(all, { open: true }), at = r.pieces.at(-1); if (!target && at && (at.name ? !pieces.some((p) => same(p.name, at.name)) : at.code.length > 200)) place(); show({ state: at?.name ? `Writing ${at.name}` : r.pieces.length ? 'Writing' : 'Thinking', words: all.length }); } });
       signal.throwIfAborted(); const read = readAnswer(answer.text);
       // Another round goes on from this answer. A small model has no room for every try so far: then it gets only the last one, and if that is too much, there is none.
       const next = (why, most = ROUNDS, letters = answer.text.length * 1.3) => { const more = [{ role: 'assistant', content: answer.text }, { role: 'user', content: why }]; return round >= most ? null : [[...messages, ...more], [messages[0], ...more]].find((m) => host.models.fits?.({ system, messages: m, talk, letters }) ?? true) ?? null; }, again = (why, most) => { const m = next(why, most); if (m) messages = m; return !!m; };

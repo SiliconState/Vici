@@ -98,13 +98,15 @@ export class Work {
     const name = el('input', { value: words(a.name), placeholder: 'Name', ariaLabel: 'Agent name', maxLength: 60 }), brief = el('textarea', { value: words(a.brief), placeholder: 'What is it here for?', ariaLabel: 'Brief', rows: 3, maxLength: 12000, style: 'width:100%;margin:8px 0' });
     const home = el('select', { ariaLabel: 'Machine' }, homes.map((p) => option(homeId(p.pub), p.name))), model = el('select', { ariaLabel: 'Agent model', style: 'max-width:70%' });
     const who = el('select', { ariaLabel: 'Takes jobs from' }, option('me', 'Only me'), option('all', 'Everyone'));
-    if (a.on) home.value = a.on; who.value = a.for === 'all' ? 'all' : 'me';
+    if (a.on) home.value = a.on; who.value = a.for === 'all' ? 'all' : 'me'; const plan = new Map(), own = small('');
+    model.onchange = () => { const yes = plan.has(model.value); own.hidden = !yes; own.textContent = plan.get(model.value) ?? ''; who.disabled = yes; if (yes) who.value = 'me'; };
     home.onchange = () => {
-      const p = machine(space.state, home.value), models = new Map();
-      for (const live of space.present) if (live.by === p?.pub && Array.isArray(live.offers?.think)) for (const m of live.offers.think) if (typeof m?.id === 'string') models.set(m.id, words(m.name) || m.id);
+      const p = machine(space.state, home.value), models = new Map(); plan.clear();
+      for (const live of space.present) if (live.by === p?.pub && Array.isArray(live.offers?.think)) for (const m of live.offers.think) if (typeof m?.id === 'string') { models.set(m.id, words(m.name) || m.id); if (m.own) plan.set(m.id, 'This model answers nobody but you. So it takes jobs from you alone.'); }
+      const any = models.size > 0; for (const x of s.plans.all) if (x.by === p?.pub && x.how?.on) for (const m of x.how.models) { plan.set(m.id, 'This counts towards your ChatGPT plan, also while you are away. So it takes jobs from you alone.'); models.set(m.id, `${m.name}, your ChatGPT plan`); }
       if (words(a.model) && a.on === home.value && !models.has(a.model)) models.set(a.model, 'Last model (away)');
-      model.replaceChildren(option('', 'First available'), ...[...models].map(([k, v]) => option(k, v)));
-      if (a.on === home.value) model.value = words(a.model);
+      model.replaceChildren(...(any || !models.size ? [option('', 'First available')] : []), ...[...models].map(([k, v]) => option(k, v))); // a plan is never taken without being chosen: with nothing else there, it is what the person sees and saves
+      if (a.on === home.value && models.has(words(a.model))) model.value = a.model; model.onchange();
     }; home.onchange();
     const every = el('select', { ariaLabel: 'Schedule' }, option('', 'When asked'), option('minutes', 'Every few minutes'), option('at', 'Days of the week'));
     const minutes = el('input', { type: 'number', min: '1', max: '525600', value: a.every?.minutes || 60, ariaLabel: 'Minutes' });
@@ -124,7 +126,7 @@ export class Work {
         card.remove(); s.draw();
       } catch (e) { why.textContent = note(e); save.disabled = false; }
     }, 'primary');
-    const card = s.dialog(a.id ? 'Change agent' : 'Add agent', label('Name', name), brief, label('Machine', home), label('Model', model), label('Takes jobs from', who), label('Schedule', every), schedule,
+    const card = s.dialog(a.id ? 'Change agent' : 'Add agent', label('Name', name), brief, label('Machine', home), label('Model', model), own, label('Takes jobs from', who), label('Schedule', every), schedule,
       small('Everyone sees the brief, jobs, requests and answers. Keep private details out.'), why, s.row(save)); name.focus();
   }
 

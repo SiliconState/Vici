@@ -52,5 +52,5 @@ export function connect(space, { here = null, network = true, secure = false, lo
     far ??= outside(space, { urls: () => [...homes.values()].flatMap((l) => l.urls) });
   };
   look(); const offs = [space.on('change', (ids) => { if ([...ids].some((id) => id.startsWith('_canvas:home-'))) look(); }), space.on('people', look)];
-  return { homes, near, get direct() { return far?.lines ?? null; }, get places() { return far?.places ?? new Map(); }, get count() { return far?.lines.count() ?? 0; }, tell() {}, close() { offs.forEach((off) => off()); near.close(); far?.close(); for (const l of homes.values()) l.close(); homes.clear(); } };
+  return { homes, near, get direct() { return far?.lines ?? null; }, get places() { return far?.places ?? new Map(); }, get count() { return far?.lines.count() ?? 0; }, tell() {}, /** Somebody has just added the machine on this very computer: it is called at once. */ beside(m) { here = m; local = true; look(); }, close() { offs.forEach((off) => off()); near.close(); far?.close(); for (const l of homes.values()) l.close(); homes.clear(); } };
 }

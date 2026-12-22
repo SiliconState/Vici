@@ -107,7 +107,7 @@ export function work(space, lend, dir, { now = Date.now, web = visit } = {}) {
     for (const a of state.list('_agent')) {
       if (machine(state, a.on)?.owner !== owner || !state.get(a.on)) continue;
       const gone = members.has(a.id) && !space.inside(members.get(a.id).pub); if (gone) { members.delete(a.id); refused.set(a.id, { why: `${a.name} was taken out of this canvas.`, until: Infinity }); }
-      const reason = trouble(state, a, owner) ?? refused.get(a.id)?.why ?? null, route = a.model ? lend.routes.get(a.model) : lend.routes.values().next().value;
+      const reason = trouble(state, a, owner) ?? refused.get(a.id)?.why ?? null, found = lend.pick(a.model), route = found?.only && found.only !== owner ? null : found;
       const mine = a.on === here || (!active(a.on) && route);
       agents.set(a.id, { a, route, reason, mine });
       if (!mine || (reason && !refused.has(a.id))) continue;
@@ -120,7 +120,7 @@ export function work(space, lend, dir, { now = Date.now, web = visit } = {}) {
       const item = agents.get(j.to); if (!item) continue;
       // It ended, but another machine wrote something else at the same moment and that came out on top. The end is the end.
       if (over.has(j.id)) { run(j.id, item.a, 0, (signal) => write(space, space.me, { [j.id]: over.get(j.id) }, over.get(j.id).says, signal)); continue; }
-      const { a, route, reason, mine } = item;
+      const { a, reason, mine } = item, route = j.by === owner ? item.route : lend.pick(a.model, true);
       if (!['waiting', 'working', 'asking'].includes(j.state) || !requested(state, j, a, owner)) continue;
       const pass = passes.get(j.id), holder = pass?.from === a.on ? pass.to : a.on;
       const claim = signer(state, written(state, j.id, 'on'), a.id, owner), taken = !!claim && claim === j.on && claim !== a.on;
@@ -137,7 +137,7 @@ export function work(space, lend, dir, { now = Date.now, web = visit } = {}) {
       // Losing the model must not hide a question about a send that may already have gone through.
       const current = Number.isInteger(j.step) && proposal(state, a, j, j.step, owner);
       if (reason || (!route && (!current || current.row.do === 'think' || current.row.state === 'done'))) {
-        const says = reason || 'Waiting for the model on this machine.';
+        const says = reason || (j.by !== owner && (item.route || a.model?.startsWith('chatgpt:')) ? 'Its model is a plan of its owner’s, and works for nobody else.' : a.model?.startsWith('chatgpt:') ? 'Waiting for a ChatGPT sign-in on this machine.' : 'Waiting for the model on this machine.');
         if (j.says !== says) run(j.id, a, 0, (signal) => write(space, space.me, { [j.id]: { state: 'waiting', says } }, says, signal));
         continue;
       }
