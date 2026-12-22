@@ -39,6 +39,7 @@ Without options it opens a window. `install` puts it in the menu and starts it w
 - **Keep a copy:** “Save a copy” in the panel writes a file with the whole canvas and the key to it, and “Load a copy” opens it in any browser. One that a guest saved can only be looked at.
 - **On a phone:** the tools stand one under another, and a swipe scrolls through them. Hold a card on the board for a moment to drag it.
 - **From the keyboard:** `Ctrl+K` goes to the bar, `Ctrl+Z` takes back your last change, and `Escape` closes what was opened last. Holding `Escape` opens the panel. The name at the top left does so too, and no tool can cover it.
+- **The panel:** drag it by its top to wherever you want it, and pull any edge or corner to size it. Where it is wide it shows two columns, and the button beside the × does that at once. Taken away from its place it stays open while you work, and is there again next time. Brought back under the name, it is a menu that closes by itself.
 - **Light or dark:** it follows your device. Under Look in the panel you can fix it to one of the two, for this browser only.
 - **Heavy work:** a tool with a lot to work out shares it among your own devices. Someone else's computer joins in after they say yes. Two ready-made tools show it: "Deep zoom", and "Studio", where you build a 3D scene together and every computer helps to photograph it.
 

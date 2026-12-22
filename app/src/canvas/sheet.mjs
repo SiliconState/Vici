@@ -7,7 +7,7 @@ import { homesOf } from '../core/connect.mjs'; import { MEET } from '../core/mee
 import { greet, handOver, readPair } from '../core/pair.mjs';
 import { shortId } from '../core/space.mjs';
 import { later } from '../core/state.mjs';
-import { el } from './canvas.mjs'; import { choose, chosen } from './look.mjs'; import { houseLink } from './front.mjs';
+import { el } from './canvas.mjs'; import { Floating } from './float.mjs'; import { choose, chosen } from './look.mjs'; import { houseLink } from './front.mjs';
 import { Work } from './work.mjs'; import { Loans } from './lend.mjs'; import { Choice } from './choose.mjs';
 import { another } from './make.mjs'; import { SHELL } from './start.mjs'; import { READY } from './ready.mjs';
 const when = (at) => { const d = new Date(at), today = new Date().toDateString() === d.toDateString(); return d.toLocaleString([], today ? { hour: '2-digit', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
@@ -24,16 +24,19 @@ const copy = async (text, by) => { try { await navigator.clipboard.writeText(tex
 export class Sheet {
   constructor(o) {
     Object.assign(this, o); const { canvas, space, models } = this;
-    this.home = Object.assign(this.root.querySelector('#home'), { disabled: false, title: `${NAME}: people, tools, models, machines, looking back`, ariaExpanded: 'false', onclick: () => this.toggle() }); this.el = el('aside', { id: 'sheet', hidden: true, ariaLabel: 'Canvas settings', tabIndex: -1 }); this.home.after(this.el); // so that Tab leads from the name into it
-    canvas.onDot = () => { this.toggle(true); this.el.focus(); }; canvas.onEscape = () => this.escape(); canvas.onTouch = () => { if (!this.el.hidden && !canvas.looking) this.toggle(false); }; canvas.onPanel = (what) => { if (what === 'borrow') return void this.loans.borrow(); this.toggle(true); if (what === 'people') return this.invite(); this.el.querySelector(`[data-part=${what}]`)?.scrollIntoView({ block: 'start' }); }; canvas.onVersions = (p) => this.versions(p); canvas.onCode = (p) => this.code(p); canvas.onBoth = (p, others) => this.both(p, others); canvas.onLost = (d) => this.lost(d);
+    this.home = Object.assign(this.root.querySelector('#home'), { disabled: false, title: `${NAME}: people, tools, models, machines, looking back`, ariaExpanded: 'false', onclick: () => this.toggle() }); this.el = el('aside', { id: 'sheet', hidden: true, ariaLabel: 'Canvas settings', tabIndex: -1 }, this.head = el('header', { title: 'Drag it where you want it' }), this.body = el('div', { className: 'body' })); this.home.after(this.el); // so that Tab leads from the name into it
+    canvas.onDot = () => { this.toggle(true); this.el.focus(); }; canvas.onEscape = () => this.escape(); canvas.onTouch = () => this.aside(); canvas.onPanel = (what) => { if (what === 'borrow') return void this.loans.borrow(); this.toggle(true); if (what === 'people') return this.invite(); this.el.querySelector(`[data-part=${what}]`)?.scrollIntoView({ block: 'start' }); }; canvas.onVersions = (p) => this.versions(p); canvas.onCode = (p) => this.code(p); canvas.onBoth = (p, others) => this.both(p, others); canvas.onLost = (d) => this.lost(d);
     this.house = houseLink(HOUSE.name, true); canvas.work = new Work(this); this.loans = canvas.loans = new Loans(this); this.choice = new Choice(this);
     const again = () => { this.light(); if (this.el.hidden) return; if (this.busy) this.missed = true; else this.draw(); }; let clock = null; const soon = () => { clearTimeout(clock); clock = setTimeout(again, 150); }, later = () => { if (this.missed) soon(); }, free = () => { this.pressed = false; later(); };
     this.el.addEventListener('focusout', later); this.el.addEventListener('pointerdown', () => { this.pressed = true; }); this.el.addEventListener('pointerleave', free); addEventListener('pointerup', free); addEventListener('pointercancel', free); // a button let go over a tool is not heard of here, but that the pointer has left is
     space.on('links', soon); space.on('people', () => { const p = this.inviting && this.passes?.get(this.pass); if (p?.id && !space.history.who.invites().some((i) => i.id === p.id)) this.inviting = null; soon(); }); // the link on show has just ended: nobody should copy that one
     space.on('change', (ids) => { if ([...ids].some((id) => id[0] === '_')) soon(); }); models.on('change', soon); canvas.onTogether = () => { if (!this.el.hidden) this.el.querySelector('[data-part=heavy]')?.replaceWith(this.heavy()); }; this.light();
-    addEventListener('pointerdown', (e) => { if (!this.el.hidden && !canvas.looking && !this.el.contains(e.target) && !this.home.contains(e.target) && !canvas.cards.contains(e.target)) this.toggle(false); });
+    addEventListener('pointerdown', (e) => { if (!this.el.contains(e.target) && !this.home.contains(e.target) && !canvas.cards.contains(e.target)) this.aside(); });
+    this.float = new Floating(this.el, { head: this.head, sides: true, home: [14, 66], narrow: () => canvas.narrow, hold: (on) => canvas.grabbing(on), save: (at) => this.kv.set('panel', at) }); this.kv.get('panel').then((at) => { if (at) this.float.put(at); });
   }
-  toggle(on = this.el.hidden) { this.el.hidden = !on; this.home.classList.toggle('open', on); this.home.ariaExpanded = String(on); if (on) { this.models.look(); this.draw(); } else if (this.canvas.looking) this.canvas.look(null); }
+  /** Somebody goes on to something else. Under the name it is a menu, and closes then. Taken from there it is a window, and stays until it is closed. */
+  aside() { if (!this.el.hidden && !this.canvas.looking && !this.float.moved) this.toggle(false); }
+  toggle(on = this.el.hidden) { this.el.hidden = !on; this.home.classList.toggle('open', on); this.home.ariaExpanded = String(on); if (on) { this.float.lay(); this.models.look(); this.draw(); } else if (this.canvas.looking) this.canvas.look(null); }
   /** Escape closes what was opened last: a question or a list, then the panel. In a field with something in it, it leaves the field first, so that no single press throws away what was typed. */
   escape() {
     const at = document.activeElement, d = [...this.canvas.cards.querySelectorAll('.dialog')].at(-1), top = d ?? (this.el.hidden ? null : this.el), inside = top?.contains(at); if (!top) return;
@@ -57,21 +60,22 @@ export class Sheet {
   field(place, label, run, value = '') { const i = el('input', { placeholder: place, value, spellcheck: false }), why = el('p', { className: 'small bad' }), go = this.button(label, async () => { if (!i.value.trim()) return i.focus(); why.textContent = ''; go.disabled = true; try { await run(i.value.trim()); i.value = ''; } catch (e) { why.textContent = e.message; } go.disabled = false; }, 'primary'); i.onkeydown = (e) => { if (e.key === 'Enter') go.click(); }; return el('div', {}, this.row(i, go), why); }
 
   draw() {
-    this.missed = false; const back = this.place(), { space, canvas, models } = this, scroll = this.el.scrollTop, main = space.state.get('_canvas:main'), homes = homesOf(space), held = [...this.net.homes.values()], may = space.may('set', { '_piece:x': 1 }), boss = space.role === 'admin';
+    this.missed = false; const back = this.place(), { space, canvas, models } = this, scroll = this.body.scrollTop, main = space.state.get('_canvas:main'), homes = homesOf(space), held = [...this.net.homes.values()], may = space.may('set', { '_piece:x': 1 }), boss = space.role === 'admin';
     const name = el('input', { className: 'title', value: main?.name ?? 'Canvas', maxLength: 60, readOnly: !may, ariaLabel: 'Name of this canvas', onchange: () => space.set({ '_canvas:main': { name: name.value.trim() || 'Canvas' } }, 'Renamed the canvas') });
     const company = space.everyone().some((p) => !p.machine && !space.isMe(p.pub)), kept = held.filter((h) => h.state === 'open' && h.saved).map((h) => h.name ?? 'a machine'), state = kept.length ? `Kept here and on ${kept.join(' and ')}.` : held.some((h) => h.state === 'open') ? 'Saving to your machine…' : homes.length ? 'Kept here. Your machine cannot be reached now; it will catch up.' : 'Kept on this computer.';
-    this.el.replaceChildren(...[el('header', {}, name, this.button('×', () => { this.toggle(false); this.home.focus(); }, 'plain')), el('p', { className: 'small', textContent: state }),
+    this.head.replaceChildren(el('i', { className: 'dots' }), name, el('span', { className: 'grow' }), Object.assign(this.button('', () => this.float.widen(), 'plain columns'), { title: 'One or two columns', ariaLabel: 'One or two columns' }), this.button('×', () => { this.toggle(false); this.home.focus(); }, 'plain'));
+    this.body.replaceChildren(el('p', { className: 'small', textContent: state }), el('div', { className: 'half' }, ...[
       this.part('people', 'People', ...this.crowd(boss), this.inviting ?? (may ? this.row(this.button('Invite someone', () => this.invite())) : null)),
       may && this.part('ready', 'Ready-made tools', this.cells(3, READY.map((r) => [r.name, () => this.add(r)])), el('p', { className: 'small', textContent: 'Use one as it is, or click it and say what it should do differently.' })),
       canvas.work.part(),
-      this.back(),
+      this.back()].filter(Boolean)), el('div', { className: 'half' }, ...[
       this.choice.part(company),
       this.part('machines', 'Machines', ...homes.map((h) => { const l = held.find((x) => x.urls?.some((u) => h.urls.includes(u))) ?? held.find((x) => x.url && h.urls.some((u) => x.url.includes(new URL(u).host))); return this.row(el('span', { className: 'grow' }, el('i', { className: 'light ' + (l?.state === 'open' ? 'on' : '') }), h.name), el('small', { textContent: l?.no ?? (l?.state === 'open' && l.machine && !h.id.endsWith(l.machine) ? 'another machine is there now, with a sealed copy' : l?.state === 'open' ? (l.left ? 'taking in files' : l.full ? 'has no room for more files' : l.saved ? 'has everything' : 'saving') + (this.keyholder(h) ? '' : ', sealed') : 'away') }), may ? this.button('⋯', () => this.machine(h), 'plain') : null); }), homes.length ? null : el('p', { className: 'small', textContent: 'A machine that stays on keeps the canvas reachable when everyone else is away: a PC at home, a cheap cloud box, a Raspberry Pi. It can also lend you its models.' }), !may ? null : this.extras.pair && !homes.length ? this.row(this.button('Use this computer', () => this.pair(this.extras.pair), 'primary')) : this.addingMachine ?? this.row(this.button('Add a machine', () => { this.addingMachine = el('div', {}, el('p', { className: 'small', textContent: `Start ${NAME} on it and paste the line it prints. One that should only keep a sealed copy, and read nothing, is added by its address alone:` }), this.field('http://192.168.1.20:4747/#pair=…', 'Add', (v) => this.pair(v))); this.draw(); }))),
       this.heavy(),
       this.part('canvas', 'This canvas', this.cells(2, [['New canvas', () => this.create()], ['Open one', () => { this.opening = this.field('Paste an invite', 'Open', async (v) => { readLink(v); this.open(findLink(v)); }); this.draw(); }], ['Switch', () => this.pick()], ['Leave this canvas', () => this.leave()], ['Save a copy', () => this.save()], ['Load a copy', () => this.load()]]), this.opening ?? null, may && space.state.get(MEET) ? this.tick('Can be found from other places, with a link', space.state.get(MEET).on === true, (on) => space.set({ [MEET]: { on } }, on ? 'Can be found from other places' : 'Can no longer be found from other places', false)) : null),
-      this.part('look', 'Look', this.cells(3, Object.entries(LOOKS).map(([v, text]) => [text, () => { choose(v); this.draw(); }]), LOOKS[chosen()]), may ? this.row(this.button('Plain bar and background', () => space.set(SHELL, 'Put back the plain bar and background'))) : null),
-      el('footer', {}, el('small', { textContent: `${NAME} ${VERSION} · ${space.history.log.size} changes · you are ${canvas.nameOf(space.me.pub)}, ${ROLE[space.role] ?? (space.outside === 'copy' ? 'looking at a copy' : 'no longer in it')}` }), this.house)].filter(Boolean));
-    this.el.scrollTop = scroll; back?.();
+      this.part('look', 'Look', this.cells(3, Object.entries(LOOKS).map(([v, text]) => [text, () => { choose(v); this.draw(); }]), LOOKS[chosen()]), may ? this.row(this.button('Plain bar and background', () => space.set(SHELL, 'Put back the plain bar and background'))) : null)].filter(Boolean)),
+      el('footer', {}, el('small', { textContent: `${NAME} ${VERSION} · ${space.history.log.size} changes · you are ${canvas.nameOf(space.me.pub)}, ${ROLE[space.role] ?? (space.outside === 'copy' ? 'looking at a copy' : 'no longer in it')}` }), this.house));
+    this.body.scrollTop = scroll; back?.();
   }
   /** Where the keyboard is in the panel. What it returns puts it there again once everything is drawn anew: on the same button of the same part. */
   place() {
@@ -175,7 +179,7 @@ export class Sheet {
   dialog(title, ...kids) {
     const from = document.activeElement, d = el('div', { className: 'card dialog', role: 'dialog', ariaLabel: title, tabIndex: -1 }, el('header', {}, el('b', { textContent: title }), this.button('×', () => d.remove(), 'plain')), ...kids), gone = d.remove.bind(d);
     d.remove = () => { const inside = d.contains(document.activeElement); gone(); if (inside) (from?.isConnected ? from : this.el.hidden ? null : this.el)?.focus(); }; // the panel may have been drawn anew meanwhile
-    this.canvas.cards.append(d); if (!/^(IFRAME|INPUT|TEXTAREA|SELECT)$/.test(from?.tagName)) d.focus({ preventScroll: true }); return d;
+    this.canvas.cards.append(d); new Floating(d, { head: d.firstChild, narrow: () => this.canvas.narrow, hold: (on) => this.canvas.grabbing(on) }); if (!/^(IFRAME|INPUT|TEXTAREA|SELECT)$/.test(from?.tagName)) d.focus({ preventScroll: true }); return d;
   }
   versions(p) {
     const list = this.canvas.versions(p.id), use = (v) => { this.space.set({ [p.id]: { code: v.code, ...(v.libs && { libs: v.libs }) } }, `Back to an earlier ${p.name}`); d.remove(); };
