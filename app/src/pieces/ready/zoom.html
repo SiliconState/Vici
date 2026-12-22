@@ -1,0 +1,163 @@
+<!-- piece: Deep zoom | 820x600 -->
+<style>
+body { padding: 0; height: 100vh; overflow: hidden; background: #07080c; user-select: none }
+#picture { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; outline: none }
+#picture.held { cursor: grabbing }
+#progress { position: fixed; inset: 0 0 auto; height: 2px; background: var(--accent); transform-origin: left; transform: scaleX(0); opacity: 0; transition: transform .15s, opacity .4s }
+.bar, #places { position: fixed; background: color-mix(in srgb, var(--card) 88%, transparent); backdrop-filter: blur(10px); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 14px var(--shade) }
+.bar { display: flex; align-items: center; gap: 3px; padding: 4px 6px }
+.bar button { border: 0; background: none; padding: 4px 8px; font-size: 12.5px; border-radius: 7px }
+.bar button:hover { background: var(--wash) }
+.bar button.primary { background: var(--accent); color: var(--on-accent) }
+#title { top: 10px; left: 10px; gap: 8px; padding: 6px 10px; cursor: grab }
+#title b { font-size: 13px } #depth, #helpers { font: 11.5px var(--mono); color: var(--muted); white-space: nowrap }
+#tools { top: 10px; right: 10px }
+#colours { bottom: 10px; left: 10px; gap: 6px; padding: 6px 8px }
+#colours button { width: 18px; height: 18px; padding: 0; border-radius: 50% }
+#colours button.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--ink) }
+#steps { bottom: 10px; right: 10px } #steps button { width: 30px; height: 28px; font-size: 16px; padding: 0 }
+#helpers { bottom: 48px; left: 10px; padding: 5px 9px; opacity: 0; transition: opacity .3s; pointer-events: none } #helpers.on { opacity: 1 }
+#places { top: 52px; right: 10px; width: min(270px, calc(100vw - 20px)); max-height: calc(100vh - 110px); overflow: auto; padding: 8px }
+#places form { display: flex; gap: 6px; margin-bottom: 6px } #places form[hidden] { display: none } #places input { flex: 1; min-width: 0; font-size: 13px; padding: 6px 8px } #places form button { font-size: 13px; padding: 6px 10px }
+.place { display: flex; align-items: center; border-radius: 8px } .place:hover { background: var(--wash) }
+.place button { border: 0; background: none; text-align: left } .go { flex: 1; min-width: 0; display: flex; gap: 9px; align-items: center; padding: 5px }
+.go img, .go i { width: 48px; height: 34px; border-radius: 5px; flex: none; object-fit: cover }
+.go span { min-width: 0; font-size: 13px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .go small { display: block; font: 11px var(--mono); color: var(--muted) }
+.drop { color: var(--muted); padding: 4px 9px } .drop:hover { color: var(--bad) }
+@media (max-width: 460px) { #title b { display: none } }
+</style>
+<canvas id="picture" width="1" height="1" tabindex="0" aria-label="The Mandelbrot set. Drag to move, scroll or pinch to zoom, double click to go deeper."></canvas>
+<i id="progress"></i>
+<div class="bar" id="title" data-grab><b data-grab>Deep zoom</b><span id="depth" data-grab></span></div>
+<div class="bar" id="tools"><button id="showPlaces">Places</button><button id="alone" title="Look around without taking the others along">On my own</button></div>
+<div class="bar" id="helpers" aria-live="polite"></div>
+<div class="bar" id="colours"></div>
+<div class="bar" id="steps"><button id="out" title="Zoom out">−</button><button id="home" title="The whole set">⌂</button><button id="in" title="Zoom in">+</button></div>
+<div id="places" hidden><form><input placeholder="Name this place" maxlength="48"><button class="primary">Keep</button></form><div id="list"></div></div>
+<script>
+const $ = (s) => document.querySelector(s), el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const picture = $('#picture'), ctx = picture.getContext('2d'), sheet = document.createElement('canvas'), sheetCtx = sheet.getContext('2d'); // the sheet holds the picture as far as it is worked out
+
+// --- numbers. Plain ones end at a width of 1e-13. So the middle of the view is a whole number with 256 bits behind the point.
+const BITS = 256n, UNIT = 2 ** -256, DEEPEST = 1e-50, WIDEST = 6;
+const exact = (text) => { const m = /^(-?)(\d{1,2})(?:\.(\d{1,90}))?$/.exec(String(text)); if (!m) return 0n; const v = (BigInt(m[2] + (m[3] ?? '')) << BITS) / 10n ** BigInt(m[3]?.length ?? 0); return m[1] ? -v : v; };
+const words = (v, w) => { const digits = Math.min(80, Math.max(12, Math.ceil(-Math.log10(w)) + 8)), s = String((v < 0n ? -v : v) * 10n ** BigInt(digits) >> BITS).padStart(digits + 1, '0'); return `${v < 0n ? '-' : ''}${s.slice(0, -digits)}.${s.slice(-digits)}`; };
+const plain = (v) => Number(v) * UNIT;
+const fixed = (n) => { if (!n) return 0n; const e = Math.floor(Math.log2(Math.abs(n))) - 52, m = BigInt(Math.round(n * 2 ** -e)), by = BigInt(e) + BITS; return by < 0n ? m >> -by : m << by; };
+
+const HOME = ['The whole set', '-0.6', '0', 3.6];
+const FAMOUS = [HOME, ['Seahorse valley', '-0.743643887037158704752', '0.131825904205311970493', 0.004], ['Elephant valley', '0.281717921930775', '0.577105284148850', 0.0025], ['On the needle', '-1.768778833', '-0.001738996', 0.00004], ['Far down', '-0.74326667824439649567865879604113281570909002587257', '0.13082825536481558529598701046393945418180390814892', 1e-24]];
+const COLOURS = [['Dusk', '#0b1026', '#28527a', '#f3d9a4', '#c4633b'], ['Ember', '#160a12', '#8a2331', '#e88a34', '#fbeabc'], ['Glacier', '#08141f', '#1f6f8b', '#a7dfe0', '#f4f7f2'], ['Moss', '#0c1710', '#3b6b3c', '#b9cf8a', '#f0e6c8'], ['Silver', '#101010', '#55534f', '#bdb9b0', '#f6f3ec']];
+/** 1024 colours that go round, and at the end the one for points that stay for ever. */
+const tableOf = ([, ...colours]) => { const rgb = colours.map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16))), out = new Uint8Array(1025 * 3); for (let i = 0; i < 1024; i++) { const at = i / 256, a = rgb[Math.floor(at)], b = rgb[(Math.floor(at) + 1) % 4], t = at % 1, s = t * t * (3 - 2 * t); for (let k = 0; k < 3; k++) out[i * 3 + k] = a[k] + (b[k] - a[k]) * s; } out.set([7, 8, 12], 3072); return out; };
+const TABLES = COLOURS.map(tableOf);
+
+// --- the mathematics
+/** The path of one point, worked out exactly: { path: [x0, y0, x1, y1, ...], last }. */
+function pathOf(cx, cy, limit) {
+  const path = new Float64Array(limit * 2 + 2); let x = 0n, y = 0n, last = 0;
+  for (let n = 1; n <= limit; n++) { const xx = (x * x) >> BITS, yy = (y * y) >> BITS; y = ((x * y) >> (BITS - 1n)) + cy; x = xx - yy + cx; path[n * 2] = plain(x); path[n * 2 + 1] = plain(y); last = n; if (path[n * 2] ** 2 + path[n * 2 + 1] ** 2 > 1e6) break; }
+  return { path: path.slice(0, last * 2 + 2), last };
+}
+/** How soon a point flies off: 0 if it does not, else a number without steps. Only its small distance (dx, dy) from the point whose path is known is followed: so plain numbers do, however deep it is. */
+function leaves(dx, dy, { path, last }, limit) {
+  let x = 0, y = 0, m = 0;
+  for (let n = 1; n <= limit; n++) {
+    const X = path[m * 2], Y = path[m * 2 + 1], next = 2 * (X * x - Y * y) + x * x - y * y + dx; y = 2 * (X * y + Y * x + x * y) + dy; x = next; m++;
+    const a = path[m * 2] + x, b = path[m * 2 + 1] + y, size = a * a + b * b;
+    if (size > 256) return n + 2 - Math.log2(Math.log2(size) / 2);
+    if (size < x * x + y * y || m === last) { x = a; y = b; m = 0; } // it has come closer to the beginning than to that path: go on from there
+  }
+  return 0;
+}
+/** Which of the 1025 colours that is. */
+const shade = (v) => (v ? Math.floor(((Math.log(v + 1) * 0.28 + v ** 0.35 * 0.15) % 1) * 1024) : 1024);
+
+// --- the view: { x, y, w, colours }. `drawn` is the one the sheet shows.
+const kept = piece.kept, hue = (n) => Math.abs(Math.trunc(n)) % COLOURS.length || 0, wide = (w) => (w > 0 && w < Infinity ? Math.min(WIDEST, Math.max(DEEPEST, w)) : HOME[3]);
+let view = kept.own ? { x: exact(kept.x), y: exact(kept.y), w: wide(kept.w), colours: hue(kept.colours) } : { x: exact(HOME[1]), y: exact(HOME[2]), w: HOME[3], colours: 0 }, own = kept.own === true, looksOn = false;
+let drawn = null, job = null, flight = null, moving = false, glows = [], people = [], places = [], frame = 0, soon = 0, sentAt = 0, sending = 0;
+const helpers = new Set(), said = (v = view) => ({ x: words(v.x, v.w), y: words(v.y, v.w), w: v.w, colours: v.colours });
+/** Tells the others where this person went. One who may only look goes on their own from there. */
+const share = (v = view) => { clearTimeout(sending); sentAt = Date.now(); if (looksOn && !own) { own = true; marks(); } if (own) piece.keep({ own, ...said(v) }); else space.set('zoom:view', said(v)); };
+const shareSoon = () => { clearTimeout(sending); sending = setTimeout(share, Math.max(0, 250 - (Date.now() - sentAt))); };
+
+/** Shows the sheet, moved and stretched to where the view is now: that is how every move is seen at once. */
+function show() {
+  frame = 0; const now = performance.now(), W = picture.width, H = picture.height;
+  if (flight) {
+    const t = Math.min(1, (now - flight.at) / flight.ms), s = t * t * (3 - 2 * t), { from, to } = flight; view.w = from.w * (to.w / from.w) ** s;
+    const left = Math.abs(from.w - to.w) > to.w * 0.01 ? (view.w - to.w) / (from.w - to.w) : 1 - s; view.x = to.x + fixed(plain(from.x - to.x) * left); view.y = to.y + fixed(plain(from.y - to.y) * left); if (t === 1) { Object.assign(view, to); flight = null; work(); }
+  }
+  ctx.fillStyle = '#07080c'; ctx.fillRect(0, 0, W, H); if (drawn) lay(ctx, sheet, W, H);
+  glows = glows.filter((g) => now - g.at < 900); for (const g of glows) { ctx.globalAlpha = 0.55 * (1 - (now - g.at) / 900) ** 2; ctx.strokeStyle = g.colour; ctx.lineWidth = 2; ctx.strokeRect(g.x + 1, g.y + 1, g.w - 2, g.h - 2); } ctx.globalAlpha = 1;
+  $('#depth').textContent = times(view.w); if (flight || glows.length) redraw();
+}
+const times = (w) => { const n = HOME[3] / w; return `${n < 100 ? +n.toFixed(1) : n < 1e6 ? Math.round(n).toLocaleString('en') : n.toExponential(1).replace('e+', 'e')}×`; };
+const redraw = () => { frame ||= requestAnimationFrame(show); };
+const lay = (to, from, W, H) => { const by = drawn.w / view.w, w = W * by, h = w * from.height / from.width; if (by > 1e-4 && by < 1e4) to.drawImage(from, W / 2 + plain(drawn.x - view.x) / view.w * W - w / 2, H / 2 - plain(drawn.y - view.y) / view.w * W - h / 2, w, h); };
+
+/** Works the picture out: roughly at once and here, then sharply, in tiles, on every computer that helps. */
+function work() {
+  job?.stop(); job = null; const W = picture.width, H = picture.height; if (W < 2 || H < 2) return;
+  const { w } = view, deep = Math.max(0, Math.log10(HOME[3] / w)), limit = Math.min(20000, Math.round(250 + 90 * deep + 3 * deep * deep)), step = w / W, table = TABLES[view.colours];
+  // The exact path has to be that of a point that stays as long as anything here. If that is not the middle, the rough picture tells where it is.
+  const cols = 48, rows = Math.max(1, Math.round(cols * H / W)), size = w / cols, spot = (k) => [((k % cols) + 0.5 - cols / 2) * size, (rows / 2 - Math.floor(k / cols) - 0.5) * size]; let ref, rough, dx = 0, dy = 0;
+  for (let tries = 0; tries < 4; tries++) {
+    ref = pathOf(view.x + fixed(dx), view.y + fixed(dy), limit); ref.dx = dx; ref.dy = dy; rough = Array.from({ length: cols * rows }, (_, k) => { const [x, y] = spot(k); return leaves(x - dx, y - dy, ref, limit); });
+    if (ref.last === limit) break; const stay = rough.map((v) => v || limit + 2), longest = stay.indexOf(Math.max(...stay)); if (stay[longest] <= ref.last + 2) break; [dx, dy] = spot(longest);
+  }
+  const small = el('canvas', { width: cols, height: rows }), next = el('canvas', { width: W, height: H }), n = next.getContext('2d'); small.getContext('2d').putImageData(paint(rough, cols, rows), 0, 0);
+  n.drawImage(small, 0, 0, W, H); if (drawn && drawn.colours === view.colours && drawn.w / w < 5 && drawn.w / w > 0.2) lay(n, sheet, W, H); sheet.width = W; sheet.height = H; sheetCtx.drawImage(next, 0, 0); drawn = { ...view }; redraw();
+
+  const side = Math.round(Math.min(160, Math.max(32, Math.sqrt(8e6 / limit)))), tiles = [], fine = []; for (let y = 0; y < H; y += side) for (let x = 0; x < W; x += side) tiles.push({ x, y, w: Math.min(side, W - x), h: Math.min(side, H - y) });
+  const middle = (t) => Math.hypot(t.x + t.w / 2 - W / 2, t.y + t.h / 2 - H / 2); tiles.sort((a, b) => middle(a) - middle(b)); helpers.clear();
+  const each = (list, run, put, faint) => { const mine = job = space.spread(list, run, { onPart: (answer, i, { by, done, of }) => { if (job !== mine) return; const t = list[i]; sheetCtx.putImageData(put(answer, t), t.x, t.y); if (by) { helpers.add(by); glows.push({ ...t, colour: colourOf(by), at: performance.now() }); } tell(done / of, faint); redraw(); } }); return mine; };
+  each(tiles, ({ x, y, w, h }) => { const out = new Float32Array(w * h); for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) out[r * w + c] = leaves((x + c + 0.5 - W / 2) * step - ref.dx, (H / 2 - y - r - 0.5) * step - ref.dy, ref, limit); return out; },
+    (values, t) => { let least = Infinity, most = 0; for (const v of values) { const s = shade(v); if (s < least) least = s; if (s > most) most = s; } if (most - least > 24) fine.push(t); return paint(values, t.w, t.h); })
+    // and when there is nothing else to do, every point where much happens is looked at four times, so that nothing sparkles
+    .then(() => each(fine.sort((a, b) => middle(a) - middle(b)), ({ x, y, w, h }) => { const out = new Uint8ClampedArray(w * h * 4); for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { const p = (r * w + c) * 4; let R = 0, G = 0, B = 0; for (const [i, j] of [[0.125, 0.375], [0.375, 0.875], [0.625, 0.125], [0.875, 0.625]]) { const s = shade(leaves((x + c + i - W / 2) * step - ref.dx, (H / 2 - y - r - j) * step - ref.dy, ref, limit)) * 3; R += table[s]; G += table[s + 1]; B += table[s + 2]; } out[p] = R / 4; out[p + 1] = G / 4; out[p + 2] = B / 4; out[p + 3] = 255; } return out; },
+      (colours, t) => new ImageData(colours, t.w, t.h), true)).then(() => tell(1), (e) => { if (e.name !== 'AbortError') throw e; });
+}
+const paint = (values, w, h) => { const image = new ImageData(w, h), d = image.data, table = TABLES[view.colours]; for (let i = 0; i < values.length; i++) { const s = shade(values[i]) * 3; d[i * 4] = table[s]; d[i * 4 + 1] = table[s + 1]; d[i * 4 + 2] = table[s + 2]; d[i * 4 + 3] = 255; } return image; };
+const colourOf = (name) => people.find((p) => p.name === name)?.color ?? '#ffffff';
+function tell(part, faint) { const names = [...helpers], bar = $('#progress').style; bar.opacity = part < 1 ? (faint ? 0.35 : 1) : 0; bar.transform = `scaleX(${part})`; $('#helpers').classList.toggle('on', names.length > 0 && part < 1); if (names.length) $('#helpers').textContent = `${names.length === 1 ? names[0] + ' is' : names.slice(0, -1).join(', ') + ' and ' + names.at(-1) + ' are'} helping`; }
+
+// --- moving
+const move = (dx, dy) => { view.x -= fixed(dx * view.w); view.y += fixed(dy * view.w); }; // by a part of the width
+const zoom = (by, px = picture.clientWidth / 2, py = picture.clientHeight / 2) => { const W = picture.clientWidth, w = wide(view.w * by), lost = view.w - w; view.x += fixed((px / W - 0.5) * lost); view.y -= fixed((py - picture.clientHeight / 2) / W * lost); view.w = w; };
+const moved = () => { if (!moving) { moving = true; flight = null; job?.stop(); job = null; tell(1); } redraw(); shareSoon(); clearTimeout(soon); soon = setTimeout(rest, 160); };
+const rest = () => { if (pointers.size) return void (soon = setTimeout(rest, 160)); moving = false; share(); work(); };
+/** Goes there, so that one sees the way. */
+const fly = (to, ms = 600) => { job?.stop(); job = null; moving = false; clearTimeout(soon); if (!drawn || matchMedia('(prefers-reduced-motion: reduce)').matches) { flight = null; Object.assign(view, to); work(); redraw(); } else { flight = { from: { ...view }, to: { colours: view.colours, ...to }, at: performance.now(), ms }; redraw(); } };
+const visit = (to, ms) => { fly(to, ms); share({ ...view, ...to }); }, step = (by, px, py) => { const was = { ...view }; Object.assign(view, flight?.to); zoom(by, px, py); const to = { ...view }; view = was; visit(to, 300); };
+const pointers = new Map(), at = (e) => [e.offsetX, e.offsetY], pair = () => { const [a, b] = [...pointers.values()]; return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, far: Math.max(10, Math.hypot(a[0] - b[0], a[1] - b[1])) }; };
+picture.onpointerdown = (e) => { if (e.button) return; picture.setPointerCapture(e.pointerId); pointers.set(e.pointerId, at(e)); picture.classList.add('held'); };
+picture.onpointermove = (e) => {
+  const was = pointers.get(e.pointerId); if (!was) return; const now = at(e), W = picture.clientWidth, two = pointers.size === 2 ? pair() : null; if (!two && !moving && Math.hypot(now[0] - was[0], now[1] - was[1]) < 3) return; pointers.set(e.pointerId, now);
+  if (two) { const then = pair(); move((then.x - two.x) / W, (then.y - two.y) / W); zoom(two.far / then.far, then.x, then.y); } else move((now[0] - was[0]) / W, (now[1] - was[1]) / W); moved();
+};
+picture.onpointerup = picture.onpointercancel = (e) => { pointers.delete(e.pointerId); if (!pointers.size) picture.classList.remove('held'); };
+picture.addEventListener('wheel', (e) => { e.preventDefault(); zoom(Math.exp(Math.max(-150, Math.min(150, e.deltaY * (e.deltaMode ? 20 : 1))) * 0.0025), ...at(e)); moved(); }, { passive: false });
+picture.ondblclick = (e) => step(e.shiftKey ? 3 : 1 / 3, ...at(e)); $('#in').onclick = () => step(0.4); $('#out').onclick = () => step(2.5); $('#home').onclick = () => visit(whereIs(HOME), 900);
+addEventListener('keydown', (e) => { if (/INPUT/.test(e.target.tagName) || e.ctrlKey || e.metaKey) return; const way = { ArrowLeft: [0.12, 0], ArrowRight: [-0.12, 0], ArrowUp: [0, 0.12], ArrowDown: [0, -0.12] }[e.key]; if (way) { e.preventDefault(); move(...way); moved(); } else if (e.key === '+' || e.key === '=') step(0.5); else if (e.key === '-') step(2); else if (e.key === '0') $('#home').click(); });
+
+// --- places, colours, and being on one's own
+const whereIs = ([, x, y, w]) => ({ x: exact(x), y: exact(y), w: wide(w) });
+$('#showPlaces').onclick = () => { $('#places').hidden = !$('#places').hidden; $('#showPlaces').classList.toggle('primary', !$('#places').hidden); };
+$('#places form').onsubmit = (e) => { e.preventDefault(); const name = $('#places input'), c = el('canvas', { width: 96, height: 68 }); c.getContext('2d').drawImage(picture, 0, 0, 96, 68); space.add('zoomplace', { name: name.value.trim() || `${$('#depth').textContent} deep`, ...said(), picture: c.toDataURL('image/jpeg', 0.7) }); name.value = ''; };
+const card = (r, look, small) => el('div', { className: 'place' }, el('button', { className: 'go', onclick: () => visit({ ...whereIs([, r.x, r.y, r.w]), colours: r.colours === undefined ? view.colours : hue(r.colours) }, 1200) }, look, el('span', { textContent: String(r.name) }, el('small', { textContent: small }))));
+function list() {
+  $('#list').replaceChildren(...FAMOUS.map(([name, x, y, w], i) => { const look = el('i'); look.style.background = `linear-gradient(135deg, ${COLOURS[i][2]}, ${COLOURS[i][3]})`; return card({ name, x, y, w }, look, times(w)); }),
+    ...places.map((r) => { const c = card(r, /^data:image\/jpeg;base64,/.test(r.picture) ? el('img', { src: r.picture, alt: '' }) : el('i'), `kept by ${r.$by}`); c.dataset.record = r.id; c.append(el('button', { className: 'drop', title: 'Remove', textContent: '×', onclick: () => space.remove(r.id) })); return c; }));
+}
+COLOURS.forEach(([name, , a, b, c], i) => { const dot = el('button', { title: name, onclick: () => { view.colours = i; marks(); share(); work(); } }); dot.style.background = `linear-gradient(135deg, ${a}, ${b}, ${c})`; $('#colours').append(dot); });
+const marks = () => { [...$('#colours').children].forEach((d, i) => d.classList.toggle('on', i === view.colours)); $('#alone').classList.toggle('primary', own); $('#alone').setAttribute('aria-pressed', own); };
+$('#alone').onclick = () => { own = !own; piece.keep({ own, ...said() }); marks(); if (!own) follow(space.get('zoom:view')); };
+/** Goes where the others are, unless this person is on their own or has it in their hands. */
+function follow(r) { if (!r || own || moving || pointers.size) return; const to = { ...whereIs([, r.x, r.y, r.w]), colours: hue(r.colours) }, aim = flight?.to ?? view, same = said(to), now = said(aim); if (Object.keys(same).every((k) => same[k] === now[k])) return; view.colours = to.colours; marks(); fly(to, 450); }
+
+space.people((all) => { people = all; looksOn = all.find((p) => p.me)?.role === 'viewer'; $('#places form').hidden = looksOn; }); space.watch('zoomplace', (all) => { places = all; list(); }); marks();
+new ResizeObserver(() => { const by = Math.min(2, devicePixelRatio || 1); picture.width = Math.round(picture.clientWidth * by); picture.height = Math.round(picture.clientHeight * by); clearTimeout(soon); show(); if (!flight) soon = setTimeout(work, drawn ? 120 : 0); }).observe(picture);
+space.watch('zoom:view', follow);
+</script>

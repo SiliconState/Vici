@@ -132,15 +132,17 @@ export class Canvas {
     const all = this.pieces(); this.root.classList.toggle('narrow', this.narrow); this.edge = { top: 14, bottom: 14, left: 14, right: 14 };
     if (this.narrow) [...all].filter((p) => !p.dock).sort((a, b) => a.y - b.y || a.x - b.x).forEach((p, i) => { p.order = i; const f = this.frames.get(p.id); if (f) f.el.style.order = i; });
     for (const p of all) for (const f of [this.frames.get(p.id), this.coming.get(p.id)]) if (f) this.lay(p, f, true);
-    this.drawHands();
+    this.lift(); this.drawHands();
   }
+  /** Notices come up above what stands at the lower edge, when there is no room for them beside it. */
+  lift() { const tops = [...this.frames.values()].filter((f) => f.dock === 'bottom').map((f) => f.el.getBoundingClientRect()).filter((r) => r.right > innerWidth - 372).map((r) => r.top); this.cards.style.bottom = tops.length ? `${Math.round(Math.max(74, innerHeight - Math.min(...tops) + 10))}px` : ''; }
   lay(p, f, all = false) {
     const s = f.el.style, over = f.at ?? {}, box = { ...p, ...over }; f.dock = p.dock; f.el.dataset.dock = p.dock ?? '';
     if (p.dock === 'back' || p.dock === 'over') { s.cssText = `z-index:${p.dock === 'back' ? 0 : 900000}`; return; }
     if (EDGES.has(p.dock)) {
       const w = Math.min(f.want?.w ?? p.w, innerWidth - (this.narrow ? 16 : 28)), h = Math.min(f.want?.h ?? p.h, innerHeight - 28), side = p.dock === 'left' || p.dock === 'right', off = (all && f === this.frames.get(p.id) ? this.edge[p.dock] : null) ?? f.off ?? 14; f.off = off;
       if (all && f === this.frames.get(p.id)) this.edge[p.dock] = off + (side ? w : h) + 10;
-      s.cssText = `width:${w}px;height:${h}px;z-index:800000;${side ? `top:calc(50% - ${h / 2}px)` : `left:calc(50% - ${w / 2}px)`};${p.dock}:${this.narrow ? 8 : off}px`; return;
+      s.cssText = `width:${w}px;height:${h}px;z-index:800000;${side ? `top:calc(50% - ${h / 2}px)` : `left:calc(50% - ${w / 2}px)`};${p.dock}:${this.narrow ? 8 : off}px`; if (!all && p.dock === 'bottom') this.lift(); return;
     }
     if (this.narrow) { s.cssText = `order:${s.order || 0};height:${Math.min(box.h, innerHeight * 0.8)}px`; return; }
     const { x, y, k } = this.cam; s.cssText = `width:${box.w}px;height:${box.h}px;z-index:${10 + (f.z ?? clamp(p.z, 0, 700000))};transform:translate(${x + box.x * k}px,${y + box.y * k}px) scale(${k})`;
