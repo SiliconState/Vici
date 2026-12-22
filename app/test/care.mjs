@@ -36,7 +36,7 @@ sections.swap = async () => {
   });
   const film = (name) => p.run((n) => { const reel = (globalThis.reel = []), shot = () => { if (globalThis.reel !== reel) return; reel.push([...document.querySelectorAll('#stage iframe')].filter((e) => e.title === n).map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), +getComputedStyle(e).opacity]; })); requestAnimationFrame(shot); }; shot(); }, name), cut = () => p.run(() => { const r = globalThis.reel; globalThis.reel = null; return r; }), cam = () => p.run(() => app.canvas.cam);
   await check('a new tool appears where it belongs, and one that changes does not blink', async () => {
-    await a.fit(); await film('Word'); const from = await cam(); await a.made('a red word'); await sleep(900); const to = await cam(), all = (await cut()).flat().filter((s) => s[2] > 0.02), [x, y] = all.at(-1), [dx, dy] = [to.x - from.x, to.y - from.y], off = all.filter((s) => s[0] < Math.min(x, x - dx) - 2 || s[0] > Math.max(x, x - dx) + 2 || s[1] < Math.min(y, y - dy) - 2 || s[1] > Math.max(y, y - dy) + 2); assert(all.length > 20); assert.deepEqual(off.slice(0, 3), [], `it belongs to ${x},${y}`);
+    await a.fit(); await film('Word'); const from = await cam(); await a.made('a red word'); await sleep(900); const to = await cam(), all = (await cut()).flat().filter((s) => s[2] > 0.02), [x, y] = all.at(-1), [u, v] = [from.x + ((x - to.x) / to.k) * from.k, from.y + ((y - to.y) / to.k) * from.k], off = all.filter((s) => s[0] < Math.min(x, u) - 2 || s[0] > Math.max(x, u) + 2 || s[1] < Math.min(y, v) - 2 || s[1] > Math.max(y, v) + 2); // on its way from where the view was to where it goes assert(all.length > 20); assert.deepEqual(off.slice(0, 3), [], `it belongs to ${x},${y}`);
     await film('Word'); const id = (await a.piece('Word')).id; assert((await a.build('make it blue', id)).ok); await sleep(700); const seen = (await cut()).map((s) => Math.max(0, ...s.map((e) => e[2]))); assert(Math.min(...seen) > 0.95, `it went down to ${Math.min(...seen)}`); assert.equal(await p.run(() => document.querySelectorAll('#stage iframe[title=Word]').length), 1);
   });
   await check('a tool that has just been made may work as long as any other', async () => {
@@ -208,5 +208,14 @@ sections.turn = async () => {
     await until('they turned back', () => b.p.run(() => !!globalThis.app?.canvas && !document.querySelector('#welcome')).catch(() => false), 20_000); await b.p.run((at) => { if (app.address !== at) app.sheet.open(at.slice(0, 12)); }, address).catch(() => {}); await until('it is there still', () => b.p.run((at) => globalThis.app?.address === at && app.space.state.get('task:mine')?.title === 'What we had', address).catch(() => false), 15_000);
   }, 60_000);
   await b.end();
+};
+/** On most laptops a pixel of the page is one and a half of the screen, so a hairline is thinner than one. */
+sections.fine = async () => {
+  const a = await visit('fine', { ...size, flags: ['--force-device-scale-factor=1.5'] }), { p } = a; await p.send('Emulation.setDeviceMetricsOverride', { width: 1120, height: 700, deviceScaleFactor: 0, mobile: false }); await a.still();
+  await check('at 150 %, as on many laptops, no box at the edge is cut off', async () => {
+    assert.equal(await p.run(() => Math.round(devicePixelRatio * 100)), 150); const room = (name) => p.inside(name, () => { const r = [...document.body.children].filter((e) => !/^(STYLE|SCRIPT)$/.test(e.tagName) && e.offsetWidth).map((e) => e.getBoundingClientRect()); return [innerWidth - Math.max(...r.map((x) => x.right)), innerHeight - Math.max(...r.map((x) => x.bottom))]; });
+    for (const name of ['Bar', 'People']) { let left; await until(`${name} is whole`, async () => { left = await room(name); return left.every((x) => x > -0.01); }, 4000).catch(() => assert.fail(`${name} is cut off by ${left}`)); }
+  });
+  await a.end();
 };
 await Promise.all((only.length ? only : Object.keys(sections)).map((n) => sections[n]().catch((e) => check(`${n} runs to its end`, () => { throw e; })))); done();

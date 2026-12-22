@@ -167,7 +167,9 @@ export class Canvas {
   get narrow() { return innerWidth < 640 || (innerHeight < 480 && innerWidth < 960); }
   /** How far from the edges things keep, and how much room there is between what stands there. */
   get rim() { return this.narrow ? 8 : 14; }
-  get room() { return this.narrow ? { w: 1220, h: 640 } : { w: innerWidth - 60, h: innerHeight - 222 }; }
+  /** What stands at the bottom takes this much. The bar grows with what it has to say, and nothing it speaks of may lie under it. */
+  get foot() { const { bar } = this; return bar?.dock === 'bottom' ? clamp(bar.el.offsetHeight + 46, 134, innerHeight * 0.36) : 134; }
+  get room() { return this.narrow ? { w: 1220, h: 640 } : { w: innerWidth - 60, h: innerHeight - 88 - this.foot }; }
   roomOf(p, f) { const m = 2 * this.rim; return { w: Math.min(f?.want?.w ?? p.w, innerWidth - m), h: Math.min(f?.want?.h ?? p.h, innerHeight - m) }; }
   layAll() {
     const all = this.pieces(), m = this.rim, was = this.root.classList.contains('narrow'); this.root.classList.toggle('narrow', this.narrow);
@@ -184,10 +186,11 @@ export class Canvas {
     const out = this.root.querySelector('#gone'); if (out) out.style.top = this.narrow ? `${put('top', 0, innerWidth, out.offsetHeight)}px` : '';
     this.cards.style.setProperty('--low', `${put('bottom', ...across(Math.min(340, innerWidth - 2 * m), 'end'), 0)}px`); // notices come up above all of it
     for (const p of all) for (const f of [this.frames.get(p.id), this.coming.get(p.id)]) if (f) this.lay(p, f);
+    const l = this.looked, again = l && this.went <= l.at && Date.now() - l.at < 2500; // the bar has grown by its answer, and must not cover what that is about
     if (this.narrow) { // the column keeps clear of what stands at the top and at the bottom, however tall that is by now
-      const [top, low] = [rows.top, rows.bottom].map((r) => Math.max(m, ...r.map((x) => x.end))), l = this.looked, s = this.stage.style; this.clear = [top, innerHeight - low]; s.setProperty('--head', `${top + 44}px`); s.setProperty('--foot', `${low + 24}px`);
-      if (l && this.went <= l.at && Date.now() - l.at < 2500) this.look_(l.id, l.born); // the bar has grown by its answer, and must not cover what that is about
-    }
+      const [top, low] = [rows.top, rows.bottom].map((r) => Math.max(m, ...r.map((x) => x.end))), s = this.stage.style; this.clear = [top, innerHeight - low]; s.setProperty('--head', `${top + 44}px`); s.setProperty('--foot', `${low + 24}px`);
+      if (again) this.look_(l.id, l.born);
+    } else if (again && l.born) this.look_(l.id, true);
     this.tops = rows.top; this.paper(); this.drawHands();
   }
   /** The ruled paper everything lies on. It goes along with the tools, so that one sees oneself move. Seen from further away, every second line goes. */
@@ -214,12 +217,14 @@ export class Canvas {
   /** Brings pieces into view: one, or all of them. The room kept free at the top is for the people who are here and a piece's own name. */
   fit(soft = true, id = null) {
     const list = this.pieces().filter((p) => !p.dock && (!id || p.id === id)); if (!list.length) return this.move({ x: innerWidth / 2, y: innerHeight / 3, k: 1 }, soft);
-    const x = Math.min(...list.map((p) => p.x)), y = Math.min(...list.map((p) => p.y)), w = Math.max(...list.map((p) => p.x + p.w)) - x, h = Math.max(...list.map((p) => p.y + p.h)) - y, { room } = this, k = clamp(Math.min(room.w / w, room.h / h), 0.1, 1);
+    const { x, y, w, h, k } = this.span(list), { room } = this;
     this.move({ k, x: (innerWidth - w * k) / 2 - x * k, y: 88 + Math.max(0, (room.h - h * k) / 2) - y * k }, soft);
   }
+  /** The box around these pieces, and how close all of it can be seen. */
+  span(list) { const x = Math.min(...list.map((p) => p.x)), y = Math.min(...list.map((p) => p.y)), w = Math.max(...list.map((p) => p.x + p.w)) - x, h = Math.max(...list.map((p) => p.y + p.h)) - y; return { x, y, w, h, k: clamp(Math.min(this.room.w / w, this.room.h / h), 0.1, 1) }; }
   show(id) { const p = this.piece(id); if (!p) return; this.focus(id); if (this.narrow) this.lookAt(id, true); else if (!p.dock) this.fit(true, id); }
   /** Moves the view just enough for a box to be seen whole; closer or further only when it would not fit. */
-  reveal(b, room = { l: 24, t: 90, r: innerWidth - 24, b: innerHeight - 130 }) {
+  reveal(b, room = { l: 24, t: 90, r: innerWidth - 24, b: innerHeight - this.foot + 4 }) {
     if (this.narrow) return; const { x, y, k } = this.cam, fits = b.w * k <= room.r - room.l && b.h * k <= room.b - room.t; if (!fits || k < 0.35) { const z = clamp(Math.min((room.r - room.l) / b.w, (room.b - room.t) / b.h), 0.2, 1); return this.move({ k: z, x: (room.l + room.r - b.w * z) / 2 - b.x * z, y: (room.t + room.b - b.h * z) / 2 - b.y * z }, true); }
     const l = x + b.x * k, t = y + b.y * k, dx = l < room.l ? room.l - l : Math.min(0, room.r - l - b.w * k), dy = t < room.t ? room.t - t : Math.min(0, room.b - t - b.h * k); if (dx || dy) this.move({ x: x + dx, y: y + dy, k }, true);
   }
@@ -233,7 +238,12 @@ export class Canvas {
   }
   /** Brings a piece that was just made or changed into view. One that was changed stays where it is if it can be seen there. */
   lookAt(id, born = false) { this.looked = { id, born, at: Date.now() }; this.look_(id, born); }
-  look_(id, born) { if (!born && this.inView(id)) return; if (this.narrow) (this.frames.get(id) ?? this.coming.get(id))?.el.scrollIntoView({ behavior: 'smooth', block: 'center' }); else this.reveal(this.piece(id)); }
+  look_(id, born) {
+    if (!born && this.inView(id)) return; if (this.narrow) return void (this.frames.get(id) ?? this.coming.get(id))?.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    // what was there before stays in view beside something new, unless everything would become small for it
+    const p = this.piece(id); if (!p) return; const all = this.pieces().filter((q) => !q.dock), { x, y, k } = this.cam, whole = (q) => x + q.x * k >= 0 && x + (q.x + q.w) * k <= innerWidth && y + q.y * k >= 40 && y + (q.y + q.h) * k <= innerHeight - this.foot + 32, near = p.w * k <= this.room.w && p.h * k <= this.room.h ? k : this.span([p]).k;
+    if (!born || p.dock || this.span(all).k < 0.8 * near) return this.reveal(p); if (!all.every(whole)) this.fit();
+  }
   world(x, y) { return [(x - this.cam.x) / this.cam.k, (y - this.cam.y) / this.cam.k]; }
   /** A free place for a new piece: near the middle of what the person is looking at, and so that all of them together keep the shape of a screen, instead of growing into a tower. */
   spot(w, h, near = null) {
@@ -323,7 +333,8 @@ export class Canvas {
     const { hand } = this; if (this.sizing) return; hand.replaceChildren(); for (const f of this.frames.values()) f.el.classList.toggle('aimed', !!this.aim && f.id === this.aim);
     const chips = new Map(); if (!this.glides) for (const [sid, o] of this.others) { const id = o.work ? o.id : o.piece; if (id && this.frames.has(id) && o.by !== this.space.me.pub) chips.set(id, [...(chips.get(id) ?? []), { ...o, sid }]); }
     const clear = (top, h) => !this.narrow || (top >= this.clear[0] && top + h <= this.clear[1]); // on a phone things scroll past under what stands at the top and at the bottom
-    for (const [id, list] of chips) { const r = this.frames.get(id).el.getBoundingClientRect(); if (clear(r.bottom + 5, 20)) hand.append(el('div', { className: 'who', style: `left:${r.left}px;top:${r.bottom + 5}px` }, list.map((o) => { const p = this.space.people.get(o.by), c = el('span', { textContent: `${p?.name ?? 'Someone'}${o.work ? ' is changing this' : ''}` }); c.style.setProperty('--c', p?.color ?? 'var(--accent)'); return c; }))); }
+    const edges = chips.size && !this.narrow ? [...this.frames.values()].filter((f) => EDGES.has(f.dock)).map((f) => f.el.getBoundingClientRect()) : [], under = (r) => edges.some((e) => r.left < e.right && r.left + 90 > e.left && r.bottom < e.bottom && r.bottom + 26 > e.top); // where the bar is, they stand above the piece instead
+    for (const [id, list] of chips) { const r = this.frames.get(id).el.getBoundingClientRect(); if (clear(r.bottom + 5, 20)) hand.append(el('div', { className: 'who', style: under(r) ? `right:${innerWidth - r.right}px;top:${r.top - 25}px` : `left:${r.left}px;top:${r.bottom + 5}px` }, list.map((o) => { const p = this.space.people.get(o.by), c = el('span', { textContent: `${p?.name ?? 'Someone'}${o.work ? ' is changing this' : ''}` }); c.style.setProperty('--c', p?.color ?? 'var(--accent)'); return c; }))); }
     for (const w of this.works) if (w.on && w.box) { const [x, y] = [this.cam.x + w.box.x * this.cam.k, this.cam.y + w.box.y * this.cam.k]; if (!this.narrow) hand.append(el('div', { className: 'making', style: `left:${x}px;top:${y}px;width:${w.box.w * this.cam.k}px;height:${w.box.h * this.cam.k}px` }, el('span', { textContent: w.state }))); }
     this.standIns(); if (this.looking || this.glides) return; // what is over cannot be changed, and what is on its way has its handles once it is there
     const id = this.hovered ?? this.focused, f = this.frames.get(id), p = f && this.piece(id); if (!p || p.dock === 'back' || p.dock === 'over') return;

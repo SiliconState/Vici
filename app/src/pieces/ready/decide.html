@@ -30,7 +30,7 @@ footer{padding:8px 13px;border-top:1px solid var(--line);gap:8px;flex-wrap:wrap}
 <header data-record="poll:main"><input id=ttl placeholder="What are we deciding?" aria-label="Decision title" data-grab><span class=rd id=rd>Round 1</span></header>
 <main>
   <section class=sec>
-    <div class=lbl><span>Your order (drag or ↑/↓)</span><span id=mySt></span></div>
+    <div class=lbl><span title="Drag them, or use the arrows">Your order</span><span id=mySt></span></div>
     <form class=add id=addF><input id=addI placeholder="Add an option…"><button class=primary type=submit>Add</button></form>
     <div class=emp id=emp><b>Nothing to decide yet</b>Add 2+ options above, then drag them into your favourite order.</div>
     <div class=list id=list></div>
@@ -97,7 +97,7 @@ function draw(){
     card.dataset.record=id;card.onpointerdown=e=>!e.button&&!e.target.closest('button')&&lift(e,id,card);return card;
   }));
   for(const c of list.children){const w=bef.get(c.dataset.record),n=c.getBoundingClientRect();w&&Math.abs(w.y-n.y)>2&&c.animate([{transform:`translateY(${w.y-n.y}px)`},{transform:'none'}],{duration:190,easing:'ease-out'})}
-  $('#mySt').textContent=opts.length?(myV?'Voted · drag to adjust':'Not cast yet'):'';
+  $('#mySt').textContent=opts.length?(myV?'Voted':'Not cast yet'):'';
 
   const N=opts.length,sc=new Map(opts.map(o=>[o.id,0]));
   for(const v of cV){const seen=new Set();let k=0;for(const id of v.order||[])if(sc.has(id)&&!seen.has(id))seen.add(id),sc.set(id,sc.get(id)+N-1-k++)}

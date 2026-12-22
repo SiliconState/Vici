@@ -29,7 +29,7 @@
   const $ = (s) => document.querySelector(s), text = $('textarea'), says = $('#says'), about = $('#about'), ideas = $('#ideas'), who = $('#who');
   let target = null, work = { list: [] }, shut = 0, found = null, bare = false, near = false, meant = null, lost = null, whole = false, wanted = Date.now() - piece.kept.wanted?.at < 1_800_000 ? piece.kept.wanted : null; text.value = piece.kept.draft ?? '';
   const fit = () => { text.style.height = '46px'; text.style.height = Math.min(Math.max(text.scrollHeight, 46), 150) + 'px'; };
-  new ResizeObserver(() => piece.size(660, $('#bar').offsetHeight)).observe($('#bar'));
+  new ResizeObserver(() => piece.size(660, Math.ceil($('#bar').getBoundingClientRect().height))).observe($('#bar')); // rounded up: at 150 % a line is less than a pixel, and must not be cut off
 
   space.pieces((list) => {
     const was = target, only = who.firstChild, guest = !['admin', 'member'].includes(space.me.role); target = list.find((p) => p.focused && !p.dock) ?? null;

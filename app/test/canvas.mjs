@@ -168,6 +168,29 @@ sections.hands = async () => {
   await end();
 };
 /** A small machine at the end of a slow line: the page that every frame starts from takes longer to arrive than a frame used to be given. */
+sections.beside = async () => {
+  const model = await fakeModel([[/packing/, html('Packing | 380x520', '<p>Nothing yet</p>')], [/menu/, html('Menu | 360x400', '<p>Soup</p>')], [/songs/, html('Songs | 360x520', '<p>La la</p>').replace('Here it is.', 'Here are your songs. ' + 'Everybody can add some, and move them around, and strike out those that nobody knows. '.repeat(4))]]), a = await visit('beside', { model, width: 1120, height: 700 }), { p } = a, whole = () => p.run(() => Object.fromEntries(app.canvas.pieces().filter((x) => !x.dock).map((x) => { const r = app.canvas.frames.get(x.id).el.getBoundingClientRect(); return [x.name, r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight]; })));
+  await check('what was there stays in view beside a new tool; only if everything would become small for it does the view go to the new one alone', async () => {
+    await p.run(() => app.space.set({ '_piece:board': { x: 0, y: 0, w: 760, h: 400 } })); await a.fit(); await a.made('a packing list'); await until('both', async () => { const w = await whole(); return w.Board && w.Packing; }); await a.shot('beside'); const k = await p.run(() => app.canvas.cam.k); assert(k > 0.85, `${k}`);
+    await p.run(() => app.space.set({ '_piece:board': { x: -5000, y: 0 } })); await a.nobody(); await a.made('a menu'); await until('the new one', async () => (await whole()).Menu); assert.equal((await whole()).Board, false); assert(await p.run(() => app.canvas.cam.k) > 0.85, 'as large as before');
+  });
+  await check('an answer of many lines makes the bar taller, and the new tool it speaks of is not under it', async () => {
+    await a.nobody(); await a.made('songs'); const at = () => p.run(() => { const b = app.canvas.bar.el.getBoundingClientRect(), t = [...app.canvas.frames.values()].find((f) => f.name === 'Songs').el.getBoundingClientRect(); return { bar: Math.round(b.height), free: Math.round(b.top - t.bottom), top: Math.round(t.top) }; }); await until('the bar has grown', async () => (await at()).bar > 120); await until('nothing is covered', async () => (await at()).free >= 0); assert((await at()).top >= 40); await a.shot('songs');
+  });
+  await a.end(); model.close();
+};
+/** What the front page and the guide give as examples, word for word. */
+sections.guides = async () => {
+  const a = await visit('guides'), { p } = a, example = (f) => { const [, head = '', body] = /```html\n(?:<!-- piece: (.*?) -->\n)?([\s\S]*?)```/.exec(fs.readFileSync(new URL('../../' + f, import.meta.url), 'utf8')); return [head, body]; };
+  const place = async (name, code, x) => { await p.run((name, code, x) => app.space.set({ [`_piece:${name.toLowerCase()}`]: { name, code, x, y: 600, w: 380, h: 440 } }), name, code, x); await until(`${name} runs`, async () => (await a.seen(name)).length > 0); };
+  await check('the tool on the front page is a complete one: a press counts, and is seen by all', async () => {
+    const [head, code] = example('README.md'); assert.match(head, /^\w+ \| \d+x\d+$/); const name = head.split(' | ')[0]; await place(name, code, 0); assert.match(await a.seen(name), /0 want some/); await a.fit(); await p.click(...(await p.find(name, 'button'))); await until('it counts', async () => (await a.seen(name)).includes('1 want some')); assert.equal(await p.run(() => app.space.state.list('vote').length), 1);
+  });
+  await check('the tool in the guide does what the guide says: things are added and ticked off, with the name of who did it', async () => {
+    await place('Packing', example('docs/tools.md')[1], 420); assert.match(await a.seen('Packing'), /Nothing yet/); await a.fit(); await p.click(...(await p.find('Packing', 'input[name=what]'))); await p.type('Coffee'); await p.key('Enter'); await until('it is there', async () => /Coffee[\s\S]*Ana/.test(await a.seen('Packing'))); await p.click(...(await p.find('Packing', 'label input'))); await until('ticked', () => p.run(() => app.space.state.list('item')[0].packed === true)); assert.deepEqual(await p.run(() => [...app.canvas.frames.values()].flatMap((f) => f.problems)), []);
+  });
+  await a.end();
+};
 sections.far = async () => {
   const home = await start({ port: await freePort(), dir: path.join(tmp, 'far-home'), models: false, quiet: true, name: 'Far' }); let asked = 0;
   const line = http.createServer(async (q, r) => { try { if (q.url.startsWith('/frame.html')) { asked++; await sleep(3500); } const a = await fetch(`http://127.0.0.1:${home.port}${q.url}`), h = Object.fromEntries(a.headers); for (const k of ['content-encoding', 'content-length', 'transfer-encoding', 'connection', 'keep-alive']) delete h[k]; r.writeHead(a.status, h); r.end(Buffer.from(await a.arrayBuffer())); } catch { r.destroy(); } }); await new Promise((r) => line.listen(0, '127.0.0.1', r));

@@ -1,4 +1,4 @@
-// Quiet ways to lose something, each found by a second pair of eyes (GPT Astra, through Dext) and proved before it was mended.
+// Quiet ways to lose something, each found by a second pair of eyes and proved before it was mended.
 import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { setTimeout as sleep } from 'node:timers/promises'; import { mock } from 'node:test';
 import { newKey } from '../src/core/crypto.mjs'; import { newSpace } from '../src/core/invite.mjs'; import { direct, holder } from '../src/core/links.mjs'; import { Space, memory } from '../src/core/space.mjs'; import { notesFor } from '../src/core/store-web.mjs';
 import { Canvas } from '../src/canvas/canvas.mjs'; import { Frame } from '../src/canvas/frame.mjs'; import { Holder } from '../src/home/holder.mjs'; import { Lend } from '../src/home/lend.mjs'; import { Models, chat } from '../src/models/models.mjs'; import { check, done } from './check.mjs'; import { welcome } from './crowd.mjs';

@@ -22,7 +22,7 @@
       if (p.machine && !p.agent) e.innerHTML = STACK; else e.textContent = (p.name.trim()[0] ?? '?').toUpperCase(); return e;
     }), ...(rest.length ? [Object.assign(document.createElement('div'), { className: 'p more', textContent: '+' + rest.length, title: rest.map(say).join('\n') })] : []));
   }
-  new ResizeObserver(() => piece.size(box.offsetWidth, box.offsetHeight)).observe(box);
+  new ResizeObserver(() => { const r = box.getBoundingClientRect(); piece.size(Math.ceil(r.width), Math.ceil(r.height)); }).observe(box); // rounded up: at 150 % a line is less than a pixel, and must not be cut off
   space.people((list) => { people = list; draw(); });
   space.camera((view) => { if (small !== view.w < 640) { small = !small; draw(); } }); // on a phone the canvas's name needs the room beside it
   document.querySelector('button').onclick = () => space.panel('people');

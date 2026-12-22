@@ -28,6 +28,7 @@ export const PIECE = [
   ['change', "change('${}')", "('add a due date')", 'Has the person’s model change this tool.'],
   ['size', 'size(${width}, ${height})', '(460, 560)', 'Makes this tool larger or smaller, for everyone.'],
   ['rename', "rename('${}')", "('Board')", 'Gives this tool another name.'],
+  ['name', 'name', '', 'What this tool is called.'],
 ];
 /** The colours and shapes of the canvas, for var(--…). */
 export const LOOK = ['card', 'ink', 'muted', 'line', 'wash', 'accent', 'on-accent', 'good', 'warn', 'bad', 'font', 'mono', 'round'];

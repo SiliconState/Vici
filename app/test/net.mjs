@@ -72,7 +72,7 @@ test('undo and redo are new changes that others see', async () => {
 test('a hundred changes a second from three people at once all arrive', async () => {
   const m = await machine(), { a, link } = await begin(m), b = await member(link, 'Bo', m), c = await member(link, 'Cy', m); await same(a, b, c); const t = Date.now(); await Promise.all([a, b, c].map(async (s, k) => { for (let i = 0; i < 100; i++) { await s.set({ [`task:${i % 20}`]: { ['by' + k]: i, last: k } }); await sleep(2); } })); await same(a, b, c); await until('saved', () => a.home.saved && b.home.saved && c.home.saved); const took = Date.now() - t; for (const s of [a, b, c]) await s.close(); await m.stop(); return `${took} ms`;
 });
-// --- found by a second pair of eyes (Astra), each once a way to lose work
+// --- found by a second pair of eyes, each once a way to lose work
 test('a disk that refuses for a moment loses nothing: what it missed is written with the next change', async () => {
   const me = await person('Ana'), link = await newSpace(me), store = memory(), add = store.add; let full = false, said = 0; store.add = async (l) => { if (full) throw Error('disk full'); return add(l); };
   const a = await Space.open({ link, me, store }); a.on('trouble', () => said++); await a.join(); full = true; await a.set({ 'task:1': { title: 'one' } }); await a.set({ 'task:2': { title: 'two' } }); full = false; await a.set({ 'task:3': { title: 'three' } }); await a.close(); assert(said >= 1);
