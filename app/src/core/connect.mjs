@@ -4,9 +4,10 @@ export const wsOf = (url) => url.replace(/^http/, 'ws').replace(/\/+$/, '') + '/
 /** Machines that were taken out, by the name of the record that says where they are. */
 const former = (space) => new Set([...space.people.values()].filter((p) => p.role === 'out' && p.machine).map((p) => '_canvas:home-' + p.pub.slice(0, 10)));
 /** The machines that hold this canvas: written down in it, so everyone knows them. Not those of somebody who is no longer in it. */
-/** Whether the machine that answers at an address is the one we look for there: in another home, another one may have the same address.
- * One without a key that lost its disk has a new name. It is taken all the same, unless we know it as another one. */
-export const theOne = (space, id, is, others) => id === is || id === 'link' || (![...space.people.values()].some((p) => p.machine && '_canvas:home-' + p.pub.slice(0, 10) === id) && !others.has(is));
+/** Whether the machine that answers at an address may be used as the one we look for there. In another home a different one may have the
+ * same address: one that we know as another is not taken for it. One that nobody knows is: it may stand in the place of the old one, and is
+ * filled again. */
+export const theOne = (space, id, is, others) => id === is || id === 'link' || (!others.has(is) && ![...space.people.values()].some((p) => p.machine && '_canvas:home-' + p.pub.slice(0, 10) === is));
 export const homesOf = (space, gone = former(space)) => space.state.list('_canvas').filter((r) => r.id.startsWith('_canvas:home-') && Array.isArray(r.urls) && !gone.has(r.id) && space.inside(space.state.records.get(r.id).fields.get('urls')[0].e.by)).map((r) => ({ id: r.id, name: String(r.name ?? 'Machine').slice(0, 60), urls: r.urls.filter((u) => typeof u === 'string' && /^https?:\/\/[^\s/]+$/.test(u)).slice(0, 6) }));
 
 /** In the extension a hidden page holds the connections, so they outlive the tab. The tab hears from it how they are. */
