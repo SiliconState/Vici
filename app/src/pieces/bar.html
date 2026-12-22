@@ -3,7 +3,7 @@
   html { background: transparent; height: auto; } body { padding: 0; min-height: 0; overflow: hidden; }
   #bar { background: var(--card); border: 1px solid color-mix(in srgb, var(--ink) 22%, var(--card)); border-radius: 10px; overflow: hidden; transition: border-color .15s; } #bar:focus-within { border-color: var(--ink); }
   #says { display: flex; gap: 10px; align-items: baseline; max-height: 170px; overflow: auto; padding: 9px 8px 9px 15px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
-  #says p { margin: 0; flex: 1; white-space: pre-wrap; text-wrap: pretty; overflow-wrap: anywhere; } #says small { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px var(--mono); letter-spacing: 0; } #says button { padding: 3px 10px; font-size: 12.5px; } #says.bad p { color: var(--bad); }
+  #says p { margin: 0; flex: 1; white-space: pre-wrap; text-wrap: pretty; overflow-wrap: anywhere; } #says small { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px var(--mono); letter-spacing: 0; } #says button { padding: 3px 10px; font-size: 12.5px; } #says.bad p { color: var(--bad); } #says.told p { cursor: pointer; }
   #live { display: inline-block; width: 7px; height: 7px; background: var(--accent); margin-right: 10px; vertical-align: 1px; animation: beat 1.1s ease-in-out infinite; } @keyframes beat { 50% { opacity: .2; } }
   form { display: flex; align-items: flex-start; margin: 0; }
   textarea { flex: 1; min-width: 0; height: 46px; max-height: 150px; padding: 12px 15px; border: 0; background: none; resize: none; outline: none; font-size: 15px; line-height: 22px; }
@@ -44,17 +44,17 @@
   // That there is no model is said when somebody is about to ask for something, when that was why nothing came of it, or when there is nothing else to look at: whoever only uses the tools here needs none.
   text.onfocus = () => { near = true; tell(); mark(); };
   space.work((w) => {
-    work = w; const now = w.list.filter((x) => x.lost), x = lost && now.find((x) => !lost.has(x.id)); lost = new Set(now.map((x) => x.id)); if (x) again(x);
+    work = w; if (w.put) take(w.put); const now = w.list.filter((x) => x.lost), x = lost && now.find((x) => !lost.has(x.id)); lost = new Set(now.map((x) => x.id)); if (x) again(x);
     if (x?.waits) go({ piece: x.piece, mine: x.mine }); else if (wanted && w.ready) go(wanted.what, wanted.at); else tell(); // they have pressed the button already, and now there is a model
   });
   function tell() {
-    const w = work, now = w.list.find((x) => x.on) ?? w.list[0], line = says.querySelector('p'), side = says.querySelector('small'), stop = $('#stop'), show = $('#show'); show.hidden = !!now?.on || !now?.away || now.away === found; show.onclick = () => { found = now.away; show.hidden = true; space.show(now.away); };
-    if (w.ready === false && !now?.on) {
+    const w = work, now = w.list.find((x) => x.on) ?? w.list[0], line = says.querySelector('p'), side = says.querySelector('small'), stop = $('#stop'), show = $('#show'); line.title = ''; line.onclick = null; show.hidden = !!now?.on || !now?.away || now.away === found; show.onclick = () => { found = now.away; show.hidden = true; space.show(now.away); };
+    if (w.ready === false && !now?.on && !(now?.text?.startsWith('@') && !now.ok && now.id !== shut)) { // what was written to somebody needs none, and went wrong for another reason
       const c = w.ended ? null : w.could, ask = c?.here && !c.asked; line.textContent = !c ? (wanted ? 'As soon as there is a model, this goes on by itself.' : w.lack) : c.asked ? `${c.name} has been asked. If they agree, ${wanted ? 'this goes on by itself' : 'you can go on right here'}.` : `No model yet. ${c.name} has one, and could let you use it${c.here ? '' : ' when they are back'}.`;
       says.hidden = !(bare || near || text.value || c?.asked || (now && !now.ok)); says.className = ''; side.textContent = ''; stop.hidden = false; stop.textContent = ask ? `Ask ${c.name}` : w.ended ? 'Sign in again' : 'Choose a model'; stop.onclick = () => space.panel(ask ? 'borrow' : w.ended ? 'plan' : 'model'); return fit();
     }
-    says.hidden = !now || (!now.on && now.id === shut); if (!now) return fit();
-    says.className = now.on || now.ok ? '' : 'bad';
+    says.hidden = !now || (!now.on && (now.id === shut || (w.chat && now.ok))); if (!now) return fit(); // what came of it stands in the chat, where that is open
+    says.className = `told${now.on || now.ok ? '' : ' bad'}`; line.title = 'Everything that was asked for here'; line.onclick = () => { if (!String(getSelection())) space.panel('chat'); };
     line.replaceChildren(...(now.on ? [Object.assign(document.createElement('span'), { id: 'live' })] : []), now.on ? `${now.state}…` : now.says || now.state);
     side.textContent = now.on ? (now.words ? `${now.words.toLocaleString()} characters` : now.model) : `${now.took ? (now.took / 1000).toFixed(now.took < 10000 ? 1 : 0) + ' s · ' : ''}${now.model}`;
     const way = now.on ? null : { limit: 'Manage usage', ended: 'Sign in again' }[now.why]; // there is something to be done about it
@@ -73,6 +73,8 @@
   const aim = (x) => { meant = x; if (x.piece !== (target?.id ?? null)) space.aim(x.piece); else if (target && x.mine) who.firstChild.checked = true; };
   /** Nothing came of it. What they wrote stands here again, for the same tool, unless they have written something else meanwhile. */
   const again = (x) => { if (text.value) return; text.value = x.text; piece.keep({ draft: x.text }); ideas.hidden = true; aim(x); whole = true; mark(); fit(); };
+  /** From the chat: words that were used before, for the same tool as then. Whatever stood here comes back with Ctrl+Z. */
+  const take = ({ text: v, piece: id }) => { text.focus(); text.select(); if (!document.execCommand('insertText', false, v)) text.value = v; piece.keep({ draft: text.value }); aim({ piece: id }); fit(); };
   /** Until they are touched they are taken as a whole, as in an address bar: typing goes over them, and a second click goes into them. */
   const mark = () => { if (whole && document.activeElement === text && text.selectionStart === text.selectionEnd) text.select(); };
   text.onclick = () => setTimeout(() => { mark(); whole = false; }); // not at once: a browser puts the cursor into marked words only after this

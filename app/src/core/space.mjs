@@ -117,7 +117,8 @@ export class Space {
   }
   /** Keeps what it takes to undo a change that was just written. */
   remember(v, back, before, e, why, more = {}) {
-    this.untype(back, v, e); const needs = Object.fromEntries(Object.entries(back).map(([id, fields]) => [id, Object.fromEntries(Object.keys(fields).map((f) => [f, f in v[id] ? e.id : before[id][f]]))]));
+    this.untype(back, v, e); for (const id of Object.keys(back)) if (kindOf(id) === '_said') delete back[id]; if (!Object.keys(back).length) return; // what was said stays said: an undo takes back only what came of it
+    const needs = Object.fromEntries(Object.entries(back).map(([id, fields]) => [id, Object.fromEntries(Object.keys(fields).map((f) => [f, f in v[id] ? e.id : before[id][f]]))]));
     this.done.push({ v: back, why, t: e.t, needs, gives: before, ...more }); if (this.done.length > 500) this.done.shift(); this.undone.length = 0;
   }
   /** Says at once what the others would not let count. */

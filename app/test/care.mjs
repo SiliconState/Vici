@@ -216,6 +216,9 @@ sections.fine = async () => {
     assert.equal(await p.run(() => Math.round(devicePixelRatio * 100)), 150); const room = (name) => p.inside(name, () => { const r = [...document.body.children].filter((e) => !/^(STYLE|SCRIPT)$/.test(e.tagName) && e.offsetWidth).map((e) => e.getBoundingClientRect()); return [innerWidth - Math.max(...r.map((x) => x.right)), innerHeight - Math.max(...r.map((x) => x.bottom))]; });
     for (const name of ['Bar', 'People']) { let left; await until(`${name} is whole`, async () => { left = await room(name); return left.every((x) => x > -0.01); }, 4000).catch(() => assert.fail(`${name} is cut off by ${left}`)); }
   });
+  await check('nor when it is an odd number of pixels wide: it gets whole dots of the screen, so that the line around it is there on every side', async () => {
+    for (const w of [171, 172, 173, 174]) { const [W, H] = await p.run((w) => { const f = [...app.canvas.frames.values()].find((f) => f.name === 'People'); f.want = { w, h: 43 }; app.canvas.layAll(); const r = f.el.getBoundingClientRect(); return [r.width * devicePixelRatio, r.height * devicePixelRatio]; }, w); assert([W, H].every((x) => Math.abs(x - Math.round(x)) < 0.02) && W >= w * 1.5 - 0.02 && W < w * 1.5 + 1, `${w} wide: ${W} by ${H} dots`); }
+  });
   await a.end();
 };
 await Promise.all((only.length ? only : Object.keys(sections)).map((n) => sections[n]().catch((e) => check(`${n} runs to its end`, () => { throw e; })))); done();

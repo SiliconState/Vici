@@ -10,8 +10,9 @@ const ended = (s) => (/[.!?…]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
 const brief_ = (says, most = 240) => { const l = says.split('\n')[0]; if (l.length <= most) return l; const cut = l.slice(0, most), end = Math.max(...['. ', '! ', '? '].map((x) => cut.lastIndexOf(x))); return end > 60 ? cut.slice(0, end + 1) : cut.slice(0, cut.lastIndexOf(' ')) + '…'; };
 
 /** target: the piece the request is about. recent: the one that was made or changed for this person a moment ago, and may be meant.
- * just: change the piece only for this person; everyone else keeps theirs. */
-export async function make(host, { text, target = null, recent = null, near = null, just = false, anyone = false, signal, show }) {
+ * just: change the piece only for this person; everyone else keeps theirs. words: what the change is called in the history. tells: what the chat says about it, as records
+ * that go into the same change, so that the two come, and are erased, together. It has room for the whole answer; `says` is what the bar shows of it. */
+export async function make(host, { text, words = text, target = null, recent = null, near = null, just = false, anyone = false, signal, show, tells = () => null }) {
   const state = host.space.state, pieces = host.pieces(state), kinds = [...state.kinds()].filter(([k]) => !host.hidden(k) && !k.startsWith('_')).map(([kind, count]) => ({ kind, count, rows: state.list(kind).slice(-300).map((r) => { const { key, parts, step, ...plain } = r; return { ...(kind === 'file' ? plain : r), $by: host.nameOf(r.$by) }; }), used: usedBy(pieces, kind) }));
   const room = host.models.room?.() ?? 60_000; let { system, messages, shown } = brief({ text, pieces, kinds, people: host.space.everyone().filter((p) => !p.machine), target, recent, budget: room });
   const box = spotFor(host, near ?? (target && !target.dock ? [target.x + target.w + 24, target.y] : null)); let live = [], asked = false, told = ''; const drop = () => { for (const t of live.splice(0)) { t.frame?.close(); t.poke?.close(); if (t.frame && host.coming.get(t.id) === t.frame) host.coming.delete(t.id); } };
@@ -23,7 +24,7 @@ export async function make(host, { text, target = null, recent = null, near = nu
     for (let round = 1; ; round++) {
       show({ state: round === 1 ? 'Thinking' : 'Mending it' }, true);
       const answer = await host.models.think({ system, messages, signal, talk, anyone, onText: (_, all) => { const r = readAnswer(all, { open: true }), at = r.pieces.at(-1); if (!target && at && (at.name ? !pieces.some((p) => same(p.name, at.name)) : at.code.length > 200)) place(); show({ state: at?.name ? `Writing ${at.name}` : r.pieces.length ? 'Writing' : 'Thinking', words: all.length }); } });
-      signal.throwIfAborted(); const read = readAnswer(answer.text);
+      signal.throwIfAborted(); const read = readAnswer(answer.text); show({ by: answer.model });
       // Another round goes on from this answer. A small model has no room for every try so far: then it gets only the last one, and if that is too much, there is none.
       const next = (why, most = ROUNDS, letters = answer.text.length * 1.3) => { const more = [{ role: 'assistant', content: answer.text }, { role: 'user', content: why }]; return round >= most ? null : [[...messages, ...more], [messages[0], ...more]].find((m) => host.models.fits?.({ system, messages: m, talk, letters }) ?? true) ?? null; }, again = (why, most) => { const m = next(why, most); if (m) messages = m; return !!m; };
       const look = (p) => { if (pieces.reduce((n, x) => n + (shown.has(x.id) ? x.code.length : 0), p.code.length) > room || !next(LOOK(p), ROUNDS, p.code.length * 1.3)) return false; shown.add(p.id); return true; };
@@ -55,13 +56,14 @@ export async function make(host, { text, target = null, recent = null, near = nu
         if (just) { worn.push(t); continue; } if (t.was?.mine) shared.push(t);
         v[t.id] = t.was ? { code: t.code, ...(t.w && t.sized && { w: t.w, h: t.h }), ...(t.dock !== undefined && t.dock !== t.was.dock && { dock: t.dock }), ...(t.align !== t.was.align && { align: t.align }) } : { name: t.name, code: t.code, x: t.x, y: t.y, w: t.w, h: t.h, ...(t.dock && { dock: t.dock, align: t.align }) };
       }
-      const now = live; live = []; for (const t of now) { t.poke?.close(); host.coming.set(t.id, t.frame); }
-      for (const t of worn) host.wear(t.id, t.code); if (Object.keys(v).length) await host.space.set(v, just ? 'Keeps a library' : text); // what somebody wants only for themselves is not told to all
+      const now = live, left = now.flatMap((t) => t.problems), made = now.map((t) => ({ id: t.id, name: t.name, new: !t.was })); live = []; for (const t of now) { t.poke?.close(); host.coming.set(t.id, t.frame); }
+      const alone = `Made ${now.map((t) => t.name).join(' and ')}.`, more = [...now.filter((t) => t.beside).map((t) => `“${t.beside}” is as it was: this model could not see all of it.`), ...(left.length ? [`One thing still goes wrong: ${ended(left[0].text)}`] : [])].join(' '), says = [brief_(told) || alone, more].filter(Boolean).join(' '), whole = [told.trim() || alone, more].filter(Boolean).join('\n\n');
+      for (const t of worn) host.wear(t.id, t.code); if (Object.keys(v).length) await host.space.set(just ? v : { ...v, ...tells(whole, made) }, just ? 'Keeps a library' : words); // what somebody wants only for themselves is not told to all
       for (const t of shared) host.wear(t.id, null); // everyone has it now, so there is no version of one's own to go on with
       for (const t of now) { host.coming.delete(t.id); t.frame.at = null; t.frame.accept(); host.settle(host.piece(t.id) ?? { id: t.id, dock: null, x: 0, y: 0, w: 400, h: 400, z: 0 }, t.frame); }
       host.refresh(); const born = now.filter((t) => !t.was && !t.dock).at(-1), other = now.find((t) => !t.dock); let away = null;
       if (born ?? (!target && other)) { const { id } = born ?? other; if (!born) back(); stay = true; if (gone()) away = host.inView(id) ? null : id; else host.lookAt(id, !!born); if (born && !gone()) host.focus(id, target?.id ?? null); }
-      const left = now.flatMap((t) => t.problems); return { ok: true, says: (brief_(told) || `Made ${now.map((t) => t.name).join(' and ')}.`) + now.filter((t) => t.beside).map((t) => ` “${t.beside}” is as it was: this model could not see all of it.`).join('') + (left.length ? ` One thing still goes wrong: ${ended(left[0].text)}` : ''), pieces: now.map((t) => t.id), away };
+      return { ok: true, says, whole, pieces: now.map((t) => t.id), made, away };
     }
   } finally { if (!stay) back(); talk.end?.(); drop(); signal.removeEventListener('abort', drop); }
 }

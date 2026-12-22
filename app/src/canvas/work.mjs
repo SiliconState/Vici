@@ -40,12 +40,17 @@ export class Work {
   stop(id) { return this.space.set({ [id]: { state: 'stopped', says: 'Stopped.', ended: Date.now() } }, 'Stopped a job'); }
 
   /** The bar itself is a piece. Only the original bar gets to pass on what the person just typed without asking twice. */
+  /** Which agent the words are for, and what is left of them then. */
+  meant(text) { const rest = text.slice(1), a = names(this.space.state).filter((a) => rest.toLowerCase().startsWith(a.name.toLowerCase()) && /^\s/.test(rest.slice(a.name.length))).sort((a, b) => b.name.length - a.name.length)[0]; return a ? { name: a.name, text: rest.slice(a.name.length).trim() } : null; }
   async request(frame, text) {
     try {
-      const rest = text.slice(1), match = names(this.space.state).filter((a) => rest.toLowerCase().startsWith(a.name.toLowerCase()) && /^\s/.test(rest.slice(a.name.length))).sort((a, b) => b.name.length - a.name.length)[0];
-      if (!match) throw Error('Start with @, an agent’s name and a job. Add an agent in canvas settings.');
+      const match = this.meant(text);
       const stock = frame.id === '_piece:bar' && this.canvas.starters.has(frame.code) && Date.now() - frame.lastInput < 5000;
-      const id = await this.hand(frame, match.name, rest.slice(match.name.length).trim(), stock);
+      if (!match) { // not an agent: then it may be for the people here
+        if (!stock) await this.canvas.allow(frame, 'say', { title: `Let “${frame.name}” write to everyone in your name?`, text: text.slice(0, 400) });
+        if (await this.canvas.chat?.speak(text)) return { ok: true, says: '', pieces: [] }; throw Error('Nobody here is called that. Start with @everyone, or with @ and the name of a person or an agent.');
+      }
+      const id = await this.hand(frame, match.name, match.text, stock);
       const w = { id, text, job: true, frame, state: 'Waiting', on: true, model: match.name, stop: { abort: () => this.stop(id) } };
       this.canvas.works.unshift(w); this.canvas.works.splice(30); this.canvas.tellAll('work');
       return { ok: true, says: `Asked ${match.name}.`, pieces: [], id };
