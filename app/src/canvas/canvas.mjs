@@ -43,7 +43,7 @@ export class Canvas {
     if (!this.mine.cam) this.fit(false); this.layAll(); this.pulse = setInterval(() => this.beat(), 2500);
   }
   /** Opens the host's own panel at a part of it, for a piece that has a button for that. */
-  panel(what) { if (['people', 'model', 'machines', 'back'].includes(what)) this.onPanel?.(what); }
+  panel(what) { if (['people', 'model', 'machines', 'back', 'borrow'].includes(what)) this.onPanel?.(what); }
   /** Pieces are asked now and then whether they are there. One that no longer answers is put to rest. Where the browser runs all of
    * them in one process it holds up the others too: then all are started again, but for the one that did it. */
   beat() {
@@ -135,7 +135,7 @@ export class Canvas {
     this.lift(); this.drawHands();
   }
   /** Notices come up above what stands at the lower edge, when there is no room for them beside it. */
-  lift() { const tops = [...this.frames.values()].filter((f) => f.dock === 'bottom').map((f) => f.el.getBoundingClientRect()).filter((r) => r.right > innerWidth - 372).map((r) => r.top); this.cards.style.bottom = tops.length ? `${Math.round(Math.max(74, innerHeight - Math.min(...tops) + 10))}px` : ''; }
+  lift() { const tops = [...this.frames.values()].filter((f) => f.dock === 'bottom').map((f) => f.el.getBoundingClientRect()).filter((r) => r.right > innerWidth - 372).map((r) => r.top); this.cards.style.setProperty('--low', tops.length ? `${Math.round(Math.max(74, innerHeight - Math.min(...tops) + 10))}px` : ''); }
   lay(p, f, all = false) {
     const s = f.el.style, over = f.at ?? {}, box = { ...p, ...over }; f.dock = p.dock; f.el.dataset.dock = p.dock ?? '';
     if (p.dock === 'back' || p.dock === 'over') { s.cssText = `z-index:${p.dock === 'back' ? 0 : 900000}`; return; }
@@ -375,7 +375,7 @@ export class Canvas {
     if (what === 'pieces') return this.pieces().map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, w: p.w, h: p.h, dock: p.dock, by: this.nameOf(p.$by), mine: p.mine, focused: p.id === this.focused, fails: this.stale.has(p.id) }));
     if (what === 'camera') return { ...this.cam, w: innerWidth, h: innerHeight };
     if (what === 'theme') return this.theme;
-    if (what === 'work') return { model: this.models.label(), ready: this.models.ready(), list: this.works.slice(0, 12).map(({ id, text, piece, name, state, words, says, on, ok, took, model, made }) => ({ id, text, piece, name, state, words, says, on, ok: ok ?? null, took: took ?? null, model, made: made ?? [] })) };
+    if (what === 'work') return { model: this.models.label(), ready: this.models.ready(), could: this.models.ready() ? null : this.loans?.could ?? null, list: this.works.slice(0, 12).map(({ id, text, piece, name, state, words, says, on, ok, took, model, made }) => ({ id, text, piece, name, state, words, says, on, ok: ok ?? null, took: took ?? null, model, made: made ?? [] })) };
     return null;
   }
   tellAll(what) { let v; for (const f of this.running()) if (f.feeds.has(what)) f.post({ feed: [what, (v ??= this.feedOf(what))] }); }

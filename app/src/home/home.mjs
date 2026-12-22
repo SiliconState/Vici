@@ -5,7 +5,7 @@ import fs from 'node:fs'; import http from 'node:http'; import https from 'node:
 import { NAME, VERSION } from '../name.mjs';
 import { newKey, random } from '../core/crypto.mjs'; import { b64, unb64 } from '../core/bytes.mjs';
 import { readLink } from '../core/invite.mjs'; import { Space, memory } from '../core/space.mjs'; import { holder } from '../core/links.mjs'; import { homesOf, wsOf } from '../core/connect.mjs'; import { box, pairLine, unbox } from '../core/pair.mjs';
-import { Holder } from './holder.mjs'; import { swap } from './shelf.mjs'; import { accept } from './ws.mjs'; import { stun } from './stun.mjs'; import { Lend } from './lend.mjs'; import { openWindow } from './window.mjs';
+import { Holder } from './holder.mjs'; import { swap } from './shelf.mjs'; import { accept } from './ws.mjs'; import { stun } from './stun.mjs'; import { Lend } from './lend.mjs'; import { kindOf } from '../models/lend.mjs'; import { openWindow } from './window.mjs';
 import { FRAME_HEADERS as FRAME } from '../extension/sealed.mjs';
 import { work } from './work.mjs'; import { Crew } from '../core/crew.mjs'; import { Power } from './power.mjs';
 import FILES from 'web-files'; // the canvas itself: [path, type, base64], put in by build.mjs
@@ -20,9 +20,10 @@ export const HELP = `${NAME} ${VERSION}, on a computer that stays on.
   --url URL       an address it can be reached at from elsewhere, such as a tunnel's; may be given more than once
   --dir FOLDER    where it keeps things (default ~/.${NAME.toLowerCase()})
   --model WHICH   one more model to lend: a server's address, or dext, or dext:PROVIDER; may be given more than once
-  --lend          lend its models to everyone in your canvases, not only to you; the terms of paid ones may forbid it
+  --lend          lend its models and its share of heavy work to everyone in all your canvases. For one canvas you choose that in the
+                  canvas itself, under Machines. The terms of paid models may forbid it
   --no-models     lend no models
-  --no-heavy      take no part in heavy work; without this it helps you, and with --lend everyone, in a sealed browser without a window
+  --no-heavy      take no part in heavy work; else it helps, in a sealed browser without a window, those it lends to
   --open          let anyone on the internet keep canvases here
   --local         let nothing but this computer itself reach it, for a laptop on the road
   --cert, --key   files for https of its own
@@ -62,7 +63,12 @@ export async function start(o = {}) {
   const save = () => { const t = file + '.new'; fs.writeFileSync(t, JSON.stringify(me, null, 1), { mode: 0o600 }); swap(t, file); };
   if (!me) { me = { ...(await newKey()), secret: b64(random(32)), canvases: [] }; save(); } if (o.name) me.name = o.name; me.name ??= os.hostname().split('.')[0] || 'Home';
   let list = []; try { list = JSON.parse(fs.readFileSync(path.join(dir, 'models.json'), 'utf8')); } catch (e) { if (e.code !== 'ENOENT') say(`models.json was not used: ${e.message}`); }
-  const lend = new Lend({ list: o.models ? [...o.model, ...list] : [], knock: o.models, all: o.lend }), spaces = new Map(), secret = unb64(me.secret), power = o.heavy === false ? null : new Power({ dir: path.join(dir, 'browser') }), cores = Math.max(1, os.availableParallelism() - 1), offers = () => ({ ...lend.offers(), ...(power?.there && { crew: cores }) });
+  const lend = new Lend({ list: o.models ? [...o.model, ...list] : [], knock: o.models }), spaces = new Map(), secret = unb64(me.secret), power = o.heavy === false ? null : new Power({ dir: path.join(dir, 'browser') }), cores = Math.max(1, os.availableParallelism() - 1);
+  /** What is for everyone in a canvas, and not only for the owner: { free, paid } models, and its share of heavy work, { crew }. With --lend all of it. */
+  const lends = (address) => (o.lend ? { free: true, paid: true, crew: true, fixed: true } : me.canvases.find((c) => c.address === address)?.lends ?? {});
+  const offers = (address) => { const l = lends(address); return { think: lend.offers(l), lends: l, ...(power?.there && { crew: cores, ...(l.crew && { all: true }) }) }; };
+  /** Tells a canvas what this machine offers, if that has changed. */
+  const renew = (address) => { const s = spaces.get(address), now = offers(address); if (s && JSON.stringify(now) !== JSON.stringify(s.offers)) { s.offers = now; s.here(); } };
 
   const last = path.join(dir, 'running.json'); try { const at = JSON.parse(fs.readFileSync(last, 'utf8')).port, told = await fetch(`http://127.0.0.1:${at}/health`, { signal: AbortSignal.timeout(1500) }).then((r) => r.json()); if (told.id === me.pub.slice(0, 10)) throw Object.assign(Error(`${NAME} is already running with this folder, on port ${at}.`), { twice: true, at }); } catch (e) { if (e.twice) throw e; } // two programs may not write to one disk
 
@@ -77,8 +83,10 @@ export async function start(o = {}) {
 
   /** This machine as a member: it can lend what it runs. The history is on its own disk already, with the holder. */
   async function join({ address, link, older = [] }) {
-    const space = await Space.open({ link: [link, ...older], me: { pub: me.pub, seed: me.seed, name: me.name, color: '#5c6052' }, offers: offers(), store: { ...memory(), parts: hold.shelf(address), limits: { small: Infinity, room: Infinity } } }), id = '_canvas:home-' + me.pub.slice(0, 10), others = new Map(); let settled = false, clock = null;
-    space.bridge = true; if (power) space.crew = new Crew(space, { engine: (w) => power.engine(w), cores: () => cores, helps: (by) => power.there && (space.crew.own(by) || o.lend) }); lend.serve(space, () => space.people.get(space.me.pub)?.owner); spaces.set(address, space);
+    const space = await Space.open({ link: [link, ...older], me: { pub: me.pub, seed: me.seed, name: me.name, color: '#5c6052' }, offers: offers(address), store: { ...memory(), parts: hold.shelf(address), limits: { small: Infinity, room: Infinity } } }), id = '_canvas:home-' + me.pub.slice(0, 10), others = new Map(); let settled = false, clock = null;
+    space.bridge = true; if (power) space.crew = new Crew(space, { engine: (w) => power.engine(w), cores: () => cores, helps: (by) => power.there && (space.crew.own(by) || lends(address).crew === true) }); const mine = (by) => space.self(by) === space.people.get(space.me.pub)?.owner; lend.serve(space, (by, r) => mine(by) || lends(address)[kindOf(r)] === true); spaces.set(address, space);
+    /** Its owner decides in the canvas what is for everyone there. It is written down here, and holds until they decide otherwise. */
+    space.on('say:lend', (d, f) => { const c = me.canvases.find((x) => x.address === address); if (!c || !d || !mine(f.by)) return; c.lends = { free: d.free === true, paid: d.paid === true, crew: d.crew === true }; save(); renew(address); if (space.crew && !lends(address).crew) for (const h of [...space.crew.helping.values()]) if (!h.own) space.crew.drop(h, true); });
     /** Other machines that hold this canvas. We call them, so that a PC behind a router and a box in the cloud keep each other up to
      * date, and pass on what is said, with nobody there. At first also whoever is at the address this machine had before. */
     const reach = () => {
@@ -133,7 +141,7 @@ export async function start(o = {}) {
   server.on('upgrade', (req, socket, head) => { const ws = accept(req, socket, head); if (ws) { visiting.add(ws); socket.once('close', () => visiting.delete(ws)); hold.visit(ws, { near: near(req) }); } }); server.on('clientError', (e, socket) => { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); else socket.destroy(); });
   await new Promise((ok, no) => { server.once('error', (e) => no(e.code === 'EADDRINUSE' ? Error(`Port ${port} is in use. Is ${NAME} running already? Choose another with --port.`) : e)); server.listen(port, o.local ? '127.0.0.1' : undefined, ok); }); port = server.address().port; const udp = stun(port, { ...(o.local && { host: '::1' }), taken: () => o.local || say(`Another program uses UDP port ${port}, so this machine cannot help browsers find a direct way to each other. Everything else works.`) }); up = true; fs.writeFileSync(last, JSON.stringify({ port }));
   if (o.models) await lend.look(); for (const c of me.canvases) await join(c).catch((e) => say(`One canvas could not be opened: ${e.message}`));
-  let told = JSON.stringify(offers()); const again = setInterval(async () => { if (o.models) await lend.look(); const now = offers(), text = JSON.stringify(now); if (text !== told && (told = text)) for (const s of spaces.values()) { s.offers = now; s.here(); } }, 30_000); again.unref();
+  const again = setInterval(async () => { if (o.models) await lend.look(); for (const a of spaces.keys()) renew(a); }, 30_000); again.unref();
   const line = pairLine(o.urls[0] ?? urls().at(-1) ?? `http://127.0.0.1:${port}`, me.secret);
   say(`${NAME} ${VERSION} is running on ${me.name}.\n\n  On this computer:   http://localhost:${port}\n  To add it elsewhere, paste this line under Machines:\n                      ${line}\n${lend.routes.size ? `\n  Models it lends ${o.lend ? 'to everyone' : 'you'}:  ${[...lend.routes.values()].map((r) => r.name).join(', ')}\n` : ''}`);
   return { port, me, hold, spaces, lend, power, line, urls, get up() { return up; }, async close() { if (!up) return; up = false; clearInterval(again); await splitting; for (const s of spaces.values()) await s.stop(); await power?.close(); hold.close(); for (const ws of visiting) ws.close(1001); udp.close(); server.closeAllConnections?.(); await new Promise((ok) => server.close(ok)); } };

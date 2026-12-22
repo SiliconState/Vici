@@ -25,7 +25,7 @@ export class Models {
   label() { const r = this.first; return r ? `${r.name} · ${r.where ?? PLACE[r.near]}` : 'no model yet'; }
 
   async think({ system = '', messages, signal = null, onText = null, talk = {} }) {
-    const line = talk.route ? [talk.route] : this.line(); if (!line.length) throw Error('No model yet. Start Ollama, LM Studio or llama.cpp on this computer, or choose one with the round button in the corner.');
+    const line = talk.route ? [talk.route] : this.line(); if (!line.length) throw Error(this.lack?.() ?? 'No model yet. Start Ollama, LM Studio or llama.cpp on this computer, or choose one with the round button in the corner.');
     let why = null;
     for (const r of line) {
       let all = ''; const quiet = new AbortController(), stop = () => quiet.abort(); signal?.addEventListener('abort', stop); if (signal?.aborted) quiet.abort();
@@ -63,14 +63,14 @@ export function servers({ saved = async () => [], call = (...a) => fetch(...a), 
   } };
 }
 
-/** Models that members' machines offer. The words go there sealed; nobody on the way can read them. */
+/** Models that others here offer, from a machine or from their browser. The words go there sealed; nobody on the way can read them. */
 export function machines(space) {
-  const owner = (pub) => space.people.get(pub)?.owner, calls = new Map();
+  const owner = (pub) => { const p = space.people.get(pub); return p?.machine ? p.owner : space.self(pub); }, calls = new Map();
   space.on('say:thought', (d, f) => { const c = calls.get(d?.id); if (!c || c.sid !== f.sid) return; c.seen = Date.now(); if (typeof d.t === 'string') c.onText(d.t); if (d.done) c.ok({ text: typeof d.text === 'string' ? d.text : undefined }); if (d.error) c.no(Error(String(d.error).slice(0, 300))); });
   space.on('left', (sid) => { for (const c of calls.values()) if (c.sid === sid) c.no(Error('That machine went away.')); });
   return {
     on: (run) => space.on('people', run),
-    async routes() { const out = []; for (const s of space.sessions.values()) { const p = space.people.get(s.by); if (!p?.machine || !Array.isArray(s.offers?.think)) continue; const mine = owner(s.by) === space.self(space.me.pub); if (!mine && !s.offers.all) continue; for (const m of s.offers.think.slice(0, 20)) if (typeof m?.id === 'string') out.push({ id: `machine:${s.by}|${m.id}`, name: String(m.name ?? m.id).slice(0, 50), where: p.name, near: mine ? 1 : 2, free: m.free !== false, ...(Number.isFinite(m.room) && { room: m.room }), think: (r) => think(s.sid, m.id, r) }); } return out; },
+    async routes() { const out = []; for (const s of space.sessions.values()) { const p = space.people.get(s.by); if (!p || s.by === space.me.pub || !space.inside(s.by) || !Array.isArray(s.offers?.think)) continue; const mine = owner(s.by) === space.self(space.me.pub); for (const m of s.offers.think.slice(0, 20)) if (typeof m?.id === 'string' && (mine || m.all === true) && !out.some((r) => r.id === `machine:${s.by}|${m.id}`)) out.push({ id: `machine:${s.by}|${m.id}`, name: String(m.name ?? m.id).slice(0, 50), where: p.machine || !mine ? p.name : 'another device of yours', near: mine ? 1 : 2, free: m.free !== false, ...(Number.isFinite(m.room) && { room: m.room }), think: (r) => think(s.sid, m.id, r) }); } return out; },
   };
   function think(sid, model, { system, messages, signal, onText }) {
     const id = Math.random().toString(36).slice(2) + Date.now().toString(36);

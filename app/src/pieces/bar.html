@@ -41,8 +41,11 @@
 
   space.work((w) => {
     work = w; const now = w.list.find((x) => x.on) ?? w.list[0], line = says.querySelector('p'), side = says.querySelector('small'), stop = says.querySelector('button');
-    says.hidden = !now ? w.ready : !now.on && now.id === shut;
-    if (!now) { line.textContent = 'No model yet. Start Ollama, LM Studio or llama.cpp on this computer, or choose one.'; side.textContent = ''; stop.hidden = false; stop.textContent = 'Choose a model'; stop.onclick = () => space.panel('model'); return fit(); }
+    if (!w.ready && !now?.on) { // nothing to make anything with
+      const c = w.could, ask = c?.here && !c.asked; line.textContent = !c ? 'No model yet. Start Ollama, LM Studio or llama.cpp on this computer, or choose one.' : c.asked ? `${c.name} has been asked. If they agree, you can go on right here.` : `No model yet. ${c.name} has one, and could let you use it${c.here ? '' : ' when they are back'}.`;
+      says.hidden = false; says.className = ''; side.textContent = ''; stop.hidden = false; stop.textContent = ask ? `Ask ${c.name}` : 'Choose a model'; stop.onclick = () => space.panel(ask ? 'borrow' : 'model'); return fit();
+    }
+    says.hidden = !now || (!now.on && now.id === shut); if (!now) return fit();
     says.className = now.on || now.ok ? '' : 'bad';
     line.replaceChildren(...(now.on ? [Object.assign(document.createElement('span'), { id: 'live' })] : []), now.on ? `${now.state}…` : now.says || now.state);
     side.textContent = now.on ? (now.words ? `${now.words.toLocaleString()} characters` : now.model) : `${now.took ? (now.took / 1000).toFixed(now.took < 10000 ? 1 : 0) + ' s · ' : ''}${now.model}`;
