@@ -8,18 +8,21 @@ const ROUNDS = 4, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), same = 
 /** The first words of an answer, up to where a sentence ends. */
 const brief_ = (says, most = 240) => { const l = says.split('\n')[0]; if (l.length <= most) return l; const cut = l.slice(0, most), end = Math.max(...['. ', '! ', '? '].map((x) => cut.lastIndexOf(x))); return end > 60 ? cut.slice(0, end + 1) : cut.slice(0, cut.lastIndexOf(' ')) + '…'; };
 
-/** just: change the piece only for this person; everyone else keeps theirs. */
-export async function make(host, { text, target = null, near = null, just = false, signal, show }) {
+/** target: the piece the request is about. recent: the one that was made or changed for this person a moment ago, and may be meant.
+ * just: change the piece only for this person; everyone else keeps theirs. */
+export async function make(host, { text, target = null, recent = null, near = null, just = false, signal, show }) {
   const state = host.space.state, pieces = host.pieces(state), kinds = [...state.kinds()].filter(([k]) => !host.hidden(k) && !k.startsWith('_')).map(([kind, count]) => ({ kind, count, rows: state.list(kind).slice(-300).map((r) => { const { key, parts, step, ...plain } = r; return { ...(kind === 'file' ? plain : r), $by: host.nameOf(r.$by) }; }), used: usedBy(pieces, kind) }));
-  const { system, messages } = brief({ text, pieces, kinds, people: host.space.everyone().filter((p) => !p.machine), target, budget: host.models.room?.() ?? 60_000 });
+  const room = host.models.room?.() ?? 60_000, { system, messages, shown } = brief({ text, pieces, kinds, people: host.space.everyone().filter((p) => !p.machine), target, recent, budget: room });
   const box = target ? null : spotFor(host, near); let live = [], asked = false, told = ''; const drop = () => { for (const t of live.splice(0)) { t.frame?.close(); t.poke?.close(); if (t.frame && host.coming.get(t.id) === t.frame) host.coming.delete(t.id); } };
-  if (box) host.reveal(box); signal.addEventListener('abort', drop); const talk = {}; // the rounds of one request are one conversation, with one model
+  // The view goes to where something new will stand once the model begins to write it. Until then nobody knows: it may change what is here, or only say something.
+  let from = null, to = null, stay = false; const place = () => { if (to || !box) return; from = host.cam; host.reveal(box); to = host.cam; show({ box }, true); }, back = () => { if (to && to !== from && host.cam === to) host.move(from, true); };
+  signal.addEventListener('abort', drop); const talk = {}; // the rounds of one request are one conversation, with one model
   try {
     for (let round = 1; ; round++) {
-      show({ state: round === 1 ? 'Thinking' : 'Mending it', box: target ? null : box }, true);
-      const answer = await host.models.think({ system, messages, signal, talk, onText: (_, all) => { const r = readAnswer(all, { open: true }), at = r.pieces.at(-1); show({ state: at?.name ? `Writing ${at.name}` : r.pieces.length ? 'Writing' : 'Thinking', words: all.length }); } });
+      show({ state: round === 1 ? 'Thinking' : 'Mending it' }, true);
+      const answer = await host.models.think({ system, messages, signal, talk, onText: (_, all) => { const r = readAnswer(all, { open: true }), at = r.pieces.at(-1); if (at && (at.name ? !pieces.some((p) => same(p.name, at.name)) : at.code.length > 200)) place(); show({ state: at?.name ? `Writing ${at.name}` : r.pieces.length ? 'Writing' : 'Thinking', words: all.length }); } });
       signal.throwIfAborted(); const read = readAnswer(answer.text);
-      const plan = read.pieces.length || read.edits.length ? plan_(host, read, { target, pieces, box }) : null, again = (why) => { messages.push({ role: 'assistant', content: answer.text }, { role: 'user', content: why }); };
+      const plan = read.pieces.length || read.edits.length ? plan_(host, read, { target, pieces, box, text, shown, look: (p) => { if (round >= ROUNDS || pieces.reduce((n, x) => n + (shown.has(x.id) ? x.code.length : 0), p.code.length) > room) return false; shown.add(p.id); return true; } }) : null, again = (why) => { messages.push({ role: 'assistant', content: answer.text }, { role: 'user', content: why }); };
       if (plan === null) { // words only: right for a question, and otherwise asked about once, because small models forget
         if (round > 1 && !asked) throw Error('The model stopped answering with a piece.'); if (asked || isQuestion(text)) return { ok: true, says: read.says || 'The model gave no answer.', pieces: [] };
         asked = true; again(NO_PIECE); continue;
@@ -48,30 +51,44 @@ export async function make(host, { text, target = null, near = null, just = fals
       const now = live; live = []; for (const t of now) { t.poke?.close(); host.coming.set(t.id, t.frame); }
       for (const t of worn) host.wear(t.id, t.code); if (Object.keys(v).length) await host.space.set(v, text);
       for (const t of now) { host.coming.delete(t.id); t.frame.at = null; t.frame.accept(); host.settle(host.piece(t.id) ?? { id: t.id, dock: null, x: 0, y: 0, w: 400, h: 400, z: 0 }, t.frame); }
-      host.refresh(); const born = now.filter((t) => !t.was && !t.dock); if (born.length) { host.focus(born.at(-1).id); host.reveal(born.at(-1)); }
-      const left = now.flatMap((t) => t.problems); return { ok: true, says: (brief_(told) || `Made ${now.map((t) => t.name).join(' and ')}.`) + (left.length ? ` One thing still goes wrong: ${left[0].text}` : ''), pieces: now.map((t) => t.id) };
+      host.refresh(); const born = now.filter((t) => !t.was && !t.dock).at(-1), other = now.find((t) => !t.dock); if (born) { stay = true; host.focus(born.id, false); if (host.narrow) host.lookAt(born.id); else host.reveal(born); } else if (!target && other) { back(); stay = true; host.lookAt(other.id); }
+      const left = now.flatMap((t) => t.problems); return { ok: true, says: (brief_(told) || `Made ${now.map((t) => t.name).join(' and ')}.`) + now.filter((t) => t.beside).map((t) => ` “${t.beside}” is as it was: this model could not see all of it.`).join('') + (left.length ? ` One thing still goes wrong: ${left[0].text}` : ''), pieces: now.map((t) => t.id) };
     }
-  } finally { talk.end?.(); drop(); signal.removeEventListener('abort', drop); }
+  } finally { if (!stay) back(); talk.end?.(); drop(); signal.removeEventListener('abort', drop); }
 }
 
 const usedBy = (pieces, kind) => pieces.filter((p) => ['\'', '"', '`'].some((q) => p.code.includes(q + kind + q) || p.code.includes(q + kind + ':'))).map((p) => p.name);
 function spotFor(host, near) { const w = 440, h = 520, [x, y] = host.spot(w, h, near); return { x, y, w, h }; }
 
 /** Which pieces the answer makes and which it changes; or, in words for the model, why it cannot be used. */
-function plan_(host, read, { target, pieces, box }) {
-  const out = [], find = (name) => pieces.find((p) => same(p.name, name)) ?? null;
+/** The bar, the people, the pointers and what is behind them are the room itself. Small models sometimes give a new tool one of those names. What replaces one of them has
+ * to do the same thing still: without the bar nobody can ask for anything, and what lies behind everything cannot be clicked. */
+const CONTROL = /<(button|input|select|textarea|form)\b/i, JOBS = ['space.build(', 'space.people(', 'space.hear('], does = (code) => JOBS.find((x) => code.includes(x)) ?? '';
+export const mistaken = (was, code) => !!was.dock && ((['back', 'over'].includes(was.dock) && CONTROL.test(code) && !CONTROL.test(was.code)) || !code.includes(does(was.code)));
+/** The name itself, or with a number behind it if it is taken. */
+const another = (name, taken) => { let n = 1, own = name; while (taken.some((t) => same(t, own))) own = `${name} ${++n}`; return own; };
+/** A name for a tool whose model gave it none of its own: its heading, or the first words of what was asked for. */
+export function nameFor(code, text, taken) {
+  const head = /<(h[1-3]|title)\b[^>]*>\s*([^<]{2,40}?)\s*<\/\1>/i.exec(code)?.[2], words = text.replace(/^\W*(please\s+)?((make|add|build|create|give)\s+(me\s+|us\s+)?)?((an?|the)\s+)?/i, '').split(/\s+/).slice(0, 4).join(' ').replace(/\W+$/u, '').slice(0, 40), name = head ?? (words ? words[0].toUpperCase() + words.slice(1) : 'New piece'); return another(name, taken);
+}
+/** A model that reaches for a piece whose code it was not given can only invent it anew. So it gets to see it first. */
+const LOOK = (p) => `You have not seen the code of ${p.name} yet. This is it:\n\`\`\`html\n${p.code}\n\`\`\`\nNow answer the request again. Change this piece where it has to change and keep everything else in it. If you meant a new piece, give that a name of its own.`;
+
+function plan_(host, read, { target, pieces, box, text, shown, look }) {
+  const out = [], find = (name) => pieces.find((p) => same(p.name, name)) ?? null, unseen = (p) => !!p && p.id !== target?.id && !shown.has(p.id), taken = () => [...pieces, ...out].map((p) => p.name);
   let shift = 0;
   for (const r of [...read.edits, ...read.pieces].sort((a, b) => a.at - b.at)) { // in the order it was said: an edit after a whole piece is an edit to that
     if ('old' in r) {
-      let p = out.find((x) => same(x.name, r.name)); const was = p ?? find(r.name) ?? target; if (!was) return `There is no piece called ${r.name}. ${DECIDE_REPAIR}`;
+      let p = out.find((x) => same(x.name, r.name)); const was = p ?? find(r.name) ?? target; if (!was) return `There is no piece called ${r.name}. ${DECIDE_REPAIR}`; if (!p && unseen(was) && look(was)) return LOOK(was);
       p ??= out.find((x) => x.id === was.id); if (!p) out.push(p = { ...was, was, code: was.code });
       const code = edited(p.code, [r]); if (code === null) return `An edit to ${was.name} did not fit: its OLD lines are not in the piece exactly once. Give the whole piece in one \`\`\`html block instead.`; p.code = code; continue;
     }
     if (!r.code.trim()) return `The block was empty. ${DECIDE_REPAIR}`;
-    const was = find(r.name) ?? (target && read.pieces.length === 1 ? target : null);
+    let was = find(r.name) ?? (target && read.pieces.length === 1 ? target : null), beside = null; const wrong = !!was && was.id !== target?.id && mistaken(was, r.code), blind = unseen(was) && (!was.dock || wrong); if (blind && look(was)) return LOOK(was);
+    if (wrong) { was = null; r.name = nameFor(r.code, text, taken()); r.dock = undefined; } else if (blind) { beside = was.name; was = null; r.name = another(r.name, taken()); }
     if (was) { const twin = out.findIndex((x) => x.id === was.id); if (twin >= 0) out.splice(twin, 1); out.push({ ...was, was, code: r.code, dock: r.dock ?? was.dock, sized: !!r.w && !was.dock && (r.w > was.w || r.h > was.h), w: r.w ? Math.max(r.w, was.w) : was.w, h: r.h ? Math.max(r.h, was.h) : was.h }); continue; }
     const w = Math.min(Math.max(r.w ?? 440, 200), 1600), h = Math.min(Math.max(r.h ?? 520, 100), 1200), dock = r.dock, [x, y] = shift || w > box.w || h > box.h ? host.spot(w, h, [box.x + shift, box.y]) : [box.x, box.y]; shift += w + 24;
-    out.push({ id: '_piece:' + shortId(), name: r.name ?? 'New piece', code: r.code, was: null, x, y, w, h, z: 0, dock });
+    out.push({ id: '_piece:' + shortId(), name: r.name ?? 'New piece', code: r.code, was: null, x, y, w, h, z: 0, dock, beside });
   }
   return out;
 }
@@ -82,7 +99,8 @@ async function tryOut(host, p, signal, { first, pieces }) {
   for (const f of [frame, poke]) { host.stage.append(f.el); f.el.classList.add('trying'); host.lay(p, f); }
   host.coming.get(p.id)?.close(); host.coming.set(p.id, frame); const t = { ...p, frame, poke, problems: [], broken: false };
   const wait = (f, ms) => Promise.race([f.drawn(ms), new Promise((r) => signal.addEventListener('abort', () => r(null), { once: true }))]);
-  const [seen, second] = await Promise.all([wait(frame, 9000), wait(poke, 9000)]); const tried = second ? await poke.request('poke', 6000) : []; await Promise.race([Promise.all([frame, poke].flatMap((f) => [...(f.spreads ?? [])].map((job) => job.first))), sleep(6000), new Promise((r) => signal.addEventListener('abort', r, { once: true }))]); await sleep(120); // heavy work shows whether it goes well with its first answer if (!tried && !signal.aborted) t.problems.push({ text: `It stopped answering${poke.doing ? ` when I ${poke.doing}` : ''}: something in it goes on for ever.`, line: null });
+  const [seen, second] = await Promise.all([wait(frame, 9000), wait(poke, 9000)]); const tried = second ? await poke.request('poke', 6000) : []; await Promise.race([Promise.all([frame, poke].flatMap((f) => [...(f.spreads ?? [])].map((job) => job.first))), sleep(6000), new Promise((r) => signal.addEventListener('abort', r, { once: true }))]); await sleep(120); // heavy work shows whether it goes well with its first answer
+  if (!tried && !signal.aborted) t.problems.push({ text: `It stopped answering${poke.doing ? ` when I ${poke.doing}` : ''}: something in it goes on for ever.`, line: null });
   const did = new Set(); for (const x of [...frame.problems, ...poke.problems]) { const words = x.text + (x.doing ? ` This happened when I ${x.doing}.` : ''); if (!did.has(x.text)) { did.add(x.text); t.problems.push({ text: words, line: x.line }); } }
   if (!seen || !tried) { t.broken = !seen; host.beatAt = Date.now(); for (const f of host.frames.values()) if (f.port) { f.heard = Math.min(f.heard, Date.now() - 6000); f.post({ ping: true }); } } // the others may be held up too: see soon
   if (!seen) { t.broken = true; t.problems.push({ text: 'It did not finish loading: something in it runs forever, or never lets the page load.', line: null }); }

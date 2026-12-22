@@ -25,7 +25,7 @@ export class Canvas {
   /** keep: this person's own notes about this canvas ({ get, set }). models: think() and what there is to choose from. starters: code that came with the product. */
   constructor({ space, root, keep, models, starters = [], frameUrl = 'frame.html', boxed = false, web = null, linux = null, contained = null, kit = null, near = null }) {
     this.near = near; this.kit = kit; // the pieces the canvas puts files in: { files, picture }
-    Object.assign(this, { space, root, keep, models, frameUrl, boxed, web, linux, starters: new Set(starters), frames: new Map(), coming: new Map(), stale: new Map(), works: [], looking: null, others: new Map(), carets: new Map(), asking: [], cam: { x: 0, y: 0, k: 1 }, focused: null, hovered: null, top: 10, contained, mine: { grants: {}, kept: {}, lens: {}, cam: null } });
+    Object.assign(this, { space, root, keep, models, frameUrl, boxed, web, linux, starters: new Set(starters), frames: new Map(), coming: new Map(), stale: new Map(), works: [], looking: null, others: new Map(), carets: new Map(), asking: [], cam: { x: 0, y: 0, k: 1 }, focused: null, aim: null, hovered: null, top: 10, contained, mine: { grants: {}, kept: {}, lens: {}, cam: null } });
     this.stage = el('div', { id: 'stage' }); this.hand = el('div', { id: 'hand' }); this.cards = el('div', { id: 'cards' }); root.append(this.stage, this.hand, this.cards);
     this.dark = matchMedia('(prefers-color-scheme: dark)');
   }
@@ -98,7 +98,7 @@ export class Canvas {
   dress() { this.theme = dressOf(this.state.get('_theme:main'), this.dark.matches); const s = document.documentElement.style; for (const [k, v] of Object.entries(this.theme)) s.setProperty('--' + k, v); s.colorScheme = this.theme.scheme; document.querySelector('meta[name=theme-color]')?.setAttribute('content', this.theme.desk); for (const f of this.running()) f.post({ theme: this.theme }); this.tellAll('theme'); }
   refresh() {
     const now = this.pieces(), ids = new Set(now.map((p) => p.id));
-    for (const [id, f] of this.frames) if (!ids.has(id)) { f.close(); this.frames.delete(id); this.stale.delete(id); if (this.focused === id) this.focused = null; if (this.hovered === id) this.hovered = null; }
+    for (const [id, f] of this.frames) if (!ids.has(id)) { f.close(); this.frames.delete(id); this.stale.delete(id); if (this.focused === id) this.focused = null; if (this.aim === id) this.aim = null; if (this.hovered === id) this.hovered = null; }
     for (const p of now) {
       const f = this.frames.get(p.id);
       if (this.mine.rest?.[p.id] === p.code) continue; // put to rest, until someone wakes or changes it
@@ -166,6 +166,12 @@ export class Canvas {
     if (this.narrow) return; const { x, y, k } = this.cam, room = { l: 24, t: 90, r: innerWidth - 24, b: innerHeight - 130 }, fits = b.w * k <= room.r - room.l && b.h * k <= room.b - room.t; if (!fits || k < 0.35) { const z = clamp(Math.min((room.r - room.l) / b.w, (room.b - room.t) / b.h), 0.2, 1); return this.move({ k: z, x: (room.l + room.r - b.w * z) / 2 - b.x * z, y: (room.t + room.b - b.h * z) / 2 - b.y * z }, true); }
     const l = x + b.x * k, t = y + b.y * k, dx = l < room.l ? room.l - l : Math.min(0, room.r - l - b.w * k), dy = t < room.t ? room.t - t : Math.min(0, room.b - t - b.h * k); if (dx || dy) this.move({ x: x + dx, y: y + dy, k }, true);
   }
+  /** Brings a piece that was just made or changed into view, unless enough of it is there already. */
+  lookAt(id) {
+    const p = this.piece(id), e = this.frames.get(id)?.el, { x, y, k } = this.cam; if (!p || p.dock || !e) return;
+    const r = this.narrow ? e.getBoundingClientRect() : { left: x + p.x * k, top: y + p.y * k, width: p.w * k, height: p.h * k }, over = (at, size, most) => Math.max(0, Math.min(at + size, most) - Math.max(at, 0)), seen = (over(r.left, r.width, innerWidth) * over(r.top, r.height, innerHeight)) / Math.min(r.width * r.height, innerWidth * innerHeight);
+    if (seen > 0.3) return; if (this.narrow) e.scrollIntoView({ behavior: 'smooth', block: 'center' }); else this.reveal(p);
+  }
   world(x, y) { return [(x - this.cam.x) / this.cam.k, (y - this.cam.y) / this.cam.k]; }
   /** A free place for a new piece, near the middle of what the person is looking at. */
   spot(w, h, near = null) {
@@ -206,9 +212,11 @@ export class Canvas {
     if (key === 'z') return shift ? this.space.redo() : this.space.undo();
     if (key === 'k') { const bar = this.pieces().find((p) => EDGES.has(p.dock) && this.frames.get(p.id)?.code.includes('space.build')); if (bar) { const f = this.frames.get(bar.id); f.el.focus(); f.post({ said: ['focus', null, null] }); } else this.write(null); }
   }
-  focus(id) { if (id) this.onTouch?.(); if (this.focused === id) return; this.focused = id; const f = this.frames.get(id); if (f && !f.dock) { f.z = ++this.top + 700000; f.el.style.zIndex = 10 + f.z; } this.drawHands(); this.tellAll('pieces'); this.tellOthers(); }
+  /** `focused` is the piece that was pressed last. `aim` is the tool a request is about: it stays while somebody goes to the bar, or to another piece at the edge, to say what they want.
+   * A tool that has just been made is in front, but not aimed at: the next wish may be for something else (see `recent` in build). */
+  focus(id, meant = true) { if (id) this.onTouch?.(); const f = this.frames.get(id), aim = !meant ? null : id && f?.dock ? this.aim : id; if (this.focused === id && this.aim === aim) return; this.focused = id; this.aim = aim; if (f && !f.dock) { f.z = ++this.top + 700000; f.el.style.zIndex = 10 + f.z; } this.drawHands(); this.tellAll('pieces'); this.tellOthers(); }
   hover(id) { clearTimeout(this.leaving); if (this.hovered !== id) { this.hovered = id; this.drawHands(); } this.leaving = setTimeout(() => { if (!this.hand.matches(':hover') && !this.menu) { this.hovered = null; this.drawHands(); } else this.hover(id); }, 1600); }
-  tellOthers() { const w = this.works.find((x) => x.on); if (this.company()) this.space.say('on', { piece: this.focused, ...(w && { work: w.text, id: w.piece, at: w.at }) }).catch(() => {}); }
+  tellOthers() { const w = this.works.find((x) => x.on); if (this.company()) this.space.say('on', { piece: this.aim ?? this.focused, ...(w && { work: w.text, id: w.piece, at: w.at }) }).catch(() => {}); }
 
   /** Dragging, from the handle above a piece or from inside it ([data-grab]). Saved once, when let go. */
   grab(frame, m) {
@@ -277,10 +285,10 @@ export class Canvas {
   /** Has a model make or change pieces. Resolves to { ok, says, pieces }. */
   async build(text, target = null, near = null, just = false) {
     if (this.looking) throw Error('You are looking at the past. Come back to now first.'); if (!this.shapes) just = true;
-    const piece = target ? this.piece(target) : null, stop = new AbortController(), w = { id: shortId(6), text: String(text).slice(0, 4000), piece: piece?.id ?? null, name: piece?.name ?? null, state: 'Thinking', words: 0, says: '', model: this.models.label(), on: true, at: Date.now(), stop };
+    const piece = target ? this.piece(target) : null, recent = !piece && this.recent?.at > Date.now() - 900_000 ? this.piece(this.recent.id) : null, stop = new AbortController(), w = { id: shortId(6), text: String(text).slice(0, 4000), piece: piece?.id ?? null, name: piece?.name ?? null, state: 'Thinking', words: 0, says: '', model: this.models.label(), on: true, at: Date.now(), stop };
     this.works.unshift(w); this.works.length = Math.min(this.works.length, 30); let last = 0; const show = (more, now = false) => { Object.assign(w, more); if (now || Date.now() - last > 90) { last = Date.now(); this.tellAll('work'); this.drawHands(); } };
     show({}, true); this.tellOthers();
-    try { const done = await make(this, { text: w.text, target: piece, near, just, signal: stop.signal, show }); Object.assign(w, { on: false, ok: done.ok, says: done.says, state: done.ok ? 'Done' : 'Not done', made: done.pieces, box: null, took: Date.now() - w.at }); return { ok: done.ok, says: done.says, pieces: done.pieces }; }
+    try { const done = await make(this, { text: w.text, target: piece, recent, near, just, signal: stop.signal, show }); if (done.pieces.length) this.recent = { id: done.pieces.at(-1), at: Date.now() }; Object.assign(w, { on: false, ok: done.ok, says: done.says, state: done.ok ? 'Done' : 'Not done', made: done.pieces, box: null, took: Date.now() - w.at }); return { ok: done.ok, says: done.says, pieces: done.pieces }; }
     catch (e) { const quit = stop.signal.aborted; Object.assign(w, { on: false, ok: false, box: null, state: quit ? 'Stopped' : 'Not done', says: quit ? 'Stopped.' : String(e?.message ?? e) }); return { ok: false, says: w.says, pieces: [] }; }
     finally { show({}, true); this.tellOthers(); }
   }
@@ -372,7 +380,7 @@ export class Canvas {
   // --- what pieces are told
   feedOf(what) {
     if (what === 'people') { const all = this.space.everyone(); return all.filter((p) => !p.device).map((p) => ({ id: p.pub, name: p.name, color: p.color, role: p.role, me: this.space.isMe(p.pub) && !p.machine, here: p.here || all.some((d) => d.here && (p.agent ? d.pub === p.by : d.device && d.owner === p.pub)), machine: p.machine, agent: !!p.agent, owner: p.machine && p.owner ? this.nameOf(p.owner) : null })); } // someone's laptop and phone are one person
-    if (what === 'pieces') return this.pieces().map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, w: p.w, h: p.h, dock: p.dock, by: this.nameOf(p.$by), mine: p.mine, focused: p.id === this.focused, fails: this.stale.has(p.id) }));
+    if (what === 'pieces') return this.pieces().map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, w: p.w, h: p.h, dock: p.dock, by: this.nameOf(p.$by), mine: p.mine, focused: p.id === (p.dock ? this.focused : this.aim), fails: this.stale.has(p.id) }));
     if (what === 'camera') return { ...this.cam, w: innerWidth, h: innerHeight };
     if (what === 'theme') return this.theme;
     if (what === 'work') return { model: this.models.label(), ready: this.models.ready(), could: this.models.ready() ? null : this.loans?.could ?? null, list: this.works.slice(0, 12).map(({ id, text, piece, name, state, words, says, on, ok, took, model, made }) => ({ id, text, piece, name, state, words, says, on, ok: ok ?? null, took: took ?? null, model, made: made ?? [] })) };

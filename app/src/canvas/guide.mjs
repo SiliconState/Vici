@@ -89,13 +89,21 @@ function rowsText(kinds, room, near) {
 /** Whether the person asks something instead of asking for something. */
 export const isQuestion = (text) => /\?\s*$/.test(text) && !/^\s*(can|could|would|will) (you|we)\b/i.test(text);
 
+/** How much each piece has to do with what was said: the words they share, those that few pieces have counting more. */
+function about_(text, pieces) {
+  const has = pieces.map((p) => `${p.name} ${p.code}`.toLowerCase()), score = new Map(pieces.map((p) => [p, 0])); for (const w of new Set((text.toLowerCase().match(/\p{L}{3,}/gu) ?? []).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w)))) { const at = pieces.filter((_, i) => has[i].includes(w)); for (const p of at) score.set(p, score.get(p) + (at.length < pieces.length ? 1 / at.length : 0)); } return score;
+}
 /** The request as a model gets it: what is on the canvas, what is in it, the code it may change, and what the person said. */
-export function brief({ text, pieces, kinds, people, target, budget = 60_000 }) {
+export function brief({ text, pieces, kinds, people, target, recent = null, budget = 60_000 }) {
   const usable = pieces.filter((p) => p.code), named = usable.filter((p) => p.id === target?.id || new RegExp(`\\b${p.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text));
-  let left = budget; const full = [];
-  for (const p of [...named, ...(named.length ? [] : usable.filter((x) => x.code.length < 6000))]) if (!full.includes(p) && p.code.length <= left && (full.length < 6 || named.includes(p))) { full.push(p); left -= p.code.length; }
+  // Without a name in the request it may still be about something here. So the tools go along that have most of its words in them, then the room around them, as far as is
+  // cheap: a model that needs another one is shown it when it reaches for it.
+  let left = named.length ? budget : Math.min(budget, Math.max(16_000, budget / 5)); const full = [], like = named.length ? null : about_(text, usable);
+  const first = (id) => (a, b) => (b.id === id) - (a.id === id), last = usable.filter((p) => p.id === recent?.id && !named.includes(p));
+  for (const p of named.length ? [...named.toSorted(first(target?.id)), ...last] : usable.toSorted((a, b) => first(recent?.id)(a, b) || !!a.dock - !!b.dock || like.get(b) - like.get(a) || a.code.length - b.code.length)) if (p.code.length <= left && (full.length < 12 || named.length)) { full.push(p); left -= p.code.length; }
+  if (target && !full.some((p) => p.id === target.id)) throw Error(`${target.name} is too large for this model: it would not see all of it, and make something else instead. Choose a larger model.`);
   const where = (p) => (p.dock ? { back: 'behind everything, full screen, cannot be clicked', over: 'over everything, full screen, cannot be clicked' }[p.dock] ?? `fixed to the ${p.dock} edge, ${p.w}x${p.h}` : `${p.w}x${p.h}`);
-  const lines = ['THE CANVAS NOW', pieces.length ? 'Pieces:\n' + pieces.map((p) => `- ${p.name} (${where(p)})`).join('\n') : 'No pieces yet.', kinds.length ? 'Records in it:\n' + kinds.map((k) => `- ${k.kind} (${k.count}): ${shapeText(k.rows)}.${k.used?.length ? ` Used by ${k.used.join(', ')}.` : ''}`).join('\n') : 'No records yet.', `People: ${people.map((p) => p.name).join(', ')}`];
+  const lines = ['THE CANVAS NOW', pieces.length ? 'Pieces:\n' + pieces.map((p) => `- ${p.name} (${where(p)})${p.id === recent?.id ? ', made or changed for this person just now, so they may mean this one' : ''}`).join('\n') : 'No pieces yet.', kinds.length ? 'Records in it:\n' + kinds.map((k) => `- ${k.kind} (${k.count}): ${shapeText(k.rows)}.${k.used?.length ? ` Used by ${k.used.join(', ')}.` : ''}`).join('\n') : 'No records yet.', `People: ${people.map((p) => p.name).join(', ')}`];
   const about = new Set(named.map((p) => p.name)), rows = rowsText(kinds, Math.min(isQuestion(text) ? 30_000 : 6000, budget / 3), (k) => Number(text.toLowerCase().includes(k.kind) || !!k.used?.some((n) => about.has(n))));
   if (rows) lines.push(`THE RECORDS (today is ${new Date().toISOString().slice(0, 10)})\n${rows}`);
   if (full.length) lines.push(`CODE NOW${full.length < usable.length ? ' (of the pieces that matter here)' : ''}`, ...full.map((p) => `Piece ${p.name}:\n\`\`\`html\n${p.code}\n\`\`\``));
