@@ -1,0 +1,566 @@
+<!-- piece: Studio | 820x600 -->
+<style>
+body { margin: 0; padding: 0; overflow: hidden; user-select: none }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; outline-offset: -3px }
+#picture:active { cursor: grabbing }
+#outline { pointer-events: none; filter: drop-shadow(0 1px 2px #000b) }
+.bar { display: flex; gap: 3px; align-items: center; flex-wrap: wrap; justify-content: center; background: color-mix(in srgb,var(--card) 92%,transparent); backdrop-filter: blur(10px); border: 1px solid var(--line); box-shadow: 0 3px 14px #0002; border-radius: 12px; padding: 5px; font-size: 12px }
+[hidden] { display: none !important }
+button, input, select { font: 550 12.5px var(--font); border-radius: 7px; padding: 5px 8px; min-height: 30px; color: var(--ink) }
+button, select { border: none; background: none; cursor: pointer }
+button:hover, select:hover, button[aria-expanded=true] { background: var(--wash) }
+select { text-transform: capitalize; padding: 4px }
+option { background: var(--card) }
+button:disabled { opacity: .6; cursor: default }
+#top, #foot { position: fixed; inset: 10px 10px auto; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; pointer-events: none }
+.bar, #ask { pointer-events: auto }
+#foot { inset: auto 10px 10px; justify-content: center; flex-direction: column-reverse }
+#top .bar:nth-child(2) { margin-left: auto }
+#shapes, #paints, .group { display: flex; align-items: center; gap: 2px }
+#shapes button, .step { width: 31px; font-size: 18px; padding: 0 }
+svg { vertical-align: middle; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round }
+#add { padding: 0 4px; color: var(--muted) }
+#ask { flex: 1 0 100%; justify-content: start; display: flex; gap: 4px }
+#ask input { width: min(370px, 70vw); background: var(--card) }
+#dial, #lift { width: 30px; height: 30px; border-radius: 50%; touch-action: none; cursor: grab }
+#dial { background: radial-gradient(circle at var(--x) var(--y), #fffdf5, #f7dca7 23%, #997961 52%, #363343 85%) }
+#lift { position: fixed; transform: translate(-50%,-50%); padding: 0; background: var(--accent); color: var(--on-accent); box-shadow: 0 1px 6px #0004; font-size: 18px; cursor: ns-resize }
+#pick { text-transform: none }
+#paints { gap: 6px; padding: 6px }
+#paints button { min-height: 0; height: 18px; width: 18px; border-radius: 50%; padding: 0; border: 1px solid #0002; position: relative }
+#paints button::after { content: ''; position: absolute; inset: -4px }
+#paints [aria-pressed=true] { box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--ink) }
+#remove { color: var(--bad) }
+#stretch .group { margin: 0 5px }
+#hint, #helpers { color: var(--muted); padding: 0 7px }
+#helpers { padding: 4px 8px; max-width: 100%; overflow-wrap: anywhere; pointer-events: none }
+#progress { position: fixed; inset: 0 0 auto; background: var(--accent); height: 3px; transform-origin: left; transform: scaleX(0) }
+#notice { position: fixed; top: 28%; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90vw; padding: 10px 14px }
+@media(max-width: 660px) { #top { justify-content: center } #top .bar:nth-child(2) { margin-left: 0 } #hint, #add { display: none } #foot { inset: auto 6px 6px } #top { inset: 6px 6px auto } #edit #finish { order: 1 } #edit #steps { order: 2 } #edit .group:last-child { order: 3 } #stretch .group { margin: 0; flex-wrap: wrap; width: 86px; justify-content: center } #stretch b { width: 100%; text-align: center } }
+@media(max-height: 430px) { #foot, #top { max-height: 36vh; overflow: auto; pointer-events: auto } }
+</style>
+<canvas id="picture" width="1" height="1" tabindex="0" aria-label="Studio. Drag a solid to slide it. Shift to lift. Drag the table to look around, scroll or pinch to zoom. Use arrows and plus or minus."></canvas>
+<canvas id="outline" width="1" height="1" aria-hidden="true"></canvas>
+<button id="lift" hidden title="Drag up or down">↕</button>
+<div id="top">
+ <div class="bar" id="tools"><b id="add">Add</b><div id="shapes"></div><button id="describe">Describe it</button></div>
+ <div class="bar"><div class="group" id="sun" data-record="studio:light"><button id="dial" role="slider" aria-label="Sun direction and height" aria-valuemin="0" aria-valuemax="359" title="Drag left or right to turn the sun, up or down to lift it"></button><select id="sky" aria-label="Sky"></select></div><button class="primary" id="keep" title="Everyone’s computers work on the picture. Keep it when it’s ready." disabled>Keep the picture</button></div>
+ <form id="ask" hidden><input aria-label="What shall we add?" placeholder="What shall we add?" maxlength="400" required><button class="primary">Add</button></form>
+</div>
+<div id="foot">
+ <div id="choose" class="bar"><select id="pick" aria-label="Choose a solid"></select><span id="hint">Drag the table to look around · Scroll or pinch to zoom</span></div>
+ <div id="edit" class="bar" hidden><select id="finish" aria-label="Material"></select><div id="paints"></div><div class="group" id="steps"></div><div class="group"><button id="longer">Stretch</button><button id="copy">Copy</button><button id="remove">Remove</button></div></div>
+ <div id="stretch" class="bar" hidden></div><div class="bar" id="helpers" aria-live="polite" hidden></div>
+</div>
+<i id="progress"></i><div id="notice" role="status" class="bar" hidden></div>
+<script>
+const SHAPES = ['ball', 'box', 'cylinder', 'cone', 'ring', 'capsule'], FINISH = ['clay', 'glaze', 'metal', 'glass', 'light'];
+const PAINT = { chalk: 'fff2da', honey: 'f8b455', persimmon: 'ea6843', rose: 'edac9f', plum: '8a405d', fern: '94ae75', lagoon: '228b87', mist: 'aed9dc', blue: '416697', ink: '303544' };
+// Key light, skylight, distant wall and the width of the light.
+const SKIES = {
+  morning: [1.6,1.16,.81, .38,.5,.7, .42,.49,.59, .16], noon: [1.5,1.42,1.32, .34,.5,.74, .52,.69,.88, .07],
+  evening: [1.6,.73,.35, .36,.32,.55, .71,.28,.19, .12], studio: [1.38,1.15,.93, .34,.47,.64, .05,.11,.16, .21], night: [.22,.31,.53, .055,.07,.14, .014,.022,.065, .09]
+};
+const LIGHT = 'studio:light', START = [
+  ['cylinder','clay','persimmon', -1.2,0,-.38, 1.14,1.62,1.14],
+  ['ball','light','honey', -1.2,1.62,-.38, .95,.95,.95],
+  ['box','clay','chalk', .77,0,-.31, 2.24,.37,1.45,-12],
+  ['ring','glaze','lagoon', .65,.37,-.36, 2.07,2.07,.68,26],
+  ['ball','metal','honey', 1.58,0,1.12, .98,.98,.98],
+  ['ball','glass','mist', -1.48,0,.94, 1.21,1.21,1.21],
+  ['cone','clay','rose', -.07,0,1.19, .85,1.31,.85]
+].map(([shape,material,colour,x,y,z,width,height,depth,turn = 0], i) => ({ id: `solid:start${i}`, shape, material, colour, x,y,z,width,height,depth,turn }));
+const LIMITS = { x: [-6,6,0], y: [0,6,0], z: [-6,6,0], width: [.1,5,1], height: [.1,5,1], depth: [.1,5,1], turn: [-360,360,0] };
+const bound = (x, lo, hi, d) => Number.isFinite(x) ? Math.max(lo, Math.min(hi, x)) : d, one = (x, list, d) => list.includes(x) ? x : d;
+function clean(r) {
+  const s = { id: r.id, shape: one(r.shape, SHAPES, 'ball'), material: one(r.material, FINISH, 'clay'), colour: one(r.colour, Object.keys(PAINT), 'chalk') };
+  for (const k in LIMITS) s[k] = bound(r[k], ...LIMITS[k]); return s;
+}
+const lighting = (r) => ({ sky: one(r?.sky, Object.keys(SKIES), 'studio'), angle: bound(r?.angle,-360,360,-62), high: bound(r?.high,6,88,45) });
+const rad = Math.PI / 180;
+// The camera looks at a point just above the table. Its axes are right, up and back.
+function cameraOf({yaw,tilt,far},W,H) {
+  const a=Math.sin(yaw), b=Math.cos(yaw), c=Math.sin(tilt), d=Math.cos(tilt), f=Math.min(W,H*1.42)*1.98;
+  return {a,b,c,d,f, X:a*d*far, Y:.95+c*far, Z:b*d*far};
+}
+function room(solids, light, view, W, H) {
+  const eye = cameraOf(view,W,H), l = light.angle * rad, h = light.high * rad;
+  const lamps = [], things = solids.map((o,i) => {
+    const w = o.width/2, v = o.height/2, t = o.depth/2, k = o.turn*rad, m = FINISH.indexOf(o.material), shape = SHAPES.indexOf(o.shape);
+    if (m===4) lamps.push(i); // numbers, not references: a remote computer receives a copy
+    const [r,g,b] = [0,2,4].map((i) => ((parseInt(PAINT[o.colour].slice(i,i+2),16)/255+.055)/1.055)**2.4);
+    return { x:o.x, y:o.y+v, z:o.z, w:1/w, h:1/v, t:1/t, A:Math.cos(k), B:Math.sin(k), R:shape ? w*w+v*v+t*t : Math.max(w*w,v*v,t*t), size: (w+v+t)/3, shape,m,r,g,b };
+  });
+  const sx=Math.sin(l)*Math.cos(h), sy=Math.sin(h), sz=Math.cos(l)*Math.cos(h);
+  const lenses=things.filter(o=>o.m===3 && !o.shape).map(o=>{
+    const d=o.y/(sy+.21); return {x:o.x-sx*d, z:o.z-sz*d, scale:2/(o.size*o.size), r:o.r, g:o.g, b:o.b};
+  });
+  return { W,H, eye, things, lamps, lenses, sky:SKIES[light.sky], sx,sy,sz };
+}
+
+// --- Both the finder and the photograph use these same rays. Distances are in the solid's own unstretched space.
+function surface(k,x,y,z) {
+  if (k === 4) return Math.sqrt((Math.sqrt(x*x+y*y)-.68)**2 + .1024*z*z) - .32;
+  if (k === 5) return Math.sqrt(x*x+z*z+Math.max(0,Math.abs(y)*2-1)**2) - 1;
+  if (k === 3) return Math.max(-1-y,(Math.sqrt(x*x+z*z)*2+y-1)*.447214);
+  const a = k === 1 ? Math.abs(x)-.86 : Math.sqrt(x*x+z*z)-.86, b = Math.abs(y)-.86, c = k === 1 ? Math.abs(z)-.86 : -1;
+  return Math.sqrt(Math.max(0,a)**2+Math.max(0,b)**2+Math.max(0,c)**2) + Math.min(0,Math.max(a,b,c)) - .14;
+}
+// Discard most rays with one sphere test. Start at the near face, not at the eye, and never march past the far face. A ray inside glass needs the exit instead.
+function cast(list,X,Y,Z,U,V,D,hit,limit,shadow) {
+  let nearest = -1, shade = 1;
+  for (let i=0; i<list.length; i++) {
+    const o=list[i]; if (o===shadow) continue;
+    const p=X-o.x, q=Y-o.y, r=Z-o.z, along=-(p*U+q*V+r*D), side=p*p+q*q+r*r-o.R;
+    if (side>0 && (along<0 || side>along*along || (along>limit && side>limit*(2*along-limit)))) continue;
+    const x=(o.A*p-o.B*r)*o.w, y=q*o.h, z=(o.B*p+o.A*r)*o.t, u=(o.A*U-o.B*D)*o.w, v=V*o.h, w=(o.B*U+o.A*D)*o.t, k=o.shape;
+    let t;
+    if (!k) {
+      const a=u*u+v*v+w*w, b=x*u+y*v+z*w, c=x*x+y*y+z*z-1, disc=b*b-a*c; if (disc<0) continue;
+      t=(-b+(c<0?1:-1)*Math.sqrt(disc))/a; if (t<.00005 || t>=limit) continue;
+    } else {
+      const a=1/(u||1e-20), b=1/(v||1e-20), c=1/(w||1e-20), e=-x*a, f=-y*b, g=-z*c;
+      t=Math.max(.00005,e-Math.abs(a),f-Math.abs(b),g-Math.abs(c)); const end=Math.min(limit,e+Math.abs(a),f+Math.abs(b),g+Math.abs(c)); if (t>end) continue;
+      const step=1/Math.sqrt(u*u+(k===5?4:1)*v*v+(k===4 ? .1024 : 1)*w*w);
+      let n=0;
+      for (; n<44; n++) { const s=Math.abs(surface(k,x+u*t,y+v*t,z+w*t)); if (s<.00015) break; t+=step*s; if (t>end) break; }
+      if (n===44 || t>end) continue;
+    }
+    if (shadow) { if (o.m===3) { shade*=.26; continue; } return 0; }
+    limit=t; nearest=i;
+  }
+  if (shadow) return shade;
+  if (nearest>=0) {
+    const o=list[nearest], k=o.shape, p=X+limit*U-o.x, q=Y+limit*V-o.y, r=Z+limit*D-o.z, x=(o.A*p-o.B*r)*o.w, y=q*o.h, z=(o.B*p+o.A*r)*o.t, e=.0003;
+    const a=o.w*(k ? surface(k,x+e,y,z)-surface(k,x-e,y,z) : x);
+    const b=o.h*(k ? surface(k,x,y+e,z)-surface(k,x,y-e,z) : y);
+    const c=o.t*(k ? surface(k,x,y,z+e)-surface(k,x,y,z-e) : z), l=1/(Math.sqrt(a*a+b*b+c*c)||1);
+    hit.nx=(o.A*a+o.B*c)*l; hit.ny=b*l; hit.nz=(o.A*c-o.B*a)*l;
+  }
+  hit.t=limit; return nearest;
+}
+// A broad window and a narrow strip of light on the other side show the curve of a shiny surface.
+function shine(x,y,z,sx,sy,sz) {
+  const k=Math.max(0,x*sx+y*sy+z*sz), m=k*k*k*k, s=m*m*m*m, panel=Math.max(0,1-5*(y-.37)**2);
+  const strip=x>.5 ? 2.4*Math.max(0,1-34*(z+.48)**2) : 1.1*Math.max(0,1-15*(z-.42)**2);
+  return s*s*(.8+9*s*s*s*s)+panel*panel*strip;
+}
+function trace(data,hit,u,v,w,draft,seed,sample,sum) {
+  const { things,lamps,eye,sky,sx,sy,sz }=data;
+  // Capital letters collect the light seen so far. Small ones keep the tint of the path still to follow.
+  let X=eye.X,Y=eye.Y,Z=eye.Z, R=0,G=0,B=0, r=1,g=1,b=1, bounced=false, glass=false;
+  for (let depth=0; depth<7; depth++) {
+    const table=v<0 && Y>0, i=cast(things,X,Y,Z,u,v,w,hit,table ? -Y/v : 10000,false), o=things[i];
+    if (!depth) hit.id=i+1;
+    if (i<0 && !table) {
+      if (!depth) { R=sky[6]; G=sky[7]; B=sky[8]; break; }
+      const light=bounced ? 0 : shine(u,v,w,sx,sy,sz), k=.53+.75*v;
+      R+=r*(sky[3]*k+light); G+=g*(sky[4]*k+light); B+=b*(sky[5]*k+light); break;
+    }
+    // Keep the narrow dark line where two surfaces meet, even through clear glass.
+    if (bounced && hit.t<.32) { const f=.25+.75*hit.t/.32; r*=f; g*=f; b*=f; }
+    X+=u*hit.t; Y+=v*hit.t; Z+=w*hit.t;
+    let a=i<0 ? 0 : hit.nx, h=i<0 ? 1 : hit.ny, c=i<0 ? 0 : hit.nz, dot=-(a*u+h*v+c*w);
+    const m=i<0 ? 0 : o.m, inside=dot<0;
+    if (inside) { a=-a; h=-h; c=-c; dot=-dot; }
+    if (i<0) {
+      // A little of the light that passes through glass gathers on the table.
+      if (!draft && !bounced) for (const lens of data.lenses) {
+        const x=X-lens.x, z=Z-lens.z, d=Math.max(0,1-(x*x+z*z)*lens.scale), glow=d*d*sy;
+        R+=r*glow*lens.r*sky[0]; G+=g*glow*lens.g*sky[1]; B+=b*glow*lens.b*sky[2];
+      }
+      const far=Math.min(1,Math.max(0,(Math.sqrt(X*X+Z*Z)-1.85)*.116)), haze=far*far*(3-2*far);
+      R+=r*haze*sky[6]; G+=g*haze*sky[7]; B+=b*haze*sky[8]; if (far===1) break;
+      const light=(1-haze)*(glass?1.36:1);
+      r*=.435*light; g*=.403*light; b*=.37*light;
+    } else if (m===4) {
+      if (!bounced) { const f=1+1.7*dot, warm=.01+.32*dot*dot; R+=r*(warm+o.r*f); G+=g*(warm+o.g*f); B+=b*(warm+o.b*f); } break;
+    }
+    // Low discrepancy pairs, shifted afresh for each pixel and bounce. No tile or computer enters the sequence.
+    seed=Math.imul(seed^seed>>>16,0x7feb352d); const j=(seed&65535)/65536+sample*.75487766, k=(seed>>>16)/65536+sample*.56984029;
+    const t=6.2831853*j, l=draft ? 0 : Math.sqrt(k-Math.floor(k)), dx=l*Math.cos(t), dz=l*Math.sin(t);
+    if (m>0) {
+      const fresnel=.064+.936*(1-dot)**5, rx=u+2*dot*a, ry=v+2*dot*h, rz=w+2*dot*c;
+      if (m===3 && bounced && !inside) { r*=.3; g*=.3; b*=.3; }
+      if (m===2 && !draft) {
+        r*=.13+.87*o.r; g*=.13+.87*o.g; b*=.13+.87*o.b;
+        u=rx+.073*dx; v=ry+.073*dz; w=rz+.073*(dx+dz)*.7;
+      } else {
+        const f=m===2?1:fresnel, white=shine(rx,ry,rz,sx,sy,sz)*(m===3?2.8:1.85), fill=.44+.4*ry;
+        R+=r*f*(white+sky[3]*fill)*(m===2?o.r:1); G+=g*f*(white+sky[4]*fill)*(m===2?o.g:1); B+=b*f*(white+sky[5]*fill)*(m===2?o.b:1);
+        if (m===2) break;
+        if (m===3) {
+          glass=true;
+          const ratio=inside?1.53:1/1.53, disc=1-ratio*ratio*(1-dot*dot);
+          if (disc<0) { u=rx; v=ry; w=rz; }
+          else {
+            const s=ratio*dot-Math.sqrt(disc); u=u*ratio+s*a; v=v*ratio+s*h; w=w*ratio+s*c;
+            a=-a; h=-h; c=-c; const tint=(1-f)*(inside ? 1 : .45+.65*dot);
+            r*=tint*(.54+.46*o.r); g*=tint*(.54+.46*o.g); b*=tint*(.54+.46*o.b);
+          }
+        }
+      }
+      if (m>=2) {
+        X+=.0007*a; Y+=.0007*h; Z+=.0007*c; const inv=1/Math.sqrt(u*u+v*v+w*w); u*=inv; v*=inv; w*=inv; continue;
+      }
+    }
+    if (i>=0) { r*=o.r; g*=o.g; b*=o.b; }
+    X+=.0007*a; Y+=.0007*h; Z+=.0007*c;
+    // One shadow ray to a point on the sun's disc. For a draft, always use the centre.
+    const spread=sky[9]/Math.sqrt(sx*sx+sz*sz), A=sx+spread*(dx*sz-sy*sx*dz), H=sy+spread*dz*(sx*sx+sz*sz), C=sz-spread*(dx*sx+sy*sz*dz);
+    const inv=1/Math.sqrt(A*A+H*H+C*C), sun=(a*A+h*H+c*C)*inv;
+    if (sun>0) {
+      const f=sun*cast(things,X,Y,Z,A*inv,H*inv,C*inv,hit,100,true);
+      R+=r*f*sky[0]; G+=g*f*sky[1]; B+=b*f*sky[2];
+    }
+    if (!draft && lamps.length) {
+      const bulb=things[lamps[((seed>>>0)+sample)%lamps.length]], s=bulb.size, x=bulb.x-X+s*dx*.74, y=bulb.y-Y+s*dz*.74, z=bulb.z-Z-s*dx*.74, dist=Math.sqrt(x*x+y*y+z*z)+.0001;
+      const power=(x*a+y*h+z*c)/dist*lamps.length*3.4*s*s/(dist*dist+s*s);
+      if (power>0) {
+        const shade=cast(things,X,Y,Z,x/dist,y/dist,z/dist,hit,dist,bulb)*power;
+        R+=r*shade*(.12+bulb.r); G+=g*shade*(.12+bulb.g); B+=b*shade*(.12+bulb.b);
+      }
+    }
+    if (draft || bounced || depth===6) {
+      const f=(.68+.32*h)*(i<0 ? 1 : .65+.35*Math.min(1,Y*3));
+      R+=r*f*sky[3]; G+=g*f*sky[4]; B+=b*f*sky[5]; break;
+    }
+    // A uniform point on a sphere plus the normal gives a cosine-weighted bounce.
+    bounced=true; seed=Math.imul(seed^seed>>>15,0x846ca68b);
+    const p=6.2831853*((seed&65535)/65536+sample*.381966), q=(seed>>>16)/65536+sample*.265625, y=2*(q-Math.floor(q))-1, z=Math.sqrt(1-y*y);
+    u=a+z*Math.cos(p); v=h+y; w=c+z*Math.sin(p); const scale=1/Math.sqrt(u*u+v*v+w*w+1e-16); u*=scale; v*=scale; w*=scale;
+  }
+  sum[0]+=Math.min(3,R); sum[1]+=Math.min(3,G); sum[2]+=Math.min(3,B);
+}
+// Linear light. The fourth word identifies the surface, so smoothing never washes over an edge.
+function render({x,y,w,h,start,count},data) {
+  const { W,H,eye }=data, { a,b,c,d,f }=eye, draft=start<0, out=new Uint16Array(w*h*4), sum=[0,0,0], hit={ t:0,nx:0,ny:0,nz:0,id:0 };
+  // Each of the 64 paths looks through a different part of the pixel, in the same order on every computer.
+  for (let row=y, n=0; row<y+h; row++) for (let col=x; col<x+w; col++) {
+    sum[0]=sum[1]=sum[2]=0; let seed=Math.imul(row*W+col+17,0x9e3779b1); seed=Math.imul(seed^seed>>>16,0x846ca68b);
+    let id=-1;
+    for (let j=start; j<start+count; j++) {
+      const i=col-W*.5+(draft ? .5 : ((seed&65535)/65536+j*17/64)%1), k=H*.5-row-(draft ? .5 : ((seed>>>16)/65536+j*41/64)%1);
+      const z=-f*d-k*c, l=1/Math.sqrt(f*f+i*i+k*k);
+      trace(data,hit,(i*b+a*z)*l,(k*d-f*c)*l,(b*z-a*i)*l,draft,seed,j,sum);
+      if (id<0) id=hit.id; else if (id!==hit.id) id|=64;
+    }
+    out[n++]=sum[0]*16384/count; out[n++]=sum[1]*16384/count; out[n++]=sum[2]*16384/count; out[n++]=id;
+  }
+  return out;
+}
+// --- The page keeps all the light until the end. Sample counts, not tile arrival times, decide how much to add.
+const $ = s => document.querySelector(s), picture = $('#picture'), ctx = picture.getContext('2d'), outline = $('#outline'), pen = outline.getContext('2d'), lift = $('#lift'), keep = $('#keep');
+const kept=piece.kept, view = { yaw:bound(kept.yaw,-7,7,.19), tilt:bound(kept.tilt,.08,1.42,.34), far:bound(kept.far,3,35,12.7) };
+const SCREEN = Uint8ClampedArray.from({length:12289}, (_,i) => { let x=i/4096; if (x>.55) x=1-.45*Math.exp((.55-x)/.45); return 255*(x<.00313?12.92*x:1.055*x**(1/2.4)-.055); });
+let solids=[], light=lighting(), selected='', viewer=false, job=null, later=0, frame=0, image=null, alerting=0;
+const find = id => solids.find(o => o.id===id), chosen = () => find(selected);
+function note(text) { const p=$('#notice'); p.textContent=text; p.hidden=false; clearTimeout(alerting); alerting=setTimeout(() => p.hidden=true,3800); }
+// The outline lives on a separate sheet: neither selecting nor saving a picture costs another exposure.
+function mark() {
+  pen.clearRect(0,0,outline.width,outline.height); lift.hidden=true;
+  const id=solids.indexOf(chosen())+1; if (!id || !image) return;
+  const { ids,W,H }=image, dx=outline.width/W, dy=outline.height/H; let top=H, left=W, right=0;
+  pen.beginPath();
+  for (let y=0,i=0;y<H;y++) for (let x=0;x<W;x++,i++) if ((ids[i]&63)===id) {
+    top=Math.min(top,y); left=Math.min(left,x); right=Math.max(right,x);
+    if ((ids[i-1]&63)!==id || (ids[i+1]&63)!==id || (ids[i-W]&63)!==id || (ids[i+W]&63)!==id) pen.rect(x*dx-1,y*dy-1,dx+1,dy+1);
+  }
+  pen.fillStyle='white'; pen.fill(); if (top===H) return;
+  lift.hidden=false; lift.style.left=`${(left+right)*dx/2}px`; lift.style.top=`${Math.max(20,top*dy-19)}px`;
+}
+function paint({W,H,raw}, {x=0,y=0,w=W,h=H}={}) {
+  const im=new ImageData(w,h), d=im.data;
+  for (let r=y,p=0;r<y+h;r++) for (let i=(r*W+x)*3,end=i+w*3;i<end;) {
+    d[p++]=SCREEN[raw[i++]*4096|0]; d[p++]=SCREEN[raw[i++]*4096|0]; d[p++]=SCREEN[raw[i++]*4096|0]; d[p++]=255;
+  }
+  return im;
+}
+function collect({W,raw,ids}, values, {x,y,w,h,start,count}) {
+  const mix=start>0?count/(start+count):1;
+  for (let r=y,j=0;r<y+h;r++) for (let i=r*W+x,end=i+w;i<end;i++) {
+    for (let k=i*3;k<i*3+3;k++) raw[k]+=(values[j++]/16384-raw[k])*mix;
+    const id=values[j++]; ids[i]=start>0 && ids[i]!==id ? ids[i]|64 : id;
+  }
+}
+// Smooth across tile borders, but not across silhouettes or sharp changes in light. Keep the original sums for the next pass.
+function finish({W,H,raw,ids}) {
+  let src=raw;
+  for (const stride of [1,W]) {
+    const dst=src.slice();
+    for (let j=0,i=0;j<ids.length;j++,i+=3) {
+      if (ids[j]&64) continue; // already a mixture of surfaces: preserve sub-pixel coverage
+      const pos=stride===1?j%W:Math.floor(j/W), edge=(stride===1?W:H)-pos;
+      let r=src[i],g=src[i+1],b=src[i+2], n=1;
+      for (let h=-2;h<=2;h++) {
+        if (!h || pos+h<0 || h>=edge || ids[j+h*stride]!==ids[j]) continue;
+        const k=i+3*h*stride, d=src[i]+src[i+1]+src[i+2]-src[k]-src[k+1]-src[k+2], a=(h*h===1 ? .9 : .54)/(1+5*d*d);
+        r+=src[k]*a; g+=src[k+1]*a; b+=src[k+2]*a; n+=a;
+      }
+      dst[i]=r/n; dst[i+1]=g/n; dst[i+2]=b/n;
+    }
+    src=dst;
+  }
+  ctx.putImageData(paint({W,H,raw:src}),0,0);
+}
+const sheet = (W,H) => ({W,H,raw:new Float32Array(W*H*3),ids:new Uint8Array(W*H)}), passes=[4,12,48];
+async function photograph() {
+  const W=picture.width, H=picture.height, data=room(solids,light,view,W,H), full=sheet(W,H), helpers=new Set(); let start=0;
+  for (const count of passes) {
+    // Tall tiles give the sky at the top some table to go with it. About 50,000 paths per hand in a small scene.
+    const area=Math.min(10800,56000/count)*Math.min(1,12/(solids.length+1)), tiles=[];
+    const rows=Math.ceil(H/Math.min(320,area/3)), cols=Math.ceil(W/(area*rows/H));
+    for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
+      const x=Math.floor(i*W/cols), y=Math.floor(j*H/rows);
+      tiles.push({x,y,w:Math.floor((i+1)*W/cols)-x,h:Math.floor((j+1)*H/rows)-y,start,count});
+    }
+    const middle=t => Math.hypot(t.x+t.w/2-W/2,t.y+t.h/2-H/2); tiles.sort((a,b)=>middle(a)-middle(b));
+    const now=job=space.spread(tiles,render,{ data, onPart:(answer,i,{by,done,of}) => {
+      if (job!==now) return;
+      const tile=tiles[i]; collect(full,answer,tile);
+      if (!start) ctx.putImageData(paint(full,tile),tile.x,tile.y);
+      if (by && !helpers.has(by)) { helpers.add(by); $('#helpers').hidden=false; $('#helpers').textContent=[...helpers].join(', ')+(helpers.size===1?' is':' are')+' helping'; }
+      $('#progress').style.transform=`scaleX(${(start+count*done/of)/64})`;
+    }});
+    try { await now; } catch (e) {
+      if (job===now) { job=null; progressOff(); if (e.name!=='AbortError') note('The picture could not be finished.'); }
+      return;
+    }
+    if (job!==now) return;
+    start+=count; finish(full); image=full; mark();
+  }
+  job=null; keep.disabled=false; progressOff();
+}
+function progressOff() { $('#helpers').hidden=true; $('#progress').style.transform='scaleX(0)'; }
+const small=document.createElement('canvas');
+function showDraft() {
+  frame=0; const w=picture.width,h=picture.height, scale=Math.min(1,Math.sqrt(31000/(w*h)*Math.min(1,11/(solids.length+1))));
+  const W=small.width=Math.ceil(w*scale), H=small.height=Math.ceil(h*scale), tile={x:0,y:0,w:W,h:H,start:-1,count:1};
+  image=sheet(W,H); collect(image,render(tile,room(solids,light,view,W,H)),tile); small.getContext('2d').putImageData(paint(image),0,0);
+  ctx.drawImage(small,0,0,w,h); mark();
+}
+function changed() {
+  job?.stop(); job=null; clearTimeout(later); keep.disabled=true; progressOff();
+  frame ||= requestAnimationFrame(showDraft); later=setTimeout(()=>{ if (frame) { cancelAnimationFrame(frame); showDraft(); } photograph(); },210);
+}
+keep.onclick=() => picture.toBlob(async blob => {
+  try { if (!blob) throw Error(); await space.addFile(new File([blob],'Studio.png',{type:'image/png'})); note('Picture kept on the canvas.'); }
+  catch { note('The picture could not be kept.'); }
+});
+
+// --- What is kept, and what is still in somebody's hand.
+let rows=[], skyRow=null, grab=null, sending=0, last=-Infinity;
+const previews=new Map(), fresh=() => !rows.length && !skyRow;
+function begin() {
+  if (!fresh()) return;
+  // The same seven names even if two people begin together. Put the first edit *after* this common starting point.
+  space.set(Object.fromEntries([[LIGHT,lighting()], ...START.map(({id,...s})=>[id,s])]));
+  rows=space.list('solid'); skyRow=space.get(LIGHT);
+}
+function save(id,patch) {
+  if (viewer || !id) return;
+  const base=id===LIGHT ? light : find(id); if (!base) return;
+  const next=id===LIGHT ? lighting({...base,...patch}) : clean({...base,...patch}), fields={};
+  for (const k in patch) if (next[k]!==base[k]) fields[k]=next[k];
+  if (Object.keys(fields).length) { begin(); space.set(id,fields); }
+}
+function read() {
+  const list=(fresh() ? START : rows).map(clean), sun=lighting(skyRow);
+  const lay=({id,patch}) => { const o=id===LIGHT?sun:list.find(s=>s.id===id); if (o) Object.assign(o,patch); };
+  for (const p of previews.values()) lay(p); if (grab?.patch) lay(grab);
+  if (JSON.stringify(list)===JSON.stringify(solids) && JSON.stringify(sun)===JSON.stringify(light)) return;
+  solids=list; light=sun; if (!chosen()) selected=''; controls(); changed();
+}
+function reset(id) { clearTimeout(previews.get(id)?.timer); previews.delete(id); }
+function follow() {
+  const old=rows, was=skyRow; rows=space.list('solid').slice(0,60); skyRow=space.get(LIGHT);
+  for (const [id,p] of previews) {
+    const before=id===LIGHT ? lighting(was) : (old.length || was ? old : START).find(o=>o.id===id);
+    const after=id===LIGHT ? skyRow : rows.find(o=>o.id===id);
+    if (!after || Object.keys(p.patch).some(k=>after[k]!==before?.[k])) reset(id);
+  }
+  read();
+}
+space.hear('studio', p => {
+  const id=p?.id, sun=id===LIGHT, patch={}; if (!p || (!sun && !find(id))) return;
+  reset(id);
+  const safe=sun ? lighting(p) : clean(p), base=sun ? lighting(skyRow) : clean((fresh() ? START : rows).find(s=>s.id===id) ?? {});
+  // Discard a late movement if its starting point has already been replaced.
+  for (const k of sun?['angle','high']:['x','y','z']) if (Number.isFinite(p[k]) && p.from?.[k]===base[k]) patch[k]=safe[k];
+  if (Object.keys(patch).length) previews.set(id,{id,patch,timer:setTimeout(()=>{ reset(id); read(); },2500)});
+  read();
+});
+function tell(id,patch) {
+  clearTimeout(sending);
+  const from=patch && Object.fromEntries(Object.keys(patch).map(k=>[k,grab.from[k]]));
+  const send=() => { last=performance.now(); space.say('studio',{id,from,...patch}); };
+  const wait=51-(performance.now()-last); if (wait>0) sending=setTimeout(send,Math.ceil(wait)); else send();
+}
+function preview(patch) {
+  const {id,from}=grab, safe=id===LIGHT ? lighting({...from,...patch}) : clean({...from,...patch});
+  grab.patch=Object.fromEntries(Object.keys(patch).filter(k=>safe[k]!==from[k]).map(k=>[k,safe[k]]));
+  tell(id,grab.patch); read();
+}
+function release(cancel=false) {
+  const hand=grab; grab=null;
+  if (!hand?.patch) return;
+  const {id,patch}=hand;
+  if (!cancel && !viewer && Object.keys(patch).length && (id===LIGHT || find(id))) {
+    // The saved fields end the preview. A separate 'let go' could get there first and snap it back.
+    clearTimeout(sending); begin(); space.set(id,patch); follow();
+  } else { tell(id,null); read(); }
+}
+
+// --- Bars
+const pick=$('#pick'), edit=$('#edit'), stretch=$('#stretch'), dial=$('#dial'), ask=$('#ask'), words=$('#ask input');
+const button=(parent,title,onclick,textContent='') => {
+  const el=Object.assign(document.createElement('button'),{title,onclick,textContent}); el.setAttribute('aria-label',title); parent.append(el); return el;
+};
+function controls() {
+  const o=chosen(), l=rad*light.angle, f=Math.cos(light.high*rad)*40;
+  dial.style.setProperty('--x',`${50+f*Math.sin(l)}%`); dial.style.setProperty('--y',`${50+f*Math.cos(l)}%`);
+  dial.setAttribute('aria-valuenow',Math.round((light.angle+360)%360)%360); dial.setAttribute('aria-valuetext',`${Math.round(light.angle)} degrees, ${Math.round(light.high)} degrees high`);
+  $('#sky').value=light.sky; edit.hidden=!o; $('#choose').hidden=viewer || !!o;
+  pick.replaceChildren(new Option(solids.length?'Choose a solid':'Add a solid above',''), ...solids.map(s=>{ const el=new Option(s.colour+' '+s.shape,s.id); el.dataset.record=s.id; return el; }));
+  $('#longer').setAttribute('aria-expanded',!!o && !stretch.hidden);
+  if (!o) { stretch.hidden=true; return; }
+  edit.dataset.record=o.id; $('#finish').value=o.material;
+  for (const b of $('#paints').children) b.setAttribute('aria-pressed',b.title===o.colour);
+}
+function choose(id='') { selected=id; stretch.hidden=true; controls(); mark(); picture.focus({preventScroll:true}); }
+pick.onchange=()=>choose(pick.value);
+function roomFor(n) { if (solids.length+n<=60) return true; note('There is room for 60 solids on the table.'); return false; }
+function add(s) { if (!roomFor(1)) return; begin(); const {id,...fields}=s; const added=space.add('solid',fields); follow(); choose(added); }
+const icons=[
+  'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M7 10q1-3 4-3.5',
+  'M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10',
+  'M4 6a8 3 0 1 1 16 0 8 3 0 0 1-16 0v12a8 3 0 0 0 16 0V6',
+  'M12 2 3 18a9 3 0 0 0 18 0z',
+  'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+  'M4 12 12 4a5.66 5.66 0 0 1 8 8l-8 8a5.66 5.66 0 0 1-8-8z'
+];
+SHAPES.forEach((shape,i)=>{
+  const b=button($('#shapes'),'Add '+shape,()=>{
+    // Close to us, on a free patch of table if there is one.
+    let spot, best=-Infinity;
+    for (const u of [0,.75,-.75,1.5,-1.5,2.2,-2.2]) for (const v of [1.55,1.94,.8,0,-.8]) {
+      const a=Math.sin(view.yaw), c=Math.cos(view.yaw), x=u*c+v*a,z=v*c-u*a;
+      const score=Math.min(.1,...solids.map(o=>Math.hypot(o.x-x,o.z-z)-.44-Math.max(o.width,o.depth)/2))-.02*Math.abs(u)+.03*v;
+      if (score>best) { best=score; spot={x,z}; }
+    }
+    add(clean({shape,colour:['blue','fern','persimmon','honey','lagoon','plum'][i],...spot,width:.83,height:[.83,.83,1,1.18,.83,1.54][i],depth:i===4 ? .33 : .83}));
+  });
+  b.innerHTML=`<svg viewBox="0 0 24 24"><path d="${icons[i]}"/></svg>`;
+});
+for (const key of Object.keys(SKIES)) $('#sky').add(new Option(key,key));
+for (const m of FINISH) $('#finish').add(new Option(m,m));
+for (const [colour,hex] of Object.entries(PAINT)) button($('#paints'),colour,()=>save(selected,{colour})).style.background='#'+hex;
+$('#sky').onchange=e=>save(LIGHT,{sky:e.target.value}); $('#finish').onchange=e=>save(selected,{material:e.target.value});
+const scaleBy=(keys,f)=>save(selected,Object.fromEntries(keys.map(k=>[k,chosen()[k]*f]))), rise=by=>save(selected,{y:chosen().y+by}), turn=angle=>angle%360;
+const sizes=['width','height','depth'];
+for (const [text,title,run] of [['−','Smaller',()=>scaleBy(sizes,1/1.12)],['+','Bigger',()=>scaleBy(sizes,1.12)],['↓','Lower',()=>rise(-.1)],['↑','Higher',()=>rise(.1)],['↻','Turn',()=>save(selected,{turn:turn(chosen().turn+15)})]]) button($('#steps'),title,run,text).className='step';
+for (const name of sizes) {
+  const row=document.createElement('div'); row.className='group'; row.append(Object.assign(document.createElement('b'),{textContent:name})); stretch.append(row);
+  for (const sign of [-1,1]) button(row,(sign<0?'Reduce ':'Increase ')+name,()=>scaleBy([name],1.14**sign),sign<0?'−':'+').className='step';
+}
+$('#longer').onclick=()=>{ stretch.hidden=!stretch.hidden; $('#longer').setAttribute('aria-expanded',!stretch.hidden); };
+$('#copy').onclick=()=>{ const o=chosen(); add(clean({...o,x:o.x+o.width*.8*Math.cos(view.yaw),z:o.z-o.width*.8*Math.sin(view.yaw)})); };
+function remove() { if (!chosen()) return; begin(); space.remove(selected); choose(); }
+$('#remove').onclick=remove;
+$('#describe').onclick=()=>{ ask.hidden=!ask.hidden; if (!ask.hidden) words.focus(); };
+ask.onsubmit=async e=>{
+  e.preventDefault(); if (!words.value.trim() || words.disabled || !roomFor(1)) return;
+  const max=60-solids.length, text=`Return only a JSON array of 1 to ${max} solids to add to a still life. Each must have exactly these fields. shape: one of ${SHAPES}. material: one of ${FINISH}. colour: one of ${Object.keys(PAINT)}. All remaining fields are required numbers, inclusive ranges: x and z -6 to 6, y 0 to 6, width, height and depth 0.1 to 5, turn -360 to 360 degrees about the vertical. x is right, z towards us, y is the bottom above the table, sizes are full lengths. Rings stand upright. Keep near the centre within 2 units. Already here: ${JSON.stringify(solids.map(({id,...s})=>s))}. Add: ${words.value}`;
+  words.disabled=true;
+  try {
+    const list=await space.ask(text,{json:true});
+    if (viewer) return;
+    if (!Array.isArray(list) || !list.length || list.length>max || list.some(r=>{
+      if (!r || typeof r!=='object' || Object.keys(r).length!==10) return true;
+      const s=clean(r); return Object.keys(s).some(k=>k!=='id' && s[k]!==r[k]);
+    })) return note('The model did not give me solids I can use.');
+    if (!roomFor(list.length)) return;
+    begin(); for (const s of list) space.add('solid',s); ask.hidden=true; words.value=''; choose();
+  } catch { note('I could not get an answer from the model.'); }
+  finally { words.disabled=false; }
+};
+
+// --- Looking around and moving a solid. The point under the finger stays under it, on a plane parallel to the table.
+const pointers=new Map(), pair=()=>{ const [p,q]=pointers.values(); return Math.max(10,Math.hypot(p.x-q.x,p.y-q.y)); };
+function camera(yaw,tilt,far) {
+  Object.assign(view,{yaw:yaw%(2*Math.PI),tilt:bound(tilt,.08,1.42,.34),far:bound(far,3,35,12.7)}); changed(); piece.keep(view);
+}
+const zoom=by=>camera(view.yaw,view.tilt,view.far*by);
+function through(x,y,level) {
+  const {a,b,c,d,f,X,Y,Z}=cameraOf(view,outline.width,outline.height);
+  const i=x-outline.width/2, j=outline.height/2-y, k=-f*d-j*c, u=i*b+a*k,v=j*d-f*c,w=b*k-a*i, l=1/Math.sqrt(f*f+i*i+j*j);
+  if (level===undefined) {
+    const hit={}, {things}=room(solids,light,view,outline.width,outline.height);
+    const index=cast(things,X,Y,Z,u*l,v*l,w*l,hit,v<0?-Y/(v*l):10000,false);
+    return {id:solids[index]?.id,level:{y:Y+v*l*hit.t,v,t:l*hit.t}};
+  }
+  // Near the horizon a horizontal plane is edge-on: keep its depth rather than jumping across the room.
+  const t=v*level.v>0 && Math.abs(v)>f*.05 ? (level.y-Y)/v : level.t;
+  return [X+t*u,Z+t*w];
+}
+for (const el of [picture,lift,dial]) {
+  el.onpointerdown=e=>{
+    if (e.button || pointers.size>=2) return;
+    const x=e.clientX,y=e.clientY;
+    el.setPointerCapture(e.pointerId); pointers.set(e.pointerId,{x,y});
+    if (pointers.size===2) { release(true); return; }
+    if (el===dial) { grab={id:LIGHT,from:light,x,y}; return; }
+    const at=el===picture && !viewer ? through(x,y) : {id:selected};
+    if (el===picture && at.id) choose(at.id);
+    grab={...at,x,y,from:chosen(),up:e.shiftKey || el===lift};
+  };
+  el.onpointermove=e=>{
+    const old=pointers.get(e.pointerId); if (!old) return;
+    const x=e.clientX,y=e.clientY;
+    if (pointers.size===2) { const before=pair(); pointers.set(e.pointerId,{x,y}); zoom(before/pair()); return; }
+    if (!grab) return;
+    const {id,from,level}=grab, dx=x-grab.x, dy=y-grab.y;
+    if (!grab.moved && Math.hypot(dx,dy)<3) return;
+    grab.moved=true;
+    if (!id) camera(view.yaw+(old.x-x)*.009,view.tilt+(y-old.y)*.006,view.far);
+    else if (id===LIGHT) preview({angle:turn(from.angle+dx*1.8),high:from.high-dy*.6});
+    else if (grab.up) preview({y:from.y-dy*view.far/Math.min(outline.width,1.42*outline.height)/1.98});
+    else {
+      const [a,b]=through(grab.x,grab.y,level), [c,d]=through(x,y,level);
+      preview({x:from.x+(c-a), z:from.z+(d-b)});
+    }
+    pointers.set(e.pointerId,{x,y});
+  };
+  el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>{
+    if (!pointers.delete(e.pointerId) || pointers.size || !grab) return;
+    if (!grab.moved && !grab.id) choose(); release(e.type!=='pointerup');
+  };
+}
+picture.addEventListener('wheel',e=>{ e.preventDefault(); zoom(Math.exp(bound(e.deltaY*(e.deltaMode?20:1),-150,150,0)*.0025)); },{passive:false});
+addEventListener('keydown',e=>{
+  if (e.key==='Escape') { release(true); ask.hidden=true; choose(); return; }
+  if (e.ctrlKey || e.metaKey || /INPUT|SELECT/.test(e.target.tagName)) return;
+  const o=chosen(), a=Math.sin(view.yaw), b=Math.cos(view.yaw), by={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+  if (by) {
+    e.preventDefault(); const [x,z]=by;
+    if (e.target===dial) save(LIGHT,x?{angle:turn(light.angle+x*10)}:{high:light.high-z*5});
+    else if (!o) camera(view.yaw+x*.13,view.tilt-z*.08,view.far);
+    else if (e.shiftKey && z) rise(-z*.1);
+    else save(selected,{x:o.x+.08*(x*b+z*a),z:o.z+.08*(z*b-x*a)});
+  } else if (e.key==='Delete') remove(); else if (e.key==='+' || e.key==='=') zoom(.9); else if (e.key==='-') zoom(1/.9);
+});
+lift.setAttribute('aria-label','Drag up or down, or press to lift');
+lift.onclick=e=>{ if (!e.detail && chosen()) rise(.1); };
+space.people(all=>{
+  viewer=all.find(p=>p.me)?.role==='viewer';
+  for (const el of [$('#tools'),$('#top .bar:nth-child(2)')]) el.hidden=viewer;
+  if (viewer) { ask.hidden=true; selected=''; mark(); } controls();
+});
+space.watch('solid',follow); space.watch(LIGHT,follow);
+new ResizeObserver(()=>{
+  const w=picture.clientWidth,h=picture.clientHeight,scale=Math.min(1,Math.sqrt(1600000/(w*h)));
+  if (!w || !h) { job?.stop(); job=null; clearTimeout(later); cancelAnimationFrame(frame); frame=0; return; }
+  picture.width=Math.max(1,Math.round(w*scale)); picture.height=Math.max(1,Math.round(h*scale));
+  outline.width=w; outline.height=h; changed();
+}).observe(picture);
+</script>
