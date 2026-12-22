@@ -235,6 +235,7 @@ export class Canvas {
     on(window, 'dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); }); on(window, 'drop', (e) => { if (!e.dataTransfer?.files.length) return; e.preventDefault(); this.take(e.dataTransfer.files, [e.clientX, e.clientY]); });
     on(window, 'paste', (e) => { if (e.clipboardData?.files.length) { e.preventDefault(); this.take(e.clipboardData.files); } });
     on(window, 'resize', () => { this.layAll(); this.tellAll('camera'); }); if (this.home) { const watch = new ResizeObserver(() => this.layAll()); watch.observe(this.home); this.offs.push(() => watch.disconnect()); } this.offs.push(onLook(() => this.dress()));
+    on(window, 'keydown', (e) => { if ((e.isComposing || e.keyCode === 229) && /^(Enter|Escape|Tab|Arrow)/.test(e.key)) e.stopImmediatePropagation(); }, { capture: true }); // it only ends a letter made of several keys; see runtime.js
     on(window, 'keydown', (e) => { const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName), key = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey; if (e.key === 'Escape' || (mod && (key === 'k' || (!typing && key === 'z')))) { if (e.key !== 'Escape') e.preventDefault(); this.key({ key, shift: e.shiftKey, held: e.repeat }); } });
     on(window, 'keyup', (e) => { if (e.key === 'Escape') this.key({ key: 'escape', up: true }); });
   }
@@ -288,7 +289,7 @@ export class Canvas {
     for (const f of this.coming.values()) f.el.classList.toggle('stood', want.get(f.id)?.[1] === 'slow');
     for (const [id, [p, why, text]] of want) {
       let c = had.get(id); if (!c) {
-        const press = (name, run) => el('button', { textContent: name, onclick: run }), mend = () => this.build(why === 'rests' ? 'This piece stops answering: something in it goes on for ever. Find it and mend it.' : `This piece does not work. ${this.stale.get(id)?.problems.map((x) => x.text).join(' ') || 'It does not draw anything.'} Mend it.`, id);
+        const press = (name, run) => el('button', { textContent: name, onclick: run }), mend = () => this.lacks() || this.build(why === 'rests' ? 'This piece stops answering: something in it goes on for ever. Find it and mend it.' : `This piece does not work. ${this.stale.get(id)?.problems.map((x) => x.text).join(' ') || 'It does not draw anything.'} Mend it.`, id);
         had.set(id, (c = { says: String([why, text]), card: why === 'slow' ? el('div', { className: 'making in' }, el('span', { textContent: text })) : el('div', { className: 'making in resting' }, el('div', {}, el('p', { textContent: text }), press({ rests: 'Run it again', held: 'Run it' }[why] ?? 'Try again', () => (why === 'held' ? this.letRun(id) : this.wake(id))), ...(['never', 'held'].includes(why) ? [] : [press('Have it mended', mend)]), ...(this.shapes ? [press('Remove', () => this.remove(id))] : []))) })); this.stage.append(c.card);
       }
       const { x, y, k } = this.cam; c.card.style.cssText = this.narrow ? `order:${p.order}${why === 'slow' ? `;height:${Math.min(p.h, innerHeight * 0.8)}px` : ''}` : `width:${Math.max(p.w, 300)}px;height:${Math.max(p.h, 160)}px;z-index:${10 + clamp(p.z, 0, 700000)};transform:translate(${x + p.x * k}px,${y + p.y * k}px) scale(${k})`;
@@ -331,7 +332,8 @@ export class Canvas {
   write(p, at = null, where = null, just = false, said = '') {
     this.box?.close(); const t = el('textarea', { rows: 2, value: said, placeholder: p ? `What should ${p.name} do differently${just ? ', only for you' : ''}?` : 'What should be here?' }), only = el('input', { type: 'checkbox', checked: just || !!p?.mine || !this.shapes, disabled: !this.shapes }), go = el('button', { className: 'primary', textContent: p ? 'Change it' : 'Make it', onclick: () => {
       const text = t.value.trim(); if (!text) return t.focus();
-      if (!this.models.ready()) { if (!this.starters.has(this.bar?.code) || this.keptFor('_piece:bar').draft) return this.panel('model'); /* what they wrote stays until there is one */ box.close(); return this.nothing('', { text, piece: p?.id ?? null, just: only.checked, typed: true, waits: true }); /* the bar knows how to wait for one */ }
+      if (!this.models.ready() && this.starters.has(this.bar?.code) && !this.keptFor('_piece:bar').draft) { box.close(); return this.nothing('', { text, piece: p?.id ?? null, just: only.checked, typed: true, waits: true }); } // the bar knows how to wait for a model
+      if (this.lacks()) return;
       box.close(); this.build(text, p?.id ?? null, where, only.checked, true);
     } });
     const box = el('div', { className: 'card ask' }, t, el('div', { className: 'row' }, p ? el('label', { className: 'only', title: 'You get your own version; everyone else keeps theirs' }, only, 'Only for me') : el('small', { className: 'grow', textContent: this.models.label() }), el('button', { textContent: 'Cancel', onclick: () => box.close() }), go)); box.close = () => { box.remove(); if (this.box === box) this.box = null; }; this.box = box;
@@ -339,7 +341,7 @@ export class Canvas {
   }
   /** Two tools have a child: a new piece made from both, over the records of both. The two stay as they are. */
   combine(p, r) {
-    this.box?.close(); const others = this.pieces().filter((o) => !o.dock && o.id !== p.id), pick = el('select', {}, others.map((o) => el('option', { value: o.id, textContent: o.name }))), t = el('textarea', { rows: 2, placeholder: 'What should the new one do? (May stay empty)' }), box = el('div', { className: 'card ask' }, el('div', { className: 'row' }, el('b', { className: 'grow', textContent: `${p.name} with` }), pick), t, el('div', { className: 'row' }, el('button', { textContent: 'Cancel', onclick: () => box.close() }), el('button', { className: 'primary', textContent: 'Make one of both', onclick: () => { const o = this.piece(pick.value); box.close(); if (o) this.build(`Make ONE NEW piece, with a new name of its own, that brings together what ${p.name} and ${o.name} do. It works on the same records as they do, and joins them where that helps. Leave ${p.name} and ${o.name} as they are. ${t.value.trim()}`, null, [p.x + p.w + 24, p.y]); } })));
+    this.box?.close(); const others = this.pieces().filter((o) => !o.dock && o.id !== p.id), pick = el('select', {}, others.map((o) => el('option', { value: o.id, textContent: o.name }))), t = el('textarea', { rows: 2, placeholder: 'What should the new one do? (May stay empty)' }), box = el('div', { className: 'card ask' }, el('div', { className: 'row' }, el('b', { className: 'grow', textContent: `${p.name} with` }), pick), t, el('div', { className: 'row' }, el('button', { textContent: 'Cancel', onclick: () => box.close() }), el('button', { className: 'primary', textContent: 'Make one of both', onclick: () => { if (this.lacks()) return; const o = this.piece(pick.value); box.close(); if (o) this.build(`Make ONE NEW piece, with a new name of its own, that brings together what ${p.name} and ${o.name} do. It works on the same records as they do, and joins them where that helps. Leave ${p.name} and ${o.name} as they are. ${t.value.trim()}`, null, [p.x + p.w + 24, p.y]); } })));
     box.close = () => { box.remove(); if (this.box === box) this.box = null; }; this.box = box; this.cards.append(box); this.beside(box, r); t.focus();
   }
   /** Has a model make or change pieces. Resolves to { ok, says, pieces }. typed: whether the person has written this just now, and not a tool. */
@@ -354,6 +356,8 @@ export class Canvas {
     catch (e) { const quit = stop.signal.aborted; Object.assign(w, { on: false, ok: false, box: null, state: quit ? 'Stopped' : 'Not done', says: quit ? 'Stopped.' : String(e?.message ?? e) }); return { ok: false, says: w.says, pieces: [] }; }
     finally { show({}, true); this.tellOthers(); }
   }
+  /** There is no model for it, and one is chosen first. What was pressed is still there, to be pressed again. */
+  lacks() { if (this.models.ready()) return false; this.panel('model'); return true; }
   /** Nothing comes of it, for now or at all. The bar says why, and what they wrote stands in it again. */
   nothing(says, asked) { this.works.unshift({ id: shortId(6), name: null, state: 'Not done', words: 0, says, model: '', on: false, ok: false, at: Date.now(), ...asked }); this.works.length = Math.min(this.works.length, 30); this.tellAll('work'); return { ok: false, says, pieces: [] }; }
   stopWork(id, frame) { for (const w of this.works) if (w.on && (!id || w.id === id) && (!w.job || !frame || frame === w.frame)) w.stop.abort(); }

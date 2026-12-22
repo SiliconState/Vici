@@ -194,6 +194,8 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   })();
 
   function listen() { // a new document forgets who listened to the old one
+    // Enter and Escape that only end a letter made of several keys, as in Japanese or Chinese, reach no tool: many would send what is half written, or throw it away. Safari tells it by the old number alone.
+    W.addEventListener('keydown', (e) => { if ((e.isComposing || e.keyCode === 229) && /^(Enter|Escape|Tab|Arrow)/.test(e.key)) e.stopImmediatePropagation(); }, true);
     W.addEventListener('blur', (e) => { if (e.target === W) gone = true; }); for (const what of ['pointerdown', 'keydown', 'focusin']) W.addEventListener(what, () => { gone = false; }, true); D.addEventListener('invalid', (e) => { if (!inIt()) e.preventDefault(); }, true); // which would put the cursor there
     W.addEventListener('error', (e) => { if (e.target && e.target !== W && e.target.tagName) return void picture(e.target); send({ trouble: e.error ? `${e.error.name}: ${e.error.message}` : String(e.message), line: e.lineno || null }); }, true);
     W.addEventListener('unhandledrejection', (e) => { if (!e.reason?.told) trouble(e.reason, ' (in a promise)'); });
