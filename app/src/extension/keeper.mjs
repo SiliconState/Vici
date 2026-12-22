@@ -7,7 +7,7 @@ const held = new Map(), line = new BroadcastChannel('space-keeper'), MOST = 12;
 async function hold(address) {
   const old = held.get(address); if (old) return old; const p = (async () => {
     const [me, r] = await Promise.all([kv.get('me'), spaces.get(address)]); if (!me || !r?.link) { held.delete(address); return null; }
-    const space = await Space.open({ link: [r.link, ...(r.older ?? [])], me, store: storeFor(address) }), net = connect(space, { here: (await kv.get('near')) ?? null }), h = { space, net, tell: () => line.postMessage({ address, homes: [...net.homes].map(([id, l]) => ({ id, urls: l.urls, url: l.url, state: l.state, saved: l.saved, left: l.left ?? 0, full: l.full ?? false, name: l.name, no: l.no ?? null })), direct: net.direct?.count() ?? 0 }) };
+    const space = await Space.open({ link: [r.link, ...(r.older ?? [])], me, store: storeFor(address), offers: { keeper: true } }), net = connect(space, { here: (await kv.get('near')) ?? null }), h = { space, net, tell: () => line.postMessage({ address, homes: [...net.homes].map(([id, l]) => ({ id, urls: l.urls, url: l.url, state: l.state, saved: l.saved, left: l.left ?? 0, full: l.full ?? false, name: l.name, no: l.no ?? null })), direct: net.direct?.count() ?? 0 }) };
     space.on('links', h.tell); return h;
   })(); held.set(address, p); return p;
 }

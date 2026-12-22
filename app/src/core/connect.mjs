@@ -1,5 +1,5 @@
 // Finds the other copies of a workspace: tabs of this browser, machines that hold it, and members' computers directly.
-import { direct, holder, tabs } from './links.mjs';
+import { direct, holder, tabs } from './links.mjs'; import { MEET, meeting, onDuty, placesOf, stunAt } from './meet.mjs';
 export const wsOf = (url) => url.replace(/^http/, 'ws').replace(/\/+$/, '') + '/';
 /** Machines that were taken out, by the name of the record that says where they are. */
 const former = (space) => new Set([...space.people.values()].filter((p) => p.role === 'out' && p.machine).map((p) => '_canvas:home-' + p.pub.slice(0, 10)));
@@ -13,20 +13,34 @@ function mirror(space, near) {
   line.postMessage({ open: space.address }); return net;
 }
 
+/** What reaches further than machines whose address one knows: a line of one's own to everybody who is there, and the places to find them.
+ * `urls`: machines known at the moment, which can tell the address one is seen from. */
+export function outside(space, { Peer, urls = () => [] } = {}) {
+  const places = new Map(), stun = () => [...urls().filter((u) => !/\/\/(localhost|127\.|\[::1\])/.test(u)).slice(0, 4).map(stunAt), ...placesOf(space).stun] /* this computer itself knows nothing of how it looks from outside */, lines = direct(space, { stun, ...(Peer && { Peer }) }); let over = false, clock = null; const born = Date.now(), near = space.link.hints.homes?.length > 0;
+  const look = () => {
+    if (over) return; if (near && !space.member && Date.now() - born < 1200) return soon(1300); // a machine at home answers sooner, if one is at home
+    const off = !onDuty(space); if (off && places.size && lines.busy()) return soon(1000); // a call that began there is finished there
+    const at = space.outside === 'left' || off ? [] : placesOf(space).at, was = !!space.waits; for (const [u, l] of places) if (!at.includes(u)) { places.delete(u); l.close(); }
+    space.waits = at.length > 0; for (const u of at) if (!places.has(u)) places.set(u, meeting(space, u)); if (space.waits !== was) space.here();
+  };
+  const soon = (ms = 300) => { clock ??= setTimeout(() => { clock = null; look(); }, ms); clock.unref?.(); }, offs = [space.on('met', () => soon()), space.on('left', () => soon()), space.on('people', () => soon()), space.on('change', (ids) => { if (ids.has(MEET)) soon(); })];
+  look(); return { lines, places, look, close() { over = true; clearTimeout(clock); offs.forEach((off) => off()); for (const l of places.values()) l.close(); places.clear(); lines.close(); } };
+}
+
 /** `here` is a machine this browser knows to be near: { id, url }. Machines are known by who they are, not by their address, so one that can be
  * reached in several ways is still reached once. */
 export function connect(space, { here = null, network = true, secure = false } = {}) {
-  const near = tabs(space), homes = new Map(); let straight = null;
+  const near = tabs(space), homes = new Map(); let far = null;
   if (!network) return mirror(space, near);
   const fine = (u) => !secure || u.startsWith('https:') || /^http:\/\/(localhost|127\.)/.test(u); // a page that came over https may not call a plain address
   const look = () => {
-    if (space.outside === 'left') { straight?.close(); straight = null; for (const l of homes.values()) l.close(); homes.clear(); return; } // whoever has gone listens no more
+    if (space.outside === 'left') { far?.close(); far = null; for (const l of homes.values()) l.close(); homes.clear(); return; } // whoever has gone listens no more
     const want = new Map(), gone = former(space), shut = new Set([...gone].flatMap((id) => space.state.records.get(id)?.fields.get('urls')?.[0].v ?? [])); if (here && !gone.has('_canvas:home-' + here.id)) want.set('_canvas:home-' + here.id, [here.url]);
     for (const h of [...homesOf(space, gone), ...(Array.isArray(space.link.hints.homes) ? [{ id: 'link', urls: space.link.hints.homes.filter((u) => typeof u === 'string' && /^https?:\/\/[^\s/]+$/.test(u) && !shut.has(u)) }] : [])]) { const urls = h.urls.filter(fine), now = want.get(h.id) ?? []; if (h.id === 'link' && [...want.values()].flat().some((u) => urls.includes(u))) continue; if (urls.length) want.set(h.id, [...new Set([...now, ...urls])]); }
     for (const [id, link] of homes) if (!want.has(id) || String(want.get(id)) !== String(link.urls)) { if (gone.has(id)) link.last(); else link.close(); homes.delete(id); }
     for (const [id, urls] of want) if (!homes.has(id) && homes.size < 6) homes.set(id, Object.assign(holder(space, urls.map(wsOf)), { urls }));
-    if (!straight) straight = direct(space, { stun: [...want.values()].flat().slice(0, 4).map((u) => { const x = new URL(u); return `stun:${x.hostname}:${x.port || (x.protocol === 'https:' ? 443 : 80)}`; }) });
+    far ??= outside(space, { urls: () => [...homes.values()].flatMap((l) => l.urls) });
   };
   look(); const offs = [space.on('change', (ids) => { if ([...ids].some((id) => id.startsWith('_canvas:home-'))) look(); }), space.on('people', look)];
-  return { homes, near, get direct() { return straight; }, get count() { return straight?.count() ?? 0; }, tell() {}, close() { offs.forEach((off) => off()); near.close(); straight?.close(); for (const l of homes.values()) l.close(); homes.clear(); } };
+  return { homes, near, get direct() { return far?.lines ?? null; }, get places() { return far?.places ?? new Map(); }, get count() { return far?.lines.count() ?? 0; }, tell() {}, close() { offs.forEach((off) => off()); near.close(); far?.close(); for (const l of homes.values()) l.close(); homes.clear(); } };
 }

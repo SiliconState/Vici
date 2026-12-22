@@ -15,6 +15,9 @@ export function readLink(text) {
   return { address: b64(bytes.subarray(0, 32)), key: bytes.slice(32, 64), invite: invite.some((x) => x) ? invite : null, hints: hints !== null && typeof hints === 'object' ? hints : {} };
 }
 
+/** The same link, with more hints for whoever opens it. */
+export const withHints = (text, more) => { const { hints, ...l } = readLink(text); return linkOf({ ...l, hints: { ...hints, ...more } }); };
+
 /** A new canvas, for the person who starts it. This link lets nobody else in. */
 export async function newSpace(me, hints) { const key = random(32), door = await doorOf(key); return linkOf({ address: await addressOf(me.pub, door.pub), key, hints }); }
 

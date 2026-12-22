@@ -98,7 +98,7 @@ export class Work {
     if (a.on) home.value = a.on; who.value = a.for === 'all' ? 'all' : 'me';
     home.onchange = () => {
       const p = machine(space.state, home.value), models = new Map();
-      for (const live of space.sessions.values()) if (live.by === p?.pub && Array.isArray(live.offers?.think)) for (const m of live.offers.think) if (typeof m?.id === 'string') models.set(m.id, words(m.name) || m.id);
+      for (const live of space.present) if (live.by === p?.pub && Array.isArray(live.offers?.think)) for (const m of live.offers.think) if (typeof m?.id === 'string') models.set(m.id, words(m.name) || m.id);
       if (words(a.model) && a.on === home.value && !models.has(a.model)) models.set(a.model, 'Last model (away)');
       model.replaceChildren(option('', 'First available'), ...[...models].map(([k, v]) => option(k, v)));
       if (a.on === home.value) model.value = words(a.model);
