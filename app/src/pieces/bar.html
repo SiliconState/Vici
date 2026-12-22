@@ -1,40 +1,43 @@
 <style>
-  html { background: transparent; height: auto; } body { padding: 0 2px 2px; min-height: 0; overflow: hidden; }
-  #bar { background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 34px var(--shade), 0 1px 3px var(--shade); overflow: hidden; }
-  #says { padding: 11px 16px 10px; border-bottom: 1px solid var(--line); font-size: 14px; display: flex; gap: 12px; align-items: baseline; max-height: 170px; overflow: auto; }
-  #says p { margin: 0; flex: 1; white-space: pre-wrap; } #says small { white-space: nowrap; font: 11px var(--mono); }
-  #says.bad p { color: var(--bad); } #says button { padding: 1px 8px; font-size: 12px; }
-  #live { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-right: 9px; animation: beat 1.1s ease-in-out infinite; } @keyframes beat { 50% { transform: scale(.45); opacity: .5; } }
-  form { display: flex; align-items: flex-end; gap: 8px; padding: 8px; margin: 0; }
-  textarea { flex: 1; border: 0; background: none; resize: none; padding: 7px 8px; font-size: 15.5px; line-height: 1.4; height: 36px; max-height: 150px; outline: none; }
-  #about { align-self: center; display: flex; gap: 5px; align-items: center; background: var(--wash); border: 1px solid var(--line); border-radius: 99px; padding: 3px 5px 3px 11px; font-size: 13px; max-width: 230px; white-space: nowrap; }
-  #about span { overflow: hidden; text-overflow: ellipsis; } #about button { border: 0; background: none; padding: 0 5px; color: var(--muted); } #about #who { border-left: 1px solid var(--line); border-radius: 0; font-size: 12px; padding: 0 7px; } #who.me { color: var(--accent); font-weight: 650; }
-  form > button { border-radius: 9px; height: 36px; padding: 0 16px; }
-  #ideas { display: flex; gap: 6px; padding: 0 10px 10px; flex-wrap: wrap; } #ideas button { font-size: 13px; border-radius: 99px; padding: 3px 12px; }
+  /* Where one says what one wants. One box, and hairlines between its parts. */
+  html { background: transparent; height: auto; } body { padding: 0; min-height: 0; overflow: hidden; }
+  #bar { background: var(--card); border: 1px solid color-mix(in srgb, var(--ink) 22%, var(--card)); border-radius: 10px; overflow: hidden; transition: border-color .15s; } #bar:focus-within { border-color: var(--ink); }
+  #says { display: flex; gap: 10px; align-items: baseline; max-height: 170px; overflow: auto; padding: 9px 8px 9px 15px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+  #says p { margin: 0; flex: 1; white-space: pre-wrap; text-wrap: pretty; overflow-wrap: anywhere; } #says small { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px var(--mono); letter-spacing: 0; } #says button { padding: 3px 10px; font-size: 12.5px; } #says.bad p { color: var(--bad); }
+  #live { display: inline-block; width: 7px; height: 7px; background: var(--accent); margin-right: 10px; vertical-align: 1px; animation: beat 1.1s ease-in-out infinite; } @keyframes beat { 50% { opacity: .2; } }
+  form { display: flex; align-items: flex-start; margin: 0; }
+  textarea { flex: 1; min-width: 0; height: 46px; max-height: 150px; padding: 12px 15px; border: 0; background: none; resize: none; outline: none; font-size: 15px; line-height: 22px; }
+  #about { flex: none; display: flex; align-items: center; align-self: stretch; max-width: 210px; padding-left: 15px; border-right: 1px solid var(--line); font-size: 13.5px; font-weight: 550; white-space: nowrap; } #about span { overflow: hidden; text-overflow: ellipsis; }
+  #about button { align-self: stretch; padding: 0 11px; border: 0; background: none; color: var(--muted); font-size: 15px; } #about button:hover { color: var(--ink); }
+  #who { flex: none; display: flex; align-items: center; gap: 7px; height: 46px; padding: 0 12px; font-size: 12.5px; color: var(--muted); white-space: nowrap; cursor: pointer; } #who:has(:checked) { color: var(--ink); } #who input { width: 13px; height: 13px; }
+  form > button { flex: none; height: 36px; margin: 5px 5px 5px 0; padding: 0 17px; }
+  #ideas { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line); border-top: 1px solid var(--line); } #ideas button { border: 0; border-radius: 0; padding: 11px 14px; text-align: left; font-size: 12.5px; font-weight: 450; line-height: 1.4; color: var(--muted); } #ideas button:hover { background: var(--wash); color: var(--ink); } #ideas button:focus-visible { outline-offset: -2px; }
+  @media (max-width: 520px) { #says { flex-wrap: wrap; row-gap: 3px; } #says p { min-width: 55%; } #says small { order: 1; flex: 1 0 100%; max-width: none; } #says small:empty { display: none; } #ideas { grid-template-columns: 1fr 1fr; } form.aimed { flex-wrap: wrap; } .aimed textarea { flex: 1 0 100%; } .aimed #about { order: 1; height: 46px; border-right: 0; margin-right: auto; } .aimed #who { order: 2; } .aimed > button { order: 3; } }
   [hidden] { display: none !important; }
 </style>
 <div id="bar">
   <div id="says" hidden><p></p><button id="show" hidden>Show it</button><small></small><button id="stop" hidden>Stop</button></div>
   <form>
-    <div id="about" hidden><span></span><button type="button" id="who" title="Who gets the change">for all</button><button type="button" title="Ask for something new instead">×</button></div>
+    <div id="about" hidden><span></span><button type="button" title="Ask for something new instead" aria-label="Ask for something new instead">×</button></div>
     <textarea rows="1" placeholder="What do you want here?" aria-label="What do you want here?"></textarea>
+    <label id="who" title="Everyone else keeps the version they have" hidden><input type="checkbox">Only for me</label>
     <button type="submit" class="primary">Make</button>
   </form>
   <div id="ideas" hidden></div>
 </div>
 <script>
-  const $ = (s) => document.querySelector(s), text = $('textarea'), says = $('#says'), about = $('#about'), ideas = $('#ideas');
+  const $ = (s) => document.querySelector(s), text = $('textarea'), says = $('#says'), about = $('#about'), ideas = $('#ideas'), who = $('#who');
   let target = null, work = { list: [] }, shut = 0, found = null, bare = false, near = false;
-  const fit = () => { text.style.height = '36px'; text.style.height = Math.min(text.scrollHeight, 150) + 'px'; piece.size(660, $('#bar').offsetHeight + 4); };
+  const fit = () => { text.style.height = '46px'; text.style.height = Math.min(Math.max(text.scrollHeight, 46), 150) + 'px'; };
+  new ResizeObserver(() => piece.size(660, $('#bar').offsetHeight)).observe($('#bar'));
 
   space.pieces((list) => {
     target = list.find((p) => p.focused && !p.dock) ?? null;
-    about.hidden = !target; if (target) about.querySelector('span').textContent = target.name;
+    about.hidden = who.hidden = !target; if (target) about.querySelector('span').textContent = target.name; else who.firstChild.checked = false; $('form').classList.toggle('aimed', !!target);
     $('form > button').textContent = target ? 'Change' : 'Make';
     text.placeholder = target ? `What should ${target.name} do differently?` : 'What do you want here?';
     bare = !list.some((p) => !p.dock); ideas.hidden = !bare || text.value !== ''; tell();
   });
-  const who = $('#who'); let mine = false; who.onclick = () => { mine = !mine; who.textContent = mine ? 'only for me' : 'for all'; who.classList.toggle('me', mine); };
   about.querySelector('button:last-child').onclick = () => { space.aim(null); text.focus(); };
 
   // That there is no model is said when somebody is about to ask for something, or has nothing else to look at: whoever only uses the tools here needs none.
@@ -54,11 +57,11 @@
     fit();
   }
 
-  const go = () => { const v = text.value.trim(); if (!v) return; text.value = ''; piece.keep({ draft: '' }); fit(); space.build(v, { piece: target?.id ?? null, mine: mine && !!target }); };
+  const go = () => { const v = text.value.trim(); if (!v) return; text.value = ''; piece.keep({ draft: '' }); fit(); space.build(v, { piece: target?.id ?? null, mine: !!target && who.firstChild.checked }); };
   $('form').onsubmit = (e) => { e.preventDefault(); go(); };
   text.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } };
-  text.oninput = () => { piece.keep({ draft: text.value }); if (text.value) ideas.hidden = true; fit(); };
+  text.oninput = () => { piece.keep({ draft: text.value }); ideas.hidden = !bare || text.value !== ''; fit(); };
   text.value = piece.kept.draft ?? '';
   for (const idea of ['A list for tonight’s dinner', 'A timer we all see', 'A whiteboard to draw on together', 'A tiny game for two']) ideas.append(Object.assign(document.createElement('button'), { type: 'button', textContent: idea, onclick: () => { text.value = idea; go(); } }));
-  space.hear('focus', () => text.focus()); addEventListener('resize', fit); fit(); // a phone that is turned breaks the lines elsewhere
+  space.hear('focus', () => text.focus()); addEventListener('resize', fit); document.fonts?.ready.then(fit); fit(); // a phone that is turned breaks the lines elsewhere, and so does the typeface when it comes
 </script>

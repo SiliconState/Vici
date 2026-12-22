@@ -7,6 +7,7 @@ One short sentence for the person about what they can do now, in plain words and
 <!-- piece: Name | 460x560 -->
 ...the whole piece...
 \`\`\`
+A piece that should stay in place while the canvas moves gets an edge or a corner before its size: "| top right 300x44". Otherwise leave that out.
 A new name makes a new piece. The exact name of a piece that exists replaces that piece. Make one piece unless more are clearly wanted. Pieces work together by using the same records.
 If the person only asks something, answer in a few plain words, from the records you are given, with no piece.
 
@@ -39,7 +40,7 @@ const id = await space.addFile(file)       // a File from <input type="file">, a
 space.list('file'); await space.openFile(id)   // all of them; one as a File, to read
 
 LOOK
-Colours come from CSS variables, so the piece fits the canvas by day and by night: --card (background) --ink --muted --line --wash (quiet fill) --accent --on-accent --good --warn --bad, and --font --mono --round. Buttons, inputs, tables and headings are styled already; class "primary" is the main button. Add the layout and character it needs. It must work from 320px wide and up, and scroll inside itself.
+Colours come from CSS variables, so the piece fits the canvas by day and by night: --card (background) --ink --muted --line --wash (quiet fill) --accent --on-accent --good --warn --bad, and --font --mono --round. Buttons, inputs, tables and headings are styled already; class "primary" is the main button, one at a time. The house style is calm and exact: white boxes, 1px lines in --line, corners of var(--round), plenty of room, colour only where it means something. No pills: tags, counts and buttons are small boxes or plain text. No gradients, no emoji as icons, no shadows on parts. If the person asks for another look, theirs wins. It must work from 320px wide and up, and scroll inside itself.
 
 RULES
 - Put data-record="\${id}" on the element that shows a record.
@@ -102,7 +103,7 @@ export function brief({ text, pieces, kinds, people, target, recent = null, budg
   const first = (id) => (a, b) => (b.id === id) - (a.id === id), last = usable.filter((p) => p.id === recent?.id && !named.includes(p));
   for (const p of named.length ? [...named.toSorted(first(target?.id)), ...last] : usable.toSorted((a, b) => first(recent?.id)(a, b) || !!a.dock - !!b.dock || like.get(b) - like.get(a) || a.code.length - b.code.length)) if (p.code.length <= left && (full.length < 12 || named.length)) { full.push(p); left -= p.code.length; }
   if (target && !full.some((p) => p.id === target.id)) throw Error(`${target.name} is too large for this model: it would not see all of it, and make something else instead. Choose a larger model.`);
-  const where = (p) => (p.dock ? { back: 'behind everything, full screen, cannot be clicked', over: 'over everything, full screen, cannot be clicked' }[p.dock] ?? `fixed to the ${p.dock} edge, ${p.w}x${p.h}` : `${p.w}x${p.h}`);
+  const where = (p) => (p.dock ? { back: 'behind everything, full screen, cannot be clicked', over: 'over everything, full screen, cannot be clicked' }[p.dock] ?? `fixed to the ${p.dock}${{ start: ' left', end: ' right' }[p.align] ?? ' edge'}, ${p.w}x${p.h}` : `${p.w}x${p.h}`);
   const lines = ['THE CANVAS NOW', pieces.length ? 'Pieces:\n' + pieces.map((p) => `- ${p.name} (${where(p)})${p.id === recent?.id ? ', made or changed for this person just now, so they may mean this one' : ''}`).join('\n') : 'No pieces yet.', kinds.length ? 'Records in it:\n' + kinds.map((k) => `- ${k.kind} (${k.count}): ${shapeText(k.rows)}.${k.used?.length ? ` Used by ${k.used.join(', ')}.` : ''}`).join('\n') : 'No records yet.', `People: ${people.map((p) => p.name).join(', ')}`];
   const about = new Set(named.map((p) => p.name)), rows = rowsText(kinds, Math.min(isQuestion(text) ? 30_000 : 6000, budget / 3), (k) => Number(text.toLowerCase().includes(k.kind) || !!k.used?.some((n) => about.has(n))));
   if (rows) lines.push(`THE RECORDS (today is ${new Date().toISOString().slice(0, 10)})\n${rows}`);
@@ -111,6 +112,11 @@ export function brief({ text, pieces, kinds, people, target, recent = null, budg
   return { system: GUIDE + (full.length ? EDITS : ''), messages: [{ role: 'user', content: lines.join('\n\n') }], shown: new Set(full.map((p) => p.id)) };
 }
 
+/** Where a piece is to stand if it stays in place: along an edge, in the middle of it or, with a second word, in a corner. */
+function placeOf(text) {
+  const said = text.toLowerCase().match(/\b(top|bottom|left|right|back|over|middle|cent(?:er|re))\b/g) ?? [], dock = said.find((w) => /^(top|bottom|back|over)$/.test(w)) ?? said.find((w) => w === 'left' || w === 'right') ?? null;
+  const at = dock === 'top' || dock === 'bottom' ? said.find((w) => !/^(top|bottom|back|over)$/.test(w)) : null; return { dock, align: at ? { left: 'start', right: 'end' }[at] ?? 'middle' : null };
+}
 /** Reads an answer: the sentence, the pieces, the edits, a theme. Forgiving, because small models are not tidy. */
 export function readAnswer(answer, { open = false, again = false } = {}) {
   const pieces = [], edits = [], text = String(answer).replace(/\r/g, '').replace(/<think>[\s\S]*?(<\/think>|$)/g, ''), says = [];
@@ -119,10 +125,10 @@ export function readAnswer(answer, { open = false, again = false } = {}) {
     says.push(text.slice(at, m.index)); at = block.lastIndex;
     const closed = /`{3,}[ \t]*$/.test(m[0].trimEnd()) && m[0].trimEnd().length > m[1].length + m[2].length + 2, kind = m[2].toLowerCase(); let code = m[3];
     if (!closed && !open) code = code.replace(/`+\s*$/, '');
-    const head = /^\s*<!--\s*piece:\s*([^|\n]*?)\s*(?:\|([^\n]*?))?-->[ \t]*\n?/i.exec(code), name = head?.[1].trim().replace(/^["'“]|["'”]$/g, '').slice(0, 60) || null, size = /(\d{2,4})\s*[x×]\s*(\d{2,4})/.exec(head?.[2] ?? ''), dock = /\b(top|bottom|left|right|back|over)\b/i.exec(head?.[2] ?? '')?.[1].toLowerCase() ?? null;
+    const head = /^\s*<!--\s*piece:\s*([^|\n]*?)\s*(?:\|([^\n]*?))?-->[ \t]*\n?/i.exec(code), name = head?.[1].trim().replace(/^["'“]|["'”]$/g, '').slice(0, 60) || null, size = /(\d{2,4})\s*[x×]\s*(\d{2,4})/.exec(head?.[2] ?? ''), { dock, align } = placeOf(head?.[2] ?? '');
     if (/^<{5,} ?OLD/m.test(code)) { for (const e of code.matchAll(/^<{5,} ?OLD[^\n]*\n([\s\S]*?)\n?={5,}[^\n]*\n([\s\S]*?)\n?>{5,} ?NEW[^\n]*$/gm)) if (!edits.some((x) => x.name === name && x.old === e[1] && x.now === e[2])) edits.push({ name, old: e[1], now: e[2], at: m.index }); continue; }
     if (['json', 'text', 'bash', 'sh', 'python', 'md', 'markdown'].includes(kind) || !/<[a-z!][^>]*>/i.test(code)) { says.push(kind === 'json' || (!closed && (kind === 'html' || kind === 'edit' || /^\s*</.test(code))) ? '' : code); continue; }
-    const now = { name, w: size ? +size[1] : null, h: size ? +size[2] : null, dock, code: head ? code.slice(head[0].length) : code, whole: closed, at: m.index };
+    const now = { name, w: size ? +size[1] : null, h: size ? +size[2] : null, dock, align, code: head ? code.slice(head[0].length) : code, whole: closed, at: m.index };
     const twin = pieces.findIndex((x) => (name ? x.name?.toLowerCase() === name.toLowerCase() : x.code === now.code)); if (twin >= 0) pieces.splice(twin, 1); // models repeat themselves, or give a draft first: the last one counts
     pieces.push(now);
   }

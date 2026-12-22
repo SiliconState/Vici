@@ -4,27 +4,27 @@ body,main,.sec,.list,.bar-box,.res-row{display:flex;flex-direction:column}
 body{padding:0;height:100vh;overflow:hidden}
 header,.vbar,.add,.res-hd,.res-top,footer{display:flex;align-items:center}
 header{gap:8px;padding:11px 13px 9px;border-bottom:1px solid var(--line)}
-#ttl{flex:1;border:0;background:none;padding:2px 4px;font-size:16.5px;font-weight:650}#ttl:focus{background:var(--wash);outline:none}
+#ttl{flex:1;border:0;background:none;padding:2px 4px;font-size:16.5px;font-weight:600}#ttl:focus{background:var(--wash);outline:none}
 .rd{font:11px var(--mono);color:var(--muted);white-space:nowrap}
 main{flex:1;min-height:0;overflow:auto;padding:11px 13px;gap:12px}
-.sec{gap:6px}.lbl{font:600 11px var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--muted);display:flex;justify-content:space-between;gap:8px}
+.sec{gap:6px}.lbl{font:500 10.5px var(--mono);text-transform:uppercase;letter-spacing:.07em;color:var(--muted);display:flex;justify-content:space-between;gap:8px}
 .add{gap:6px}.add input{flex:1}.list{gap:6px}
-.opt{display:grid;grid-template-columns:20px 1fr auto;align-items:center;gap:8px;padding:7px 9px;background:var(--card);border:1px solid var(--line);border-radius:8px;cursor:grab;touch-action:none;user-select:none}
+.opt{display:grid;grid-template-columns:20px 1fr auto;align-items:center;gap:8px;padding:7px 9px;background:var(--card);border:1px solid var(--line);border-radius:6px;cursor:grab;touch-action:none;user-select:none}
 .opt:hover{border-color:var(--muted)}.opt.held{opacity:.35}
-.rk{font:700 12px var(--mono);color:var(--muted);text-align:center}.opt b{font-weight:520;overflow-wrap:anywhere;line-height:1.35}
+.rk{font:500 12px var(--mono);color:var(--muted);text-align:center}.opt b{font-weight:520;overflow-wrap:anywhere;line-height:1.35}
 .acts{display:flex;gap:2px}.acts button{border:0;background:none;padding:2px 5px;color:var(--muted);font-size:13px;line-height:1}
 .acts button:hover{color:var(--ink)}.acts .rm:hover{color:var(--bad)}
 #ghost{position:fixed;pointer-events:none;z-index:9;transform:rotate(1.2deg);box-shadow:0 8px 20px color-mix(in srgb,var(--ink) 16%,transparent);border-color:var(--accent)}
-.bar-box{background:var(--wash);border:1px solid var(--line);border-radius:10px;padding:10px 11px;gap:7px}
+.bar-box{border:1px solid var(--line);border-radius:6px;padding:10px 11px;gap:7px}
 .win{background:color-mix(in srgb,var(--good) 12%,var(--card));border-color:color-mix(in srgb,var(--good) 40%,var(--line))}
 .res-hd,.res-top{justify-content:space-between;gap:8px;flex-wrap:wrap}
 .res-row{gap:3px}.res-top{font-size:13.5px}.res-top b{font-weight:600}.res-top span{font:12px var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
-.track{height:7px;border-radius:99px;background:var(--card);overflow:hidden;border:1px solid var(--line)}
-.fill{height:100%;border-radius:99px;background:var(--accent);transition:width .24s ease-out}.top .fill{background:var(--good)}
+.track{height:4px;background:color-mix(in srgb,var(--ink) 8%,transparent);overflow:hidden}
+.fill{height:100%;background:var(--accent);transition:width .24s ease-out}.top .fill{background:var(--good)}
 .exp{font-size:12px;color:var(--muted);margin:0}.vbar{gap:6px;flex-wrap:wrap}
-.pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:99px;font-size:12px;border:1px solid var(--line);background:var(--card)}
-.pill.in{border-color:var(--good)}.pill.wait{border-style:dashed;color:var(--muted)}.pill i{width:8px;height:8px;border-radius:50%}.pill small{font:11px var(--mono);color:var(--muted)}
-.emp{border:1px dashed var(--line);border-radius:10px;padding:20px 14px;text-align:center;color:var(--muted);background:var(--wash)}.emp b{display:block;color:var(--ink);margin-bottom:4px}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:3px 9px 3px 8px;border-radius:4px;font-size:12px;border:1px solid var(--line);background:var(--card)}
+.pill.in{border-color:var(--good)}.pill.wait{border-style:dashed;color:var(--muted)}.pill i{width:8px;height:8px}.pill small{font:11px var(--mono);color:var(--muted)}
+.emp{border:1px dashed var(--line);border-radius:6px;padding:24px 14px;text-align:center;color:var(--muted)}.emp b{display:block;color:var(--ink);margin-bottom:4px}
 footer{padding:8px 13px;border-top:1px solid var(--line);gap:8px;flex-wrap:wrap}.sp{flex:1}.sm{padding:5px 10px;font-size:13px}[hidden]{display:none!important}
 </style>
 <header data-record="poll:main"><input id=ttl placeholder="What are we deciding?" aria-label="Decision title" data-grab><span class=rd id=rd>Round 1</span></header>
@@ -109,7 +109,7 @@ function draw(){
     const fl=el('div',{className:'fill'});fl.style.width=(cV.length?Math.round(x.p/mx*100):0)+'%';
     return el('div',{className:'res-row'+(cV.length&&x.p===tp?' top':'')},el('div',{className:'res-top'},el('b',{textContent:`${i+1}. ${x.o.text||''}`}),el('span',{textContent:`${x.p} pt${x.p===1?'':'s'}`})),el('div',{className:'track'},fl));
   }));
-  $('#exp').textContent=`Borda count: with ${N} option${N===1?'':'s'}, 1st gets ${Math.max(0,N-1)} pts down to 0 — highest total wins.`;
+  $('#exp').textContent=N>1?`Everyone’s first place is worth ${N-1} point${N===2?'':'s'}, their last place none. Most points win.`:'';
 
   $('#votSec').hidden=!N;
   $('#votNote').textContent=rev?'Everyone voted · names revealed':'Names hidden until everyone votes';

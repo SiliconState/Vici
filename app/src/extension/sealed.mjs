@@ -6,8 +6,9 @@ export const FRAME_HEADERS = { 'content-security-policy': `sandbox allow-scripts
 export const PAGE_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src * data: blob:; frame-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'";
 /** It is asked for under a name that changes with what is in it, so a browser may keep it for good. It has to: what a page keeps for later is never used for a sealed frame. */
 export const FRAME_KEPT = { 'cache-control': 'public, max-age=31536000, immutable' };
-/** The same for a web host. One that takes no wishes for headers is sealed by what stands in the pages. While it is being tried out, search engines are asked to leave it alone. */
-const HOST = [['/*', { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cross-Origin-Opener-Policy': 'same-origin', 'X-Robots-Tag': 'noindex' }], ...['/', '/index.html'].map((at) => [at, { 'Content-Security-Policy': PAGE_CSP }]), ...['/frame', '/frame.html'].map((at) => [at, { ...FRAME_HEADERS, ...FRAME_KEPT }]), ['/part-*', FRAME_KEPT]];
+/** The same for a web host. One that takes no wishes for headers is sealed by what stands in the pages. While it is being tried out, search engines are asked to leave it alone.
+ * A page of the same house may have this one made ready before somebody follows its link: then it is there at once (see boot in app.mjs, which waits with everything else until they do). */
+const HOST = [['/*', { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cross-Origin-Opener-Policy': 'same-origin', 'X-Robots-Tag': 'noindex' }], ...['/', '/index.html'].map((at) => [at, { 'Content-Security-Policy': PAGE_CSP, 'Supports-Loading-Mode': 'credentialed-prerender' }]), ...['/frame', '/frame.html'].map((at) => [at, { ...FRAME_HEADERS, ...FRAME_KEPT }]), ['/part-*', FRAME_KEPT]];
 /** As the file `_headers`, which Cloudflare Pages, Netlify and others read. */
 export const HOST_FILE = HOST.map(([at, all]) => [at, ...Object.entries(all).map(([k, v]) => `  ${k}: ${v}`)].join('\n')).join('\n') + '\n';
 /** As `vercel.json`. `site` is where people should find it: whoever comes by the host's own address is sent there, for a browser keeps what somebody made under one address and not under the other. */

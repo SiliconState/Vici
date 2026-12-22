@@ -39,7 +39,7 @@ export class Frame {
     for (const p of ready.problems) this.trouble(p);
     const records = {};
     for (const kind of host.state.kinds().keys()) if (!host.hidden(kind) && this.names(kind)) { records[kind] = host.rows(kind); this.kinds.add(kind); }
-    this.post({ become: { code: ready.code, base: BASE, id: this.id, name: this.name, me: host.meFor(), records, kept: host.keptFor(this.id), theme: host.theme, trial: this.trial } });
+    this.post({ become: { code: ready.code, base: BASE, id: this.id, name: this.name, me: host.meFor(), records, kept: host.keptFor(this.id), theme: host.theme, column: host.narrow, trial: this.trial } });
   }
   /** Whether the code speaks of this kind: then its records are there from the first line. Others come when asked for. */
   names(kind) { return ["'", '"', '`'].some((q) => this.code.includes(q + kind)); }

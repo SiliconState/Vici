@@ -4,7 +4,7 @@ import { newKey } from '../src/core/crypto.mjs'; import { newSpace } from '../sr
 import { Canvas } from '../src/canvas/canvas.mjs'; import { Frame } from '../src/canvas/frame.mjs'; import { Holder } from '../src/home/holder.mjs'; import { Lend } from '../src/home/lend.mjs'; import { Models, chat } from '../src/models/models.mjs'; import { check, done } from './check.mjs'; import { welcome } from './crowd.mjs';
 globalThis.addEventListener ??= () => {}; globalThis.removeEventListener ??= () => {};
 const person = async (name = 'Ana') => ({ ...(await newKey()), name }), folder = (run) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reliable-')); return Promise.resolve(run(dir)).finally(() => fs.rmSync(dir, { recursive: true, force: true })); }, give = (a, b) => b.receive(a.history.missing(b.history.heads).map((e) => e.s), {}), began = (s) => [s.history.began.root, s.history.began.door];
-const canvas = (o) => Object.assign(Object.create(Canvas.prototype), { frames: new Map(), coming: new Map(), mine: { lens: {}, kept: {}, grants: {}, cam: null }, dress() {}, refresh() {}, tellAll() {}, root: { classList: { toggle() {} } } }, o);
+const canvas = (o) => Object.assign(Object.create(Canvas.prototype), { shell: {}, renewed: (code) => code, frames: new Map(), coming: new Map(), mine: { lens: {}, kept: {}, grants: {}, cam: null }, dress() {}, refresh() {}, tellAll() {}, root: { classList: { toggle() {} } } }, o);
 
 await check('a disk that takes only part of a write gets the rest, from the very first line on', () => folder(async (dir) => {
   const me = await person(), link = await newSpace(me), a = await Space.open({ link, me }), real = fs.writeSync; await a.join(); await a.set({ note: { title: 'First' } }); let cut = false, ack;

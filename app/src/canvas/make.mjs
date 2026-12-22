@@ -51,13 +51,13 @@ export async function make(host, { text, target = null, recent = null, near = nu
       for (const t of live) {
         if (host.shapes) for (const l of t.frame.brought ?? []) if (!libs.some((x) => x.url === l.url)) v['_lib:' + l.hash] = { url: l.url, text: l.text };
         if (just && t.was) { worn.push(t); continue; }
-        v[t.id] = t.was ? { code: t.code, ...(t.w && t.sized && { w: t.w, h: t.h }), ...(t.dock !== undefined && t.dock !== t.was.dock && { dock: t.dock }) } : { name: t.name, code: t.code, x: t.x, y: t.y, w: t.w, h: t.h, ...(t.dock && { dock: t.dock }) };
+        v[t.id] = t.was ? { code: t.code, ...(t.w && t.sized && { w: t.w, h: t.h }), ...(t.dock !== undefined && t.dock !== t.was.dock && { dock: t.dock }), ...(t.align !== t.was.align && { align: t.align }) } : { name: t.name, code: t.code, x: t.x, y: t.y, w: t.w, h: t.h, ...(t.dock && { dock: t.dock, align: t.align }) };
       }
       const now = live; live = []; for (const t of now) { t.poke?.close(); host.coming.set(t.id, t.frame); }
       for (const t of worn) host.wear(t.id, t.code); if (Object.keys(v).length) await host.space.set(v, text);
       for (const t of now) { host.coming.delete(t.id); t.frame.at = null; t.frame.accept(); host.settle(host.piece(t.id) ?? { id: t.id, dock: null, x: 0, y: 0, w: 400, h: 400, z: 0 }, t.frame); }
       host.refresh(); const born = now.filter((t) => !t.was && !t.dock).at(-1), other = now.find((t) => !t.dock); let away = null;
-      if (born ?? (!target && other)) { const { id } = born ?? other; if (!born) back(); stay = true; if (gone()) away = host.inView(id) ? null : id; else if (!born || host.narrow) host.lookAt(id); else host.reveal(born); if (born && !gone()) host.focus(id, target?.id ?? null); }
+      if (born ?? (!target && other)) { const { id } = born ?? other; if (!born) back(); stay = true; if (gone()) away = host.inView(id) ? null : id; else host.lookAt(id, !!born); if (born && !gone()) host.focus(id, target?.id ?? null); }
       const left = now.flatMap((t) => t.problems); return { ok: true, says: (brief_(told) || `Made ${now.map((t) => t.name).join(' and ')}.`) + now.filter((t) => t.beside).map((t) => ` “${t.beside}” is as it was: this model could not see all of it.`).join('') + (left.length ? ` One thing still goes wrong: ${ended(left[0].text)}` : ''), pieces: now.map((t) => t.id), away };
     }
   } finally { if (!stay) back(); talk.end?.(); drop(); signal.removeEventListener('abort', drop); }
@@ -97,10 +97,10 @@ function plan_(host, read, { target, pieces, box, text, shown, look }) {
     if (!r.code.trim()) return { why: `The block was empty. ${DECIDE_REPAIR}`, tell: 'The model gave an empty answer.' };
     // Another name and other code: that is something new, though a tool was clicked.
     let was = find(r.name) ?? (target && read.pieces.length === 1 && (!r.name || grewFrom(target.code, r.code)) ? target : null), beside = null; const said = r.name, wrong = !!was && was.id !== target?.id && mistaken(was, r.code), blind = !!was && unseen(was); if (blind && look(was)) return { why: LOOK(was), tell: '' };
-    if (wrong) { was = null; r.name = nameFor(r.code, text, taken()); r.dock = undefined; } else if (blind) { beside = was.name; if (was.dock) r.dock = undefined; was = null; r.name = another(r.name, taken()); }
-    if (was) { const twin = out.findIndex((x) => x.id === was.id); if (twin >= 0) out.splice(twin, 1); out.push({ ...was, was, said, code: r.code, dock: r.dock ?? was.dock, sized: !!r.w && !was.dock && (r.w > was.w || r.h > was.h), w: r.w ? Math.max(r.w, was.w) : was.w, h: r.h ? Math.max(r.h, was.h) : was.h }); continue; }
+    if (wrong) { was = null; r.name = nameFor(r.code, text, taken()); r.dock = r.align = undefined; } else if (blind) { beside = was.name; if (was.dock) r.dock = r.align = undefined; was = null; r.name = another(r.name, taken()); }
+    if (was) { const twin = out.findIndex((x) => x.id === was.id); if (twin >= 0) out.splice(twin, 1); out.push({ ...was, was, said, code: r.code, dock: r.dock ?? was.dock, align: r.align ?? (r.dock && r.dock !== was.dock ? 'middle' : was.align), sized: !!r.w && !was.dock && (r.w > was.w || r.h > was.h), w: r.w ? Math.max(r.w, was.w) : was.w, h: r.h ? Math.max(r.h, was.h) : was.h }); continue; }
     const w = Math.min(Math.max(r.w ?? 440, 200), 1600), h = Math.min(Math.max(r.h ?? 520, 100), 1200), dock = r.dock, [x, y] = shift || w > box.w || h > box.h ? host.spot(w, h, [box.x + shift, box.y]) : [box.x, box.y]; shift += w + 24;
-    out.push({ id: '_piece:' + shortId(), name: r.name ?? 'New piece', said, code: r.code, was: null, x, y, w, h, z: 0, dock, beside });
+    out.push({ id: '_piece:' + shortId(), name: r.name ?? 'New piece', said, code: r.code, was: null, x, y, w, h, z: 0, dock, align: r.align ?? 'middle', beside });
   }
   return out;
 }

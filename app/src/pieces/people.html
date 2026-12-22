@@ -1,25 +1,29 @@
 <style>
+  /* Who is here, in one box: a filled square is here, an outline is away, and a stack is a machine. */
   html, body { background: transparent; margin: 0; padding: 0; height: 100%; overflow: hidden; }
-  #row { display: flex; justify-content: center; align-items: center; gap: 6px; height: 100%; }
-  .p { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 650 12px/1 var(--font); border: 2px solid var(--card); box-shadow: 0 1px 4px var(--shade); position: relative; transition: opacity .3s, filter .3s; }
-  .p.away { opacity: .42; filter: grayscale(.7); }
-  .p.machine { border-radius: 7px; background: var(--card) !important; color: var(--ink); border-color: var(--line); }
-  .p.machine.on::after { content: ''; position: absolute; right: -4px; bottom: -4px; width: 9px; height: 9px; border-radius: 50%; background: var(--good); border: 2px solid var(--card); }
-  .p.agent { border-radius: 9px; }
-  .p.on.agent::after { content: ''; position: absolute; right: -4px; bottom: -4px; width: 9px; height: 9px; border-radius: 50%; background: var(--good); border: 2px solid var(--card); }
-  button { width: 30px; height: 30px; border-radius: 50%; padding: 0; background: var(--card); font-size: 17px; line-height: 1; color: var(--muted); }
+  #box { width: max-content; height: 44px; margin-left: auto; display: flex; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  #all { display: flex; gap: 5px; padding: 0 8px; }
+  .p { position: relative; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 5px; background: var(--c, var(--accent)); color: #fff; font: 600 12px/1 var(--font); cursor: default; }
+  .p.away, .p.machine, .p.more { background: none; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+  .p.machine.on { color: var(--ink); } .p.agent { color: var(--ink); } .p.agent.on { box-shadow: inset 0 0 0 1.5px var(--c, var(--accent)); }
+  .p.machine.on::after { content: ''; position: absolute; right: -2px; bottom: -2px; width: 7px; height: 7px; background: var(--good); box-shadow: 0 0 0 1.5px var(--card); }
+  .p.more { font: 500 11px var(--mono); }
+  button { height: 100%; padding: 0 14px; border: 0; border-left: 1px solid var(--line); border-radius: 0 7px 7px 0; background: none; font-size: 13px; } button:hover { background: var(--wash); } button:focus-visible { outline-offset: -3px; }
 </style>
-<div id="row"></div>
+<div id="box"><div id="all"></div><button title="Let somebody in, or another device of yours">Invite</button></div>
 <script>
-  const row = document.getElementById('row');
-  space.people((list) => {
-    row.replaceChildren(...list.sort((a, b) => a.machine - b.machine || b.agent - a.agent || b.here - a.here).slice(0, 9).map((p) => {
-      const el = document.createElement('div');
-      el.className = 'p' + (p.here ? ' on' : ' away') + (p.agent ? ' agent' : p.machine ? ' machine' : '');
-      el.style.background = p.color || 'var(--accent)';
-      el.textContent = p.machine && !p.agent ? '⌂' : p.name.trim().slice(0, 1).toUpperCase();
-      el.title = p.name + (p.me ? ' (you)' : p.machine ? `, ${p.owner}'s ${p.agent ? 'agent' : 'machine'}` : '') + ({ guest: ', guest', viewer: ', looks on' }[p.role] || '') + (p.here ? '' : ', away');
-      return el;
-    }), Object.assign(document.createElement('button'), { textContent: '+', title: 'Invite someone', onclick: () => space.panel('people') }));
-  });
+  const all = document.querySelector('#all'), box = document.querySelector('#box'), STACK = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.65 1.65h10.7v4.2H1.65zM1.65 8.15h10.7v4.2H1.65zM4 3.75h1.4M4 10.25h1.4"/></svg>';
+  let people = [], small = false;
+  function draw() {
+    const list = [...people].sort((a, b) => a.machine - b.machine || b.agent - a.agent || b.here - a.here), room = small ? 3 : 9, shown = list.length > room ? list.slice(0, room - 1) : list, rest = list.slice(shown.length);
+    const say = (p) => p.name + (p.me ? ' (you)' : p.machine ? `, ${p.owner}'s ${p.agent ? 'agent' : 'machine'}` : '') + ({ guest: ', guest', viewer: ', looks on' }[p.role] || '') + (p.here ? '' : ', away');
+    all.replaceChildren(...shown.map((p) => {
+      const e = document.createElement('div'); e.className = 'p' + (p.here ? ' on' : ' away') + (p.agent ? ' agent' : p.machine ? ' machine' : ''); e.title = say(p); if (p.color) e.style.setProperty('--c', p.color);
+      if (p.machine && !p.agent) e.innerHTML = STACK; else e.textContent = (p.name.trim()[0] ?? '?').toUpperCase(); return e;
+    }), ...(rest.length ? [Object.assign(document.createElement('div'), { className: 'p more', textContent: '+' + rest.length, title: rest.map(say).join('\n') })] : []));
+  }
+  new ResizeObserver(() => piece.size(box.offsetWidth, box.offsetHeight)).observe(box);
+  space.people((list) => { people = list; draw(); });
+  space.camera((view) => { if (small !== view.w < 640) { small = !small; draw(); } }); // on a phone the canvas's name needs the room beside it
+  document.querySelector('button').onclick = () => space.panel('people');
 </script>

@@ -5,40 +5,40 @@ aside{width:186px;flex:none;background:var(--wash);border-right:1px solid var(--
 .ahd{display:flex;align-items:center;gap:6px;padding:10px 10px 8px;border-bottom:1px solid var(--line)}
 .ahd h1{font-size:14.5px;margin:0;flex:1}
 .plist{flex:1;overflow:auto;padding:6px;display:flex;flex-direction:column;gap:2px}
-.pg{display:flex;align-items:center;gap:6px;width:100%;text-align:left;padding:7px 9px;border:1px solid transparent;border-radius:7px;background:none;font-size:13px;font-weight:450}
+.pg{display:flex;align-items:center;gap:6px;width:100%;text-align:left;padding:7px 9px;border:1px solid transparent;border-radius:5px;background:none;font-size:13px;font-weight:450}
 .pg:hover{background:color-mix(in srgb,var(--ink) 5%,transparent)}
 .pg.on{background:var(--card);border-color:var(--line);font-weight:600}
 .pg span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dots{display:flex;gap:3px}.dots i{width:7px;height:7px;border-radius:50%;display:block}
+.dots{display:flex;gap:3px}.dots i{width:7px;height:7px;display:block}
 .main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;position:relative}
 .top{display:flex;align-items:center;gap:8px;padding:8px 14px;border-bottom:1px solid var(--line)}
 .mob{display:none;padding:4px 8px;font-size:12.5px}
 .sp{flex:1}.meta{font:11px var(--mono);color:var(--muted)}
 .sheet{flex:1;min-height:0;overflow:auto;padding:22px 24px 56px;cursor:text}
 .doc{max-width:600px;margin:0 auto}
-#ptitle{width:100%;border:0;background:none;padding:0 0 8px;font-size:1.55em;font-weight:680;letter-spacing:-.015em;outline:none;border-bottom:1px solid transparent}
+#ptitle{width:100%;border:0;background:none;padding:0 0 8px;font-size:1.6em;font-weight:600;letter-spacing:-.03em;outline:none;border-bottom:1px solid transparent}
 #ptitle:focus{border-bottom-color:var(--line)}
 #paras{display:flex;flex-direction:column;gap:2px;margin-top:8px}
 .pb{position:relative;padding:3px 6px 3px 10px;border-left:2.5px solid transparent;border-radius:4px;transition:border-color .15s}
 .pb.other{border-left-color:var(--who);background:color-mix(in srgb,var(--who) 7%,transparent)}
-.tag{position:absolute;right:4px;top:-8px;font:600 10px var(--mono);padding:1px 6px;border-radius:99px;color:var(--on-accent);background:var(--who);pointer-events:none;z-index:2}
+.tag{position:absolute;right:4px;top:-8px;font:500 11px/1 var(--font);padding:3px 6px;border-radius:4px;color:#fff;background:var(--who);pointer-events:none;z-index:2}
 .view{min-height:1.55em;line-height:1.6;overflow-wrap:anywhere;cursor:text;white-space:pre-wrap}
 .view.empty::before{content:attr(data-ph);color:var(--muted);opacity:.65}
 .pb textarea{width:100%;border:0;background:none;padding:0;resize:none;overflow:hidden;line-height:1.6;outline:none;display:block;font-family:var(--font)}
-.md-h1{font-size:1.4em;font-weight:680;letter-spacing:-.015em}.md-h2{font-size:1.18em;font-weight:650}.md-h3{font-size:1.03em;font-weight:650}
+.md-h1{font-size:1.4em;font-weight:600;letter-spacing:-.025em}.md-h2{font-size:1.18em;font-weight:600;letter-spacing:-.02em}.md-h3{font-size:1.03em;font-weight:600}
 .md-q{padding-left:10px;border-left:2px solid var(--accent);color:var(--muted);font-style:italic}
 .md-li{display:flex;gap:7px;align-items:baseline}.md-li::before{content:"•";color:var(--accent);font-weight:700}
 .md-ck{display:flex;gap:7px;align-items:baseline}.md-ck.done span{text-decoration:line-through;color:var(--muted)}
 .view code{background:var(--wash);padding:1px 4px;border-radius:4px;font-size:.88em}
 .view hr{margin:8px 0}.live{margin-top:3px;padding:3px 8px;border-radius:6px;background:var(--wash);font-size:.92em;color:var(--ink);border:1px solid var(--line)}
 .emp{flex:1;display:grid;place-items:center;padding:24px;text-align:center}
-.emp div{max-width:270px;background:var(--wash);border:1px dashed var(--line);border-radius:12px;padding:20px 18px}
+.emp div{max-width:270px;border:1px dashed var(--line);border-radius:8px;padding:22px 20px}
 .emp b{display:block;font-size:15px;margin-bottom:5px}.emp p{font-size:13px;color:var(--muted);margin-bottom:12px}
 .sm{padding:4px 9px;font-size:12px}.bad{background:var(--bad);color:var(--on-accent);border-color:var(--bad)}
 [hidden]{display:none!important}
 @media(max-width:520px){
-  aside{position:fixed;inset:0 auto 0 0;z-index:8;width:220px;transform:translateX(-100%);transition:transform .18s;box-shadow:6px 0 24px color-mix(in srgb,var(--ink) 18%,transparent)}
-  aside.open{transform:none}.mob{display:inline-flex}.sheet{padding:16px 14px 48px}
+  aside{position:fixed;inset:0 auto 0 0;z-index:8;width:220px;transform:translateX(-100%);transition:transform .18s}
+  aside.open{transform:none;box-shadow:6px 0 24px color-mix(in srgb,var(--ink) 18%,transparent)}.mob{display:inline-flex}.sheet{padding:16px 14px 48px}
 }
 </style>
 <aside id=side>
@@ -51,7 +51,7 @@ aside{width:186px;flex:none;background:var(--wash);border-right:1px solid var(--
     <span class=meta id=meta></span><span class=sp></span>
     <button class=sm id=delPg hidden>Delete</button>
   </div>
-  <div class=emp id=emp><div><b>A calm shared notebook</b><p>Create a page to start writing together. Everyone can type at once, even in the same line.</p><button id=newPg2 class="primary">New page</button></div></div>
+  <div class=emp id=emp><div><b>No pages yet</b><p>Everyone can write on a page at once, even in the same line.</p><button id=newPg2 class="primary">New page</button></div></div>
   <div class=sheet id=sheet hidden>
     <div class=doc>
       <input id=ptitle placeholder="Untitled page" aria-label="Page title">

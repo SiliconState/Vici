@@ -81,7 +81,7 @@ export class Work {
       return el('div', { className: 'item' }, el('div', { className: 'grow', style: 'overflow-wrap:anywhere' }, el('b', { textContent: `${a?.name || 'Job'} · ${words(j.ask).slice(0, 150)}` }),
         small(status), s.row(s.button('Steps', () => this.steps(j.id)), mine && acts && !finished(j) && s.button('Stop', () => this.stop(j.id)))));
     });
-    return s.part('agents', 'Agents & jobs', list, edit && (homes.length ? s.row(s.button('Add agent', () => this.edit(), 'primary')) : small('Add a machine below to keep working after you leave.')),
+    return s.part('agents', 'Agents & jobs', list, edit && (homes.length ? s.row(s.button('Add agent', () => this.edit())) : small('Add a machine below to keep working after you leave.')),
       acts && agents.length > 0 && small(`In the bar, try “@${agents[0].name} list three ideas”.`), ...rows);
   }
   steps(id) {

@@ -5,3 +5,5 @@ export const VERSION = '0.0.1';
 export const SITE = 'https://vicus.stackhaus.xyz';
 /** Where it stood before. A browser keeps canvases for one address only, so the page goes on working there for whoever has some. Everybody else is sent on, and new links lead to SITE. */
 export const FORMER = ['https://canvas.stackhaus.xyz'];
+/** Whose it is. The page there leads here and back again, in the same look, so both ends of the way are written down in one place. */
+export const HOUSE = { name: 'Stackhaus', site: 'https://stackhaus.xyz', at: '#vicus' };

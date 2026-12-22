@@ -1,19 +1,19 @@
 <style>
   body { padding: 0; display: flex; flex-direction: column; height: 100vh; }
-  header { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px; }
-  header h1 { font-size: 17px; margin: 0; flex: 1; } header small { font: 11.5px var(--mono); } #mine { font-size: 12.5px; padding: 3px 11px; }
-  #cols { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(210px, 1fr); gap: 10px; padding: 0 12px 12px; overflow: auto; min-height: 0; }
-  .col { background: var(--wash); border-radius: 9px; display: flex; flex-direction: column; min-height: 0; border: 1px solid transparent; transition: border-color .12s; }
-  .col.over { border-color: var(--accent); }
-  .col h2 { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0; padding: 11px 12px 8px; display: flex; justify-content: space-between; }
-  .list { flex: 1; overflow: auto; padding: 0 8px 4px; min-height: 30px; }
-  .task { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 7px; padding: 8px 9px; margin-bottom: 7px; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; cursor: grab; touch-action: none; user-select: none; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 18px; border-bottom: 1px solid var(--line); }
+  header h1 { flex: 1; margin: 0; font-size: 16px; } header small { font: 11px var(--mono); letter-spacing: 0; } #mine { padding: 4px 11px; font-size: 12.5px; }
+  #cols { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(212px, 1fr); overflow: auto; min-height: 0; }
+  .col { display: flex; flex-direction: column; min-height: 0; transition: background .12s; } .col + .col { border-left: 1px solid var(--line); } .col.over { background: var(--wash); }
+  .col h2 { display: flex; justify-content: space-between; margin: 0; padding: 14px 18px 10px; font: 500 10.5px var(--mono); text-transform: uppercase; letter-spacing: .15em; color: var(--muted); }
+  .list { flex: 1; overflow: auto; padding: 0 10px 4px; min-height: 30px; scrollbar-color: transparent transparent; } .list:hover { scrollbar-color: var(--line) transparent; }
+  .task { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; margin-bottom: 8px; padding: 9px 9px 9px 11px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; font-size: 14px; cursor: grab; touch-action: manipulation; user-select: none; -webkit-touch-callout: none; }
   .task:hover { border-color: var(--muted); } .task.held { opacity: .35; }
-  .task b { font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; } .task[data-done] b { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line); }
-  .task small { grid-column: 1; line-height: 1.35; } .task button { position: absolute; right: 7px; bottom: 5px; border: 0; background: none; padding: 0 4px; line-height: 1.2; color: var(--muted); opacity: 0; } .task:is(:hover, :focus-within) button { opacity: 1; }
-  .who { width: 22px; height: 22px; border-radius: 50%; font: 650 10.5px/22px var(--font); text-align: center; color: #fff; cursor: pointer; } .who.no { background: none !important; border: 1px dashed var(--line); color: transparent; }
-  .add { border: 0; background: none; width: 100%; padding: 8px 12px 11px; } .add:focus { outline: none; }
-  #ghost { position: fixed; pointer-events: none; z-index: 9; transform: rotate(2deg); box-shadow: 0 8px 22px var(--shade); }
+  .task b { font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; } .task[data-done] b { color: var(--muted); font-weight: 400; }
+  .task small { grid-column: 1; font-size: 12.5px; line-height: 1.4; } .task small:empty { display: none; }
+  .task button { position: absolute; right: 7px; bottom: 5px; border: 0; background: none; padding: 0 5px; line-height: 1.3; color: var(--muted); opacity: 0; } .task button:hover { color: var(--bad); } .task:is(:hover, :focus-within) button { opacity: 1; }
+  .who { width: 20px; height: 20px; border-radius: 4px; font: 600 10.5px/20px var(--font); text-align: center; color: #fff; cursor: pointer; } .who.no { background: none !important; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); opacity: 0; } .task:hover .who.no { opacity: 1; } @media (hover: none) { .who.no { opacity: 1; } }
+  .add { border: 0; background: none; width: 100%; padding: 10px 18px 14px; font-size: 13.5px; } .add:focus { outline: none; }
+  #ghost { position: fixed; pointer-events: none; z-index: 9; transform: rotate(1.5deg); border-color: var(--ink); box-shadow: 0 14px 30px -12px var(--shade); }
   .task input { grid-column: 1 / -1; width: 100%; }
 </style>
 <header><h1 data-grab></h1><small></small><button id="mine">Mine</button></header>
@@ -36,7 +36,7 @@
   }
 
   function card(t) {
-    const who = make('div', { className: 'who' + (t.who ? '' : ' no'), textContent: (t.who || '?').slice(0, 1).toUpperCase(), title: t.who ? `${t.who} has it. Click to pass it on.` : 'Nobody has it. Click to take it.' });
+    const who = make('div', { className: 'who' + (t.who ? '' : ' no'), textContent: (t.who || '+').slice(0, 1).toUpperCase(), title: t.who ? `${t.who} has it. Click to pass it on.` : 'Nobody has it. Click to take it.' });
     who.style.background = t.who ? colour(t.who) : '';
     who.onclick = () => { const names = [space.me.name, ...people.filter((p) => !p.me && !p.machine).map((p) => p.name), '']; space.set(t.id, { who: names[(names.indexOf(t.who ?? '') + 1) % names.length] }); };
     const el = make('div', { className: 'task' }, make('b', { textContent: t.title }), who, make('small', { textContent: t.note ?? '' }), make('button', { textContent: '×', title: 'Remove', onclick: () => space.remove(t.id) }));
@@ -66,19 +66,22 @@
     }
   }
 
+  // A mouse takes a card at once. A finger holds it for a moment first: a quick swipe is for scrolling.
+  cols.addEventListener('touchmove', (e) => { if (held) e.preventDefault(); }, { passive: false });
   function lift(e, t, el) {
-    const from = [e.clientX, e.clientY], box = el.getBoundingClientRect(); let ghost = null, spot = null;
-    const move = (x) => {
-      if (!ghost && Math.hypot(x.clientX - from[0], x.clientY - from[1]) < 5) return;
-      if (!ghost) { ghost = el.cloneNode(true); ghost.id = 'ghost'; ghost.style.width = box.width + 'px'; document.body.append(ghost); el.classList.add('held'); held = t.id; }
-      ghost.style.left = box.x + x.clientX - from[0] + 'px'; ghost.style.top = box.y + x.clientY - from[1] + 'px';
-      const col = document.elementFromPoint(x.clientX, x.clientY)?.closest('.col'); for (const c of cols.children) c.classList.toggle('over', c === col);
-      spot = col && { state: col.dataset.state, after: [...col.querySelectorAll('.task:not(.held)')].filter((c) => { const r = c.getBoundingClientRect(); return r.y + r.height / 2 < x.clientY; }).at(-1)?.dataset.record ?? null };
+    const from = [e.clientX, e.clientY], box = el.getBoundingClientRect(), touch = e.pointerType === 'touch'; let at = from, ghost = null, spot = null;
+    const follow = () => {
+      ghost.style.left = box.x + at[0] - from[0] + 'px'; ghost.style.top = box.y + at[1] - from[1] + 'px';
+      const col = document.elementFromPoint(...at)?.closest('.col'); for (const c of cols.children) c.classList.toggle('over', c === col);
+      spot = col && { state: col.dataset.state, after: [...col.querySelectorAll('.task:not(.held)')].filter((c) => { const r = c.getBoundingClientRect(); return r.y + r.height / 2 < at[1]; }).at(-1)?.dataset.record ?? null };
     };
+    const raise = () => { ghost = el.cloneNode(true); ghost.id = 'ghost'; ghost.style.width = box.width + 'px'; document.body.append(ghost); el.classList.add('held'); held = t.id; follow(); };
+    const move = (x) => { at = [x.clientX, x.clientY]; if (ghost) follow(); else if (Math.hypot(at[0] - from[0], at[1] - from[1]) > 5) touch ? up() : raise(); };
+    const hold = touch && setTimeout(raise, 280), roll = setInterval(() => { const r = cols.getBoundingClientRect(), by = at[0] > r.right - 36 ? 10 : at[0] < r.left + 36 ? -10 : 0; if (ghost && by) { cols.scrollLeft += by; follow(); } }, 16); // at an edge, what lies beyond it comes along
     const up = () => {
-      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); held = null;
+      clearTimeout(hold); clearInterval(roll); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); held = null;
       if (!ghost) return; ghost.remove(); for (const c of cols.children) c.classList.remove('over');
-      if (!spot) return draw(space.list('task'));
+      if (!spot || Math.hypot(at[0] - from[0], at[1] - from[1]) < 5) return draw(space.list('task'));
       const rest = space.list('task').filter((x) => x.id !== t.id && x.state === spot.state).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0)), i = rest.findIndex((x) => x.id === spot.after), a = rest[i]?.rank, b = rest[i + 1]?.rank;
       space.set(t.id, { state: spot.state, rank: a === undefined ? (b ?? Date.now()) - 1000 : b === undefined ? a + 1000 : (a + b) / 2 });
     };

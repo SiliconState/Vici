@@ -15,3 +15,5 @@ export async function host({ bare = false, kind = bare ? 'bare' : 'pages' } = {}
     r.writeHead(200, { 'content-type': TYPE[path.extname(file)] ?? 'text/plain', ...(kind !== 'bare' && { 'cache-control': 'public, max-age=0, must-revalidate' }), ...Object.fromEntries(rules.filter(([re]) => re.test(at)).flatMap(([, all]) => all.map(([k, v]) => [k.toLowerCase(), v]))) }); r.end(fs.readFileSync(path.join(WEB, file)));
   }); await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); return { asked, url: `https://${NAME}:${s.address().port}/`, stop: () => new Promise((ok) => { s.closeAllConnections(); s.close(ok); }) };
 }
+/** Another page of the same house, such as the one that leads here. */
+export async function house(page) { const s = https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, (q, r) => { r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); r.end(page); }); await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); return { url: `https://${NAME}:${s.address().port}/`, stop: () => new Promise((ok) => { s.closeAllConnections(); s.close(ok); }) }; }

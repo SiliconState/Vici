@@ -4,9 +4,9 @@ body { margin: 0; padding: 0; overflow: hidden; user-select: none }
 canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; outline-offset: -3px }
 #picture:active { cursor: grabbing }
 #outline { pointer-events: none; filter: drop-shadow(0 1px 2px #000b) }
-.bar { display: flex; gap: 3px; align-items: center; flex-wrap: wrap; justify-content: center; background: color-mix(in srgb,var(--card) 92%,transparent); backdrop-filter: blur(10px); border: 1px solid var(--line); box-shadow: 0 3px 14px #0002; border-radius: 12px; padding: 5px; font-size: 12px }
+.bar { display: flex; gap: 3px; align-items: center; flex-wrap: wrap; justify-content: center; background: color-mix(in srgb,var(--card) 92%,transparent); backdrop-filter: blur(10px); border: 1px solid var(--line); border-radius: 8px; padding: 4px; font-size: 12px }
 [hidden] { display: none !important }
-button, input, select { font: 550 12.5px var(--font); border-radius: 7px; padding: 5px 8px; min-height: 30px; color: var(--ink) }
+button, input, select { font: 500 12.5px var(--font); border-radius: 5px; padding: 5px 8px; min-height: 30px; color: var(--ink) }
 button, select { border: none; background: none; cursor: pointer }
 button:hover, select:hover, button[aria-expanded=true] { background: var(--wash) }
 select { text-transform: capitalize; padding: 4px }
@@ -27,7 +27,7 @@ svg { vertical-align: middle; width: 22px; height: 22px; fill: none; stroke: cur
 #lift { position: fixed; transform: translate(-50%,-50%); padding: 0; background: var(--accent); color: var(--on-accent); box-shadow: 0 1px 6px #0004; font-size: 18px; cursor: ns-resize }
 #pick { text-transform: none }
 #paints { gap: 6px; padding: 6px }
-#paints button { min-height: 0; height: 18px; width: 18px; border-radius: 50%; padding: 0; border: 1px solid #0002; position: relative }
+#paints button { min-height: 0; height: 18px; width: 18px; border-radius: 4px; padding: 0; border: 1px solid #0002; position: relative }
 #paints button::after { content: ''; position: absolute; inset: -4px }
 #paints [aria-pressed=true] { box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--ink) }
 #remove { color: var(--bad) }

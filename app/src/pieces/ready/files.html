@@ -5,13 +5,13 @@ header{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1p
 header h2{margin:0;font-size:15px}header small{flex:1;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #find{width:120px}#pick{display:none}
 #all{flex:1;overflow:auto;padding:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:12px;align-content:start}
-.f{border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;background:var(--card);min-width:0}
+.f{border:1px solid var(--line);border-radius:6px;overflow:hidden;display:flex;flex-direction:column;background:var(--card);min-width:0}
 .f .top{height:104px;background:var(--wash);display:grid;place-items:center;overflow:hidden}
 .f img,.f video{width:100%;height:104px;object-fit:cover;display:block}.f audio{width:94%}
-.f .coming{opacity:.35}.f .kind{font:600 13px var(--mono);color:var(--muted);letter-spacing:.06em}
+.f .coming{opacity:.35}.f .kind{font:500 12px var(--mono);color:var(--muted);letter-spacing:.1em}
 .f .cap{padding:7px 9px 8px;font-size:12.5px;min-width:0}.f b{display:block;font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.f small{color:var(--muted);font-size:11.5px}
 .f .do{display:flex;gap:5px;margin-top:6px}.f .do button{padding:2px 8px;font-size:11.5px}
-.none{grid-column:1/-1;text-align:center;color:var(--muted);padding:60px 20px;border:1px dashed var(--line);border-radius:12px}
+.none{grid-column:1/-1;text-align:center;color:var(--muted);padding:60px 20px;border:1px dashed var(--line);border-radius:6px}
 body.over #all{outline:2px dashed var(--accent);outline-offset:-8px}#busy{padding:6px 12px;font-size:12.5px;color:var(--muted);border-top:1px solid var(--line)}[hidden]{display:none!important}
 </style>
 <header><h2 data-grab>Files</h2><small id="sum"></small><input id="find" placeholder="Find"><button id="add" class="primary">Add files</button><input id="pick" type="file" multiple></header>

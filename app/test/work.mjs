@@ -315,7 +315,7 @@ if (process.argv[2] === 'box') {
     try {
       v = await visit('Work', { home: h }); const { p } = v;
       const click = (label) => p.run((label) => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent === label && x.getClientRects().length); if (!b) throw Error(label); b.click(); }, label);
-      await p.run(() => document.querySelector('#dot').click()); await until('can add', () => p.run(() => document.querySelector('#sheet').innerText.includes('Add agent')));
+      await p.run(() => document.querySelector('#home').click()); await until('can add', () => p.run(() => document.querySelector('#sheet').innerText.includes('Add agent')));
       await click('Add agent'); await p.run(() => { document.querySelector('[aria-label="Agent name"]').value = 'Scout'; document.querySelector('[aria-label="Brief"]').value = 'Help with meetings'; }); await click('Save agent');
       await until('Scout', () => p.run(() => app.space.everyone().some((x) => x.name === 'Scout'))); await p.run(() => app.sheet.toggle(false));
       await v.say('@Scout find three venues'); await until('the question', () => p.run(() => document.querySelector('.question')?.innerText.includes('Which day?')));

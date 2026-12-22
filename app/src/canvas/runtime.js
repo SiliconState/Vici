@@ -1,14 +1,16 @@
 // Lives inside every sealed frame. It becomes the piece it is given, and gives it `space` (the shared data, the people, the
 // models, the machines) and `piece` (itself). The frame has no other way out, so everything here is asked of the host.
-import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; import { takeAlong } from './around.mjs';
+import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; import { takeAlong } from './around.mjs'; import FACES from 'font-faces';
 (() => {
   'use strict';
   const up = parent, W = window, D = document, clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x))), late = setTimeout.bind(W), later_ = queueMicrotask.bind(W);
   let port = null, seq = 0, info = null, notes = 0;
   const calls = new Map(), kinds = new Map(), watchers = new Map(), pending = new Map(), ears = new Map(), told = new Map();
+  /** Asked before each round of a loop (see loops.mjs). One that has gone on for seconds without a pause will not end. Word of a pause must not
+   * queue behind the messages and timers that are due already, or many short pieces of work would pass for one that never ends (see also hear). */
+  let began = 0, rounds = 0; const { scheduler } = W, ended = () => { began = 0; }, atPause = scheduler?.postTask ? () => scheduler.postTask(ended, { priority: 'user-blocking' }) : () => late(ended, 0);
+  const go = () => { if (++rounds & 127) return true; const now = performance.now(); if (!began) { began = now; atPause(); } else if (now - began > (info?.trial ? 1500 : 5000)) { began = 0; throw Error('A loop here never ends: it went on for seconds without a pause, so it was stopped.'); } return true; };
   /** Whether this browser holds the page to its connection list: then nothing can leave it, whatever it tries. (The check is Wasm Spindle's.) */
-  /** Asked before each round of a loop (see loops.mjs). One that has gone on for seconds without a pause will not end. */
-  let began = 0, rounds = 0; const go = () => { if (++rounds & 127) return true; const now = performance.now(); if (!began) { began = now; late(() => { began = 0; }, 0); } else if (now - began > (info?.trial ? 1500 : 5000)) { began = 0; throw Error('A loop here never ends: it went on for seconds without a pause, so it was stopped.'); } return true; };
   const contained = (() => { try { const p = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:9' }] }), held = p.getConfiguration().iceServers.length === 0; p.close(); return held; } catch { return typeof RTCPeerConnection === 'undefined'; } })();
   const send = (m) => port.postMessage(m);
   const call = (what, args, onPart) => new Promise((ok, no) => { const id = ++seq; calls.set(id, { ok, no, onPart }); send({ do: what, id, args }); });
@@ -238,7 +240,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     if (!contained) for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'mozRTCPeerConnection']) try { delete W[name]; put(name, undefined); } catch { /* not here */ }
   }
 
-  const dress = (tokens) => { const s = D.documentElement?.style; if (!s) return; for (const [k, v] of Object.entries(tokens)) s.setProperty('--' + k, v); s.colorScheme = tokens.scheme ?? 'light'; };
+  const dress = (tokens) => { const s = D.documentElement?.style; if (!s) return; for (const [k, v] of Object.entries(tokens)) s.setProperty('--' + k, v); s.colorScheme = tokens.scheme ?? 'light'; D.documentElement.toggleAttribute('data-column', info.column === true); };
   /** What a person can see now: which records, which words. The host compares two versions with it, so nothing disappears unnoticed. */
   // In a tab nobody looks at, Chrome lays nothing out: words are then read without the help of the layout, and what is hidden is told by its style.
   const laid = () => W.innerWidth > 0 && D.body?.getClientRects().length > 0;
@@ -261,13 +263,14 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   function become(m) {
     info = m; for (const [kind, rows] of Object.entries(m.records)) kinds.set(kind, new Map(rows.map((r) => [r.id, r])));
     D.open(); listen(); files(); shared(); furnish(); dress(m.theme);
-    D.write(`<!doctype html><meta charset="utf-8"><style>${m.base}</style>`); dress(m.theme);
+    D.write(`<!doctype html><meta charset="utf-8"><style>${FACES}${m.base}</style>`); dress(m.theme);
     D.write(m.code); D.close();
     const shown = () => late(() => { dress(info.theme); send({ shown: seen() }); }, 60);
     if (D.readyState === 'complete') shown(); else W.addEventListener('load', shown, { once: true });
   }
   let works = null; // in a frame that only works
   function hear({ data: m }) {
+    began = 0; // what ran before has ended, or this would not run
     if (m.ping) return send({ pong: true }); if (m.engine) return (works ??= engine(send))(m.engine);
     if (m.become) return become(m.become);
     if (m.answer) { const c = calls.get(m.answer); if (!c) return; if ('part' in m) return c.onPart?.(m.part); calls.delete(m.answer); if (m.error) c.no(Object.assign(Error(m.error), { name: m.name ?? 'Error' })); else c.ok(m.value); return; }
@@ -279,7 +282,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     if (m.said?.[0] === 'focus' && m.said[2] === null) asked = performance.now(); // the canvas itself, for the person
     if (m.said) for (const run of ears.get(m.said[0]) ?? []) safely(() => run(m.said[1], m.said[2]));
     if (m.feed) { const f = told.get(m.feed[0]); if (f) { f.now = m.feed[1]; for (const run of f.runs) safely(() => run(clone(f.now))); } }
-    if (m.theme) { info.theme = m.theme; dress(m.theme); }
+    if (m.theme) { info.theme = m.theme; dress(m.theme); } if ('column' in m) { info.column = m.column; dress(info.theme); } // one tool under another, as on a phone
     if (m.me) info.me = m.me;
     if (m.look) send({ answer: m.look, value: seen() });
     if (m.poke) poke().then((did) => send({ answer: m.poke, value: did }));
