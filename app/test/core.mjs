@@ -1,7 +1,7 @@
 // The history and everything it promises, in Node, with nothing around it.
 import assert from 'node:assert/strict';
 import { b64, toBytes } from '../src/core/bytes.mjs'; import * as C from '../src/core/crypto.mjs'; import plain, { agree } from '../src/core/crypto-plain.mjs'; import { sha256 } from '../src/core/crypto.mjs';
-import { History } from '../src/core/history.mjs'; import { linkOf, newInvite, newSpace, proveInvite, readLink } from '../src/core/invite.mjs'; import { check, done } from './check.mjs'; import { Copy, person, same, show, sync, trio } from './copies.mjs'; import { begin, give, welcome } from './crowd.mjs'; import { Space } from '../src/core/space.mjs';
+import { History } from '../src/core/history.mjs'; import { findLink, linkOf, newInvite, newSpace, proveInvite, readLink } from '../src/core/invite.mjs'; import { check, done } from './check.mjs'; import { Copy, person, same, show, sync, trio } from './copies.mjs'; import { begin, give, welcome } from './crowd.mjs'; import { Space } from '../src/core/space.mjs';
 
 /** A change made by hand, as somebody might who does not use this program: the signed part as it is given, and any content. */
 const forge = async (h, seed, o, { v = Object(o).hasOwnProperty('v') ? o.v : {}, what = 'change', kid = h.kid, swap = null } = {}) => { const text = JSON.stringify({ v, x: 'salt' }), body = JSON.stringify(o === null || typeof o !== 'object' || Array.isArray(o) ? o : { p: b64(await sha256(toBytes(text))), ...o, v: undefined }); return `${await h.wrap(seed, what, body, kid)}.${b64(await C.seal(h.keys.get(kid), toBytes(swap ?? text)))}`; };
@@ -21,7 +21,7 @@ await check('a box opens for the one it is for, and for nobody else', async () =
   const x = C.random(32), y = C.random(32); assert.equal(b64(agree(x, await C.publicKey(y))), b64(agree(y, await C.publicKey(x))));
 });
 await check('a link opens to the same canvas, inside a longer address too; half a link says so', async () => {
-  const me = await person('Ana'), text = await newSpace(me, { name: 'Test' }), link = readLink(text); assert.deepEqual(readLink('http://x.y:1/#' + text), link); assert.equal(link.hints.name, 'Test'); assert.equal(link.invite, null); for (const bad of ['nonsense', '', text.slice(0, 90), text.slice(5), null]) assert.throws(() => readLink(bad), /not a whole link/);
+  const me = await person('Ana'), text = await newSpace(me, { name: 'Test' }), link = readLink(text); assert.deepEqual(readLink('http://x.y:1/#' + text), link); for (const t of [`Come in, Bo: ${text}.`, `(${text})`, `> http://x.y/#${text} <`, `Come to my canvas “a-b_c~d”.\n\n${text}\n`]) assert.deepEqual(readLink(t), link, 'in a message'); assert.equal(findLink('Come to my canvas, it is nice'), null); assert.throws(() => readLink('x' + text), /not a whole link/); assert.equal(link.hints.name, 'Test'); assert.equal(link.invite, null); for (const bad of ['nonsense', '', text.slice(0, 90), text.slice(5), null]) assert.throws(() => readLink(bad), /not a whole link/);
   const { seed } = await newInvite(), l = linkOf({ address: link.address, key: link.key, invite: seed }); assert(l.length < 140, `it is ${l.length} long`); assert.deepEqual(readLink(l).invite, seed); assert.equal(readLink(l.split('~')[0]).address, link.address); assert.deepEqual(readLink(l.split('~')[0] + '~broken').hints, {});
 });
 await check('a newcomer comes in with nobody online, by their own proof', async () => {

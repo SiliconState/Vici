@@ -7,8 +7,10 @@ import { newKey, publicKey, random, sign, verify } from './crypto.mjs';
 import { addressOf, doorOf } from './door.mjs';
 
 export const linkOf = ({ address, key, invite = null, hints = {} }) => b64(concat(unb64(address), key, invite ?? new Uint8Array(32))) + '~' + b64(toBytes(JSON.stringify(hints)));
+/** The link in a text: in the message it was sent with, or behind the # of an address. */
+export const findLink = (text) => /(?<![\w-])[\w-]{128}(?:~[\w-]*)?(?![\w-])/.exec(String(text))?.[0] ?? null;
 export function readLink(text) {
-  const [body, rest = ''] = String(text).trim().replace(/^.*#/s, '').split('~'); let bytes; try { bytes = unb64(body); } catch { bytes = []; }
+  const [body, rest = ''] = (findLink(text) ?? '').split('~'); let bytes; try { bytes = unb64(body); } catch { bytes = []; }
   if (bytes.length !== 96) throw Error('This is not a whole link.');
   let hints = null; try { hints = JSON.parse(toText(unb64(rest))); } catch { /* hints are only hints */ }
   const invite = bytes.slice(64, 96);
