@@ -17,7 +17,9 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   // --- the shared records, kept here too so that reading them needs no waiting
   const shelf = (kind) => { if (!kinds.has(kind)) { kinds.set(kind, new Map()); send({ do: 'need', args: [kind] }); } return kinds.get(kind); };
   const look = (id) => { const r = shelf(kindOf(id)).get(String(id)); return r ? { ...r } : null; };
-  const list = (kind) => [...shelf(String(kind)).values()].map((r) => ({ ...r })).sort((a, b) => a.$n - b.$n || (a.id < b.id ? -1 : 1));
+  const list = (kind) => { const rows = [...shelf(String(kind)).values()].map((r) => ({ ...r })).sort((a, b) => a.$n - b.$n || (a.id < b.id ? -1 : 1)); return info?.trial && rows.length ? marked(kind, rows) : rows; };
+  /** While a piece is new: a list that is read as if it were one record is said, because the piece would only show nothing, and nobody would know why. */
+  const marked = (kind, rows) => { for (const f of new Set(rows.flatMap(Object.keys))) if (!(f in rows)) Object.defineProperty(rows, f, { configurable: true, get() { trouble(Error(`space.watch('${kind}') and space.list('${kind}') give a list of records, but the code reads .${f} from the list itself. For one record use its id, as in space.watch('${rows[0].id}', record => ...), or go through the list.`)); }, set(value) { Object.defineProperty(rows, f, { value, writable: true, configurable: true, enumerable: true }); } }); return rows; };
   let stirred = new Set(), within = false, wrote = false, echoes = 0, loops = false;
   /** Runs what a piece does after a change. When that changes records again, and again, it would go on without end, here or back and forth between two people. */
   const after = (run) => { const was = within; within = true; wrote = false; safely(run); within = was; if (wrote && ++echoes === 1) late(() => { echoes = 0; }, 1500); };

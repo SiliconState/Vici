@@ -5,11 +5,14 @@ import { DECIDE_REPAIR, NO_PIECE, brief, complaint, drift, edited, isQuestion, r
 import { shortId } from '../core/space.mjs';
 const ROUNDS = 4, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), same = (a, b) => a?.trim().toLowerCase() === b?.trim().toLowerCase();
 
+/** The first words of an answer, up to where a sentence ends. */
+const brief_ = (says, most = 240) => { const l = says.split('\n')[0]; if (l.length <= most) return l; const cut = l.slice(0, most), end = Math.max(...['. ', '! ', '? '].map((x) => cut.lastIndexOf(x))); return end > 60 ? cut.slice(0, end + 1) : cut.slice(0, cut.lastIndexOf(' ')) + '…'; };
+
 /** just: change the piece only for this person; everyone else keeps theirs. */
 export async function make(host, { text, target = null, near = null, just = false, signal, show }) {
   const state = host.space.state, pieces = host.pieces(state), kinds = [...state.kinds()].filter(([k]) => !host.hidden(k) && !k.startsWith('_')).map(([kind, count]) => ({ kind, count, rows: state.list(kind).slice(-300).map((r) => { const { key, parts, step, ...plain } = r; return { ...(kind === 'file' ? plain : r), $by: host.nameOf(r.$by) }; }), used: usedBy(pieces, kind) }));
   const { system, messages } = brief({ text, pieces, kinds, people: host.space.everyone().filter((p) => !p.machine), target, budget: host.models.room?.() ?? 60_000 });
-  const box = target ? null : spotFor(host, near); let live = [], asked = false; const drop = () => { for (const t of live.splice(0)) { t.frame?.close(); t.poke?.close(); if (t.frame && host.coming.get(t.id) === t.frame) host.coming.delete(t.id); } };
+  const box = target ? null : spotFor(host, near); let live = [], asked = false, told = ''; const drop = () => { for (const t of live.splice(0)) { t.frame?.close(); t.poke?.close(); if (t.frame && host.coming.get(t.id) === t.frame) host.coming.delete(t.id); } };
   if (box) host.reveal(box); signal.addEventListener('abort', drop); const talk = {}; // the rounds of one request are one conversation, with one model
   try {
     for (let round = 1; ; round++) {
@@ -21,6 +24,7 @@ export async function make(host, { text, target = null, near = null, just = fals
         if (round > 1 && !asked) throw Error('The model stopped answering with a piece.'); if (asked || isQuestion(text)) return { ok: true, says: read.says || 'The model gave no answer.', pieces: [] };
         asked = true; again(NO_PIECE); continue;
       }
+      told ||= read.says; // what it is for is said with the first version; later ones speak of what was mended
       if (!host.shapes && typeof plan !== 'string' && plan.some((p) => !p.was)) throw Error('You are a guest here: you can change the tools for yourself, but not add new ones.');
       if (typeof plan === 'string') { if (round >= ROUNDS) throw Error(plan); again(plan); continue; }
       show({ state: 'Trying it out', words: answer.text.length }, true);
@@ -45,7 +49,7 @@ export async function make(host, { text, target = null, near = null, just = fals
       for (const t of worn) host.wear(t.id, t.code); if (Object.keys(v).length) await host.space.set(v, text);
       for (const t of now) { host.coming.delete(t.id); t.frame.at = null; t.frame.accept(); host.settle(host.piece(t.id) ?? { id: t.id, dock: null, x: 0, y: 0, w: 400, h: 400, z: 0 }, t.frame); }
       host.refresh(); const born = now.filter((t) => !t.was && !t.dock); if (born.length) { host.focus(born.at(-1).id); host.reveal(born.at(-1)); }
-      const left = now.flatMap((t) => t.problems); return { ok: true, says: (read.says.split('\n')[0].slice(0, 240) || `Made ${now.map((t) => t.name).join(' and ')}.`) + (left.length ? ` One thing still goes wrong: ${left[0].text}` : ''), pieces: now.map((t) => t.id) };
+      const left = now.flatMap((t) => t.problems); return { ok: true, says: (brief_(told) || `Made ${now.map((t) => t.name).join(' and ')}.`) + (left.length ? ` One thing still goes wrong: ${left[0].text}` : ''), pieces: now.map((t) => t.id) };
     }
   } finally { talk.end?.(); drop(); signal.removeEventListener('abort', drop); }
 }

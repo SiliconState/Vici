@@ -3,11 +3,14 @@ import assert from 'node:assert/strict'; import fs from 'node:fs'; import http f
 import { sleep, until } from './chrome.mjs'; import { fakeModel } from './fake-model.mjs'; import { check, done, freePort } from './check.mjs';
 import { visit, html, LIST, tmp } from './visit.mjs'; import { start } from '../dist/home.mjs';
 const BROKEN = LIST().replace("space.add('item', { title: v })", "space.add('item', { title: v.trimmed().text })"), bar = fs.readFileSync(new URL('../src/pieces/bar.html', import.meta.url), 'utf8');
+const TALLY = (watch) => `<p>0</p><button>+</button><script>const p = document.querySelector('p'); document.querySelector('button').onclick = () => space.set('tally:main', { n: (space.get('tally:main')?.n ?? 0) + 1 }); space.watch(${watch});</script>`;
 const model = await fakeModel([
   [/^I ran it[\s\S]*trimmed/, (l) => (assert(/line \d+/.test(l), 'the complaint names a line'), html('Broken first | 400x380', LIST()))],
   [/no longer shows/, html('Shopping', LIST(" + ' (all)'"))],
   [/keeps changing|over and over/, html('Loop', '<p>calm</p>')], [/as text/, html('Counter', "<button>+</button><script>document.querySelector('button').onclick = () => space.set('score:a', { n: 2 }); space.watch('score', (l) => { for (const s of l) document.body.dataset.n = s.n; });</script>")],
   [/^I ran it[\s\S]*In Ice/, html('Ice', '<p>water</p>')],
+  [/^I ran it[\s\S]*reads \.n from the list itself[\s\S]*'tally:main'/, `Mended it. ${html('Tally | 300x200', TALLY("'tally:main', (t) => { p.textContent = t?.n ?? 0; }"))}`],
+  [/tally of what we drink/i, `Count what everybody drinks together: press it once for each glass${', and once more'.repeat(20)}. ${html('Tally | 300x200', TALLY("'tally', (t) => { p.textContent = t.n ?? 0; }"))}`],
   [/^I ran it[\s\S]*(never ends|did not finish)/, html('Frozen', '<p>thawed</p>')],
   [/does not work[\s\S]*no such thing/, html('Dud', '<p>it works now</p>')],
   [/^I ran it/, 'I give up.\n```html\n<!-- piece: Bar -->\n<script>throw Error("still bad")</script>\n```'],
@@ -40,6 +43,10 @@ sections.guard = async () => {
   await check('a change that would hide records asks first, and is mended when told so', async () => { await aim('Shopping'); await say('Show only the first'); const card = await until('the question', () => p.run(() => document.querySelector('.dialog')?.innerText)); assert(/2 of 3/.test(card), card); await shot('4-lost'); await p.run(() => [...document.querySelectorAll('.dialog button')].find((b) => b.textContent === 'Have it show them').click()); await idle(); await until('all three', async () => /Milk[\s\S]*Bread[\s\S]*Cheese \(all\)/.test(await seen('Shopping'))); });
   await check('a piece that writes in circles is stopped, told why, and mended', async () => { await nobody(); await say('A spinning loop'); await idle(); assert((await last()).ok, (await last()).says); assert((await piece('Loop')).code.includes('calm')); assert.equal(await p.run(() => app.space.state.list('loop').length), 0); });
   await check('a piece that would spoil other tools’ data is told what the data looks like', async () => { await p.run(() => app.space.set({ 'score:a': { n: 1 }, 'score:b': { n: 5 } })); await say('A counter as text'); await idle(); assert((await last()).ok, (await last()).says); await p.click(...(await p.find('Counter', 'button'))); await until('a number', () => p.run(() => app.space.state.get('score:a').n === 2)); });
+  await check('a list that is read as if it were one record is found out, though nothing fails; what the person reads is about the tool, not about its repair', async () => {
+    await nobody(); await made('A tally of what we drink'); const { code } = await piece('Tally'); assert(code.includes("'tally:main', (t)"), code); await p.click(...(await p.find('Tally', 'button'))); await until('it counts', () => p.inside('Tally', () => document.querySelector('p').textContent === '1'));
+    const { says } = await last(); assert.match(says, /^Count what everybody drinks together/); assert.match(says, /(and once|and|once|more,?)…$/); assert(says.length < 242);
+  });
   await check('code that never ends does not take the canvas with it', async () => { await nobody(); const t = Date.now(); await made('One that never ends'); await until('mended', async () => (await seen('Frozen')).includes('thawed')); await p.run(() => app.canvas.zoom(0.9)); assert((await seen('Board')).includes('Pick the name')); return `${Date.now() - t} ms`; });
   await end();
 };
