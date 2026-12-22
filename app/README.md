@@ -10,7 +10,7 @@ A shared canvas that becomes the tools you ask for, on the computers of the peop
     node build.mjs                                    # half a second
     node dist/home.mjs --window --model dext:local    # holds your canvases, and lends the model that Dext calls "local"
 
-It opens in a window of its own, and any browser on this computer can use http://localhost:4747. Without `--model` it uses Ollama, LM Studio, llama.cpp, vLLM or Jan if one is running. `node dist/home.mjs --help` lists the rest.
+It opens in a window of its own, and any browser on this computer can use http://localhost:4747. Without `--model` it uses Ollama, LM Studio, llama.cpp, vLLM or Jan if one is running. A model of 35 billion parameters makes a tool in about ten seconds here. One of 0.6 billion took four minutes and made nothing useful, so the smallest are used last. `node dist/home.mjs --help` lists the rest.
 
 **As one file that needs nothing installed.** `node build.mjs --desktop` makes them in `dist/desktop/`. The first time it fetches the official Node programs from nodejs.org, and takes only the exact files that `desktop/node.mjs` names.
 
@@ -26,18 +26,18 @@ Without options it opens a window. `install` puts it in the menu and starts it w
 
 ## Use it
 
-- **Make a tool:** type what you want into the bar. To change a tool, click it first. The round button at the bottom right has ready-made ones, the model, and everything else.
+- **Make a tool:** type what you want into the bar. To change a tool, click it and say what should be different. Without a click, the model works out from your words which one you mean. The round button at the bottom right has ready-made ones, the model, and everything else.
 - **Let someone in:** click `+` at the top and send the link. It can let them change everything, use the tools, or only look, and there is one for another device of yours. The same place ends a link, takes someone out, or makes them an admin. Until a link is ended, whoever has it can come in.
 - **Give a job to an agent:** add one in the settings, on a machine that lends a model, then type `@`, its name and the job into the bar. It carries on when every laptop is closed. It asks you before it reaches any website.
 - **Use somebody's model:** if you have none, the bar offers to ask whoever has one. They agree with one press.
 - **Work with somebody in another home:** copy the link with the box "It works in other places too" ticked. Send the message it copies. They paste all of it into their own Burgus or its extension. You find each other through public servers, the ones BitTorrent uses, and then your computers talk directly. Those servers see your network addresses and a number that means nothing to them, and nothing of the canvas. You can switch it off again under "This canvas".
 - **When that is not enough:** some office and phone networks allow no direct line. Then it takes one machine that both of you can reach, such as a small cloud server or a PC behind a tunnel, started with `--url` and that address, or a third person whom you can both reach. Burgus passes things on by itself, and tells you when nobody can.
 - **Files:** drop them on the canvas, up to 2 GB each. Tools can read them, and run a WebAssembly engine that lies there as a `.wasm` file, sealed off like everything else.
-- **Heavy work:** a tool with a lot to work out shares it among your own devices. Someone else's computer joins in after they say yes. "Deep zoom" shows it.
+- **Heavy work:** a tool with a lot to work out shares it among your own devices. Someone else's computer joins in after they say yes. Two ready-made tools show it: "Deep zoom", and "Studio", where you build a 3D scene together and every computer helps to photograph it.
 
 ## A link that opens in any browser
 
-Somebody in another home needs Burgus or its extension to open your link, unless the web version stands on a web address. `dist/web` is that version: a folder of plain files, about 450 KB, with nothing to run on the server.
+Somebody in another home needs Burgus or its extension to open your link, unless the web version stands on a web address. `dist/web` is that version: a folder of plain files, about 490 KB, with nothing to run on the server.
 
 1. Put the folder on any web host with HTTPS. One that takes a `_headers` file, such as Cloudflare Pages or Netlify, is best: with it, Chrome itself keeps tools sealed off, and tools start even when the host can't be reached. On others, such as GitHub Pages, tools are sealed by the page alone, and those that other people wrote ask before they start.
 2. Write the address into `SITE` in `src/name.mjs` and build again. From then on your links open in any browser. (Phones have not been tried yet, only pages as narrow as one.)

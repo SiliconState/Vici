@@ -18,7 +18,7 @@ import { newSpace, readLink } from '../src/core/invite.mjs';
 import { holder, tabs } from '../src/core/links.mjs';
 import { greet } from '../src/core/pair.mjs';
 import { memory, Space } from '../src/core/space.mjs';
-import { FRAME_HEADERS } from '../src/extension/sealed.mjs';
+import { FRAME_HEADERS, PAGE_CSP } from '../src/extension/sealed.mjs';
 import { check, done, freePort, halfTaken } from './check.mjs';
 import { Holder as RefHolder } from '../src/home/holder.mjs';
 import { accept as refAccept } from '../src/home/ws.mjs';
@@ -630,8 +630,8 @@ test('HTTP /health, --web static files, /frame.html exact headers, no directory 
   assert.equal(frame.body.toString(), '<p>sandboxed</p>');
   for (const r of [frame, named]) for (const [name, val] of Object.entries(FRAME_HEADERS)) assert.equal(r.headers[name], val, name);
   assert.equal(frame.headers['cache-control'], 'no-cache'); assert.match(named.headers['cache-control'], /immutable/);
-  const ours = /const HOST_CSP = "([^"]+)"/.exec(fs.readFileSync(path.join(HERE, '../src/home/home.mjs'), 'utf8'))[1], front = await httpGet(m.port, '/');
-  assert.equal(front.headers['content-security-policy'], ours); assert.match(front.headers['cache-control'], /no-cache/);
+  const front = await httpGet(m.port, '/');
+  assert.equal(front.headers['content-security-policy'], PAGE_CSP); assert.match(front.headers['cache-control'], /no-cache/);
 
   // No directory listing
   const dirReq = await httpGet(m.port, '/sub');
