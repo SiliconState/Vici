@@ -145,7 +145,8 @@ export class Canvas {
       s.cssText = `width:${w}px;height:${h}px;z-index:800000;${side ? `top:calc(50% - ${h / 2}px)` : `left:calc(50% - ${w / 2}px)`};${p.dock}:${this.narrow ? 8 : off}px`; if (!all && p.dock === 'bottom') this.lift(); return;
     }
     if (this.narrow) { s.cssText = `order:${s.order || 0};height:${Math.min(box.h, innerHeight * 0.8)}px`; return; }
-    const { x, y, k } = this.cam; s.cssText = `width:${box.w}px;height:${box.h}px;z-index:${10 + (f.z ?? clamp(p.z, 0, 700000))};transform:translate(${x + box.x * k}px,${y + box.y * k}px) scale(${k})`;
+    // What is still being tried lies within the view, though nobody sees it: browsers let the clocks of what is outside of it tick once a second only.
+    const { x, y, k } = this.cam, at = f.el.classList.contains('trying') ? [0, 0] : [x + box.x * k, y + box.y * k]; s.cssText = `width:${box.w}px;height:${box.h}px;z-index:${10 + (f.z ?? clamp(p.z, 0, 700000))};transform:translate(${at[0]}px,${at[1]}px) scale(${k})`;
   }
   /** Moves the view. All pieces go with it; what is fixed to the screen stays. */
   move(cam, soft = false) {
@@ -218,7 +219,10 @@ export class Canvas {
   /** `focused` is the piece that was pressed last. `aim` is the tool a request is about: it stays while somebody goes to the bar, or to another piece at the edge, to say what they want.
    * A tool that has just been made is in front, but not aimed at: the next wish may be for something else (see `recent` in build). `after` is then the piece that the finished
    * request was about; if somebody has clicked another one since, that stays aimed at. */
-  focus(id, after) { if (id) this.onTouch?.(); const f = this.frames.get(id), aim = after !== undefined ? (this.aim === after ? null : this.aim) : id && f?.dock ? this.aim : id; if (after === undefined && id && !f?.dock) this.went = Date.now(); if (this.focused === id && this.aim === aim) return; this.focused = id; this.aim = aim; if (f && !f.dock) { f.z = ++this.top + 700000; f.el.style.zIndex = 10 + f.z; } this.drawHands(); this.tellAll('pieces'); this.tellOthers(); }
+  focus(id, after) { if (id) this.onTouch?.(); const f = this.frames.get(id), aim = after !== undefined ? (this.aim === after ? null : this.aim) : id && f?.dock ? this.aim : id; if (after === undefined && id && !f?.dock) this.went = Date.now(); if (this.focused === id && this.aim === aim) return; this.focused = id; this.aim = aim; if (f && !f.dock) { f.z = ++this.top + 700000; f.el.style.zIndex = 10 + f.z; } this.aimed(); }
+  aimed() { this.drawHands(); this.tellAll('pieces'); this.tellOthers(); }
+  /** The bar says itself which tool is meant, or that none is. Only a piece at the edge may: another could turn a change into something new. */
+  aimFrom(f, id) { if (!EDGES.has(f.dock)) throw Error('Only a piece at the edge can choose what is meant.'); id = id === null || !this.piece(id) || this.piece(id).dock ? null : id; if (this.aim === id) return; this.aim = id; this.aimed(); }
   hover(id) { clearTimeout(this.leaving); if (this.hovered !== id) { this.hovered = id; this.drawHands(); } this.leaving = setTimeout(() => { if (!this.hand.matches(':hover') && !this.menu) { this.hovered = null; this.drawHands(); } else this.hover(id); }, 1600); }
   tellOthers() { const w = this.works.find((x) => x.on); if (this.company()) this.space.say('on', { piece: this.aim ?? this.focused, ...(w && { work: w.text, id: w.piece, at: w.at }) }).catch(() => {}); }
 

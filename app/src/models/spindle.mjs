@@ -1,5 +1,5 @@
 // Every provider Wasm Spindle can use: keys and sign-ins stay in its vault on this device, and its engine makes the calls.
-import { REQUESTS, CHANNEL, answersFor, startEngine } from 'spindle/shared.mjs';
+import { REQUESTS, CHANNEL, answersFor, startEngine } from 'spindle/shared.mjs'; import { cloudOf, whose } from './models.mjs';
 export function spindle() {
   const me = crypto.randomUUID(), out = new BroadcastChannel(REQUESTS), back = new BroadcastChannel(answersFor(me)), all = new BroadcastChannel(CHANNEL), wait = new Map(), hears = new Set(), turns = new Map(); let n = 0, know = null;
   back.onmessage = ({ data: d }) => { const w = d?.to === me && wait.get(d.id); if (!w) return; wait.delete(d.id); clearTimeout(w.clock); if (d.ok) w.ok(d.result); else w.no(Error(d.error?.message ?? 'Spindle could not do that.')); };
@@ -13,7 +13,7 @@ export function spindle() {
     ask, on: (run) => hears.add(run),
     async routes() {
       know ??= hello().catch((e) => { know = null; throw e; }); const k = await know, has = k.vault?.kinds ?? {}, out = [];
-      for (const s of k.found?.local ?? []) if (s.running) for (const m of s.models.slice(0, 12)) { const name = typeof m === 'string' ? m : m.id ?? m.name; if (name) out.push({ id: `spindle:${s.id}|${name}`, name: name.split('/').pop().slice(0, 40), where: `${s.name}, this computer`, near: 0, free: true, think: run(s.id, name) }); }
+      for (const s of k.found?.local ?? []) if (s.running) for (const m of s.models.slice(0, 12)) { const name = typeof m === 'string' ? m : m.id ?? m.name; if (!name) continue; const far = cloudOf(name); out.push({ id: `spindle:${s.id}|${name}`, ...(s.base && { is: whose(s.base, name) }), name: name.split('/').pop().slice(0, 40), where: far ?? `${s.name}, this computer`, near: far ? 3 : 0, free: !far, think: run(s.id, name) }); }
       for (const p of k.catalog?.providers ?? []) if (has[p.id] && !out.some((r) => r.id.startsWith(`spindle:${p.id}|`))) { const models = [...new Set([p.default_model, ...(p.models ?? []).map((m) => (typeof m === 'string' ? m : m.id))].filter(Boolean))].slice(0, 8); for (const m of models) out.push({ id: `spindle:${p.id}|${m}`, name: m.split('/').pop().slice(0, 40), where: p.display_name ?? p.id, near: 3, free: false, think: run(p.id, m) }); }
       return out;
     },

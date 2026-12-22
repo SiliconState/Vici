@@ -24,20 +24,18 @@
 </div>
 <script>
   const $ = (s) => document.querySelector(s), text = $('textarea'), says = $('#says'), about = $('#about'), ideas = $('#ideas');
-  let target = null, skipped = null, work = { list: [] }, shut = 0, found = null;
+  let target = null, work = { list: [] }, shut = 0, found = null;
   const fit = () => { text.style.height = '36px'; text.style.height = Math.min(text.scrollHeight, 150) + 'px'; piece.size(660, $('#bar').offsetHeight + 4); };
 
   space.pieces((list) => {
-    const on = list.find((p) => p.focused && !p.dock);
-    if (on?.id !== skipped) skipped = null;
-    target = on && on.id !== skipped ? on : null;
+    target = list.find((p) => p.focused && !p.dock) ?? null;
     about.hidden = !target; if (target) about.querySelector('span').textContent = target.name;
     $('form > button').textContent = target ? 'Change' : 'Make';
     text.placeholder = target ? `What should ${target.name} do differently?` : 'What do you want here?';
     ideas.hidden = list.some((p) => !p.dock) || text.value !== ''; fit();
   });
   const who = $('#who'); let mine = false; who.onclick = () => { mine = !mine; who.textContent = mine ? 'only for me' : 'for all'; who.classList.toggle('me', mine); };
-  about.querySelector('button:last-child').onclick = () => { skipped = target.id; target = null; about.hidden = true; $('form > button').textContent = 'Make'; text.placeholder = 'What do you want here?'; text.focus(); fit(); };
+  about.querySelector('button:last-child').onclick = () => { space.aim(null); text.focus(); };
 
   space.work((w) => {
     work = w; const now = w.list.find((x) => x.on) ?? w.list[0], line = says.querySelector('p'), side = says.querySelector('small'), stop = $('#stop'), show = $('#show'); show.hidden = !!now?.on || !now?.away || now.away === found; show.onclick = () => { found = now.away; show.hidden = true; space.show(now.away); };

@@ -101,6 +101,7 @@ export class Frame {
       case 'place': return answer(() => host.placeFor(this, String(a[0]), a[1]));
       case 'close': return answer(() => host.closeFor(this, String(a[0])));
       case 'show': return answer(() => host.show(String(a[0])));
+      case 'aim': return answer(() => host.aimFrom(this, a[0]));
       case 'style': return answer(() => host.styleFor(this, a[0]));
       case 'rename': return answer(() => host.renameFor(this, String(a[0])));
     }

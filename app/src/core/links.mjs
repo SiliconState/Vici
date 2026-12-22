@@ -1,6 +1,6 @@
 // The ways two copies find each other. Each is a link: something messages go through. The space does not care which.
 import { sign } from './crypto.mjs';
-import { b64, toBytes, unb64 } from './bytes.mjs';
+import { b64, toBytes, unb64 } from './bytes.mjs'; import { minded } from './socket.mjs';
 
 /** The tabs of one browser, and its hidden page, talk straight to each other. */
 export function tabs(space, Channel = globalThis.BroadcastChannel) {
@@ -80,10 +80,10 @@ export function holder(space, urls, { Socket = globalThis.WebSocket, wait = 400,
     if (over) return;
     const c = now = { ws: null, log: null, taking: false, unsaved: 0, tries: new Set(), heard: Date.now() }; show('connecting'); link.url = list[0]; let i = 0;
     const dial = () => {
-      clearTimeout(c.next); if (c !== now || c.ws || i >= list.length) return; const url = list[i++]; let ws; try { ws = new Socket(url); } catch { return failed(null); } // this page may not reach that one at all
+      clearTimeout(c.next); if (c !== now || c.ws || i >= list.length) return; const url = list[i++]; let ws; try { ws = minded(new Socket(url)); } catch { return failed(null); } // this page may not reach that one at all
       c.tries.add(ws); let line = Promise.resolve(); // messages are dealt with in the order they came
       ws.onmessage = (e) => { c.heard = Date.now(); if (!c.ws && c === now) { if (!known(e.data)) { ws.onmessage = ws.onclose = null; ws.close(); rest = 60_000; return failed(ws); } rest = 0; c.ws = ws; c.tries.delete(ws); hangUp(c); link.url = url; limit = first; } line = line.then(() => (c === now && c.ws === ws ? hear(c, JSON.parse(e.data)) : null)).catch(() => {}); };
-      ws.onclose = () => { if (ws === c.ws) { if (c === now) again(); } else failed(ws); }; ws.onerror = () => {}; if (i < list.length) c.next = setTimeout(dial, ahead);
+      ws.onclose = () => { if (ws === c.ws) { if (c === now) again(); } else failed(ws); }; if (i < list.length) c.next = setTimeout(dial, ahead);
     };
     const known = (text) => { try { const { hello } = JSON.parse(text); return typeof hello?.id !== 'string' || meant(hello.id); } catch { return true; } };
     const failed = (ws) => { c.tries.delete(ws); if (c !== now || c.ws) return; if (i < list.length) return dial(); if (!c.tries.size) again(); };

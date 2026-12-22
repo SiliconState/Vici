@@ -2,15 +2,25 @@
 // this device, then your own machines, then ones others lend you, then the internet. If one cannot be reached, the next takes over.
 const PLACE = ['this computer', 'your machine', 'lent to you', 'the internet'];
 
-/** A route: { id, name, where, near: 0 to 3, free, room (characters it can take), think({ system, messages, signal, onText, talk }) -> { text } }.
+/** A route: { id, name, where, near: 0 to 3, free, room (characters it can take), is (see `whose`), think({ system, messages, signal, onText, talk }) -> { text } }.
  * A source: { routes() -> [route], on?(run), look?() }. */
 /** How many billion numbers a model is made of, as far as its server or its name says. Most that say nothing are of middling size. */
 export const billions = (name, size) => { const t = /^[\d.]+[BM]$/i.test(size ?? '') ? size : /(?:^|[^\w.])(\d+(?:\.\d+)?b|\d{3}m)(?![a-z\d])/i.exec(name)?.[1]; return t ? parseFloat(t) / (/m$/i.test(t) ? 1000 : 1) : 8; };
 /** The smallest ones answer, but cannot write a tool: a better one on another machine of one's own goes first. */
 const place = (r) => (r.near < 1.5 && (r.tiny ?? billions(r.name) < 3) ? 1.5 : r.near);
 
-/** One model that two sources found on this computer: the extension knocks itself, and Spindle's engine looks too. */
-const alike = (a, b) => a === b || (a.near === 0 && b.near === 0 && !!a.where && a.where === b.where && a.id.split('|')[1] === b.id.split('|')[1]);
+export const isHere = (url) => { try { return /^(localhost|127\.[\d.]+|\[::1\])$/.test(new URL(url).hostname); } catch { return false; } };
+/** An address inside one's own network: a computer in the house, or one reached through a private net like Tailscale. */
+export const isHome = (url) => {
+  let h; try { h = new URL(url).hostname.replace(/^\[|\]$/g, ''); } catch { return false; } const ip = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
+  if (ip) { const [a, b] = [+ip[1], +ip[2]]; return a === 10 || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b < 128); }
+  return h.includes(':') ? /^(f[cd]|fe[89ab])/i.test(h) : !h.includes('.') || /\.(local|lan|home|internal|home\.arpa|ts\.net)$/i.test(h);
+};
+/** The model `model` of the server at `base`, however its address is written. Several sources may find the same one: the extension knocks itself, Spindle's engine looks too,
+ * and somebody may have typed it in. */
+export const whose = (base, model) => { let at = String(base); try { const u = new URL(base); at = `${isHere(base) ? 'here' : u.hostname}:${u.port || (u.protocol === 'https:' ? 443 : 80)}${u.pathname.replace(/\/+$/, '').replace(/\/v1$/, '')}`; } catch { /* as it is */ } return `${at}|${model}`; };
+/** Whose cloud a model of Ollama runs in, by its name: then it is not on this computer, though it is listed there. */
+export const cloudOf = (model) => (/[:-]cloud$/.test(model) ? 'ollama.com' : null);
 
 export class Models {
   constructor({ sources = [], keep }) { this.sources = sources; this.keep = keep; this.hears = new Set(); this.all = []; this.chosen = null; for (const s of sources) s.on?.(() => this.look()); }
@@ -22,15 +32,22 @@ export class Models {
   async look() {
     const n = (this.n = (this.n ?? 0) + 1), lists = await Promise.all(this.sources.map(async (s) => { try { return await Promise.race([s.routes(), new Promise((r) => setTimeout(r, 6000, []))]); } catch { return []; } }));
     if (n < (this.got ?? 0)) return this.all; this.got = n; const was = JSON.stringify([this.label(), this.all.map((r) => r.id)]);
-    this.all = lists.flat().map((r, i) => ({ ...r, i })).sort((a, b) => place(a) - place(b) || a.i - b.i).filter((r, i, all) => all.findIndex((x) => alike(x, r)) === i); if (JSON.stringify([this.label(), this.all.map((r) => r.id)]) !== was) for (const run of this.hears) run(); return this.all;
+    // Found twice, it is listed once: as the first source knows it, which asked the server itself. It still answers to its other names.
+    const all = []; for (const r of lists.flat()) { const twin = r.is && all.find((x) => x.is === r.is); if (twin) twin.also.push(r.id); else all.push({ ...r, i: all.length, also: [] }); }
+    this.all = all.sort((a, b) => place(a) - place(b) || a.i - b.i); if (JSON.stringify([this.label(), this.all.map((r) => r.id)]) !== was) for (const run of this.hears) run(); return this.all;
   }
   async choose(id) { this.chosen = id; await this.keep.set('model', id); for (const run of this.hears) run(); }
-  line() { const one = this.all.find((r) => r.id === this.chosen); return one ? [one] : this.all; }
+  /** The one that was chosen, if it is there now. */
+  get picked() { return this.all.find((r) => r.id === this.chosen || r.also.includes(this.chosen)) ?? null; }
+  line() { const one = this.picked; return one ? [one] : this.all; }
   get first() { return this.line()[0] ?? null; }
   ready() { return this.all.length > 0; }
   free() { return this.first?.free === true; }
   /** How many characters of what is on the canvas may go along with a request. More than this helps no model, and makes the ones at home slow. */
   room() { return Math.min(this.first?.room ?? 60_000, this.first?.near === 3 ? 200_000 : 60_000); }
+  /** Whether a whole question fits, and an answer of so many letters after it, as far as anybody knows. How much a model takes is reckoned back from `room`, which is all
+   * that is known of a lent one: see `fit` below. */
+  fits({ system = '', messages, talk = {}, letters = Infinity }) { const room = (talk.route ?? this.first)?.room; if (!room) return true; const half = (room * MORE + GUIDES) / LETTERS, most = half + Math.min(half, WRITE); return asks(system, messages) + Math.min(letters / LETTERS, half, WRITE) <= most; }
   label() { const r = this.first; return r ? `${r.name} · ${r.where ?? PLACE[r.near]}` : 'no model yet'; }
 
   async think({ system = '', messages, signal = null, onText = null, talk = {} }) {
@@ -51,8 +68,11 @@ export async function* events(res, end = () => {}) { const read = res.body.getRe
 
 /** Reads a stream with one whole answer on each line, as Ollama sends them. */
 export async function* answers(res) { const read = res.body.getReader(), text = new TextDecoder(); let held = ''; for (;;) { const { value, done } = await read.read(); held += done ? '\n' : text.decode(value, { stream: true }); let i; while ((i = held.indexOf('\n')) >= 0) { const l = held.slice(0, i).trim(); held = held.slice(i + 1); if (l) try { yield JSON.parse(l); } catch { /* not whole */ } } if (done) return; } }
+/** How many letters make a token, how much more than tools goes along (for every three letters of them, one of records), and how long the instructions are. */
+const LETTERS = 2.8, MORE = 1.34, GUIDES = 5000;
 /** About how many tokens a text is: rather too many than too few. Other alphabets need more than one for a letter. */
-export const tokens = (text) => { let plain = 0; for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) < 128) plain++; return Math.ceil(plain / 2.8 + (text.length - plain) * 1.4); };
+export const tokens = (text) => { let plain = 0; for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) < 128) plain++; return Math.ceil(plain / LETTERS + (text.length - plain) * 1.4); };
+const asks = (system, messages) => messages.reduce((n, m) => n + tokens(m.content) + 8, system ? tokens(system) + 8 : 0);
 const why_ = async (res) => { const why = (await res.text().catch(() => '')).slice(0, 300); try { const { error } = JSON.parse(why); return error?.message ?? (typeof error === 'string' ? error : why); } catch { return why || res.statusText; } };
 /** A server that was started for less than this needs says so in many ways, none of which help the person. */
 const tight = (model, said, need) => (/context (length|size|window|limit)|n_ctx|too many tokens|prompt is too long|exceeds? the (available|maximum) context/i.test(said) ? Error(`${model} was started with too little room for this. Start it with a context length of ${Math.ceil(need / 4096) * 4096} or more.`) : null);
@@ -65,7 +85,7 @@ const WRITE = 8192;
 export function ollama({ root, model, most = 32_768, key = null, call = (...a) => fetch(...a) }) {
   let size = Math.min(16_384, most);
   return async ({ system, messages, signal, onText }) => {
-    const all = [...(system ? [{ role: 'system', content: system }] : []), ...messages], asks = all.reduce((n, m) => n + tokens(m.content) + 8, 0), need = asks + Math.min(WRITE, most / 2); if (asks > most * 0.9) throw Error(`${model} cannot take in this much at once. A larger model can.`);
+    const all = [...(system ? [{ role: 'system', content: system }] : []), ...messages], size_ = asks(system, messages), need = size_ + Math.min(WRITE, most / 2); if (size_ > most * 0.9) throw Error(`${model} cannot take in this much at once. A larger model can.`);
     while (size < need && size < most) size = Math.min(most, Math.log2(size) % 1 ? (size / 3) * 4 : size * 1.5); // 16, 24, 32, 48, 64 thousand
     const res = await call(`${root}/api/chat`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...(key && { authorization: `Bearer ${key}` }) }, body: JSON.stringify({ model, messages: all, stream: true, truncate: false, shift: false, options: { num_ctx: size } }) });
     if (!res.ok) throw Error(`${model} answered ${res.status}: ${await why_(res)}`);
@@ -86,31 +106,31 @@ export function chat({ base, model, key = null, call = (...a) => fetch(...a), mo
 }
 
 const HERE = [['Ollama', 11434], ['LM Studio', 1234], ['llama.cpp', 8080], ['vLLM', 8000], ['Jan', 1337]];
-export const isHere = (url) => { try { return /^(localhost|127\.[\d.]+|\[::1\])$/.test(new URL(url).hostname); } catch { return false; } };
 /** Model servers on this computer, found by knocking, and any address the person typed in, which `typed` may reach in ways a knock should not.
  * `saved` gives [{ base, model, key, name }]. */
 export function servers({ saved = async () => [], call = (...a) => fetch(...a), typed: reach = call, knock = true, ports = HERE } = {}) {
   /** Of several on one server, the one that is likely to do best goes first: not a very small one, and rather one made for writing programs. Else as the server lists them. */
   const best = (id, size) => (billions(id, size) < 3 ? 2 : 0) + (/cod(e|er|ing)|devstral/i.test(id) ? 0 : 1);
-  const short = (id) => id.split('/').pop().replace(/\.gguf$/i, '').slice(0, 40), fit = (most) => (most > 0 ? { room: Math.max(4000, Math.round(((most - Math.min(WRITE, most / 2)) * 2.8 - 5000) / 1.34)) } : {}); // the instructions go along too, and for every three letters of tools one of records
-  const route = (base, model, name, key, call, { most = null, far = null, size = null, think = chat({ base, model, key, call }) } = {}) => { const here = isHere(base) && !far; return { id: `url:${base}|${model}`, name: short(model), where: here ? `${name}, this computer` : far ?? new URL(base).host, near: here ? 0 : 3, free: here, tiny: billions(model, size) < 3, ...fit(most), think }; };
+  const short = (id) => id.split('/').pop().replace(/\.gguf$/i, '').slice(0, 40), fit = (most) => (most > 0 ? { room: Math.max(4000, Math.round(((most - Math.min(WRITE, most / 2)) * LETTERS - GUIDES) / MORE)) } : {});
+  const route = (base, model, name, key, call, { most = null, far = null, size = null, think = chat({ base, model, key, call }) } = {}) => { const here = isHere(base) && !far, home = isHome(base) && !far; return { id: `url:${base}|${model}`, is: whose(base, model), name: short(model), where: here ? `${name}, this computer` : far ?? new URL(base).host, near: here ? 0 : home ? 1 : 3, free: here || (home && !key), tiny: billions(model, size) < 3, ...fit(most), think }; };
   /** The models of a server, each as what `route` needs to know. Any server may be Ollama, wherever it is, and that one is asked in its own way. Both questions go out
    * at once, so that one that is switched off holds nobody up twice; what it turned out to be is remembered. */
   const own = new Map();
-  const list = async (base, key, call, ms = 1500) => {
+  const list = async (base, key, call, ms = 1500, want = null) => {
+    const meant = (name) => name === want || name === `${want}:latest`, among = (all, name, rank) => (want ? all.filter((m) => meant(name(m))) : all.filter((m) => fine(name(m))).sort((a, b) => rank(a) - rank(b)).slice(0, 12)); // one that was chosen by name counts wherever it stands in the list
     const ask = async (url, body) => { const r = await call(url, { signal: AbortSignal.timeout(ms), headers: { ...(key && { authorization: `Bearer ${key}` }), ...(body && { 'content-type': 'application/json' }) }, ...(body && { method: 'POST', body: JSON.stringify(body) }) }); if (!r.ok) throw Error(String(r.status)); return r.json(); }, fine = (x) => typeof x === 'string' && !/embed|rerank|whisper|tts/i.test(x), root = /\/v1$/.test(base) ? base.slice(0, -3) : null;
     const [is, plain] = await Promise.all([own.get(base) ?? (root && ask(`${root}/api/version`).then((v) => typeof v?.version === 'string', () => false)), ask(`${base}/models`).catch((e) => e)]); if (is || !(plain instanceof Error)) own.set(base, !!is);
     if (is) {
-      const { models } = await ask(`${root}/api/tags`).catch(() => ({})); if (Array.isArray(models)) return (await Promise.all(models.filter((m) => fine(m?.name)).sort((a, b) => best(a.name, a.details?.parameter_size) - best(b.name, b.details?.parameter_size)).slice(0, 12).map(async (m) => {
-        const about = m.details?.context_length > 0 && Array.isArray(m.capabilities) ? m : await ask(`${root}/api/show`, { model: m.name }).catch(() => null), most = about?.details?.context_length ?? Object.entries(about?.model_info ?? {}).find(([k]) => k.endsWith('.context_length'))?.[1]; if (Array.isArray(about?.capabilities) && !about.capabilities.includes('completion')) return null;
-        const far = m.remote_host ? String(m.remote_host).replace(/^https?:\/\//, '').replace(/[:/].*$/, '') : /[:-]cloud$/.test(m.name) ? 'ollama.com' : null; const able = most > 0 ? most : far ? 131_072 : 32_768; return [m.name, { most: able, far, size: m.details?.parameter_size, think: ollama({ root, model: m.name, key, call, most: able }) }]; // a model may run in its maker's cloud, though it is listed here
-      }))).filter(Boolean);
+      const { models } = await ask(`${root}/api/tags`).catch(() => ({})); if (Array.isArray(models)) { const own_ = among(models, (m) => m?.name, (m) => best(m.name, m.details?.parameter_size)); if (want && !own_.length) own_.push({ name: want }); return (await Promise.all(own_.map(async (m) => {
+        const about = m.details?.context_length > 0 && Array.isArray(m.capabilities) ? m : await ask(`${root}/api/show`, { model: m.name }).catch(() => null), most = about?.details?.context_length ?? Object.entries(about?.model_info ?? {}).find(([k]) => k.endsWith('.context_length'))?.[1]; if (Array.isArray(about?.capabilities) && !about.capabilities.includes('completion') && !want) return null;
+        const far = m.remote_host ? String(m.remote_host).replace(/^https?:\/\//, '').replace(/[:/].*$/, '') : cloudOf(m.name); const able = most > 0 ? most : far ? 131_072 : 32_768; return [m.name, { most: able, far, size: m.details?.parameter_size, think: ollama({ root, model: m.name, key, call, most: able }) }]; // a model may run in its maker's cloud, though it is listed here
+      }))).filter(Boolean); }
     }
-    if (plain instanceof Error) throw plain; return (plain.data ?? []).filter((m) => fine(m?.id)).sort((a, b) => (isHere(base) ? best(a.id) - best(b.id) : 0)).slice(0, 12).map((m) => [m.id, { most: [m.max_model_len, m.loaded_context_length, m.context_length, m.context_window, m.max_context_length, m.meta?.n_ctx].find((x) => x > 0) ?? null }]);
+    if (plain instanceof Error) throw plain; return among(plain.data ?? [], (m) => m?.id, (m) => (isHere(base) || isHome(base) ? best(m.id) : 0)).map((m) => [m.id, { most: [m.max_model_len, m.loaded_context_length, m.context_length, m.context_window, m.max_context_length, m.meta?.n_ctx].find((x) => x > 0) ?? null }]);
   };
   return { async routes() {
     const mine = await saved(), known = new Set(mine.map((s) => s.base)), found = knock ? await Promise.all(ports.map(async ([name, port]) => { const base = `http://127.0.0.1:${port}/v1`; if (known.has(base)) return []; try { return (await list(base, null, call)).map(([m, more]) => route(base, m, name, null, call, more)); } catch { return []; } })) : [];
-    const typed = await Promise.all(mine.map(async (s) => { try { const all = await list(s.base, s.key, reach, s.model ? 2500 : 5000).catch((e) => { if (s.model) return []; throw e; }); return (s.model ? [all.find(([m]) => m === s.model || m === `${s.model}:latest`) ?? [s.model]] : all).map(([m, more]) => route(s.base, m, s.name ?? 'Model server', s.key, reach, more)); } catch { return s.model ? [route(s.base, s.model, s.name ?? 'Model server', s.key, reach)] : []; } })); return [...typed.flat(), ...found.flat()];
+    const typed = await Promise.all(mine.map(async (s) => { try { const all = await list(s.base, s.key, reach, s.model ? 2500 : 5000, s.model).catch((e) => { if (s.model) return []; throw e; }); return (s.model && !all.length ? [[s.model]] : all).map(([m, more]) => route(s.base, m, s.name ?? 'Model server', s.key, reach, more)); } catch { return s.model ? [route(s.base, s.model, s.name ?? 'Model server', s.key, reach)] : []; } })); return [...typed.flat(), ...found.flat()];
   } };
 }
 

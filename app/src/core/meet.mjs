@@ -2,7 +2,7 @@
 // has the same problem, and trackers for it: small public servers where everyone who says the same number hears of the others. We go there
 // for that only. Two copies of a canvas hear of each other, draw a line of their own, and from then on do without the place. What is said
 // there is sealed like everything else: the place sees a number that means nothing to it, and the network addresses of those who come.
-import { toBytes } from './bytes.mjs'; import { random, sha256 } from './crypto.mjs';
+import { toBytes } from './bytes.mjs'; import { random, sha256 } from './crypto.mjs'; import { minded } from './socket.mjs';
 
 export const PLACES = ['wss://tracker.openwebtorrent.com', 'wss://tracker.webtorrent.dev', 'wss://tracker.novage.com.ua:443/announce'];
 /** Public servers that tell a browser the address it is seen from. A machine of one's own does that too, on the port it has. */
@@ -49,9 +49,9 @@ export function meeting(space, url, { Socket = globalThis.WebSocket, every = 100
   /** Often at first, as long as nobody else is reached. The place forgets what was said there as soon as it was passed on. */
   const again = () => { clearTimeout(clock); if (over) return; const alone = ![...space.sessions.keys()].some((sid) => space.way(sid)); clock = setTimeout(() => { if (ws?.readyState === 1) speak(); again(); }, alone && n < first.length ? first[n++] : every); clock.unref?.(); };
   const go = async () => {
-    if (over) return; room ??= String.fromCharCode(...(await sha256(toBytes('meet:' + space.address))).slice(0, 20)); let s; try { s = new Socket(url); } catch { return; } // this page may not go there
+    if (over) return; room ??= String.fromCharCode(...(await sha256(toBytes('meet:' + space.address))).slice(0, 20)); let s; try { s = minded(new Socket(url)); } catch { return; } // this page may not go there
     if (over) return s.close(); ws = s; begun = false; show('connecting');
-    s.onopen = () => { pause = wait; n = 0; show('open'); speak(); again(); }; s.onmessage = (e) => { try { hear(JSON.parse(e.data)); } catch { /* not for us */ } }; s.onerror = () => {};
+    s.onopen = () => { pause = wait; n = 0; show('open'); speak(); again(); }; s.onmessage = (e) => { try { hear(JSON.parse(e.data)); } catch { /* not for us */ } };
     s.onclose = () => { if (over || ws !== s) return; seen.clear(); owed.clear(); show('away'); clearTimeout(timer); timer = setTimeout(go, pause * (0.7 + Math.random() * 0.6)); timer.unref?.(); pause = Math.min(pause * 2, 120_000); };
   };
   const show = (state) => { if (link.state !== state) { link.state = state; space.tell('links'); } }, wake = () => { if (!over && link.state === 'away') { pause = wait; clearTimeout(timer); go(); } };
