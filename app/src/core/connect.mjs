@@ -16,7 +16,7 @@ function mirror(space, near) {
 /** What reaches further than machines whose address one knows: a line of one's own to everybody who is there, and the places to find them.
  * `urls`: machines known at the moment, which can tell the address one is seen from. */
 export function outside(space, { Peer, urls = () => [] } = {}) {
-  const places = new Map(), stun = () => [...urls().slice(0, 4).map(stunAt), ...placesOf(space).stun], lines = direct(space, { stun, ...(Peer && { Peer }) }); let over = false, clock = null;
+  const places = new Map(), stun = () => [...urls().filter((u) => !/\/\/(localhost|127\.|\[::1\])/.test(u)).slice(0, 4).map(stunAt), ...placesOf(space).stun] /* this computer itself knows nothing of how it looks from outside */, lines = direct(space, { stun, ...(Peer && { Peer }) }); let over = false, clock = null;
   const look = () => {
     if (over) return; const off = !onDuty(space); if (off && places.size && lines.busy()) return soon(1000); // a call that began there is finished there
     const at = space.outside === 'left' || off ? [] : placesOf(space).at, was = !!space.waits; for (const [u, l] of places) if (!at.includes(u)) { places.delete(u); l.close(); }

@@ -106,15 +106,15 @@ export function direct(space, { stun = () => [], Peer = globalThis.RTCPeerConnec
   if (!Peer) return { close() {}, again() {}, busy: () => false, count: () => 0, calls: new Map() };
   const calls = new Map(), offs = [], tries = new Map(), strays = new Map(), knocks = new Set(); let over = false;
   /** Ends one line and whatever hangs on it, also when another has taken its place meanwhile: a link nobody owns would swallow what is sent to it. */
-  const end = (sid, c) => { if (calls.get(sid) === c) calls.delete(sid); clearTimeout(c.limit); if (c.link) { space.detach(c.link); c.link = null; tries.delete(sid); } try { c.pc.close(); } catch { /* already */ } if (c.first) later(sid); };
+  const end = (sid, c, tried = false) => { if (calls.get(sid) === c) calls.delete(sid); clearTimeout(c.limit); if (c.over) return; c.over = true; if (c.link) { space.detach(c.link); c.link = null; tries.delete(sid); } else if (tried && c.pc.remoteDescription) { space.blocked = true; space.tell('links'); } /* both have answered, and still nothing gets through */ try { c.pc.close(); } catch { /* already */ } if (c.first) later(sid); };
   /** Tried again soon, and then less and less often: between some routers no line comes about, however often one calls. */
-  const later = (sid) => { if (over || calls.has(sid)) return; const t = tries.get(sid) ?? { n: 0, clock: null }; tries.set(sid, t); clearTimeout(t.clock); t.at = Date.now() + 1000 * Math.min(600, 4 ** t.n++); t.clock = setTimeout(() => meet(sid), t.at - Date.now() + 5); t.clock.unref?.(); };
+  const later = (sid) => { if (over || calls.has(sid)) return; const t = tries.get(sid) ?? { n: 0, clock: null }; tries.set(sid, t); clearTimeout(t.clock); t.at = Date.now() + 1000 * Math.min(600, 4 ** t.n++); t.clock = setTimeout(() => { if (space.sessions.has(sid)) meet(sid); else tries.delete(sid); }, t.at - Date.now() + 5); t.clock.unref?.(); };
   const drop = (sid) => { const c = calls.get(sid); if (c) end(sid, c); };
   /** Each call has a number. Its parts may take different ways, so one can come before the call it belongs to, or long after it was given up. */
   function call(sid, first, no = Math.random().toString(36).slice(2, 12)) {
     drop(sid);
     const urls = stun(), pc = new Peer({ iceServers: urls.length ? [{ urls }] : [] }), c = { pc, no, early: strays.get(sid + no) ?? [], link: null, first, at: Date.now() }; strays.delete(sid + no); calls.set(sid, c);
-    const wait = (ms) => { clearTimeout(c.limit); c.limit = setTimeout(() => { if (!c.link) end(sid, c); }, ms); }; c.heard = () => wait(20_000); wait(first ? 8000 : 25_000); // an answer comes quickly, or not at all
+    const wait = (ms) => { clearTimeout(c.limit); if (!c.over && !c.link) c.limit = setTimeout(() => end(sid, c, true), ms); }; c.heard = () => wait(20_000); wait(25_000);
     const wire = (dc) => {
       dc.bufferedAmountLowThreshold = 200_000; const queue = [], slow = []; // parts of files wait until everything else has gone
       const flush = () => { while ((queue.length || slow.length) && dc.readyState === 'open' && dc.bufferedAmount < (queue.length ? 4_000_000 : 500_000)) dc.send(queue.length ? queue.shift() : slow.shift()); };
@@ -123,7 +123,7 @@ export function direct(space, { stun = () => [], Peer = globalThis.RTCPeerConnec
         flush();
       };
       const parts = new Map(); dc.onbufferedamountlow = flush;
-      dc.onopen = () => { if (calls.get(sid) !== c) return end(sid, c); /* given up while it was opening */ clearTimeout(c.limit); c.link = { kind: 'direct', peer: sid, send, pass: send, changes: (list) => send({ has: list }), close: () => end(sid, c) }; space.attach(c.link); space.hello(c.link); };
+      dc.onopen = () => { if (calls.get(sid) !== c) return end(sid, c); /* given up while it was opening */ clearTimeout(c.limit); space.blocked = false; c.link = { kind: 'direct', peer: sid, send, pass: send, changes: (list) => send({ has: list }), close: () => end(sid, c) }; space.attach(c.link); space.hello(c.link); };
       dc.onmessage = (e) => {
         let m; try { m = JSON.parse(e.data); } catch { return; }
         if (Array.isArray(m?.part)) { const [id, i, of, text] = m.part; if (!(of > 0 && of < 500 && i >= 0 && i < of)) return; if (parts.size > 20) parts.clear(); if (!parts.has(id)) parts.set(id, []); const p = parts.get(id); p[i] = text; if (Object.keys(p).length < of) return; parts.delete(id); try { m = JSON.parse(p.join('')); } catch { return; } }
@@ -132,8 +132,8 @@ export function direct(space, { stun = () => [], Peer = globalThis.RTCPeerConnec
       dc.onclose = () => end(sid, c);
     };
     const found = []; let soon = null; pc.onicecandidate = (e) => { if (!e.candidate) return; found.push(e.candidate.toJSON?.() ?? e.candidate); soon ??= setTimeout(() => { soon = null; if (calls.get(sid) === c) space.say('call', { no, c: found.splice(0) }, sid).catch(() => {}); }, 60); }; // several come at once
-    pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(pc.connectionState)) end(sid, c); };
-    if (first) { wire(pc.createDataChannel('space')); pc.createOffer().then((o) => pc.setLocalDescription(o)).then(() => space.say('call', { no, d: pc.localDescription.toJSON?.() ?? { type: pc.localDescription.type, sdp: pc.localDescription.sdp } }, sid)).catch(() => end(sid, c)); }
+    pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(pc.connectionState)) end(sid, c, pc.connectionState === 'failed'); };
+    if (first) { wire(pc.createDataChannel('space')); pc.createOffer().then((o) => pc.setLocalDescription(o)).then(() => space.say('call', { no, d: pc.localDescription.toJSON?.() ?? { type: pc.localDescription.type, sdp: pc.localDescription.sdp } }, sid)).then(() => { if (!pc.remoteDescription) wait(8000); /* an answer comes quickly, or not at all */ }).catch(() => end(sid, c)); }
     else pc.ondatachannel = (e) => wire(e.channel);
     return c;
   }

@@ -291,7 +291,7 @@ export class Space {
   }
   /** Whether it is on this copy to pass on, over that line, what somebody says. */
   carries(o, l) {
-    if (l.only || l.kind === 'tab' || o.to) return !!o.to && this.way(o.to, [l]) === l; const m = this.mesh, a = o.topic === 'here' ? { sid: o.sid, ...reachOf(o.d), bridge: !!this.people.get(o.by)?.machine } : m.all.get(o.sid); if (!a) return false;
+    if (l.kind === 'tab' || o.to) return !!o.to && this.way(o.to, [l]) === l; const m = this.mesh, a = o.topic === 'here' ? { sid: o.sid, ...reachOf(o.d), bridge: !!this.people.get(o.by)?.machine } : m.all.get(o.sid); if (!a) return false;
     if (l.peer) { const b = m.all.get(l.peer); return !!b && b.sid !== a.sid && m.mine(a, b); } for (const b of m.all.values()) if (b.at.has(l.machine) && b !== m.me && b.sid !== a.sid && m.mine(a, b)) return true; return false;
   }
   /** Opened side by side, but heard in the order they came, and each only once: the same words may come over several links, and overtake each other. */
@@ -304,7 +304,8 @@ export class Space {
     if (o.sid !== m.sid || o.n !== m.n || (o.to ?? null) !== (m.to ?? null) || !this.unheard(o)) return;
     let h = this.heard.get(o.sid); if (!h) this.heard.set(o.sid, h = { top: 0, seen: new Set(), last: {} }); h.seen.add(o.n); h.top = Math.max(h.top, o.n); if (h.seen.size > 1000) for (const n of h.seen) if (n <= h.top - 500) h.seen.delete(n);
     // One browser's tabs and the outside world reach each other through whoever is connected to both. A machine does the same for all its links.
-    if (o.to !== this.sid) this.pass(m, (l) => l !== from && (this.bridge || network(l) !== network(from) || this.carries(o, l)), o.topic);
+    // Nothing crosses between a meeting place and the rest: whoever is there speaks for themselves only.
+    if (o.to !== this.sid && !from.only) this.pass(m, (l) => l !== from && !l.only && (this.bridge || network(l) !== network(from) || this.carries(o, l)), o.topic);
     if (o.to && o.to !== this.sid) return; if (NEWEST.has(o.topic)) { if (o.n < (h.last[o.topic] ?? 0)) return; h.last[o.topic] = o.n; }
     if (!this.inside(o.by)) { // live words travel faster than changes: someone new may be heard before their arrival is known
       if (o.topic === 'here' && this.early.size < 100) this.early.set(o.sid, [o, from]); if (o.topic === 'knock') this.knocked(o, m.say.split('.', 1)[0]).catch(() => {});

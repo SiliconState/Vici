@@ -16,7 +16,7 @@ export async function tracker({ port = 0, host = '127.0.0.1', strict = false, mi
     };
     ws.onclose = () => { live.delete(ws); for (const [r, id] of mine) if (rooms.get(r)?.get(id)?.ws === ws) rooms.get(r).delete(id); };
   });
-  await new Promise((ok, no) => { server.once('error', no); server.listen(port, host, ok); }); const at = server.address().port, s = mirror ? stun(at, { host }) : null;
+  await new Promise((ok, no) => { server.once('error', no); server.listen(port, host, ok); }); const at = server.address().port, s = mirror ? stun(at) : null;
   return { url: `ws://${host === '0.0.0.0' ? '127.0.0.1' : host}:${at}`, port: at, saw, rooms, there: () => [...rooms.values()].reduce((a, r) => a + r.size, 0), count: () => n, stop: async () => { for (const w of live) w.close(); s?.close(); server.closeAllConnections(); await new Promise((ok) => server.close(ok)); } };
 }
 

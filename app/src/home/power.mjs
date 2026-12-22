@@ -1,5 +1,6 @@
-// This machine's part in heavy work. It runs in the same sealed frames as in everybody's browser, inside a browser without a window,
-// which is started when there is something to do and let go when there is not. Where there is no such browser, this machine takes no part.
+// A browser without a window, for what only browsers can do: this machine's part in heavy work, in the same sealed frames as in everybody's
+// browser, and direct lines to people in other places (lines.mjs). It is started when there is something to do and let go when there is not.
+// Where there is no such browser, this machine does without both.
 import { spawn } from 'node:child_process'; import fs from 'node:fs'; import http from 'node:http'; import os from 'node:os'; import path from 'node:path';
 import { b64 } from '../core/bytes.mjs'; import { random } from '../core/crypto.mjs'; import { pack, unpack } from '../core/crew.mjs'; import { FRAME_HEADERS } from '../extension/sealed.mjs';
 import { accept } from './ws.mjs'; import { browsers } from './window.mjs';
@@ -30,9 +31,13 @@ export class Power {
   async engine(work) {
     const line = await this.open(); if (this.closed) throw Error('It was stopped.'); clearTimeout(this.timer); const e = ++this.n, flying = new Map(), all = this.all; let b = 0; const out = { get dead() { return !all.has(e); },
       run: (tasks) => new Promise((ok, no) => { if (!this.all.has(e)) return no(Error('It was stopped.')); flying.set(++b, { ok, no }); line.say({ e, what: 'do', x: { b, tasks } }); }), load: (x) => line.say({ e, what: 'work', x }),
-      idle: () => { if (flying.size) { it.fail(Error('It was stopped.')); line.say({ e, what: 'idle' }); } }, stop: () => { if (!this.all.delete(e)) return; it.fail(Error('It was stopped.')); line.say({ e, what: 'stop' }); if (!this.all.size) { this.timer = setTimeout(() => this.now?.end(), this.rest); this.timer.unref(); } } };
+      idle: () => { if (flying.size) { it.fail(Error('It was stopped.')); line.say({ e, what: 'idle' }); } }, stop: () => { if (this.leave(line, e)) it.fail(Error('It was stopped.')); } };
     const it = { hear: (m) => { const f = flying.get(m.b); flying.delete(m.b); if (m.wrong) f?.no(Error(m.wrong)); else f?.ok({ got: m.got, ms: m.ms }); }, fail: (w) => { for (const f of flying.values()) f.no(w); flying.clear(); } }; try { line.say({ e, what: 'work', x: work }); } catch (err) { if (!all.size) line.end?.(); throw err; } this.all.set(e, it); return out;
   }
+  /** The far end of a line to somebody in another place. `hear` gets what happens there. */
+  async far(config, hear) { const line = await this.open(); if (this.closed) throw Error('It was stopped.'); clearTimeout(this.timer); const e = ++this.n; line.say({ e, what: 'line', x: config }); this.all.set(e, { hear, fail: () => hear({ on: 'lost' }) }); return { say: (x) => { if (this.all.has(e)) line.say({ e, what: 'step', x }); }, stop: () => { this.leave(line, e); } }; }
+  /** One of them is done. The browser stays for a while, in case there is more. */
+  leave(line, e) { if (!this.all.delete(e)) return false; line.say({ e, what: 'stop' }); if (!this.all.size) { this.timer = setTimeout(() => this.now?.end(), this.rest); this.timer.unref(); } return true; }
   /** Takes away what a browser wrote, and nothing of one that was started meanwhile. Parts of it may still be writing for a moment after it was stopped. */
   async sweep(dir, tries = 0) { for (;; tries--) try { await fs.promises.rm(dir, { recursive: true, force: true }); break; } catch { if (tries <= 0) return; await new Promise((ok) => setTimeout(ok, 300)); } await fs.promises.rmdir(this.dir).catch(() => {}); /* unless there is something in it */ }
   async close() { this.closed = true; clearTimeout(this.timer); const opening = this.line; this.now?.end(); await opening?.catch(() => {}); await this.swept; }
