@@ -9,6 +9,9 @@ export const billions = (name, size) => { const t = /^[\d.]+[BM]$/i.test(size ??
 /** The smallest ones answer, but cannot write a tool: a better one on another machine of one's own goes first. */
 const place = (r) => (r.near < 1.5 && (r.tiny ?? billions(r.name) < 3) ? 1.5 : r.near);
 
+/** One model that two sources found on this computer: the extension knocks itself, and Spindle's engine looks too. */
+const alike = (a, b) => a === b || (a.near === 0 && b.near === 0 && !!a.where && a.where === b.where && a.id.split('|')[1] === b.id.split('|')[1]);
+
 export class Models {
   constructor({ sources = [], keep }) { this.sources = sources; this.keep = keep; this.hears = new Set(); this.all = []; this.chosen = null; for (const s of sources) s.on?.(() => this.look()); }
   async open() { this.chosen = (await this.keep.get('model')) ?? null; await this.look(); return this; }
@@ -19,7 +22,7 @@ export class Models {
   async look() {
     const n = (this.n = (this.n ?? 0) + 1), lists = await Promise.all(this.sources.map(async (s) => { try { return await Promise.race([s.routes(), new Promise((r) => setTimeout(r, 6000, []))]); } catch { return []; } }));
     if (n < (this.got ?? 0)) return this.all; this.got = n; const was = JSON.stringify([this.label(), this.all.map((r) => r.id)]);
-    this.all = lists.flat().map((r, i) => ({ ...r, i })).sort((a, b) => place(a) - place(b) || a.i - b.i); if (JSON.stringify([this.label(), this.all.map((r) => r.id)]) !== was) for (const run of this.hears) run(); return this.all;
+    this.all = lists.flat().map((r, i) => ({ ...r, i })).sort((a, b) => place(a) - place(b) || a.i - b.i).filter((r, i, all) => all.findIndex((x) => alike(x, r)) === i); if (JSON.stringify([this.label(), this.all.map((r) => r.id)]) !== was) for (const run of this.hears) run(); return this.all;
   }
   async choose(id) { this.chosen = id; await this.keep.set('model', id); for (const run of this.hears) run(); }
   line() { const one = this.all.find((r) => r.id === this.chosen); return one ? [one] : this.all; }
