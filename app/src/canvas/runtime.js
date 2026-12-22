@@ -1,6 +1,6 @@
 // Lives inside every sealed frame. It becomes the piece it is given, and gives it `space` (the shared data, the people, the
 // models, the machines) and `piece` (itself). The frame has no other way out, so everything here is asked of the host.
-import { weave } from '../core/text.mjs';
+import { weave } from '../core/text.mjs'; import { engine } from './engine.js';
 (() => {
   'use strict';
   const up = parent, W = window, D = document, clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x))), late = setTimeout.bind(W), later_ = queueMicrotask.bind(W);
@@ -148,6 +148,11 @@ import { weave } from '../core/text.mjs';
     async ask(prompt, { json = false, onText = null } = {}) { const text = await call('ask', [typeof prompt === 'string' ? prompt : JSON.stringify(prompt), { json }], onText); if (!json) return text; const m = /```(?:json)?\s*([\s\S]*?)```/.exec(text) ?? [null, text]; try { return JSON.parse(m[1]); } catch { const s = m[1], i = s.search(/[[{]/), j = Math.max(s.lastIndexOf(']'), s.lastIndexOf('}')); return JSON.parse(s.slice(i, j + 1)); } },
     hand: (agent, text) => call('hand', [agent, text]),
     run: (command) => call('run', [String(command)]),
+    /** Heavy work: runs work(item, data) for every item, on this computer and on those of others who help, and gives all the answers in order. onPart(answer, i, { done, of, helpers }) as they come. */
+    spread(items, work, { data, onPart = null } = {}) {
+      if (typeof work !== 'function') throw TypeError('Give the work as a function: space.spread(items, (item, data) => answer).'); const list = [...items], out = new Array(list.length), code = String(work).replace(/__go\(\),?/g, ''); // without the stops for loops that never end: this may take long
+      const all = call('spread', [list, code, data], ({ got, ...how }) => { for (const [i, x] of got) { out[i] = x; if (onPart) safely(() => onPart(x, i, how)); } }).then(() => out), id = seq; all.stop = () => send({ do: 'unspread', args: [id] }); return all;
+    },
     async fetch(url, options = {}) { const o = options ?? {}, r = await call('fetch', [String(url?.url ?? url), { method: o.method, headers: o.headers ? Object.fromEntries(new Headers(o.headers)) : undefined, body: typeof o.body === 'string' ? o.body : o.body == null ? undefined : String(o.body) }]); return new Response([204, 304].includes(r.status) ? null : r.body, { status: r.status, headers: r.headers }); },
     open: (url) => send({ do: 'open', args: [String(url)] }),
     /** Files stay with the canvas. Each is a record too: { id: 'file:…', name, type, size }. */
@@ -244,8 +249,9 @@ import { weave } from '../core/text.mjs';
     const shown = () => late(() => { dress(info.theme); send({ shown: seen() }); }, 60);
     if (D.readyState === 'complete') shown(); else W.addEventListener('load', shown, { once: true });
   }
+  let works = null; // in a frame that only works
   function hear({ data: m }) {
-    if (m.ping) return send({ pong: true });
+    if (m.ping) return send({ pong: true }); if (m.engine) return (works ??= engine(send))(m.engine);
     if (m.become) return become(m.become);
     if (m.answer) { const c = calls.get(m.answer); if (!c) return; if ('part' in m) return c.onPart?.(m.part); calls.delete(m.answer); if (m.error) c.no(Object.assign(Error(m.error), { name: m.name ?? 'Error' })); else c.ok(m.value); return; }
     if (m.saved) { for (const [id, wait] of pending) { for (const [f, n] of wait) if (n <= m.saved) wait.delete(f); if (!wait.size) pending.delete(id); } }

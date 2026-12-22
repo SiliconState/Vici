@@ -10,7 +10,7 @@ import { b64, toBytes } from '../core/bytes.mjs';
 import { sha256 } from '../core/crypto.mjs';
 import { shortId } from '../core/space.mjs';
 import { ownKind } from '../core/jobs.mjs';
-import { weave } from '../core/text.mjs';
+import { weave } from '../core/text.mjs'; import { Together } from './crew.mjs';
 
 const SYSTEM = new Set(['_piece', '_theme', '_lib', '_canvas']), EDGES = new Set(['top', 'bottom', 'left', 'right']), DOCKS = new Set([...EDGES, 'back', 'over']);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), num = (x, or) => (Number.isFinite(x) ? x : or), kindOf = (id) => (id.indexOf(':') < 0 ? id : id.slice(0, id.indexOf(':')));
@@ -23,8 +23,8 @@ export const el = (tag, props = {}, ...kids) => { const e = Object.assign(docume
 
 export class Canvas {
   /** keep: this person's own notes about this canvas ({ get, set }). models: think() and what there is to choose from. starters: code that came with the product. */
-  constructor({ space, root, keep, models, starters = [], frameUrl = 'frame.html', boxed = false, web = null, linux = null, contained = null, kit = null }) {
-    this.kit = kit; // the pieces the canvas puts files in: { files, picture }
+  constructor({ space, root, keep, models, starters = [], frameUrl = 'frame.html', boxed = false, web = null, linux = null, contained = null, kit = null, near = null }) {
+    this.near = near; this.kit = kit; // the pieces the canvas puts files in: { files, picture }
     Object.assign(this, { space, root, keep, models, frameUrl, boxed, web, linux, starters: new Set(starters), frames: new Map(), coming: new Map(), stale: new Map(), works: [], looking: null, others: new Map(), carets: new Map(), asking: [], cam: { x: 0, y: 0, k: 1 }, focused: null, hovered: null, top: 10, contained, mine: { grants: {}, kept: {}, lens: {}, cam: null } });
     this.stage = el('div', { id: 'stage' }); this.hand = el('div', { id: 'hand' }); this.cards = el('div', { id: 'cards' }); root.append(this.stage, this.hand, this.cards);
     this.dark = matchMedia('(prefers-color-scheme: dark)');
@@ -39,7 +39,7 @@ export class Canvas {
       space.on('say:caret', (d, f) => { const was = this.carets.get(f.sid)?.key; this.carets.delete(f.sid); if (typeof d?.id === 'string' && typeof d.f === 'string' && Array.isArray(d.at)) this.carets.set(f.sid, { id: d.id, f: d.f, at: d.at, by: f.by, key: d.id + '\n' + d.f }); for (const k of new Set([was, this.carets.get(f.sid)?.key])) if (k) this.tellCarets(k); }),
       space.on('left', (sid) => { const c = this.carets.get(sid); if (c) { this.carets.delete(sid); this.tellCarets(c.key); } this.others.delete(sid); this.hearAll('cursor', { sid, gone: true }); this.drawHands(); }),
       space.on('met', () => this.tellOthers())];
-    this.listen(); this.dress(); this.refresh();
+    this.together = new Together(this, { near: this.near }); this.listen(); this.dress(); this.refresh();
     if (!this.mine.cam) this.fit(false); this.layAll(); this.pulse = setInterval(() => this.beat(), 2500);
   }
   /** Opens the host's own panel at a part of it, for a piece that has a button for that. */
@@ -57,7 +57,7 @@ export class Canvas {
   }
   /** Runs a piece again that had been put to rest, or that did not work. A new version of it runs by itself. */
   wake(id) { delete this.mine.rest?.[id]; this.stale.delete(id); this.saveMine(); this.refresh(); }
-  close() { clearInterval(this.pulse); this.offs?.forEach((off) => off()); this.quit?.abort(); for (const f of [...this.frames.values(), ...this.coming.values()]) f.close(); this.stage.remove(); this.hand.remove(); this.cards.remove(); }
+  close() { clearInterval(this.pulse); this.offs?.forEach((off) => off()); this.together?.close(); this.quit?.abort(); for (const f of [...this.frames.values(), ...this.coming.values()]) f.close(); this.stage.remove(); this.hand.remove(); this.cards.remove(); }
   saveMine() { clearTimeout(this.saving); this.saving = setTimeout(() => this.saveNow(), 250); }
   /** Two tabs may show the same canvas: each writes only what it has changed itself, and takes over what the other has. */
   async saveNow() {

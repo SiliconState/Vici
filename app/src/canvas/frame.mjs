@@ -28,7 +28,7 @@ export class Frame {
   post(m) { this.port?.postMessage(m); }
   trouble(text, line = null) { const p = { text: String(text).slice(0, 500), line: line ? this.back(line) : null, doing: this.doing }; if (this.problems.length < 30) this.problems.push(p); this.host.trouble(this, p); }
   close() { clearTimeout(this.timer); this.timer = -1; if (!this.trial && !this.dead) this.flush(); this.dead = true; // what it wrote last is still saved
-    clearTimeout(this.watch); removeEventListener('message', this.start); this.port?.close(); this.el.remove(); this.show(null); }
+    clearTimeout(this.watch); removeEventListener('message', this.start); for (const job of this.spreads ?? []) job.stop(); this.port?.close(); this.el.remove(); this.show(null); }
 
   async become() {
     this.begin(); const { host } = this, ready = await host.dressed(this); // libraries put in, or a reason why not
@@ -63,7 +63,7 @@ export class Frame {
     if (m.do === 'need') return this.need(m.args[0]);
     if (m.do === 'feed') return this.feed(m.args[0]);
     if (m.do === 'ask') return this.post({ answer: m.id, value: m.args[1]?.json ? '{}' : 'Words from the model.' });
-    if (m.do === 'run') return this.post({ answer: m.id, value: { ok: true, output: '' } });
+    if (m.do === 'run') return this.post({ answer: m.id, value: { ok: true, output: '' } }); if (m.do === 'spread') return this.does(m);
     if (m.do === 'fetch') return this.post({ answer: m.id, value: { status: 200, headers: { 'content-type': 'application/json' }, body: '{}' } });
     if (m.do === 'file') return this.post({ answer: m.id, value: 'file:try' });
     if (m.do === 'type') return this.post({ answer: m.id, value: { text: String(m.args?.[2] ?? ''), wait: 300 } });
@@ -84,6 +84,8 @@ export class Frame {
       case 'say': return host.sayFor(this, a[0], a[1]);
       case 'ask': return answer(() => host.askFor(this, String(a[0]), a[1] ?? {}, (part) => this.post({ answer: m.id, part })));
       case 'run': return answer(() => host.runFor(this, String(a[0])));
+      case 'spread': return answer(() => { const job = host.together.spread(this, a[0], a[1], a[2], (got, how) => this.post({ answer: m.id, part: { got, ...how } })); (this.spreading ??= new Map()).set(m.id, job); return job; });
+      case 'unspread': return this.spreading?.get(a[0])?.stop();
       case 'fetch': return answer(() => host.fetchFor(this, String(a[0]), a[1] ?? {}));
       case 'open': return host.openFor(this, String(a[0]));
       case 'file': return answer(() => host.addFor(this, a[0], String(a[1] ?? 'file')));
