@@ -35,6 +35,15 @@ Without options it opens a window. `install` puts it in the menu and starts it w
 - **Files:** drop them on the canvas, up to 2 GB each. Tools can read them, and run a WebAssembly engine that lies there as a `.wasm` file, sealed off like everything else.
 - **Heavy work:** a tool with a lot to work out shares it among your own devices. Someone else's computer joins in after they say yes. "Deep zoom" shows it.
 
+## A link that opens in any browser
+
+Somebody in another home needs Burgus or its extension to open your link, unless the web version stands on a web address. `dist/web` is that version: a folder of plain files, about 450 KB, with nothing to run on the server.
+
+1. Put the folder on any web host with HTTPS. One that takes a `_headers` file, such as Cloudflare Pages or Netlify, is best: with it, Chrome itself keeps tools sealed off, and tools start even when the host can't be reached. On others, such as GitHub Pages, tools are sealed by the page alone, and those that other people wrote ask before they start.
+2. Write the address into `SITE` in `src/name.mjs` and build again. From then on your links open in any browser. (Phones have not been tried yet, only pages as narrow as one.)
+
+The host sees that somebody opens the page, and never which canvas or what is in it: that part of a link stays in the browser. But whoever controls the address controls the program that people get there, so it should be yours.
+
 ## A machine that stays on
 
 Any computer will do: a PC at home, a cloud machine, a Raspberry Pi. Without one, a canvas can only be reached while somebody has it open.

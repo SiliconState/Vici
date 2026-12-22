@@ -5,7 +5,7 @@
 //   node build.mjs --tiny=all   and for every kind of Linux device, each as one file that needs nothing else
 //   node build.mjs --pin    take a new Wasm Spindle from its own repository (SPINDLE=path) and write down exactly what it is
 import esbuild from 'esbuild'; import { execFileSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { createHash } from 'node:crypto'; import { fileURLToPath } from 'node:url';
-import { FRAME_CSP, FRAME_HEADERS } from './src/extension/sealed.mjs'; import { manifestFrom } from './src/extension/manifest.mjs'; import { NAME, VERSION } from './src/name.mjs';
+import { FRAME_CSP, FRAME_HEADERS, HOST_FILE, PAGE_CSP } from './src/extension/sealed.mjs'; import { manifestFrom } from './src/extension/manifest.mjs'; import { NAME, VERSION } from './src/name.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), at = (...p) => path.join(here, ...p), out = at(process.env.OUT ?? 'dist'), vendor = at('vendor/wasm-spindle'), lock = at('vendor/wasm-spindle.lock.json');
 const files = (dir, under = '') => fs.readdirSync(path.join(dir, under), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(dir, path.join(under, e.name)) : [path.join(under, e.name)])).sort(), hash = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 
@@ -30,12 +30,13 @@ const fresh = (dir) => { fs.rmSync(dir, { recursive: true, force: true }); fs.mk
 const common = (dir) => { put(dir, 'canvas.css', esbuild.transformSync(fs.readFileSync(at('src/canvas/canvas.css'), 'utf8'), { loader: 'css', minify: true }).code); fs.mkdirSync(path.join(dir, 'icons'), { recursive: true }); for (const f of fs.readdirSync(at('src/extension/icons'))) fs.copyFileSync(at('src/extension/icons', f), path.join(dir, 'icons', f)); };
 
 async function web() {
-  const dir = fresh(path.join(out, 'web')); await esbuild.build({ ...small, entryPoints: { canvas: at('src/web/main.mjs') }, outdir: dir, format: 'esm', splitting: true, chunkNames: 'part-[hash]', plugins: [given()] }); common(dir); put(dir, 'index.html', page.replace('<link rel="icon"', '<link rel="manifest" href="app.webmanifest">\n<link rel="icon"')); fs.copyFileSync(at('src/web/icon.svg'), path.join(dir, 'icons', 'icon.svg')); // so a browser can install it as an app
+  const dir = fresh(path.join(out, 'web')); await esbuild.build({ ...small, entryPoints: { canvas: at('src/web/main.mjs') }, outdir: dir, format: 'esm', splitting: true, chunkNames: 'part-[hash]', plugins: [given()] }); common(dir); put(dir, 'index.html', page.replace('<meta name="viewport"', `<meta http-equiv="Content-Security-Policy" content="${PAGE_CSP.replace(" frame-ancestors 'none';", '')}">\n<meta name="viewport"`).replace('<link rel="icon"', '<link rel="manifest" href="app.webmanifest">\n<link rel="icon"')); fs.copyFileSync(at('src/web/icon.svg'), path.join(dir, 'icons', 'icon.svg')); // so a browser can install it as an app
   put(dir, 'app.webmanifest', JSON.stringify({ name: NAME, short_name: NAME, start_url: './', display: 'standalone', background_color: '#ece6d8', theme_color: '#ece6d8', icons: [{ src: 'icons/icon.svg', sizes: 'any', type: 'image/svg+xml' }, { src: 'icons/icon-128.png', sizes: '128x128', type: 'image/png' }] }));
   put(dir, 'frame.html', frame); const keep = files(dir).map((f) => f.replaceAll(path.sep, '/')).map((f) => (f === 'index.html' ? './' : f === 'frame.html' ? frameUrl : f));
   await esbuild.build({ ...small, entryPoints: { offline: at('src/web/offline.mjs') }, outdir: dir, format: 'iife', define: { STAMP: JSON.stringify(createHash('sha256').update(files(dir).map((f) => hash(path.join(dir, f))).join()).digest('hex').slice(0, 12)) }, plugins: [given(keep)] });
   const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' }, list = files(dir).map((f) => [f.replaceAll(path.sep, '/'), type[path.extname(f)], fs.readFileSync(path.join(dir, f)).toString('base64')]);
   await esbuild.build({ ...small, target: 'node22', platform: 'node', entryPoints: [at('src/home/home.mjs')], outfile: path.join(out, 'home.mjs'), format: 'esm', plugins: [given(list)] }); fs.chmodSync(path.join(out, 'home.mjs'), 0o755);
+  put(dir, '_headers', HOST_FILE); // for whoever puts this folder on the web
   if (process.argv.includes('--desktop')) await (await import('./desktop/build.mjs')).desktop(out, { ...small, plugins: [given(list)] });
 }
 async function extension() {

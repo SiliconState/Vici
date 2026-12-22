@@ -6,7 +6,7 @@ import { NAME, VERSION } from '../name.mjs';
 import { newKey, random } from '../core/crypto.mjs'; import { b64, unb64 } from '../core/bytes.mjs';
 import { readLink } from '../core/invite.mjs'; import { Space, memory } from '../core/space.mjs'; import { holder } from '../core/links.mjs'; import { homesOf, outside, wsOf } from '../core/connect.mjs'; import { box, pairLine, unbox } from '../core/pair.mjs';
 import { Holder } from './holder.mjs'; import { swap } from './shelf.mjs'; import { accept } from './ws.mjs'; import { stun } from './stun.mjs'; import { Lend } from './lend.mjs'; import { kindOf } from '../models/lend.mjs'; import { openWindow } from './window.mjs';
-import { FRAME_HEADERS as FRAME } from '../extension/sealed.mjs';
+import { FRAME_HEADERS as FRAME, FRAME_KEPT, PAGE_CSP } from '../extension/sealed.mjs';
 import { work } from './work.mjs'; import { Crew } from '../core/crew.mjs'; import { Power } from './power.mjs'; import { peers } from './lines.mjs';
 import FILES from 'web-files'; // the canvas itself: [path, type, base64], put in by build.mjs
 import FRAME_URL from 'frame-url';
@@ -42,7 +42,6 @@ export function options(argv) {
   while (a.length) { const x = a.shift(), v = () => { if (!a.length) throw Error(`${x} needs a value.`); return a.shift(); }; switch (x) { case '--port': o.port = +v(); if (!(o.port >= 0 && o.port < 65536)) throw Error('--port needs a number.'); break; case '--name': o.name = v(); break; case '--url': o.urls.push(new URL(v()).origin); break; case '--dir': o.dir = v(); break; case '--lend': o.lend = true; break; case '--model': { const m = v(), d = /^dext(?::(.+))?$/i.exec(m); o.model.push(d ? (d[1] ? { dext: d[1] } : 'dext') : { base: new URL(m).href.replace(/\/$/, '') }); break; } case '--no-models': o.models = false; break; case '--no-heavy': o.heavy = false; break; case '--open': o.open = true; break; case '--local': o.local = true; break; case '--cert': o.cert = v(); break; case '--key': o.key = v(); break; case '--quiet': o.quiet = true; break; case '--window': o.window = true; break; case '--help': case '-h': o.help = true; break; default: throw Error(`There is no option ${x}. Try --help.`); } }
   return o;
 }
-const HOST_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src * data: blob:; frame-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'";
 /** From this computer, or from its own network: not through a tunnel or a proxy, which speak from here for others. */
 export function near(req) {
   if (['x-forwarded-for', 'forwarded', 'cf-connecting-ip', 'x-real-ip', 'via'].some((h) => h in req.headers)) return null;
@@ -134,7 +133,7 @@ export async function start(o = {}) {
     if (url === '/health') return send(200, JSON.stringify({ ok: true, holds: true, id: me.pub.slice(0, 10), name: me.name, version: VERSION }), { 'access-control-allow-origin': '*' });
     if (url === '/pair') return near(req) === 'here' && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? '') ? send(200, JSON.stringify({ line: pairLine(`http://127.0.0.1:${port}`, me.secret) }), { 'cache-control': 'no-store' }) : send(403, '{}'); // only to this computer, and only by its own name
     const page = pages.get(url === '/' ? '/index.html' : url); if (!page) return send(404, '{}');
-    send(200, page.body, { 'content-type': page.type, 'cache-control': req.url === '/' + FRAME_URL ? 'public, max-age=31536000, immutable' : 'no-cache', ...(url === '/frame.html' ? FRAME : page.type.startsWith('text/html') ? { 'content-security-policy': HOST_CSP } : {}) });
+    send(200, page.body, { 'content-type': page.type, 'cache-control': 'no-cache', ...(req.url === '/' + FRAME_URL && FRAME_KEPT), ...(url === '/frame.html' ? FRAME : page.type.startsWith('text/html') ? { 'content-security-policy': PAGE_CSP } : {}) });
   }
   const make = () => (o.cert ? https.createServer({ cert: fs.readFileSync(o.cert), key: fs.readFileSync(o.key ?? o.cert) }, serve) : http.createServer(serve)), server = make(); Object.assign(server, { headersTimeout: 10_000, requestTimeout: 15_000, keepAliveTimeout: 5000, maxHeadersCount: 60 }); server.maxConnections = 5000;
   const visiting = new Set(); // Node leaves upgraded sockets open, even visitors who have not yet asked for a canvas.
