@@ -99,7 +99,8 @@ export function holder(space, urls, { Socket = globalThis.WebSocket, wait = 400,
 }
 
 /** Straight from computer to computer. Introduced through whatever link already works; after that it needs none of them. */
-export function direct(space, { stun = [], Peer = globalThis.RTCPeerConnection } = {}) {
+/** `stun` says which servers can tell this browser the address it is seen from; asked anew for every call, since a machine may have been added meanwhile. */
+export function direct(space, { stun = () => [], Peer = globalThis.RTCPeerConnection } = {}) {
   if (!Peer) return { close() {}, count: () => 0 };
   const calls = new Map(), offs = []; let over = false;
   /** Ends one line and whatever hangs on it, also when another has taken its place meanwhile: a link nobody owns would swallow what is sent to it. */
@@ -107,7 +108,7 @@ export function direct(space, { stun = [], Peer = globalThis.RTCPeerConnection }
   const drop = (sid) => { const c = calls.get(sid); if (c) end(sid, c); };
   function call(sid, first) {
     drop(sid);
-    const pc = new Peer({ iceServers: stun.length ? [{ urls: stun }] : [] }), c = { pc, early: [], link: null }; calls.set(sid, c);
+    const urls = stun(), pc = new Peer({ iceServers: urls.length ? [{ urls }] : [] }), c = { pc, early: [], link: null }; calls.set(sid, c);
     c.limit = setTimeout(() => { if (!c.link) end(sid, c); }, 25_000);
     const wire = (dc) => {
       dc.bufferedAmountLowThreshold = 200_000; const queue = [], slow = []; // parts of files wait until everything else has gone
@@ -144,7 +145,8 @@ export function direct(space, { stun = [], Peer = globalThis.RTCPeerConnection }
   }).catch(() => {}); }));
   // Of two that meet, the one whose name sorts first calls. Tabs of one browser need no call.
   const meet = (sid) => { const s = space.sessions.get(sid); if (s && s.kind !== 'tab' && space.sid < sid && !calls.has(sid) && s.offers?.direct !== false) call(sid, true); };
-  offs.push(space.on('met', meet), space.on('left', drop));
+  const guest = (sid) => { setTimeout(() => { if (!over && !calls.has(sid)) call(sid, true); }, Math.random() * 300); }; // somebody who has only a link is always called, and never calls
+  offs.push(space.on('met', meet), space.on('left', drop), space.on('knock', guest));
   const again = setInterval(() => { for (const sid of space.sessions.keys()) meet(sid); }, 30_000); again.unref?.();
   for (const sid of space.sessions.keys()) meet(sid);
   return { count: () => [...calls.values()].filter((c) => c.link).length, calls, close() { over = true; clearInterval(again); offs.forEach((off) => off()); for (const sid of [...calls.keys()]) drop(sid); } };

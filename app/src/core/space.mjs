@@ -5,7 +5,7 @@ import { b64, toBytes, unb64 } from './bytes.mjs';
 import { boxKey, random, sha256 } from './crypto.mjs';
 import { addressOf, doorOf } from './door.mjs';
 import { History } from './history.mjs';
-import { linkOf, newInvite, proveInvite, readLink } from './invite.mjs';
+import { holdsInvite, linkOf, newInvite, proveInvite, readLink } from './invite.mjs';
 import { kindOf, typedIn } from './state.mjs';
 import { weave } from './text.mjs';
 import { ACTS, LEVEL, needs } from './who.mjs';
@@ -26,7 +26,7 @@ export class Space {
     const links = [link].flat().map((x) => (typeof x === 'string' ? readLink(x) : x)), l = links[0], it = new Space(), history = new History({ address: l.address, key: l.key, me, invite: l.invite, older: links.slice(1) });
     Object.assign(it, { cursors: { ...(await store.cursors()) } }); // read before the changes are, so it never claims more than this copy knows
     Object.assign(it, { link: l, me, store, offers, sid, own: new Set(), stands: new Map(), address: l.address, history, starts: (await addressOf(me.pub, (await doorOf(l.key)).pub)) === l.address,
-      links: new Set(), sessions: new Map(), asked: new Set(), early: new Map(), coming: new Set(), heard: new Map(), hearing: Promise.resolve(), said: Promise.resolve(), hears: new Map(), done: [], undone: [], shut: false, n: Date.now() * 1000, line: Promise.resolve(), seen: new Set(), pulling: null, unsaved: [] });
+      links: new Set(), sessions: new Map(), asked: new Set(), early: new Map(), guests: new Map(), coming: new Set(), heard: new Map(), hearing: Promise.resolve(), said: Promise.resolve(), hears: new Map(), done: [], undone: [], shut: false, n: Date.now() * 1000, line: Promise.resolve(), seen: new Set(), pulling: null, unsaved: [] });
     const mine = await it.history.take(await it.history.read(await store.load(), true));
     for (const e of mine) it.seen.add(tag(e.s)); if (history.changed.length) await store.add(history.changed.splice(0)).catch(() => {}); // erased just before it was closed
     it.files = store.parts ? new Files(it, store.parts, store.limits) : null; const freed = history.freed.splice(0); if (freed.length) it.files?.forget(freed);
@@ -265,14 +265,14 @@ export class Space {
 
   // --- live messages: sealed and signed like changes, but never kept (who is here, pointers, words as they are thought)
   async say(topic, d = null, to = null) {
-    const n = ++this.n, sealing = this.history.wrap(this.me.seed, 'say', JSON.stringify({ by: this.me.pub, sid: this.sid, n, topic, ...(to && { to }), d })), before = this.said;
-    const mine = (async () => { await before; this.pass({ say: await sealing, sid: this.sid, n, ...(to && { to }) }, () => true); })(); this.said = mine.catch(() => {}); return mine; // sealed side by side, sent in the order they were said
+    const n = ++this.n, sealing = this.history.wrap(this.me.seed, 'say', JSON.stringify({ by: this.me.pub, sid: this.sid, n, topic, ...(to && { to }), d }), this.guests.get(to)?.kid), before = this.said; // a guest knows the key of their link, which may be an older one
+    const mine = (async () => { await before; this.pass({ say: await sealing, sid: this.sid, n, ...(to && { to }) }, () => true, topic); })(); this.said = mine.catch(() => {}); return mine; // sealed side by side, sent in the order they were said
   }
-  pass(m, may) {
-    const links = [...this.links].filter(may), straight = m.to && links.find((l) => l.peer === m.to);
+  pass(m, may, topic) {
+    const links = [...this.links].filter((l) => may(l) && (!l.only || (l.only.has(topic) && !(m.to && [...'hd'].includes(this.sessions.get(m.to)?.kind?.[0]))))), straight = m.to && links.find((l) => l.peer === m.to); // a meeting place is not troubled for somebody who can be reached otherwise
     if (straight) return straight.send(m);
     const reached = new Set(links.filter((l) => l.peer).map((l) => l.peer));
-    for (const l of links) if (l.peer || m.to || [...this.sessions.keys()].some((sid) => !reached.has(sid)) || !this.sessions.size) l.send(m);
+    for (const l of links) if (l.peer || m.to || l.only || [...this.sessions.keys()].some((sid) => !reached.has(sid)) || !this.sessions.size) l.send(m, topic);
   }
   /** Opened side by side, but heard in the order they came, and each only once: the same words may come over several links, and overtake each other. */
   hear(m, from) {
@@ -284,12 +284,22 @@ export class Space {
     if (o.sid !== m.sid || o.n !== m.n || (o.to ?? null) !== (m.to ?? null) || !this.unheard(o)) return;
     let h = this.heard.get(o.sid); if (!h) this.heard.set(o.sid, h = { top: 0, seen: new Set(), last: {} }); h.seen.add(o.n); h.top = Math.max(h.top, o.n); if (h.seen.size > 1000) for (const n of h.seen) if (n <= h.top - 500) h.seen.delete(n);
     // One browser's tabs and the outside world reach each other through whoever is connected to both. A machine does the same for all its links.
-    if (o.to !== this.sid) this.pass(m, (l) => l !== from && (this.bridge || network(l) !== network(from)));
+    if (o.to !== this.sid) this.pass(m, (l) => l !== from && (this.bridge || network(l) !== network(from)), o.topic);
     if (o.to && o.to !== this.sid) return; if (NEWEST.has(o.topic)) { if (o.n < (h.last[o.topic] ?? 0)) return; h.last[o.topic] = o.n; }
-    if (!this.inside(o.by)) { if (o.topic === 'here' && this.early.size < 100) this.early.set(o.sid, [o, from]); return; } // live words travel faster than changes: someone new may be heard before their arrival is known
+    if (!this.inside(o.by)) { // live words travel faster than changes: someone new may be heard before their arrival is known
+      if (o.topic === 'here' && this.early.size < 100) this.early.set(o.sid, [o, from]); if (o.topic === 'knock') this.knocked(o, m.say.split('.', 1)[0]).catch(() => {});
+      if (o.topic === 'call' && (!this.member || this.guests.get(o.sid)?.by === o.by)) this.tell('say:call', o.d, { by: o.by, sid: o.sid }); return;
+    }
     if (o.topic === 'here') this.met(o, from);
     else if (o.topic === 'bye') this.gone(o.sid);
     else this.tell('say:' + o.topic, o.d, { by: o.by, sid: o.sid });
+  }
+  /** Somebody with a link, who has nothing of the canvas yet, asks whoever hears it for a line to get it over. */
+  async knock() { if (this.member || this.outside) return; for (const x of this.history.passes.slice(0, 3)) await this.say('knock', { p: x.pub, proof: await proveInvite(this.address, x.seed, this.me) }).catch(() => {}); }
+  /** Whoever holds a link that is still open gets that line. What they write there to come in is looked at like everything else. */
+  async knocked(o, kid) {
+    if (!this.member || this.guests.size > 50 || !this.history.who.invites().some((i) => i.v.p === o.d?.p) || !(await holdsInvite(this.address, o.d.p, o.by, o.d.proof))) return;
+    this.guests.set(o.sid, { by: o.by, kid }); const t = setTimeout(() => this.guests.delete(o.sid), 120_000); t.unref?.(); this.tell('knock', o.sid);
   }
   /** Tells the others that this session is here, and what its machine offers. `ask`: and that it would like to hear the same from them. */
   here(ask = false) {
