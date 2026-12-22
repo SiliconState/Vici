@@ -6,16 +6,19 @@ use std::fmt;
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::de::{Deserialize, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
-use crate::b64::{decode_url_exact, encode_url_9};
+use crate::b64::{decode_url_exact, encode_url_9, encode_url_into, encoded_url_len};
 pub use crate::door::{
-    is_valid_key, is_valid_sealed_change, is_word_dash_byte, Card, MAX_CHANGE_LEN, MAX_SAFE_INT,
-    MAX_SIG_TEXT_LEN,
+    is_valid_key, is_valid_sealed_change, is_word_dash_byte, Card, PartName, MAX_CHANGE_LEN,
+    MAX_SAFE_INT, MAX_SIG_TEXT_LEN,
 };
-use crate::door::{OptCardSeed, OptKeySeed};
+use crate::door::{OptCardSeed, OptKeySeed, OptPartNameSeed};
+use crate::ws::{write_frame_header, OP_TEXT};
 
 pub const MAX_SAY_LEN: usize = 6_000_000;
 pub const MAX_SID_LEN: usize = 40;
 pub const MAX_CARDS_PER_MSG: usize = 200;
+pub const MAX_STOCK_NAMES: usize = 5000;
+pub const MAX_KEEP_TEXT_LEN: usize = 2_000_000;
 const MAX_HAD_ENTRIES: usize = 1024;
 
 /// Counts UTF-16 code units, matching JavaScript `String.prototype.length`.
@@ -55,6 +58,9 @@ pub struct MsgFields {
     pub mine: Option<String>,
     pub cards: Option<Vec<Card>>,
     pub put: Option<Vec<String>>,
+    pub stock: Option<Vec<PartName>>,
+    pub need: Option<PartName>,
+    pub keep: Option<(PartName, String)>,
     pub say: Option<String>,
     pub sid: Option<String>,
     pub n: Option<i64>,
@@ -136,6 +142,15 @@ impl<'de> Visitor<'de> for IncomingVisitor {
                 }
                 "put" => {
                     fields.put = map.next_value_seed(OptPutSeed)?;
+                }
+                "stock" => {
+                    fields.stock = map.next_value_seed(OptStockSeed)?;
+                }
+                "need" => {
+                    fields.need = map.next_value_seed(OptPartNameSeed)?;
+                }
+                "keep" => {
+                    fields.keep = map.next_value_seed(OptKeepSeed)?;
                 }
                 "say" => {
                     fields.say = map.next_value_seed(OptStringSeed(MAX_SAY_LEN))?;
@@ -384,6 +399,100 @@ impl<'de> Visitor<'de> for OptSealedChangeVisitor {
         while seq.next_element::<IgnoredAny>()?.is_some() {}
         Ok(None)
     }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+        Ok(None)
+    }
+}
+
+/// Accepts an array for `stock`, inspecting at most `MAX_STOCK_NAMES` (5000) elements
+/// and retaining valid 43-char part names.
+struct OptStockSeed;
+
+impl<'de> DeserializeSeed<'de> for OptStockSeed {
+    type Value = Option<Vec<PartName>>;
+    fn deserialize<D: Deserializer<'de>>(self, de: D) -> Result<Self::Value, D::Error> {
+        de.deserialize_any(OptStockVisitor)
+    }
+}
+
+struct OptStockVisitor;
+
+impl<'de> Visitor<'de> for OptStockVisitor {
+    type Value = Option<Vec<PartName>>;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("optional array of part names")
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        let mut out = Vec::new();
+        let mut seen = 0usize;
+        while seen < MAX_STOCK_NAMES {
+            match seq.next_element_seed(OptPartNameSeed)? {
+                Some(Some(part)) => {
+                    out.push(part);
+                    seen += 1;
+                }
+                Some(None) => {
+                    seen += 1;
+                }
+                None => return Ok(Some(out)),
+            }
+        }
+        // Ignore items past the first 5000 without allocating.
+        while seq.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(Some(out))
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_unit<E>(self) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+        Ok(None)
+    }
+}
+
+/// Accepts `[name, base64url_data]` for `keep`, where `name` is a 43-char part name
+/// and `data` is a string of at most `MAX_KEEP_TEXT_LEN` (2,000,000) JS characters.
+struct OptKeepSeed;
+
+impl<'de> DeserializeSeed<'de> for OptKeepSeed {
+    type Value = Option<(PartName, String)>;
+    fn deserialize<D: Deserializer<'de>>(self, de: D) -> Result<Self::Value, D::Error> {
+        de.deserialize_any(OptKeepVisitor)
+    }
+}
+
+struct OptKeepVisitor;
+
+impl<'de> Visitor<'de> for OptKeepVisitor {
+    type Value = Option<(PartName, String)>;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("optional [part_name, base64url] pair")
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        let Some(first) = seq.next_element_seed(OptPartNameSeed)? else {
+            return Ok(None);
+        };
+        let result = if let Some(name) = first {
+            match seq.next_element_seed(OptStringSeed(MAX_KEEP_TEXT_LEN))? {
+                Some(Some(data)) => Some((name, data)),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        while seq.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(result)
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_unit<E>(self) -> Result<Self::Value, E> { Ok(None) }
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
         while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
         Ok(None)
@@ -688,6 +797,68 @@ pub fn encode_end(n: usize, marks: impl ExactSizeIterator<Item = [u8; 9]>) -> Ve
     out
 }
 
+pub fn encode_stocked(names: &[PartName]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(16 + names.len().saturating_mul(46));
+    out.extend_from_slice(b"{\"stocked\":[");
+    for (i, h) in names.iter().enumerate() {
+        if i > 0 {
+            out.push(b',');
+        }
+        out.push(b'"');
+        out.extend_from_slice(h.as_bytes());
+        out.push(b'"');
+    }
+    out.extend_from_slice(b"]}");
+    out
+}
+
+pub fn encode_kept(name: &PartName) -> Vec<u8> {
+    let mut out = Vec::with_capacity(54);
+    out.extend_from_slice(b"{\"kept\":\"");
+    out.extend_from_slice(name.as_bytes());
+    out.extend_from_slice(b"\"}");
+    out
+}
+
+pub fn encode_full(name: &PartName) -> Vec<u8> {
+    let mut out = Vec::with_capacity(54);
+    out.extend_from_slice(b"{\"full\":\"");
+    out.extend_from_slice(name.as_bytes());
+    out.extend_from_slice(b"\"}");
+    out
+}
+
+/// Encodes `{"file":["<name>","<base64url>"]}` or `{"file":["<name>",null]}` directly into
+/// a single WebSocket `OP_TEXT` frame without intermediate payload copies.
+pub fn encode_file_frame(name: &PartName, bytes: Option<&[u8]>) -> Vec<u8> {
+    match bytes {
+        Some(data) => {
+            let payload_len = 59usize.saturating_add(encoded_url_len(data.len()));
+            let mut out = Vec::with_capacity(10 + payload_len);
+            write_frame_header(&mut out, OP_TEXT, payload_len);
+            let start = out.len();
+            out.extend_from_slice(b"{\"file\":[\"");
+            out.extend_from_slice(name.as_bytes());
+            out.extend_from_slice(b"\",\"");
+            encode_url_into(data, &mut out);
+            out.extend_from_slice(b"\"]}");
+            debug_assert_eq!(out.len() - start, payload_len);
+            out
+        }
+        None => {
+            let payload_len = 61;
+            let mut out = Vec::with_capacity(10 + payload_len);
+            write_frame_header(&mut out, OP_TEXT, payload_len);
+            let start = out.len();
+            out.extend_from_slice(b"{\"file\":[\"");
+            out.extend_from_slice(name.as_bytes());
+            out.extend_from_slice(b"\",null]}");
+            debug_assert_eq!(out.len() - start, payload_len);
+            out
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -758,5 +929,117 @@ mod tests {
         };
         // First 3 items are junk (counted toward the 200 slice!), so 197 valid cards remain.
         assert_eq!(m5.cards.unwrap().len(), 197);
+    }
+
+    #[test]
+    fn test_parse_and_encode_file_messages() {
+        let p1 = PartName::from_sha256(b"one");
+        let p2 = PartName::from_sha256(b"two");
+
+        // Combined stock + need + keep in one message.
+        let combo = format!(
+            r#"{{"stock":["{}",null,5,"../bad","{}"],"need":"{}","keep":["{}","AAAA"]}}"#,
+            p1.as_str(),
+            p2.as_str(),
+            p1.as_str(),
+            p2.as_str()
+        );
+        let f = match parse_incoming(&combo).unwrap() {
+            IncomingMsg::Object(f) => f,
+            _ => panic!("expected object"),
+        };
+        assert_eq!(f.stock, Some(vec![p1, p2]));
+        assert_eq!(f.need, Some(p1));
+        assert_eq!(f.keep, Some((p2, "AAAA".to_owned())));
+
+        // Stock cap at 5000 counts invalid items too; 5001st valid item is ignored.
+        let mut big_stock = String::from(r#"{"stock":[null,5,"x""#);
+        for _ in 0..4997 {
+            big_stock.push_str(&format!(r#","{}""#, p1.as_str()));
+        }
+        big_stock.push_str(&format!(r#","{}""#, p2.as_str()));
+        big_stock.push_str("]}");
+        let f_big = match parse_incoming(&big_stock).unwrap() {
+            IncomingMsg::Object(f) => f,
+            _ => panic!("expected object"),
+        };
+        let stocked = f_big.stock.unwrap();
+        assert_eq!(stocked.len(), 4997);
+        assert!(!stocked.contains(&p2));
+
+        // Empty stock array stays Some(vec![]); non-array becomes None.
+        let f_empty = match parse_incoming(r#"{"stock":[]}"#).unwrap() {
+            IncomingMsg::Object(f) => f,
+            _ => panic!("expected object"),
+        };
+        assert_eq!(f_empty.stock, Some(vec![]));
+        let f_bad_stock = match parse_incoming(r#"{"stock":"x"}"#).unwrap() {
+            IncomingMsg::Object(f) => f,
+            _ => panic!("expected object"),
+        };
+        assert!(f_bad_stock.stock.is_none());
+
+        // Malformed need and keep variants are ignored (None), not parse errors.
+        for bad in [
+            r#"{"need":"../../etc/passwd"}"#.to_owned(),
+            r#"{"need":null}"#.to_owned(),
+            r#"{"keep":["../../x","aa"]}"#.to_owned(),
+            format!(r#"{{"keep":["{}"]}}"#, p1.as_str()),
+            r#"{"keep":[null,null]}"#.to_owned(),
+            format!(r#"{{"keep":["{}",5]}}"#, p1.as_str()),
+            format!(r#"{{"keep":["{}","{}"]}}"#, p1.as_str(), "A".repeat(2_000_001)),
+        ] {
+            let m = match parse_incoming(&bad).unwrap() {
+                IncomingMsg::Object(f) => f,
+                _ => panic!("expected object"),
+            };
+            assert!(m.need.is_none(), "bad={}", &bad[..bad.len().min(60)]);
+            assert!(m.keep.is_none(), "bad={}", &bad[..bad.len().min(60)]);
+        }
+
+        // Exact 2,000,000 char keep string and empty string are accepted.
+        let exact = format!(r#"{{"keep":["{}","{}"]}}"#, p1.as_str(), "A".repeat(2_000_000));
+        let f_exact = match parse_incoming(&exact).unwrap() {
+            IncomingMsg::Object(f) => f,
+            _ => panic!("expected object"),
+        };
+        assert_eq!(f_exact.keep.unwrap().1.len(), 2_000_000);
+
+        let empty_keep = format!(r#"{{"keep":["{}",""]}}"#, p1.as_str());
+        let f_ek = match parse_incoming(&empty_keep).unwrap() {
+            IncomingMsg::Object(f) => f,
+            _ => panic!("expected object"),
+        };
+        assert_eq!(f_ek.keep, Some((p1, String::new())));
+
+        // Encoders produce exact wire JSON and valid WS frame headers.
+        assert_eq!(
+            std::str::from_utf8(&encode_stocked(&[p1, p2])).unwrap(),
+            format!(r#"{{"stocked":["{}","{}"]}}"#, p1.as_str(), p2.as_str())
+        );
+        assert_eq!(
+            std::str::from_utf8(&encode_kept(&p1)).unwrap(),
+            format!(r#"{{"kept":"{}"}}"#, p1.as_str())
+        );
+        assert_eq!(
+            std::str::from_utf8(&encode_full(&p1)).unwrap(),
+            format!(r#"{{"full":"{}"}}"#, p1.as_str())
+        );
+
+        let null_frame = encode_file_frame(&p1, None);
+        assert_eq!(null_frame[0], 0x80 | OP_TEXT);
+        assert_eq!(null_frame[1], 61);
+        assert_eq!(
+            std::str::from_utf8(&null_frame[2..]).unwrap(),
+            format!(r#"{{"file":["{}",null]}}"#, p1.as_str())
+        );
+
+        let data_frame = encode_file_frame(&p1, Some(b"hello"));
+        assert_eq!(data_frame[0], 0x80 | OP_TEXT);
+        assert_eq!(data_frame[1] as usize, data_frame.len() - 2);
+        assert_eq!(
+            std::str::from_utf8(&data_frame[2..]).unwrap(),
+            format!(r#"{{"file":["{}","aGVsbG8"]}}"#, p1.as_str())
+        );
     }
 }

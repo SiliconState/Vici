@@ -7,14 +7,54 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use sha2::{Digest, Sha256};
 
-use crate::b64::{decode_url, decode_url_exact, encode_url, encode_url_12};
+use crate::b64::{decode_url, decode_url_exact, encode_url, encode_url_12, encode_url_32};
 
 pub const MAX_CHANGE_LEN: usize = 6_000_000;
 pub const MAX_SAFE_INT: i64 = 9_007_199_254_740_991; // 2^53 - 1
 pub const MAX_ADMINS: usize = 200;
 pub const MAX_SIG_TEXT_LEN: usize = 200;
 pub const MAX_ERASE_HEADS: usize = 250_000;
+pub const MAX_DROP_PARTS: usize = 150_000;
 const MAX_N_JUMP: u64 = 1000;
+
+/// Validated 43-character base64url file-part name (`[A-Za-z0-9_-]{43}`).
+/// Guaranteed safe as a single filename component with zero heap allocation.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PartName([u8; 43]);
+
+impl PartName {
+    pub fn parse(s: &str) -> Option<Self> {
+        if !is_valid_key(s) {
+            return None;
+        }
+        let mut out = [0u8; 43];
+        out.copy_from_slice(s.as_bytes());
+        Some(Self(out))
+    }
+
+    pub fn from_sha256(bytes: &[u8]) -> Self {
+        let digest = Sha256::digest(bytes);
+        let mut hash = [0u8; 32];
+        hash.copy_from_slice(&digest);
+        Self(encode_url_32(&hash))
+    }
+
+    #[inline]
+    pub fn as_bytes(&self) -> &[u8; 43] {
+        &self.0
+    }
+
+    #[inline]
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.0).unwrap_or("")
+    }
+}
+
+impl fmt::Debug for PartName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
 
 #[inline]
 pub fn is_word_dash_byte(b: u8) -> bool {
@@ -174,10 +214,18 @@ pub struct EraseOrder {
     pub sig: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DropOrder {
+    pub parts: Vec<PartName>,
+    pub by: String,
+    pub sig: String,
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct OpenPart {
     pub card: Option<Card>,
     pub erase: Option<EraseOrder>,
+    pub drop: Option<DropOrder>,
 }
 
 fn verify_ed25519(pub_b64: &str, sig_b64: &str, msg: &[u8]) -> bool {
@@ -264,6 +312,24 @@ pub fn order_counts(address: &str, lock: &Lock, o: &EraseOrder) -> bool {
         msg.push(b'\n');
         let enc = encode_url_12(h);
         msg.extend_from_slice(&enc);
+    }
+    verify_ed25519(&o.by, &o.sig, &msg)
+}
+
+/// Whether a drop order for file parts comes from the canvas starter or a current admin.
+pub fn drop_counts(address: &str, lock: &Lock, o: &DropOrder) -> bool {
+    if !is_valid_key(&o.by) {
+        return false;
+    }
+    if o.by != lock.root && !lock.admins.iter().any(|a| a == &o.by) {
+        return false;
+    }
+    let mut msg = Vec::with_capacity(5 + address.len() + o.parts.len().saturating_mul(44));
+    msg.extend_from_slice(b"drop\n");
+    msg.extend_from_slice(address.as_bytes());
+    for h in &o.parts {
+        msg.push(b'\n');
+        msg.extend_from_slice(h.as_bytes());
     }
     verify_ed25519(&o.by, &o.sig, &msg)
 }
@@ -672,6 +738,139 @@ impl<'de> Visitor<'de> for OptEraseVisitor {
     }
 }
 
+/// Accepts a 43-char base64url part name string, returning `None` for any other type or invalid name.
+pub(crate) struct OptPartNameSeed;
+
+impl<'de> DeserializeSeed<'de> for OptPartNameSeed {
+    type Value = Option<PartName>;
+    fn deserialize<D: Deserializer<'de>>(self, de: D) -> Result<Self::Value, D::Error> {
+        de.deserialize_any(OptPartNameVisitor)
+    }
+}
+
+struct OptPartNameVisitor;
+
+impl<'de> Visitor<'de> for OptPartNameVisitor {
+    type Value = Option<PartName>;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("optional 43-char part name")
+    }
+    fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+        Ok(PartName::parse(v))
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_unit<E>(self) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        while seq.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(None)
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+        Ok(None)
+    }
+}
+
+/// Accepts an array of 43-char part names; any invalid item rejects the whole list.
+struct OptDropPartsSeed;
+
+impl<'de> DeserializeSeed<'de> for OptDropPartsSeed {
+    type Value = Option<Vec<PartName>>;
+    fn deserialize<D: Deserializer<'de>>(self, de: D) -> Result<Self::Value, D::Error> {
+        de.deserialize_any(OptDropPartsVisitor)
+    }
+}
+
+struct OptDropPartsVisitor;
+
+impl<'de> Visitor<'de> for OptDropPartsVisitor {
+    type Value = Option<Vec<PartName>>;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("optional drop part name list")
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        let mut out = Vec::new();
+        let mut valid = true;
+        while let Some(item) = seq.next_element_seed(OptPartNameSeed)? {
+            if !valid {
+                continue;
+            }
+            if out.len() >= MAX_DROP_PARTS {
+                valid = false;
+                out.clear();
+                continue;
+            }
+            match item {
+                Some(h) => out.push(h),
+                None => {
+                    valid = false;
+                    out.clear();
+                }
+            }
+        }
+        if valid { Ok(Some(out)) } else { Ok(None) }
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_unit<E>(self) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+        Ok(None)
+    }
+}
+
+struct OptDropSeed;
+
+impl<'de> DeserializeSeed<'de> for OptDropSeed {
+    type Value = Option<DropOrder>;
+    fn deserialize<D: Deserializer<'de>>(self, de: D) -> Result<Self::Value, D::Error> {
+        de.deserialize_any(OptDropVisitor)
+    }
+}
+
+struct OptDropVisitor;
+
+impl<'de> Visitor<'de> for OptDropVisitor {
+    type Value = Option<DropOrder>;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("optional drop order")
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        let mut parts = None;
+        let mut by = None;
+        let mut sig = None;
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                "parts" => parts = map.next_value_seed(OptDropPartsSeed)?,
+                "by" => by = map.next_value_seed(OptKeySeed)?,
+                "sig" => sig = map.next_value_seed(OptBoundedStrSeed(MAX_SIG_TEXT_LEN))?,
+                _ => {
+                    let _ = map.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        match (parts, by, sig) {
+            (Some(parts), Some(by), Some(sig)) => Ok(Some(DropOrder { parts, by, sig })),
+            _ => Ok(None),
+        }
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_unit<E>(self) -> Result<Self::Value, E> { Ok(None) }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        while seq.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(None)
+    }
+}
+
 struct OpenPartSeed;
 
 impl<'de> DeserializeSeed<'de> for OpenPartSeed {
@@ -694,6 +893,7 @@ impl<'de> Visitor<'de> for OpenPartVisitor {
             match key.as_str() {
                 "card" => out.card = map.next_value_seed(OptCardSeed)?,
                 "erase" => out.erase = map.next_value_seed(OptEraseSeed)?,
+                "drop" => out.drop = map.next_value_seed(OptDropSeed)?,
                 _ => {
                     let _ = map.next_value::<IgnoredAny>()?;
                 }
@@ -989,5 +1189,92 @@ mod tests {
         assert!(parse_open_part(encode_url(b"null").as_bytes()).is_none());
         assert!(parse_open_part(encode_url(b"[]").as_bytes()).is_none());
         assert!(parse_open_part(encode_url(b"{").as_bytes()).is_none());
+    }
+
+    fn sign_drop(address: &str, sk: &SigningKey, parts: Vec<PartName>) -> DropOrder {
+        let mut msg = format!("drop\n{address}").into_bytes();
+        for p in &parts {
+            msg.push(b'\n');
+            msg.extend_from_slice(p.as_bytes());
+        }
+        let sig = encode_url(&sk.sign(&msg).to_bytes());
+        DropOrder {
+            parts,
+            by: encode_url(sk.verifying_key().as_bytes()),
+            sig,
+        }
+    }
+
+    #[test]
+    fn test_part_name_and_drop_counts() {
+        let p_empty = PartName::from_sha256(b"");
+        assert_eq!(p_empty.as_str(), "47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU");
+        assert_eq!(PartName::parse(p_empty.as_str()), Some(p_empty));
+        assert!(PartName::parse("../../etc/passwd").is_none());
+        assert!(PartName::parse(&"A".repeat(42)).is_none());
+        assert!(PartName::parse(&"A".repeat(44)).is_none());
+        assert!(PartName::parse(&format!("{}!", "A".repeat(42))).is_none());
+
+        let (root_sk, root) = keypair(1);
+        let (bo_sk, bo) = keypair(2);
+        let (cy_sk, cy) = keypair(3);
+        let (_, d0) = keypair(10);
+        let addr = address_of(&root, &d0);
+        // Root not in admins still counts; present admin Bo counts; non-admin Cy does not.
+        let lock = Lock {
+            root: root.clone(),
+            r: 1,
+            n: 5,
+            door: d0.clone(),
+            admins: vec![bo.clone()],
+        };
+
+        let p1 = PartName::from_sha256(b"part one");
+        let p2 = PartName::from_sha256(b"part two");
+        let d_bo = sign_drop(&addr, &bo_sk, vec![p1, p2]);
+        let d_root = sign_drop(&addr, &root_sk, vec![p1]);
+        let d_cy = sign_drop(&addr, &cy_sk, vec![p1]);
+        assert!(drop_counts(&addr, &lock, &d_bo));
+        assert!(drop_counts(&addr, &lock, &d_root));
+        assert!(!drop_counts(&addr, &lock, &d_cy));
+
+        // Wrong address or reordered parts rejected.
+        assert!(!drop_counts(&address_of(&cy, &d0), &lock, &d_bo));
+        let mut swapped = d_bo.clone();
+        swapped.parts.reverse();
+        assert!(!drop_counts(&addr, &lock, &swapped));
+
+        // Empty parts validly signed counts (no-op).
+        let d_empty = sign_drop(&addr, &bo_sk, vec![]);
+        assert!(drop_counts(&addr, &lock, &d_empty));
+
+        // OpenPart parsing: any invalid part rejects the whole drop order.
+        let bad_drop = format!(
+            r#"{{"drop":{{"parts":["{}","../bad"],"by":"{bo}","sig":"{}"}}}}"#,
+            p1.as_str(),
+            d_bo.sig
+        );
+        assert!(parse_open_part(encode_url(bad_drop.as_bytes()).as_bytes())
+            .unwrap()
+            .drop
+            .is_none());
+
+        // OpenPart can hold card, erase, and drop together.
+        let h1 = compute_head(b"0123456789ab", &"H".repeat(40).into_bytes());
+        let h1_s = std::str::from_utf8(&encode_url_12(&h1)).unwrap().to_owned();
+        let c1 = sign_card(&addr, &root_sk, 2, 6, &d0, vec![root.clone(), bo.clone()]);
+        let e1 = sign_erase(&addr, &bo_sk, vec![h1]);
+        let combo = format!(
+            r#"{{"card":{{"r":2,"n":6,"door":"{d0}","admins":["{root}","{bo}"],"by":"{root}","sig":"{}"}},"erase":{{"heads":["{h1_s}"],"by":"{bo}","sig":"{}"}},"drop":{{"parts":["{}","{}"],"by":"{bo}","sig":"{}"}}}}"#,
+            c1.sig,
+            e1.sig,
+            p1.as_str(),
+            p2.as_str(),
+            d_bo.sig
+        );
+        let parsed = parse_open_part(encode_url(combo.as_bytes()).as_bytes()).unwrap();
+        assert_eq!(parsed.card, Some(c1));
+        assert_eq!(parsed.erase, Some(e1));
+        assert_eq!(parsed.drop, Some(d_bo));
     }
 }

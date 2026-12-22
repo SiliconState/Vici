@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use holder::server::{Config, Policy, Server};
+use holder::shelf::DEFAULT_FILES_LIMIT;
 
 fn parse_args() -> Result<Config, String> {
     let mut port: u16 = 4747;
@@ -13,6 +14,7 @@ fn parse_args() -> Result<Config, String> {
     let mut only: Option<HashSet<String>> = None;
     let mut open = false;
     let mut most: u64 = 1_000_000_000;
+    let mut files: u64 = DEFAULT_FILES_LIMIT;
     let mut name = String::from("Holder");
 
     let mut args = std::env::args().skip(1);
@@ -63,12 +65,18 @@ fn parse_args() -> Result<Config, String> {
                     .parse::<u64>()
                     .map_err(|_| format!("invalid --most: {v}"))?;
             }
+            "--files" => {
+                let v = next_val("--files")?;
+                files = v
+                    .parse::<u64>()
+                    .map_err(|_| format!("invalid --files: {v}"))?;
+            }
             "--name" => {
                 name = next_val("--name")?;
             }
             "-h" | "--help" => {
                 eprintln!(
-                    "Usage: holder [--port N] [--dir DIR] [--web DIR] [--only ADDR,ADDR] [--open] [--most BYTES]"
+                    "Usage: holder [--port N] [--dir DIR] [--web DIR] [--only ADDR,ADDR] [--open] [--most BYTES] [--files BYTES] [--name TEXT]"
                 );
                 std::process::exit(0);
             }
@@ -92,6 +100,7 @@ fn parse_args() -> Result<Config, String> {
         web,
         policy,
         most,
+        files,
         name,
     })
 }

@@ -2,6 +2,7 @@
 //   node build.mjs          build
 //   node build.mjs --desktop   also make downloads from the Node 22.22.1 releases unpacked in dist/node
 //   node build.mjs --tiny   also build the small machine (tiny/), which needs Rust
+//   node build.mjs --tiny=all   and for every kind of Linux device, each as one file that needs nothing else
 //   node build.mjs --pin    take a new Wasm Spindle from its own repository (SPINDLE=path) and write down exactly what it is
 import esbuild from 'esbuild'; import { execFileSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { createHash } from 'node:crypto'; import { fileURLToPath } from 'node:url';
 import { FRAME_CSP, FRAME_HEADERS } from './src/extension/sealed.mjs'; import { manifestFrom } from './src/extension/manifest.mjs'; import { NAME, VERSION } from './src/name.mjs';
@@ -45,6 +46,12 @@ async function extension() {
   put(dir, 'manifest.json', JSON.stringify(manifestFrom(JSON.parse(fs.readFileSync(path.join(vendor, 'manifest.json'))), { name: NAME, version: VERSION }), null, 2) + '\n');
 }
 fs.mkdirSync(out, { recursive: true }); await Promise.all([web(), extension()]);
-if (process.argv.includes('--tiny')) { execFileSync('cargo', ['build', '--release', '--quiet'], { cwd: at('tiny'), stdio: 'inherit' }); fs.copyFileSync(at('tiny/target/release/holder'), path.join(out, 'holder')); }
+if (process.argv.some((x) => /^--tiny(=all)?$/.test(x))) {
+  const cargo = (more = [], env = {}) => execFileSync('cargo', ['build', '--release', '--quiet', ...more], { cwd: at('tiny'), stdio: 'inherit', env: { ...process.env, ...env } }); cargo(); fs.copyFileSync(at('tiny/target/release/holder'), path.join(out, 'holder'));
+  if (process.argv.includes('--tiny=all')) for (const [name, target] of [['x64', 'x86_64-unknown-linux-musl'], ['arm64', 'aarch64-unknown-linux-musl'], ['armv7', 'armv7-unknown-linux-musleabihf']]) { // Rust's own linker does for all of them: no other compiler is needed
+    try { cargo(['--target', target], { RUSTFLAGS: '-C linker=rust-lld -C target-feature=+crt-static' }); } catch { throw Error(`Could not build for ${name}. Is it there? rustup target add ${target}`); }
+    fs.copyFileSync(at(`tiny/target/${target}/release/holder`), path.join(out, 'holder-linux-' + name));
+  }
+}
 const size = (p) => (fs.statSync(p).isDirectory() ? files(p).reduce((n, f) => n + fs.statSync(path.join(p, f)).size, 0) : fs.statSync(p).size), kb = (n) => (n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.round(n / 1000) + ' KB');
 console.log(`${NAME} ${VERSION} on Wasm Spindle ${pinned.version}: extension ${kb(size(path.join(out, 'extension')))} (ours ${kb(['canvas.js', 'canvas.css', 'keeper.js', 'space-first.js', 'space-after.js'].reduce((n, f) => n + size(path.join(out, 'extension', f)), 0))}), web ${kb(size(path.join(out, 'web')))}, home.mjs ${kb(size(path.join(out, 'home.mjs')))}`);

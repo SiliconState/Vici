@@ -6,6 +6,7 @@ pub mod http;
 pub mod protocol;
 pub mod server;
 pub mod sha1;
+pub mod shelf;
 pub mod store;
 pub mod stun;
 pub mod ws;

@@ -36,9 +36,21 @@ pub fn encode_std(input: &[u8]) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
-/// Base64url encoding without padding (matches JS `Buffer.toString('base64url')`).
-pub fn encode_url(input: &[u8]) -> String {
-    let mut out = Vec::with_capacity((input.len().saturating_mul(4)).div_ceil(3));
+/// Exact length of unpadded base64url output for `input_len` raw bytes.
+#[inline]
+pub fn encoded_url_len(input_len: usize) -> usize {
+    let full = (input_len / 3).saturating_mul(4);
+    let rem = match input_len % 3 {
+        0 => 0,
+        1 => 2,
+        _ => 3,
+    };
+    full.saturating_add(rem)
+}
+
+/// Appends unpadded base64url bytes directly into `out`.
+pub fn encode_url_into(input: &[u8], out: &mut Vec<u8>) {
+    out.reserve(encoded_url_len(input.len()));
     let mut chunks = input.chunks_exact(3);
     for chunk in &mut chunks {
         let a = chunk[0];
@@ -61,7 +73,34 @@ pub fn encode_url(input: &[u8]) -> String {
         }
         _ => {}
     }
+}
+
+/// Base64url encoding without padding (matches JS `Buffer.toString('base64url')`).
+pub fn encode_url(input: &[u8]) -> String {
+    let mut out = Vec::with_capacity(encoded_url_len(input.len()));
+    encode_url_into(input, &mut out);
     String::from_utf8(out).unwrap_or_default()
+}
+
+/// Encode a 32-byte digest directly into 43 ASCII base64url bytes with zero heap allocation.
+#[inline]
+pub fn encode_url_32(hash: &[u8; 32]) -> [u8; 43] {
+    let mut out = [0u8; 43];
+    for i in 0..10 {
+        let a = hash[i * 3];
+        let b = hash[i * 3 + 1];
+        let c = hash[i * 3 + 2];
+        out[i * 4] = URL_TABLE[(a >> 2) as usize];
+        out[i * 4 + 1] = URL_TABLE[(((a & 0x03) << 4) | (b >> 4)) as usize];
+        out[i * 4 + 2] = URL_TABLE[(((b & 0x0f) << 2) | (c >> 6)) as usize];
+        out[i * 4 + 3] = URL_TABLE[(c & 0x3f) as usize];
+    }
+    let a = hash[30];
+    let b = hash[31];
+    out[40] = URL_TABLE[(a >> 2) as usize];
+    out[41] = URL_TABLE[(((a & 0x03) << 4) | (b >> 4)) as usize];
+    out[42] = URL_TABLE[((b & 0x0f) << 2) as usize];
+    out
 }
 
 /// Encode a 9-byte mark directly into 12 ASCII base64url bytes with zero heap allocation.
@@ -219,8 +258,18 @@ mod tests {
         let key = [0xab_u8; 32];
         let enc = encode_url(&key);
         assert_eq!(enc.len(), 43);
+        assert_eq!(std::str::from_utf8(&encode_url_32(&key)).unwrap(), enc);
         let dec = decode_url_exact::<32>(&enc).unwrap();
         assert_eq!(dec, key);
+
+        for len in 0..=16 {
+            let sample: Vec<u8> = (0..len).map(|i| (i * 17) as u8).collect();
+            let enc = encode_url(&sample);
+            assert_eq!(enc.len(), encoded_url_len(len));
+            let mut into = Vec::new();
+            encode_url_into(&sample, &mut into);
+            assert_eq!(into, enc.as_bytes());
+        }
 
         let sig = [0x5c_u8; 64];
         let enc_s = encode_url(&sig);

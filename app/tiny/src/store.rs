@@ -14,9 +14,10 @@ use sha2::{Digest, Sha256};
 
 use crate::b64::encode_url;
 use crate::door::{
-    compute_head, emptied_bytes, is_word_dash_byte, next_lock, order_counts, parse_change_parts,
-    parse_open_part, Card, Lock, MAX_CHANGE_LEN,
+    compute_head, drop_counts, emptied_bytes, is_valid_key, is_word_dash_byte, next_lock,
+    order_counts, parse_change_parts, parse_open_part, Card, Lock, PartName, MAX_CHANGE_LEN,
 };
+use crate::shelf::Shelf;
 
 pub const CATCHUP_CHUNK_BYTES: usize = 500_000;
 
@@ -320,6 +321,10 @@ pub struct Room {
     pub doors: HashSet<String>,
     /// 12-byte head hashes of changes whose bodies have been erased.
     pub gone: HashSet<[u8; 12]>,
+    /// 43-char names of file parts erased for good (never stored again).
+    pub freed: HashSet<PartName>,
+    /// On-disk file parts in `ADDRESS.files/`.
+    pub shelf: Shelf,
     pub file: File,
     pub file_len: u64,
     pub entries: Vec<Entry>,
@@ -341,9 +346,21 @@ pub struct Room {
 
 impl Room {
     /// Opens or creates `ADDRESS.space`, indexing existing lines without keeping change bodies
-    /// in RAM, migrating files that lack `log NAME ROOT DOOR0`, and replaying lock/erase records.
-    pub fn open(dir: &Path, address: &str, began: Option<(&str, &str)>) -> io::Result<Self> {
+    /// in RAM, migrating files that lack `log NAME ROOT DOOR0`, and replaying lock/erase/drop records.
+    pub fn open(
+        dir: &Path,
+        address: &str,
+        began: Option<(&str, &str)>,
+        files_limit: u64,
+    ) -> io::Result<Self> {
+        if !is_valid_key(address) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid canvas address",
+            ));
+        }
         let path = room_file_path(dir, address);
+        let shelf_dir = shelf_dir_path(dir, address);
 
         if !path.exists() {
             let Some((root, door0)) = began else {
@@ -363,6 +380,7 @@ impl Room {
                 new_log,
                 top,
                 Lock::first(root.to_owned(), door0.to_owned()),
+                Shelf::open(shelf_dir, files_limit),
                 file,
                 file_len,
                 Vec::new(),
@@ -509,6 +527,7 @@ impl Room {
             final_log,
             top,
             lock,
+            Shelf::open(shelf_dir, files_limit),
             file,
             file_len,
             entries,
@@ -542,6 +561,7 @@ impl Room {
         log: String,
         top: String,
         lock: Lock,
+        shelf: Shelf,
         file: File,
         file_len: u64,
         entries: Vec<Entry>,
@@ -555,6 +575,8 @@ impl Room {
             lock,
             doors: HashSet::new(),
             gone: HashSet::new(),
+            freed: HashSet::new(),
+            shelf,
             file,
             file_len,
             entries,
@@ -601,6 +623,14 @@ impl Room {
                 for &h in &order.heads {
                     self.gone.insert(h);
                 }
+            }
+        }
+        if let Some(ref drop_order) = part.drop {
+            if drop_counts(&self.address, &self.lock, drop_order) {
+                for &h in &drop_order.parts {
+                    self.freed.insert(h);
+                }
+                self.shelf.drop_parts(&drop_order.parts);
             }
         }
     }
@@ -944,6 +974,10 @@ pub fn room_file_path(dir: &Path, address: &str) -> PathBuf {
     dir.join(format!("{address}.space"))
 }
 
+pub fn shelf_dir_path(dir: &Path, address: &str) -> PathBuf {
+    dir.join(format!("{address}.files"))
+}
+
 pub fn encode_flushed_changes(batch: &FlushedBatch, item: &PendingWait) -> Vec<u8> {
     let slice = &batch.entries[item.entry_start..item.entry_end];
     let total_data: usize = slice.iter().map(|e| e.len as usize).sum();
@@ -972,6 +1006,7 @@ mod tests {
     use super::*;
     use crate::b64::encode_url_12;
     use crate::door::address_of;
+    use crate::shelf::DEFAULT_FILES_LIMIT;
     use ed25519_dalek::{Signer, SigningKey};
 
     fn temp_dir(tag: &str) -> PathBuf {
@@ -1037,6 +1072,22 @@ mod tests {
         )
     }
 
+    fn sign_drop_json(addr: &str, sk: &SigningKey, parts: &[PartName]) -> String {
+        let mut msg = format!("drop\n{addr}").into_bytes();
+        let mut part_strs = Vec::new();
+        for p in parts {
+            msg.push(b'\n');
+            msg.extend_from_slice(p.as_bytes());
+            part_strs.push(format!("\"{}\"", p.as_str()));
+        }
+        let by = encode_url(sk.verifying_key().as_bytes());
+        let sig = encode_url(&sk.sign(&msg).to_bytes());
+        format!(
+            r#"{{"drop":{{"parts":[{}],"by":"{by}","sig":"{sig}"}}}}"#,
+            part_strs.join(",")
+        )
+    }
+
     #[test]
     fn test_line_scanner_matches_parser_across_splits() {
         let c1 = make_change(1, "bodydata", None);
@@ -1082,9 +1133,9 @@ mod tests {
         let c2 = make_change(2, "changeTwo", None);
 
         // Creating a room without `began` fails.
-        assert!(Room::open(&dir, &addr, None).is_err());
+        assert!(Room::open(&dir, &addr, None, DEFAULT_FILES_LIMIT).is_err());
 
-        let mut r = Room::open(&dir, &addr, Some((&root, &d0))).unwrap();
+        let mut r = Room::open(&dir, &addr, Some((&root, &d0)), DEFAULT_FILES_LIMIT).unwrap();
         let log_id = r.log.clone();
         assert_eq!(log_id.len(), 12);
 
@@ -1101,7 +1152,7 @@ mod tests {
         drop(r);
 
         // Reloading with `began = None` works because first line has `log NAME ROOT DOOR0`.
-        let r2 = Room::open(&dir, &addr, None).unwrap();
+        let r2 = Room::open(&dir, &addr, None, DEFAULT_FILES_LIMIT).unwrap();
         assert_eq!(r2.log, log_id);
         assert_eq!(r2.entries.len(), 2);
         let (chunk, next) = r2.read_catchup_chunk(0).unwrap().unwrap();
@@ -1117,8 +1168,8 @@ mod tests {
 
         // Old-format file (`log oldname` without ROOT DOOR0): needs `began`, replaces first line, keeps changes.
         fs::write(&path, format!("log oldname\n{c1}\n{c2}\n")).unwrap();
-        assert!(Room::open(&dir, &addr, None).is_err());
-        let r3 = Room::open(&dir, &addr, Some((&root, &d0))).unwrap();
+        assert!(Room::open(&dir, &addr, None, DEFAULT_FILES_LIMIT).is_err());
+        let r3 = Room::open(&dir, &addr, Some((&root, &d0)), DEFAULT_FILES_LIMIT).unwrap();
         assert_ne!(r3.log, "oldname");
         assert_eq!(r3.entries.len(), 2);
         let migrated = fs::read_to_string(&path).unwrap();
@@ -1131,8 +1182,8 @@ mod tests {
 
         // Empty file also migrates when `began` is given.
         fs::write(&path, b"").unwrap();
-        assert!(Room::open(&dir, &addr, None).is_err());
-        let r4 = Room::open(&dir, &addr, Some((&root, &d0))).unwrap();
+        assert!(Room::open(&dir, &addr, None, DEFAULT_FILES_LIMIT).is_err());
+        let r4 = Room::open(&dir, &addr, Some((&root, &d0)), DEFAULT_FILES_LIMIT).unwrap();
         assert_eq!(r4.entries.len(), 0);
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
@@ -1151,7 +1202,7 @@ mod tests {
         let (_, d1) = keypair(11);
         let addr = address_of(&root, &d0);
 
-        let mut r = Room::open(&dir, &addr, Some((&root, &d0))).unwrap();
+        let mut r = Room::open(&dir, &addr, Some((&root, &d0)), DEFAULT_FILES_LIMIT).unwrap();
         let secret = make_change(1, &"S".repeat(500), None);
         let keep = make_change(2, "keep_this_body", None);
         let with_open = make_change(3, &"X".repeat(300), Some(r#"{"give":true}"#));
@@ -1274,7 +1325,7 @@ mod tests {
         writeln!(f, "{erase_crash}").unwrap();
         drop(f);
 
-        let r2 = Room::open(&dir, &addr, None).unwrap();
+        let r2 = Room::open(&dir, &addr, None, DEFAULT_FILES_LIMIT).unwrap();
         assert_eq!(r2.lock.door, d1);
         assert!(r2.doors.contains(&d0));
         assert!(r2.gone.contains(&h_crash));
@@ -1293,7 +1344,7 @@ mod tests {
         let (_, d1) = keypair(11);
         let addr = address_of(&root, &d0);
 
-        let mut r = Room::open(&dir, &addr, Some((&root, &d0))).unwrap();
+        let mut r = Room::open(&dir, &addr, Some((&root, &d0)), DEFAULT_FILES_LIMIT).unwrap();
         let target = make_change(1, &"B".repeat(400), None);
         let p_t = parse_change_parts(target.as_bytes()).unwrap();
         let h_t = compute_head(p_t.kid, p_t.head);
@@ -1382,7 +1433,7 @@ mod tests {
         let c1 = make_change(1, "beforeFull", None);
         let c2 = make_change(2, "mustNotCommit", None);
 
-        let mut r = Room::open(&dir, &addr, Some((&root, &d0))).unwrap();
+        let mut r = Room::open(&dir, &addr, Some((&root, &d0)), DEFAULT_FILES_LIMIT).unwrap();
         assert!(!r.queue_put(&[c1], 1, 10_000));
         r.flush().unwrap();
         assert_eq!(r.entries.len(), 1);
@@ -1399,6 +1450,102 @@ mod tests {
         assert_eq!(r.size, size_before);
         assert_eq!(r.file_len, len_before);
         assert!(!r.has_mark(&compute_mark(c2.as_bytes())));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_drop_parts_ordering_and_restart_recovery() {
+        let dir = temp_dir("drop");
+        let (root_sk, root) = keypair(1);
+        let (bo_sk, bo) = keypair(2);
+        let (_, d0) = keypair(10);
+        let (_, d1) = keypair(11);
+        let (_, d2) = keypair(12);
+        let addr = address_of(&root, &d0);
+
+        let mut r = Room::open(&dir, &addr, Some((&root, &d0)), 10_000).unwrap();
+        let b1 = b"part-one-bytes";
+        let b2 = b"part-two-bytes";
+        let b3 = b"part-three-keep";
+        let p1 = PartName::from_sha256(b1);
+        let p2 = PartName::from_sha256(b2);
+        let p3 = PartName::from_sha256(b3);
+        r.shelf.put(p1, b1).unwrap();
+        r.shelf.put(p2, b2).unwrap();
+        r.shelf.put(p3, b3).unwrap();
+
+        // Forged drop from non-admin Bo does nothing.
+        let fake = make_change(1, "b", Some(&sign_drop_json(&addr, &bo_sk, &[p1])));
+        r.queue_put(&[fake], 1, 1_000_000);
+        let batch = r.flush().unwrap();
+        assert!(!r.follow_batch(&dir, &batch).unwrap());
+        assert!(r.shelf.has(&p1));
+        assert!(!r.freed.contains(&p1));
+
+        // Single open part with card (promoting Bo) + erase + drop (signed by Bo):
+        // card runs before erase and drop, so Bo's erase AND drop count immediately.
+        let target = make_change(2, &"E".repeat(200), None);
+        let pt = parse_change_parts(target.as_bytes()).unwrap();
+        let ht = compute_head(pt.kid, pt.head);
+        let card_obj = sign_card_json(&addr, &root_sk, 1, 1, &d1, &[root.clone(), bo.clone()]);
+        let erase_obj = sign_erase_json(&addr, &bo_sk, &[ht]);
+        let drop_obj = sign_drop_json(&addr, &bo_sk, &[p1]);
+        let combined = format!(
+            "{{{},{},{}}}",
+            &card_obj[1..card_obj.len() - 1],
+            &erase_obj[1..erase_obj.len() - 1],
+            &drop_obj[1..drop_obj.len() - 1]
+        );
+        let combo = make_change(3, "b", Some(&combined));
+        r.queue_put(&[target, combo], 1, 1_000_000);
+        let batch = r.flush().unwrap();
+        assert!(r.follow_batch(&dir, &batch).unwrap());
+        assert_eq!(r.lock.door, d1);
+        assert!(r.gone.contains(&ht));
+        assert!(r.freed.contains(&p1));
+        assert!(!r.shelf.has(&p1));
+        assert!(!shelf_dir_path(&dir, &addr).join(p1.as_str()).exists());
+        assert!(r.shelf.has(&p2));
+        assert!(r.shelf.has(&p3));
+
+        // Card demoting Bo + drop signed by Bo in the same open part: card runs first, so Bo's drop is rejected.
+        let demote_obj = sign_card_json(&addr, &root_sk, 2, 2, &d2, &[root.clone()]);
+        let drop_p2 = sign_drop_json(&addr, &bo_sk, &[p2]);
+        let demote_combo = format!(
+            "{{{},{}}}",
+            &demote_obj[1..demote_obj.len() - 1],
+            &drop_p2[1..drop_p2.len() - 1]
+        );
+        let c_demote = make_change(4, "b", Some(&demote_combo));
+        r.queue_put(&[c_demote], 1, 1_000_000);
+        let batch = r.flush().unwrap();
+        assert!(r.follow_batch(&dir, &batch).unwrap());
+        assert!(!r.freed.contains(&p2));
+        assert!(r.shelf.has(&p2));
+
+        // Simulate crash: p1 reappears on disk and a root drop for p2 was written to .space before unlink.
+        let root_drop_p2 = make_change(5, "b", Some(&sign_drop_json(&addr, &root_sk, &[p2])));
+        drop(r);
+        fs::write(shelf_dir_path(&dir, &addr).join(p1.as_str()), b1).unwrap();
+        let mut f = OpenOptions::new()
+            .append(true)
+            .open(room_file_path(&dir, &addr))
+            .unwrap();
+        writeln!(f, "{root_drop_p2}").unwrap();
+        drop(f);
+
+        // Reopening recovers `freed` for both p1 and p2, deletes both from disk, and keeps p3.
+        let r2 = Room::open(&dir, &addr, None, 10_000).unwrap();
+        assert!(r2.freed.contains(&p1));
+        assert!(r2.freed.contains(&p2));
+        assert!(!r2.freed.contains(&p3));
+        assert!(!r2.shelf.has(&p1));
+        assert!(!r2.shelf.has(&p2));
+        assert!(r2.shelf.has(&p3));
+        assert!(!shelf_dir_path(&dir, &addr).join(p1.as_str()).exists());
+        assert!(!shelf_dir_path(&dir, &addr).join(p2.as_str()).exists());
+        assert!(shelf_dir_path(&dir, &addr).join(p3.as_str()).exists());
 
         let _ = fs::remove_dir_all(&dir);
     }

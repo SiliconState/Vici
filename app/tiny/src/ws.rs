@@ -49,21 +49,25 @@ pub fn accept_upgrade(req: &HttpRequest) -> Option<Vec<u8>> {
     Some(resp.into_bytes())
 }
 
-/// Encodes an unmasked server-to-client WebSocket frame header into `out` and appends `payload`.
-pub fn write_frame(out: &mut Vec<u8>, op: u8, payload: &[u8]) {
-    let n = payload.len();
-    out.reserve(10 + n);
+/// Appends an unmasked server-to-client WebSocket frame header for `payload_len` bytes.
+pub fn write_frame_header(out: &mut Vec<u8>, op: u8, payload_len: usize) {
     out.push(0x80 | (op & 0x0f));
-    if n < 126 {
-        out.push(n as u8);
-    } else if n < 65536 {
+    if payload_len < 126 {
+        out.push(payload_len as u8);
+    } else if payload_len < 65536 {
         out.push(126);
-        out.push((n >> 8) as u8);
-        out.push((n & 0xff) as u8);
+        out.push((payload_len >> 8) as u8);
+        out.push((payload_len & 0xff) as u8);
     } else {
         out.push(127);
-        out.extend_from_slice(&(n as u64).to_be_bytes());
+        out.extend_from_slice(&(payload_len as u64).to_be_bytes());
     }
+}
+
+/// Encodes an unmasked server-to-client WebSocket frame header into `out` and appends `payload`.
+pub fn write_frame(out: &mut Vec<u8>, op: u8, payload: &[u8]) {
+    out.reserve(10 + payload.len());
+    write_frame_header(out, op, payload.len());
     out.extend_from_slice(payload);
 }
 
