@@ -1,8 +1,8 @@
 // Entry point of the downloads only. The program run with Node is also a library for the tests.
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite'; import { spawn } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite'; import { spawn } from 'node:child_process'; import { pathToFileURL } from 'node:url';
 import { NAME, VERSION } from '../src/name.mjs'; import { HELP, options, start } from '../src/home/home.mjs';
-import { install, log, short } from '../src/home/install.mjs'; import { openWindow, screens } from '../src/home/window.mjs';
+import { install, log, short } from '../src/home/install.mjs'; import { openWindow } from '../src/home/window.mjs';
 import icon from '../src/extension/icons/icon-128.png';
 
 const help = HELP.replace('node home.mjs [options]', `${short} [options]      with no options, open a window
@@ -26,8 +26,8 @@ const remove = (file) => fs.rmSync(file, { force: true });
 const lineOf = async (at) => { try { const { abroad } = await (await fetch(at + 'pair', { signal: AbortSignal.timeout(2000) })).json(); return abroad ? `\n\nTo use it from another computer, choose “Add a machine” there and paste this line. Treat it like a password:\n  ${abroad}` : ''; } catch { return ''; } };
 /** Whoever opens it with a double-click sees no console: so what went wrong comes in a window as well. */
 function tell(why) {
-  const plain = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;'); if (!screens().length) return;
-  openWindow('data:text/html;charset=utf-8,' + encodeURIComponent(`<!doctype html><title>${NAME}</title><style>body{margin:0;height:100vh;display:grid;place-content:center;gap:14px;padding:0 9vw;font:17px/1.6 system-ui,sans-serif;color:#171717;background:#fff}h1{margin:0;font-size:34px;font-weight:500;letter-spacing:-.04em}p{margin:0;max-width:36em;color:#5c5c5c}</style><h1>${NAME} could not start</h1><p>${plain(why)}</p>`));
+  const plain = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;'), page = `<!doctype html><title>${NAME}</title><style>body{margin:0;height:100vh;display:grid;place-content:center;gap:14px;padding:0 9vw;font:17px/1.6 system-ui,sans-serif;color:#171717;background:#fff}h1{margin:0;font-size:34px;font-weight:500;letter-spacing:-.04em}p{margin:0;max-width:36em;color:#5c5c5c}</style><h1>${NAME} could not start</h1><p>${plain(why)}</p>`;
+  const file = path.join(os.tmpdir(), `${short}-problem.html`); fs.writeFileSync(file, page); openWindow('data:text/html;charset=utf-8,' + encodeURIComponent(page), { page: pathToFileURL(file).href });
 }
 
 // Wait for the replacement to be serving, not just for the file to have been copied. Only the installer
@@ -116,5 +116,5 @@ async function main(args) {
 
 main(process.argv.slice(2)).catch((e) => {
   if (process.send) process.send({ error: e.message }, () => process.exit(1));
-  else { console.error(e.message); if (process.argv.length < 3) tell(e.message); process.exit(1); }
+  else { console.error(e.message); if (process.argv.length > 2) process.exit(1); tell(e.message); setTimeout(() => process.exit(1), 700); } // time for another browser to take over from one that cannot be run
 });
