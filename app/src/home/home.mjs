@@ -62,7 +62,7 @@ export async function start(o = {}) {
   const save = () => { const t = file + '.new'; fs.writeFileSync(t, JSON.stringify(me, null, 1), { mode: 0o600 }); swap(t, file); };
   if (!me) { me = { ...(await newKey()), secret: b64(random(32)), canvases: [] }; save(); } if (o.name) me.name = o.name; me.name ??= os.hostname().split('.')[0] || 'Home';
   let list = []; try { list = JSON.parse(fs.readFileSync(path.join(dir, 'models.json'), 'utf8')); } catch (e) { if (e.code !== 'ENOENT') say(`models.json was not used: ${e.message}`); }
-  const lend = new Lend({ list: o.models ? [...o.model, ...list] : [], knock: o.models, all: o.lend }), spaces = new Map(), secret = unb64(me.secret), power = o.heavy === false ? null : new Power(), cores = Math.max(1, os.availableParallelism() - 1), offers = () => ({ ...lend.offers(), ...(power?.there && { crew: cores }) });
+  const lend = new Lend({ list: o.models ? [...o.model, ...list] : [], knock: o.models, all: o.lend }), spaces = new Map(), secret = unb64(me.secret), power = o.heavy === false ? null : new Power({ dir: path.join(dir, 'browser') }), cores = Math.max(1, os.availableParallelism() - 1), offers = () => ({ ...lend.offers(), ...(power?.there && { crew: cores }) });
 
   const last = path.join(dir, 'running.json'); try { const at = JSON.parse(fs.readFileSync(last, 'utf8')).port, told = await fetch(`http://127.0.0.1:${at}/health`, { signal: AbortSignal.timeout(1500) }).then((r) => r.json()); if (told.id === me.pub.slice(0, 10)) throw Object.assign(Error(`${NAME} is already running with this folder, on port ${at}.`), { twice: true, at }); } catch (e) { if (e.twice) throw e; } // two programs may not write to one disk
 

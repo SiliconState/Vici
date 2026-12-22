@@ -1,4 +1,4 @@
-// Random stories: people come, go, take each other out, change roles and erase things while their copies are apart, some of them with
+// Random stories: people come, go, write and type into the same texts, take each other out, change roles and erase things while their copies are apart, some of them with
 // programs that do not keep to the rules. However it went, once all have heard from each other, everyone who is in has the same canvas
 // and can read it, and nobody else can read what is written after. `node test/hunt.mjs` tells forty of them; `node test/hunt.mjs 60`
 // goes on for a minute from a new place, and prints the shortest story that breaks a promise.
@@ -15,7 +15,12 @@ async function story(n) {
     for (let i = 0; i < 2; i++) await add(ana, 'member'); for (const c of all) for (const d of all) if (c !== d) await c.from(d); log.push('all in step');
     for (let i = 0; i < steps; i++) {
       const c = pick(all), r = role(c), o = pick(all), other = o.me.pub, what = rnd(12);
-      if (what < 3) { await c.set({ ['t:' + rnd(3)]: { title: `v${v++}` } }); log.push(`${nm(c)} (${r}) writes`); }
+      if (what < 3) {
+        const id = 't:' + rnd(3), was = c.h.state.value(id, 'title'), text = typeof was === 'string' ? was : '', how = rnd(5), mine = [...c.h.log.values()].filter((e) => e.by === c.me.pub && e.v[id]?.title?.$text);
+        if (how < 2) { await c.set({ [id]: { title: `v${v++}` } }); log.push(`${nm(c)} (${r}) writes ${id}`); }
+        else if (how === 2 && mine.length) { await c.set({ [id]: { title: { $text: { undo: [pick(mine).id] } } } }); log.push(`${nm(c)} (${r}) takes back what they typed in ${id}`); }
+        else { const at = rnd(text.length + 1), over = rnd(4), edit = c.h.state.text(id, 'title').edit(text.slice(0, at) + `<${v++}>` + text.slice(at + over)); if (edit) await c.set({ [id]: { title: { $text: edit } } }); log.push(`${nm(c)} (${r}) types in ${id}, at ${at}, over ${over}`); }
+      }
       else if (what === 5 && all.length < 6 && r !== 'out') await add(c, pick(['member', 'guest'])); // also a guest, whose program lets them, though it does not count
       else if (what === 6 && r === 'admin') { await c.h.turn(c.me, { out: [other] }); log.push(`${nm(c)} takes out ${nm(o)}`); }
       else if (what === 7 && r === 'admin') { const to = pick(['admin', 'admin', 'member', 'guest']); await c.h.turn(c.me, { role: { [other]: to } }); log.push(`${nm(c)} makes ${nm(o)} ${to}`); }
@@ -33,6 +38,7 @@ async function story(n) {
     const admin = all.find((c) => role(c) === 'admin' && !c.h.behind); if (!admin) return; // they all went
     const inside = all.filter((c) => (admin.h.people.get(c.me.pub)?.role ?? 'out') !== 'out'), open = new Set(admin.h.who.invites().map((i) => i.v.p));
     for (const c of inside) { if (c.h.held.size + c.h.locked.size) throw Error(`${nm(c)} (${role(c)}) cannot read something: ${c.h.locked.size} keys missing, ${c.h.held.size} waiting`); if (show(c.h) !== show(inside[0].h)) throw Error(`${nm(c)} and ${nm(inside[0])} do not have the same`); }
+    const old = pick(inside), late = await old.again(); for (let i = 0; i < 3; i++) await late.from(old, true); if (show(late.h) !== show(old.h)) throw Error(`${nm(old)} starts again from what they have, in another order, and does not have the same`);
     if (admin.h.loose()) throw Error('someone still has a key who should not'); if (Object.keys(admin.h.lacking()).length) throw Error('someone still lacks a key');
     await admin.set({ 'secret:1': { title: 'S' } }); for (const c of all) if (c !== admin) await c.from(admin);
     for (const c of all) { const reads = !!c.h.state.get('secret:1'), may = inside.includes(c) || open.has(c.pass); if (reads !== may) throw Error(`${nm(c)} ${reads ? 'reads what is not for them' : 'cannot read what is for them'}; ${nm(admin)} is an admin`); }
