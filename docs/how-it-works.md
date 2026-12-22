@@ -1,0 +1,73 @@
+# How it works
+
+Vicus has no server that owns your canvas. Every computer in it has all of it, and any of them can go away.
+
+```text
+   Browser              Desktop program         Chrome extension        Sealed machine
+   a link, nothing      one file, keeps it      with a small Linux      600 KB of Rust,
+   to install           on your disk            inside                  has no key
+        │                     │                       │                       │
+        └─────────────────────┴──── straight to each other, ─────────────────┘
+                                    or through whoever reaches both
+```
+
+## A canvas is a history
+
+Everything that happens is a change: a new tool, a task that moves, somebody who comes in or is taken out. Each change
+
+- is signed by whoever made it,
+- names the changes it follows, by their fingerprints,
+- is sealed with the canvas's key.
+
+The canvas you see is the sum of these changes. Two copies that have the same ones show the same canvas, in whatever order they arrived. So there is no version in the middle that is the true one, and nobody has to be online for you to work.
+
+It also means that nothing is lost by accident. Undo, looking back and earlier versions of a tool are not extra features. They are the history, read in another way.
+
+**When two people change the same thing,** changes to different fields are both kept. Of two changes to one field, every copy picks the same one, and the other stays in the history. Text that several people type at once is joined letter by letter.
+
+**A long history stays quick.** A canvas with 10,000 changes opens in under half a second and takes 6 MB on the disk.
+
+## How computers find each other
+
+Whatever is nearest is tried first:
+
+1. **Two tabs, or a program on the same computer.** They talk directly.
+2. **The same house or office.** Browsers draw a direct line to each other (WebRTC).
+3. **A machine that both can reach,** if one of you has added one.
+4. **Different places.** The copies meet at public servers that BitTorrent uses for the same purpose. They exchange a few sealed words there, draw a line of their own, and carry on without the server.
+5. **Two networks that allow no direct line.** Then anybody who reaches both sides passes the changes on: a third person, or a machine, also one that cannot read them.
+
+## Keys and doors
+
+- **The canvas's key** opens its contents. When somebody is taken out, there is a new one, and everybody who stays gets it, sealed for each of them.
+- **A link** holds an address, the key of the day and an invitation. The invitation has two halves, and the public one is written into the canvas. That is why somebody can come in while nobody is there to open, and why a link can be ended.
+- **A machine without a key** still has to tell members from strangers. Whoever has the key can prove it, without saying who they are. That is all it learns.
+
+## Tools
+
+A tool is one HTML page in a sealed frame. It talks to the canvas through one channel, and each request on it is checked: what it asks for, whether it may, and whether you agreed.
+
+When a model makes or changes a tool:
+
+1. It gets your words, a short guide, what is on the canvas, and what the records look like.
+2. Its answer is tried out first in a frame that you do not see, with your real data and with nothing being saved.
+3. If something fails there, the model reads what went wrong, with the line, and mends it.
+4. Only then does it take the place of the old version, and what you had typed into that one moves along.
+
+Changes by hand go the same way: you see your version as you write it, and the others see it when you save.
+
+## Models
+
+No provider is built in. A model is anything that takes a question and gives back words: a server that speaks the common chat format, Anthropic's own format, Ollama's, your ChatGPT plan through the desktop program, or any command that prints an answer. The nearest one that is ready answers, and one that cannot be reached is skipped.
+
+## Agents and jobs
+
+A job writes down each step before it takes it, in the canvas's own history. If the machine stops in the middle, it goes on from there, or another machine of yours does. A step that reaches outside is never repeated blindly: if nobody can say whether it happened, you are asked.
+
+This is the rule that [Spindle](https://github.com/SiliconState/Spindle) is built on. The Chrome extension has [Wasm Spindle](https://github.com/SiliconState/WASM_Spindle) inside, which is where its Linux comes from.
+
+## Heavy work
+
+`space.spread` sends a function and pieces of work to every computer that helps, runs it there in a sealed frame, and puts the answers back in order. A computer that is slow or goes away loses its piece to another one. Answers from other people's computers are checked now and then by working them out again.
+
+**Want to look inside?** [Where everything is](develop.md#find-your-way).

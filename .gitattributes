@@ -1,0 +1,4 @@
+app/vendor/** linguist-vendored
+*.png binary
+*.webp binary
+*.zst binary

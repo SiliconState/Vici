@@ -1,0 +1,209 @@
+# Writing tools
+
+A tool is one page of HTML with its own CSS and JavaScript. There is nothing to build and no framework to learn. It finds two objects already there: `space`, which is everything on the canvas, and `piece`, which is the tool itself.
+
+This is what models write when you ask for something. Open the code of any tool (right-click it, **See its code**) and you can write it yourself. The editor suggests everything on this page as you type.
+
+- [A complete tool](#a-complete-tool)
+- [Records](#records)
+- [People, live](#people-live)
+- [Text and files](#text-and-files)
+- [Models, the web, Linux, agents](#models-the-web-linux-agents)
+- [Heavy work](#heavy-work)
+- [The tool itself](#the-tool-itself)
+- [The look](#the-look)
+- [Rules, and what a tool cannot do](#rules-and-what-a-tool-cannot-do)
+- [Tools that run the canvas](#tools-that-run-the-canvas)
+
+## A complete tool
+
+A packing list that everyone in the canvas shares, live. Make any tool, open its code, and put this in its place:
+
+```html
+<style>
+  form { display: flex; gap: 8px; margin-bottom: 14px }
+  input[name=what] { flex: 1 }
+  label { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line) }
+  small { margin-left: auto; color: var(--muted) }
+  .done span { color: var(--muted); text-decoration: line-through }
+</style>
+
+<form><input name="what" placeholder="What do we need?"><button class="primary">Add</button></form>
+<div id="list"></div>
+
+<script>
+  const list = document.querySelector('#list')
+
+  document.querySelector('form').onsubmit = (e) => {
+    e.preventDefault()
+    const what = e.target.what.value.trim()
+    if (what) space.add('item', { what, packed: false })
+    e.target.reset()
+  }
+
+  space.watch('item', (items) => {
+    list.replaceChildren(...items.map((item) => {
+      const row = document.createElement('label')
+      row.dataset.record = item.id
+      row.classList.toggle('done', item.packed)
+      row.innerHTML = '<input type="checkbox"><span></span><small></small>'
+      row.querySelector('input').checked = item.packed
+      row.querySelector('input').onchange = (e) => space.set(item.id, { packed: e.target.checked })
+      row.querySelector('span').textContent = item.what
+      row.querySelector('small').textContent = item.$by
+      return row
+    }))
+    if (!items.length) list.textContent = 'Nothing yet. Add the first thing.'
+  })
+</script>
+```
+
+That is all of it. It is shared, it works without a connection, two people can use it at once, and undo works. None of that needs a line of code.
+
+## Records
+
+Everything a canvas knows is a record. A record has a **kind**, which is one lowercase word that you choose, and any fields you like.
+
+```js
+const id = space.add('task', { title: 'Buy milk', done: false })
+space.set(id, { done: true })
+```
+
+| Call | What it does |
+| :--- | :--- |
+| `space.watch(kind, run)` | calls `run(records)` now, and after every change by anyone. Draw from here |
+| `space.watch(id, run)` | the same for one record: `run(record)`, or `null` before there is one |
+| `space.add(kind, fields)` | makes a record and gives back its id, such as `task:x81k2m0q` |
+| `space.set(id, fields)` | changes only the fields given. A field set to `null` goes away |
+| `space.set({ id: fields, … })` | changes several records as one step, which is also one step to undo |
+| `space.remove(id)` | takes a record away. Undo brings it back |
+| `space.list(kind)` | all records of a kind, oldest first |
+| `space.get(id)` | one record, or `null` |
+
+A record as you get it: `{ id, …your fields, $by: 'Ana', $at: 1760000000000 }`. `$by` is who made it, and `$at` is when.
+
+**For a single thing**, such as settings or a score, choose the id yourself: `space.set('game:main', { turn: 1 })`.
+
+**Tools work together** by using the same kinds and fields. A calendar that watches `task` shows what is on the board. Before you invent a kind, see what is there.
+
+**Two people at once:** if they change different fields, both changes stay. If they change the same field, everybody ends up with the same one of the two, and the history has both.
+
+`watch` gives back a function that stops it. So does everything else here that calls you back.
+
+## People, live
+
+| Call | What it does |
+| :--- | :--- |
+| `space.me` | who uses the tool here: `{ name, color }` |
+| `space.people(run)` | everyone in the canvas, now and after every change: `[{ name, color, me, here, role }]` |
+| `space.say(topic, data)` | reaches everyone at once and is not kept. For pointers, games, a wave |
+| `space.hear(topic, run)` | hears it: `run(data, from)`, where `from` is `{ name, color }` |
+
+Colour on the canvas belongs to people: use `person.color` where something is somebody's.
+
+## Text and files
+
+**Long text** that several people may write at once needs one attribute and no code:
+
+```html
+<textarea data-text="note:plan.body"></textarea>
+```
+
+It fills and saves itself, and everybody's letters end up in the right place.
+
+**Files** stay with the canvas. Each is also a record: `{ id: 'file:…', name, type, size }`.
+
+| Write | What it does |
+| :--- | :--- |
+| `await space.addFile(file)` | keeps a `File` or `Blob`, from an input, a drop or a paste, and gives back its id |
+| `<img data-file="file:…">` | shows it. Also for `<video>` and `<audio>`. Only this attribute, without a `src` |
+| `<a data-file="file:…">` | saves it to the person's computer |
+| `space.list('file')` | all files in the canvas |
+| `await space.openFile(id)` | one of them, to read |
+| `space.saveFile(id)` | offers the person a copy to save |
+
+## Models, the web, Linux, agents
+
+These reach outside of the canvas, so the person is asked before a tool may do them.
+
+| Call | What it does |
+| :--- | :--- |
+| `await space.ask(text)` | asks this person's own model, and gives back its answer |
+| `await space.ask(text, { json: true })` | the same, as a value |
+| `await space.ask(text, { onText })` | hands you the words as they come |
+| `await space.fetch(url, options)` | the web, like `fetch()`. The person allows each site once |
+| `await space.run(command)` | a Linux command, and gives back `{ ok, output }`. Only in the Chrome extension |
+| `await space.hand(agent, text)` | gives a job to an agent by its name, and gives back the id of the job |
+| `space.watch(job, run)` | how the job is doing: `state`, `step` and `says` |
+| `space.open(url)` | offers to open a page in a new tab |
+| `await space.build(text)` | has the person's model make or change a tool, as the bar does |
+
+## Heavy work
+
+```js
+const answers = await space.spread(tiles, (tile, data) => render(tile, data), {
+  data: { zoom },
+  onPart: (answer, i, { done, of }) => draw(i, answer),
+})
+```
+
+`spread` works out many things on many computers: this one first, then those of others who help. The function travels to them, together with the values and helper functions it uses. It cannot draw or reach the page. It gives back an answer, and `onPart` draws it.
+
+It is at its best with 50 to 2,000 items that take 10 to 300 ms each. Answers can be numbers, text, lists, objects and typed arrays. To end it early, keep the promise, `const job = space.spread(…)`, and call `job.stop()`.
+
+## The tool itself
+
+| Call | What it does |
+| :--- | :--- |
+| `piece.keep({ filter: 'mine' })` | remembers something for this person only, such as an open tab |
+| `piece.kept` | what it remembered: `piece.kept.filter` |
+| `piece.change(text)` | has the person's model change this very tool |
+| `piece.size(width, height)` | makes it larger or smaller, for everyone |
+| `piece.rename(name)` | gives it another name |
+| `piece.name`, `piece.id` | what it is called, and its record in the canvas |
+
+## The look
+
+Plain HTML already looks right: buttons, fields, tables and headings are styled. The class `primary` makes the main button.
+
+Use these variables instead of colours of your own, and the tool fits the canvas by day, by night, and in any look somebody gives it:
+
+| Variable | What it is for |
+| :--- | :--- |
+| `--card` | the background of a tool |
+| `--ink`, `--muted` | text, and quieter text |
+| `--line`, `--wash` | hairlines, and a quiet fill |
+| `--accent`, `--on-accent` | the main button, and what is written on it |
+| `--good`, `--warn`, `--bad` | green, amber and red, where they mean something |
+| `--font`, `--mono`, `--round` | the two typefaces, and how round corners are |
+
+A tool should work from 320 pixels wide and up, and scroll inside itself.
+
+## Rules, and what a tool cannot do
+
+Every tool runs in a sealed frame. It cannot see other tools, your files or the page around it, it stores nothing by itself, and it reaches the network only through `space`.
+
+- **Put `data-record="…"`** on the element that shows a record. If the list is drawn anew while somebody is typing in it, their words and their cursor stay.
+- **Show text from records with `textContent`**, or escape it. Others wrote it.
+- **Change records when a person does something,** not inside `watch`. A tool that writes whenever it is told of a change would go round in circles, and is stopped.
+- **No `alert`, `confirm` or `prompt`,** and no modules or imports.
+- **Libraries** come as a classic script tag from cdn.jsdelivr.net, unpkg.com or cdnjs.cloudflare.com. They are fetched once and stay with the tool: `<script src="https://cdn.jsdelivr.net/npm/…"></script>`.
+- **WebAssembly works.** Drop the `.wasm` file on the canvas and read it with `space.openFile`.
+- **Loops that never end** are stopped, and a tool that freezes is put to rest. Neither can take the canvas with it.
+
+## Tools that run the canvas
+
+The bar at the bottom, the people at the top and the background are tools too, and can be changed or replaced like any other. For them there is a little more:
+
+| Call | What it does |
+| :--- | :--- |
+| `space.pieces(run)` | the tools on the canvas, and where they stand |
+| `space.work(run)` | what is being made right now |
+| `space.stop(id)` | stops one of those |
+| `space.camera(run)`, `space.theme(run)` | where one is looking, and the look in force |
+| `space.show(id)`, `space.aim(id)` | goes to a tool, and makes it the one that is meant |
+| `space.place(id, { x, y, w, h })`, `space.close(id)` | moves a tool, or takes it away |
+| `space.style({ accent: '#0a66d0' })` | changes the look of the whole canvas |
+| `space.panel('people')` | opens the canvas's own panel: `people`, `model`, `machines` or `back` |
+
+If a new bar does not work, the panel is always there: hold `Escape`, or press the name at the top left. **Plain bar and background** puts the first ones back.

@@ -1,0 +1,133 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/mark-dark.svg">
+    <img src="docs/images/mark-light.svg" alt="" width="64" height="64">
+  </picture>
+</p>
+
+<h1 align="center">Vicus</h1>
+
+<p align="center">
+  <strong>A canvas that becomes what you need.</strong><br>
+  Say what you want and it appears, for you and everyone you invite.
+</p>
+
+<p align="center">
+  <a href="https://vicus.stackhaus.xyz"><strong>Open it in your browser</strong></a> ·
+  <a href="https://vicus.stackhaus.xyz/get">Download</a> ·
+  <a href="docs/README.md">Documentation</a> ·
+  <a href="SECURITY.md">Security</a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/images/canvas-dark.png">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/canvas-light.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/film-dark.webp">
+    <img src="docs/images/film-light.webp" alt="Bo's vote comes in and a place is chosen. Ana types “a packing list that shows who brings what”, and a packing list appears. Both put things in it. Ana types “add what each thing weighs, and a total”, and the list has weights." width="840">
+  </picture><br>
+  <sub>Both answers came from a model on the same computer, in 34 and 17 seconds. The film shortens the wait.</sub>
+</p>
+
+Most software is made for everybody, so it never quite fits. Vicus starts as an empty sheet. Type *a packing list that shows who brings what*, and in less than a minute there is one, on a canvas that your friends are on too. If something about it bothers you, say so. It changes in front of you, and nothing that was in it is lost.
+
+A vote on where to go. A rota for the flat. A score sheet for game night. The one odd list at work that no app was ever made for. Small tools, made by the people who use them, for as long as they need them.
+
+## Try it
+
+1. Open **[vicus.stackhaus.xyz](https://vicus.stackhaus.xyz)** and say what you are called. There is no account and nothing to install.
+2. Type what you want and press **Make**. The first time, it asks which model should build it. No model at hand? Click the name at the top left: a board, a whiteboard, a vote and six more are ready-made.
+3. Press **Invite** and send the link. It opens in any browser.
+
+## What makes it different
+
+**You can talk back to it.** Click a tool and say what should be different. Tick *Only for me* and the change is yours alone, while you all go on sharing what is in it.
+
+**It is live, like a document.** You see each other's pointers, type in the same text and vote at the same time. Tools share what is in the canvas, so a calendar can show the tasks from the board.
+
+**It lives on your computers.** There is no server of ours in the middle, and no company that has your data, not even us. Everybody in a canvas has all of it, every change is signed, and any one computer can fail without the others losing anything. A machine of your own keeps it reachable day and night, and it can do that without being able to read it.
+
+**Any model will do.** Your ChatGPT plan, a key from any of thirteen providers, or a model on your own computer. It takes a model to make a tool or to change it, and none to use it.
+
+**Nothing is hidden.** Every tool is one page of HTML. Open the window with its code and what you write runs as you write it. Every earlier version is kept.
+
+**Tools are sealed off.** They cannot see your files, your keys or your other tabs, and they reach a website only after you have agreed to it.
+
+## Get it
+
+| Where | Good for | Get it |
+| :--- | :--- | :--- |
+| **In a browser** | Trying it, and everyone you invite | [Open it](https://vicus.stackhaus.xyz) |
+| **On your computer** | Canvases as files on your own disk, your ChatGPT plan, models that run at home. It stays on when you close the window | [Windows, Mac, Linux](https://vicus.stackhaus.xyz/get) |
+| **In Chrome** | Tools that can use a small Linux, inside the browser | [Extension](https://vicus.stackhaus.xyz/get) |
+| **On a small device** | A Raspberry Pi or a cheap server that keeps sealed copies of your canvases and cannot read them | [Sealed machine](app/tiny/README.md) |
+
+They all open the same canvases, and people can come in from any of them. The programs are not signed yet, so Windows and macOS warn you before they open one: [what to do then](docs/machines.md#windows-or-macos-warns-about-it).
+
+## A tool is one page
+
+You never have to write one. If you like to, this is a complete one, shared and live, and it needs no server and no build step:
+
+```html
+<!-- piece: Pizza | 260x170 -->
+<h2>Pizza tonight?</h2>
+<button onclick="space.set('vote:' + space.me.name, { yes: true })">Yes please</button>
+<p></p>
+<script>
+  space.watch('vote', (votes) => {
+    document.querySelector('p').textContent = `${votes.length} want some`;
+  });
+</script>
+```
+
+`space.watch` runs now, and again whenever anybody changes something. The rest is ordinary HTML. [Writing tools](docs/tools.md) has everything else a tool can do: files, the web, other people's pointers, a model, a Linux command, and heavy work that is shared out among the computers in the canvas.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/code-dark.png">
+    <img src="docs/images/code-light.png" alt="A canvas with four tools, and beside it a window with the code of one of them, in which a line has just been changed" width="840">
+  </picture><br>
+  <sub>The code of a tool, beside the tool. What you change runs at once, for you alone until you save it.</sub>
+</p>
+
+## Where it stands
+
+This is version 0.0.1, the first one for everybody to try. It does what this page says. More than 700 automatic checks run it in real browsers with several people at once, cut connections, kill machines in the middle of a change, and let hostile tools try to get out.
+
+What has not happened yet:
+
+- Nobody has run the Mac programs on a Mac, or the sealed machine on a real Raspberry Pi.
+- No outside expert has checked the cryptography. Don't keep anything in it that must never get out.
+- When two people are both behind very strict networks, their browsers may not find each other. [A machine that both can reach](docs/machines.md#a-machine-that-stays-on) solves that.
+
+## Documentation
+
+| Guide | What is in it |
+| :--- | :--- |
+| **[Start](docs/start.md)** | The three ways in, a first tool, a first guest |
+| **[Using it](docs/using.md)** | Versions of your own, code, history, people, files, agents, the keyboard |
+| **[Models](docs/models.md)** | Which ones, how to connect them, what they get to see |
+| **[Machines](docs/machines.md)** | The desktop program, and a computer that stays on |
+| **[Writing tools](docs/tools.md)** | Everything a tool can do |
+| **[Security](docs/security.md)** | What is sealed off, who can read what, and what nothing protects you from |
+| **[How it works](docs/how-it-works.md)** | The signed history, and how computers find each other |
+| **[Developing Vicus](docs/develop.md)** | Build it, test it, put a copy of your own on the web |
+
+## Build it yourself
+
+```sh
+git clone https://github.com/SiliconState/Vicus
+cd Vicus/app
+npm install && node build.mjs
+node dist/home.mjs --window
+```
+
+You need [Node](https://nodejs.org) 22 or later, and building takes about a second. [More about building and testing](docs/develop.md).
+
+## Licence
+
+None has been chosen for Vicus itself yet. The work of others in it is named, with their licences, in the `licenses.txt` that comes with every copy.
+
+---
+
+<p align="center"><sub>Vicus is made by <a href="https://stackhaus.xyz">Stackhaus</a>. The Chrome extension stands on <a href="https://github.com/SiliconState/WASM_Spindle">Wasm Spindle</a>.</sub></p>

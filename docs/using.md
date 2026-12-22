@@ -1,0 +1,102 @@
+# Using it
+
+- [Making and changing tools](#making-and-changing-tools)
+- [Only for you](#only-for-you)
+- [The code behind a tool](#the-code-behind-a-tool)
+- [Going back](#going-back)
+- [People](#people)
+- [Files](#files)
+- [Agents](#agents)
+- [Heavy work](#heavy-work)
+- [The panel, the look and the keyboard](#the-panel-the-look-and-the-keyboard)
+
+## Making and changing tools
+
+**Make one:** type what you want into the bar. **Change one:** click it and say what should be different. If you click nothing, the model works out from your words which tool you mean.
+
+You can go on using everything while a tool is being made. If the new version fails, the one that works stays, and what went wrong goes back to the model so that it can mend it. If nothing comes of it, the bar says why, and your words are in it again.
+
+Tools share what is in the canvas. Ask for a calendar beside the board and it can show the same tasks, and when you move a task in one it moves in the other.
+
+**Ready-made tools** are behind the name of the canvas at the top left: Board, Whiteboard, Notes, Files, Decide, Jam, Duel, Deep zoom and Studio. They are ordinary tools, so you can change them like any other.
+
+## Only for you
+
+Tick **Only for me** in the bar and the change is yours alone. Everyone else keeps their version, and you all go on sharing what is in it. Your tool says **Yours**; press that to give your version to everyone, or to return to theirs. Until then it stays on this device.
+
+## The code behind a tool
+
+Every tool is one page of HTML. Right-click it, or press ··· above it, and choose **See its code**.
+
+![A tool, and the window with its code beside it](images/code-light.png)
+
+- **It runs as you write.** A moment after you stop typing, your version is on the canvas, and only you see it. **Save**, or `Ctrl+S`, gives it to everyone.
+- **Nothing breaks.** If something is wrong, the line is marked, the reason stands below, and the version that works stays in place.
+- **Nothing is lost.** Close the window, or the whole browser, without saving: what you wrote is there again when you come back.
+- **Two people at once is fine.** Changes in different places are put together. Only if you both changed the same lines are you asked which to keep.
+- **Every earlier version is there too,** with what was changed in it, and one press brings it back.
+
+Drag the window by its top, pull any edge or corner, or double-click the top to fill the screen. What a tool can call is in [Writing tools](tools.md), and the editor suggests it as you type.
+
+## Going back
+
+Everything is kept: every tool, every version of it, and everything in it.
+
+- **Undo** with `Ctrl+Z`. It takes back your own last change, not somebody else's.
+- **Look back** at the whole canvas as it was at any moment: open the panel and move through its history. You can bring all of it back, or only the tools.
+- **Erase for good** when something must not stay in the history, such as a password that ended up in a note. The copies of everyone else erase it too, as soon as they hear of it.
+
+## People
+
+**Invite** makes a link. You choose what it is for:
+
+| A link for | They can |
+| :--- | :--- |
+| a member | do everything: use, make and change tools, and invite others |
+| a guest | use the tools, and change them for themselves |
+| someone who only looks | look |
+| another device of yours | everything, as you |
+
+The same place shows who is in. There you can end a link, take somebody out, or make them an admin. Until a link is ended, whoever has it can come in.
+
+**From another place.** Tick **It works in other places too** before you copy the link. Your computers then find each other through public servers, the ones BitTorrent uses, and talk directly from there on. Those servers see network addresses and a number that means nothing to them, and nothing of the canvas.
+
+**When there is no direct way.** Some office and phone networks allow none. Then one computer that both of you can reach is enough, a third person's or [a machine that stays on](machines.md#a-machine-that-stays-on). Vicus passes things on by itself, and says so when nobody can.
+
+**Copies.** **Save a copy** in the panel writes a file with the whole canvas and the key to it, and **Load a copy** opens it in any browser. Treat that file like the canvas itself: whoever has it can read everything.
+
+## Files
+
+Drop them on the canvas, up to 2 GB each. Pictures, sound and video show themselves, and tools can read whatever is there. Files travel between your computers like everything else.
+
+## Agents
+
+An agent does a job on its own, on a machine that stays on, and carries on when every laptop is closed.
+
+Add one in the panel, on a machine that lends a model. Then type `@`, its name and the job into the bar:
+
+> @Scout collect the opening hours of these six museums and put them on the board
+
+You see every step it takes. It can read the canvas, write into it and make tools. Before it reaches any website it asks you.
+
+## Heavy work
+
+A tool with a lot to work out can share that among computers. Your own devices take part by themselves, and somebody else's after they have said yes. Two ready-made tools show it: **Deep zoom**, and **Studio**, where you build a 3D scene together and every computer helps to photograph it.
+
+You see when your computer helps, and can stop it at any time.
+
+## The panel, the look and the keyboard
+
+The name of the canvas at the top left opens the panel: people, models, machines, ready-made tools, history, copies. Drag it wherever you want it and make it as wide as you like. Where it is wide it shows two columns.
+
+**Light or dark** follows your device, or what you choose under **Look**. You can also describe a look, *like an old library*, and the whole canvas follows.
+
+| Key | |
+| :--- | :--- |
+| `Ctrl+K` | go to the bar |
+| `Ctrl+Z` | take back your last change |
+| `Ctrl+Shift+Z` | and bring it back again |
+| `Escape` | close what was opened last |
+| hold `Escape` | open the panel, whatever is in the way |
+
+**On a phone** the tools stand one under another, and a swipe scrolls through them.
