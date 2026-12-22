@@ -29,6 +29,8 @@ Without options it opens a window. `install` puts it in the menu and starts it w
 - **Make a tool:** type what you want into the bar. To change a tool, click it first. The round button at the bottom right has ready-made ones, the model, and everything else.
 - **Let someone in:** click `+` at the top and send the link. It can let them change everything, use the tools, or only look, and there is one for another device of yours. The same place ends a link, takes someone out, or makes them an admin. Until a link is ended, whoever has it can come in.
 - **Give a job to an agent:** add one in the settings, on a machine that lends a model, then type `@`, its name and the job into the bar. It carries on when every laptop is closed. It asks you before it reaches any website.
+- **Use somebody's model:** if you have none, the bar offers to ask whoever has one. They agree with one press.
+- **Work with somebody in another home:** you need one machine that both of you can reach, such as a small cloud server or a PC behind a tunnel, started with `--url` and that address. It introduces you, and your computers then connect directly if your routers allow it.
 - **Files:** drop them on the canvas, up to 2 GB each.
 - **Heavy work:** a tool with a lot to work out shares it among your own devices. Someone else's computer joins in after they say yes. "Deep zoom" shows it.
 
@@ -43,7 +45,7 @@ Any computer will do: a PC at home, a cloud machine, a Raspberry Pi. Without one
 | What it can do | Read your canvas, lend models, run jobs, help with heavy work | Hold a copy and serve the page. It has no key |
 
     --url URL      an address it can be reached at from elsewhere
-    --lend         lend its models and its share of heavy work to everyone in your canvases, not only to you
+    --lend         lend its models and its share of heavy work to everyone in your canvases, not only to you (or decide it for each canvas, in its settings under Machines)
     --no-heavy     take no part in heavy work
     --no-models    lend no models
     --local        let nothing but this computer reach it, for a laptop on the road
