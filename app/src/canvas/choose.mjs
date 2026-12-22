@@ -1,0 +1,55 @@
+// Choosing a model: the ones that were found, a provider with a sign-in or a key, a server by its address, or what runs on this computer.
+import { NAME } from '../name.mjs'; import { el } from './canvas.mjs'; import { quoted } from './lend.mjs';
+import { PROVIDERS, nameOf, offered } from '../models/providers.mjs'; import { canSignIn, signIn } from '../models/signin.mjs';
+const OPEN = 'https://openrouter.ai/api/v1';
+/** What to do about a program that is there and does not answer this page. The other ports are used by all kinds of programs, so nothing is said about those. */
+const SHY = [['Ollama', 11434, () => `Start it with OLLAMA_ORIGINS=${location.origin} set, then look again.`], ['LM Studio', 1234, () => 'Switch on “Enable CORS” in its server settings, then look again.']];
+
+export class Choice {
+  constructor(sheet) { this.sheet = sheet; this.adding = null; this.says = ''; }
+  part(company) {
+    const { sheet } = this, { models, loans, extras, doors } = sheet, all = models.all.slice(0, 14), own = !extras.models; // the extension has keys and sign-ins of its own
+    return sheet.part('model', 'Model', ...[
+      all.length ? this.route(null, 'Nearest that is ready', `now ${all[0].name}`) : el('p', { className: 'small', textContent: `A model turns what you say into tools. There is none yet.${own && canSignIn() ? ' OpenRouter has free ones: sign in there, and you come back here with one.' : ''}` }), ...all.map((r) => this.route(r.id, r.name, r.where ?? '')),
+      ...loans.lenders.map((l) => sheet.row(el('span', { className: 'grow', textContent: `${l.name} has ${quoted(l.models)}` }), l.sids.length ? sheet.button('Ask to use it', () => loans.borrow(l)) : el('small', { textContent: 'away now' }))), ...(company ? loans.mine().filter((x) => !x.pub).flatMap((x) => loans.switches(x)) : []),
+      this.says ? el('p', { className: 'small', textContent: this.says }) : null,
+      this.adding ?? sheet.row(...(own ? [canSignIn() ? sheet.button('Sign in with OpenRouter', () => signIn(sheet.kv, `${NAME} in this browser`).catch((e) => this.say(e.message)), all.length ? '' : 'primary') : null, sheet.button('Use a key', () => this.show(this.withKey()))] : []), doors.far ? sheet.button('Look on this computer', (b) => this.here(b)) : null, sheet.button('Add one by address', () => this.show(sheet.field('http://127.0.0.1:8080/v1', 'Add', (v) => this.byAddress(v)))), ...(extras.models ?? []).map((x) => sheet.button(x.text, x.run)))].filter(Boolean));
+  }
+  route(id, name, where) {
+    const { models } = this.sheet, on = (models.picked?.id ?? null) === id, box = el('label', { className: 'pick' + (on ? ' on' : '') }, el('input', { type: 'radio', name: 'model', checked: on, onchange: () => models.choose(id).then(() => this.sheet.draw()) }), el('span', { textContent: name }), el('small', { textContent: where }));
+    if (id?.startsWith('url:')) this.saved().then((all) => { const s = all.find((s) => this.is(s, id)); if (s) box.append(el('button', { className: 'plain', textContent: '×', title: s.key ? 'Forget it, and its key' : 'Forget it', onclick: (e) => { e.preventDefault(); this.forget(s); } })); }); return box;
+  }
+  saved = async () => (await this.sheet.kv.get('servers')) ?? [];
+  is(s, id) { return id === `url:${s.base}|${s.model}` || (!s.model && id.startsWith(`url:${s.base}|`)); }
+  async forget(s) { await this.sheet.kv.set('servers', (await this.saved()).filter((x) => x.base !== s.base || x.model !== s.model)); await this.sheet.models.look(); this.sheet.draw(); }
+
+  show(form) { this.says = ''; this.adding = form; if (form) { form.addEventListener('focusin', () => { this.sheet.busy = true; }); form.addEventListener('focusout', () => { this.sheet.busy = false; }); } else this.sheet.busy = false; this.sheet.draw(); }
+  say(text) { this.says = text; this.sheet.draw(); }
+  async take(s, stay = false) {
+    const { kv, models } = this.sheet, saved = (await this.saved()).filter((x) => x.base !== s.base || (x.model && s.model && x.model !== s.model)); await kv.set('servers', [...saved, s]); const found = (await models.look()).find((r) => this.is(s, r.id) || r.also.some((id) => this.is(s, id)));
+    if (!found) { await kv.set('servers', saved); return false; } if (s.model) await models.choose(found.id); if (!stay) this.show(null); return true;
+  }
+
+  /** A provider and a key, and then which of its models. */
+  withKey() {
+    const { sheet } = this, why = el('p', { className: 'small bad' }), get = el('a', { target: '_blank', rel: 'noreferrer', textContent: 'Get a key', hidden: true }), key = el('input', { type: 'password', placeholder: 'Your key', autocomplete: 'off', spellcheck: false, ariaLabel: 'Your key' });
+    const pick = el('select', { ariaLabel: 'Provider', onchange: () => { get.href = PROVIDERS.find((p) => p.base === pick.value).keys; get.hidden = false; key.focus(); } }, el('option', { value: '', textContent: 'Which provider?', disabled: true, selected: true }), PROVIDERS.map((p) => el('option', { value: p.base, textContent: p.name })));
+    const go = sheet.button('Go on', async () => { const base = pick.value, k = key.value.trim(); if (!base) return pick.focus(); if (!k) return key.focus(); why.textContent = ''; go.disabled = true; try { this.show(this.which(base, k, await offered({ base, key: k }))); } catch (e) { why.textContent = e.message; } go.disabled = false; }, 'primary'); key.onkeydown = (e) => { if (e.key === 'Enter') go.click(); };
+    return el('div', {}, sheet.row(pick, get), sheet.row(key, go, sheet.button('×', () => this.show(null), 'plain')), why, el('p', { className: 'small', textContent: 'The key stays in this browser and goes to that provider only. What you ask for is sent there too, with what the tools need from the canvas.' }));
+  }
+  which(base, key, list, now = null) {
+    const { sheet } = this, name = nameOf(base) ?? 'That server', pick = el('select', { ariaLabel: 'Model' }, list.map((m) => el('option', { value: m.id, textContent: m.name })));
+    return el('div', {}, el('p', { className: 'small', textContent: now ? `You are signed in. “${now}” answers now. ${name} has ${list.length} more to choose from.` : `${name} has ${list.length === 1 ? 'this one' : `${list.length} models`} for you. Which one should answer?` }), sheet.row(pick, sheet.button('Use it', async (b) => { b.disabled = true; if (!(await this.take({ base, key, name, model: pick.value }))) this.say(`${name} does not answer.`); }, 'primary'), sheet.button('×', () => this.show(null), 'plain')));
+  }
+  /** Back from signing in. The first one answers at once, so nobody has to choose who does not want to. */
+  async arrive(key) { const { sheet } = this; sheet.toggle(true); try { const list = await offered({ base: OPEN, key }); await this.take({ base: OPEN, key, name: nameOf(OPEN), model: list[0].id }, true); this.show(this.which(OPEN, key, list.slice(1), list[0].name)); } catch (e) { this.say(e.message); } sheet.el.querySelector('[data-part=model]')?.scrollIntoView({ block: 'start' }); }
+
+  async byAddress(v) { const [at, key] = (/^https?:\/\//.test(v) ? v : 'http://' + v).split(/\s+/); let base = at.replace(/\/+$/, ''); if (!/\/v\d/.test(base)) base += '/v1'; if (!(await this.take({ base, key: key ?? null }))) throw Error('No models answered there. If it needs a key, type it after the address, with a space between.'); }
+  /** On this computer, from a page on the web: only when the person says so, for their browser asks them. */
+  async here(b) {
+    const { doors, models } = this.sheet; b.disabled = true; this.says = '';
+    if (!(await doors.ask())) return this.say('Your browser was not allowed to look. You can change that beside the address of this page.');
+    if ((await models.look()).some((r) => r.near === 0)) return this.say(''); const there = await doors.there(SHY), shy = SHY.find(([name]) => there.includes(name));
+    this.say(shy ? `${shy[0]} runs on this computer, but answers no page from the web that it was not told about. ${shy[2]()}` : 'Nothing answered on this computer. Start Ollama, LM Studio or llama.cpp there, then look again.');
+  }
+}

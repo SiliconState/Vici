@@ -2,7 +2,7 @@
 // One computer that stays on: a PC at home, a cloud machine, a small device. It holds copies of your canvases so they can always
 // be reached, serves the canvas to any browser, introduces people to each other, and lends you the models it can run.
 import fs from 'node:fs'; import http from 'node:http'; import https from 'node:https'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-import { NAME, VERSION } from '../name.mjs';
+import { NAME, SITE, VERSION } from '../name.mjs';
 import { newKey, random } from '../core/crypto.mjs'; import { b64, unb64 } from '../core/bytes.mjs';
 import { readLink } from '../core/invite.mjs'; import { Space, memory } from '../core/space.mjs'; import { holder } from '../core/links.mjs'; import { homesOf, outside, wsOf } from '../core/connect.mjs'; import { box, pairLine, unbox } from '../core/pair.mjs';
 import { Holder } from './holder.mjs'; import { swap } from './shelf.mjs'; import { accept } from './ws.mjs'; import { stun } from './stun.mjs'; import { Lend } from './lend.mjs'; import { kindOf } from '../models/lend.mjs'; import { openWindow } from './window.mjs';
@@ -18,6 +18,8 @@ export const HELP = `${NAME} ${VERSION}, on a computer that stays on.
   --port N        where to listen (default 4747)
   --name TEXT     what this machine is called (default: its own name)
   --url URL       an address it can be reached at from elsewhere, such as a tunnel's; may be given more than once
+  --site URL      where the web version stands that links to your canvases lead to (default ${SITE ?? 'none'}). It is a folder of plain
+                  files, so it can be your own copy. With "none", people elsewhere paste your link into their own ${NAME}
   --dir FOLDER    where it keeps things (default ~/.${NAME.toLowerCase()})
   --model WHICH   one more model to lend: a server's address, or dext, or dext:PROVIDER; may be given more than once
   --lend          lend its models and its share of heavy work to everyone in all your canvases. For one canvas you choose that in the
@@ -40,7 +42,7 @@ canvas could ask it for your files. Dext is lent this way by itself.
 `;
 export function options(argv) {
   const o = { port: 4747, name: null, urls: [], dir: null, lend: false, model: [], models: true, open: false, local: false, cert: null, key: null, quiet: false, window: false }, a = [...argv];
-  while (a.length) { const x = a.shift(), v = () => { if (!a.length) throw Error(`${x} needs a value.`); return a.shift(); }; switch (x) { case '--port': o.port = +v(); if (!(o.port >= 0 && o.port < 65536)) throw Error('--port needs a number.'); break; case '--name': o.name = v(); break; case '--url': o.urls.push(new URL(v()).origin); break; case '--dir': o.dir = v(); break; case '--lend': o.lend = true; break; case '--model': { const m = v(), d = /^dext(?::(.+))?$/i.exec(m); o.model.push(d ? (d[1] ? { dext: d[1] } : 'dext') : { base: new URL(m).href.replace(/\/$/, '') }); break; } case '--no-models': o.models = false; break; case '--no-heavy': o.heavy = false; break; case '--open': o.open = true; break; case '--local': o.local = true; break; case '--cert': o.cert = v(); break; case '--key': o.key = v(); break; case '--quiet': o.quiet = true; break; case '--window': o.window = true; break; case '--help': case '-h': o.help = true; break; case '--version': case '-v': o.version = true; break; default: throw Error(`There is no option ${x}. Try --help.`); } }
+  while (a.length) { const x = a.shift(), v = () => { if (!a.length) throw Error(`${x} needs a value.`); return a.shift(); }; switch (x) { case '--port': o.port = +v(); if (!(o.port >= 0 && o.port < 65536)) throw Error('--port needs a number.'); break; case '--name': o.name = v(); break; case '--url': o.urls.push(new URL(v()).origin); break; case '--site': { const s = v(); o.site = s === 'none' ? null : new URL(s).href.replace(/[?#].*$/, '').replace(/\/$/, ''); if (o.site && !/^https:/.test(o.site)) throw Error('--site needs an address that begins with https, or none.'); break; } case '--dir': o.dir = v(); break; case '--lend': o.lend = true; break; case '--model': { const m = v(), d = /^dext(?::(.+))?$/i.exec(m); o.model.push(d ? (d[1] ? { dext: d[1] } : 'dext') : { base: new URL(m).href.replace(/\/$/, '') }); break; } case '--no-models': o.models = false; break; case '--no-heavy': o.heavy = false; break; case '--open': o.open = true; break; case '--local': o.local = true; break; case '--cert': o.cert = v(); break; case '--key': o.key = v(); break; case '--quiet': o.quiet = true; break; case '--window': o.window = true; break; case '--help': case '-h': o.help = true; break; case '--version': case '-v': o.version = true; break; default: throw Error(`There is no option ${x}. Try --help.`); } }
   return o;
 }
 /** From this computer, or from its own network: not through a tunnel or a proxy, which speak from here for others. */
@@ -131,7 +133,7 @@ export async function start(o = {}) {
   function serve(req, res) {
     const url = req.url.split('?')[0], send = (code, body, head = {}) => { res.writeHead(code, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-opener-policy': 'same-origin', ...head }); res.end(req.method === 'HEAD' ? undefined : body); };
     if (!['GET', 'HEAD'].includes(req.method)) return send(405, '{}');
-    if (url === '/health') return send(200, JSON.stringify({ ok: true, holds: true, id: me.pub.slice(0, 10), name: me.name, version: VERSION }), { 'access-control-allow-origin': '*' });
+    if (url === '/health') return send(200, JSON.stringify({ ok: true, holds: true, id: me.pub.slice(0, 10), name: me.name, version: VERSION, ...(o.site !== undefined && { site: o.site }) }), { 'access-control-allow-origin': '*' });
     if (url === '/pair') return near(req) === 'here' && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? '') ? send(200, JSON.stringify({ line: pairLine(`http://127.0.0.1:${port}`, me.secret) }), { 'cache-control': 'no-store' }) : send(403, '{}'); // only to this computer, and only by its own name
     const page = pages.get(url === '/' ? '/index.html' : url); if (!page) return send(404, '{}');
     send(200, page.body, { 'content-type': page.type, 'cache-control': 'no-cache', ...(req.url === '/' + FRAME_URL && FRAME_KEPT), ...(url === '/frame.html' ? FRAME : page.type.startsWith('text/html') ? { 'content-security-policy': PAGE_CSP } : {}) });

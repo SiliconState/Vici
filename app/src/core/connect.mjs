@@ -36,10 +36,10 @@ export function outside(space, { Peer, urls = () => [] } = {}) {
 
 /** `here` is a machine this browser knows to be near: { id, url }. Machines are known by who they are, not by their address, so one that can be
  * reached in several ways is still reached once. */
-export function connect(space, { here = null, network = true, secure = false } = {}) {
+export function connect(space, { here = null, network = true, secure = false, local = !secure } = {}) {
   const near = tabs(space), homes = new Map(); let far = null;
   if (!network) return mirror(space, near);
-  const fine = (u) => !secure || u.startsWith('https:') || /^http:\/\/(localhost|127\.)/.test(u); // a page that came over https may not call a plain address
+  const fine = (u) => !secure || u.startsWith('https:') || (local && /^http:\/\/(localhost|127\.)/.test(u)); // a page that came over https may not call a plain address, nor this computer unless somebody said so (`local`)
   const look = () => {
     if (space.outside === 'left') { far?.close(); far = null; for (const l of homes.values()) l.close(); homes.clear(); return; } // whoever has gone listens no more
     const want = new Map(), gone = former(space), shut = new Set([...gone].flatMap((id) => space.state.records.get(id)?.fields.get('urls')?.[0].v ?? [])); if (here && !gone.has('_canvas:home-' + here.id)) want.set('_canvas:home-' + here.id, [here.url]);

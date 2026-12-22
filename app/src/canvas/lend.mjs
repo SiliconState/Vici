@@ -10,7 +10,7 @@ export class Loans {
     Object.assign(this, { canvas, space, models, own: new Lending(), asked: new Map(), cards: new Map(), hopes: null });
     this.own.serve(space, (by, r) => space.isMe(by) || canvas.mine.lends?.[kindOf(r)] === true); space.on('say:borrow', (d, f) => this.wanted(f.by));
     models.on('change', () => { this.offer(); this.arrived(); }); space.on('people', () => { for (const c of [...this.cards.values()]) if (c.done()) c.close(); if (!models.ready()) canvas.tellAll('work'); }); this.offer();
-    models.lack = () => { const l = this.could; return l && `No model yet. ${l.name} has one here${l.here ? '' : ', but is away now'}. ${l.here ? 'You can ask for it' : 'You can ask for it when they are back'}, or start Ollama, LM Studio or llama.cpp on this computer.`; };
+    models.lack = () => { const l = this.could; return l && `No model yet. ${l.name} has one here${l.here ? '' : ', but is away now'}. ${l.here ? 'You can ask for it' : 'You can ask for it when they are back'}, or ${models.far ? 'choose one of your own' : 'start Ollama, LM Studio or llama.cpp on this computer'}.`; };
   }
   /** What the models of this very browser are to the others. The ones that come from others are not offered again. */
   offer() {

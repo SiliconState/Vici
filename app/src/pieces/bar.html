@@ -24,7 +24,7 @@
 </div>
 <script>
   const $ = (s) => document.querySelector(s), text = $('textarea'), says = $('#says'), about = $('#about'), ideas = $('#ideas');
-  let target = null, work = { list: [] }, shut = 0, found = null;
+  let target = null, work = { list: [] }, shut = 0, found = null, bare = false, near = false;
   const fit = () => { text.style.height = '36px'; text.style.height = Math.min(text.scrollHeight, 150) + 'px'; piece.size(660, $('#bar').offsetHeight + 4); };
 
   space.pieces((list) => {
@@ -32,16 +32,19 @@
     about.hidden = !target; if (target) about.querySelector('span').textContent = target.name;
     $('form > button').textContent = target ? 'Change' : 'Make';
     text.placeholder = target ? `What should ${target.name} do differently?` : 'What do you want here?';
-    ideas.hidden = list.some((p) => !p.dock) || text.value !== ''; fit();
+    bare = !list.some((p) => !p.dock); ideas.hidden = !bare || text.value !== ''; tell();
   });
   const who = $('#who'); let mine = false; who.onclick = () => { mine = !mine; who.textContent = mine ? 'only for me' : 'for all'; who.classList.toggle('me', mine); };
   about.querySelector('button:last-child').onclick = () => { space.aim(null); text.focus(); };
 
-  space.work((w) => {
-    work = w; const now = w.list.find((x) => x.on) ?? w.list[0], line = says.querySelector('p'), side = says.querySelector('small'), stop = $('#stop'), show = $('#show'); show.hidden = !!now?.on || !now?.away || now.away === found; show.onclick = () => { found = now.away; show.hidden = true; space.show(now.away); };
-    if (!w.ready && !now?.on) { // nothing to make anything with
-      const c = w.could, ask = c?.here && !c.asked; line.textContent = !c ? 'No model yet. Start Ollama, LM Studio or llama.cpp on this computer, or choose one.' : c.asked ? `${c.name} has been asked. If they agree, you can go on right here.` : `No model yet. ${c.name} has one, and could let you use it${c.here ? '' : ' when they are back'}.`;
-      says.hidden = false; says.className = ''; side.textContent = ''; stop.hidden = false; stop.textContent = ask ? `Ask ${c.name}` : 'Choose a model'; stop.onclick = () => space.panel(ask ? 'borrow' : 'model'); return fit();
+  // That there is no model is said when somebody is about to ask for something, or has nothing else to look at: whoever only uses the tools here needs none.
+  text.onfocus = () => { near = true; tell(); };
+  space.work((w) => { work = w; tell(); });
+  function tell() {
+    const w = work, now = w.list.find((x) => x.on) ?? w.list[0], line = says.querySelector('p'), side = says.querySelector('small'), stop = $('#stop'), show = $('#show'); show.hidden = !!now?.on || !now?.away || now.away === found; show.onclick = () => { found = now.away; show.hidden = true; space.show(now.away); };
+    if (w.ready === false && !now?.on) {
+      const c = w.could, ask = c?.here && !c.asked; line.textContent = !c ? w.lack : c.asked ? `${c.name} has been asked. If they agree, you can go on right here.` : `No model yet. ${c.name} has one, and could let you use it${c.here ? '' : ' when they are back'}.`;
+      says.hidden = !(bare || near || text.value || c?.asked); says.className = ''; side.textContent = ''; stop.hidden = false; stop.textContent = ask ? `Ask ${c.name}` : 'Choose a model'; stop.onclick = () => space.panel(ask ? 'borrow' : 'model'); return fit();
     }
     says.hidden = !now || (!now.on && now.id === shut); if (!now) return fit();
     says.className = now.on || now.ok ? '' : 'bad';
@@ -49,7 +52,7 @@
     side.textContent = now.on ? (now.words ? `${now.words.toLocaleString()} characters` : now.model) : `${now.took ? (now.took / 1000).toFixed(now.took < 10000 ? 1 : 0) + ' s · ' : ''}${now.model}`;
     stop.hidden = false; stop.textContent = now.on ? 'Stop' : '×'; stop.onclick = () => { if (now.on) space.stop(now.id); else { shut = now.id; says.hidden = true; fit(); } };
     fit();
-  });
+  }
 
   const go = () => { const v = text.value.trim(); if (!v) return; text.value = ''; piece.keep({ draft: '' }); fit(); space.build(v, { piece: target?.id ?? null, mine: mine && !!target }); };
   $('form').onsubmit = (e) => { e.preventDefault(); go(); };

@@ -7,7 +7,7 @@ if (!inside) { // begin again in a small world of its own, where this program ma
   if (!able) { console.log('  skipped: this system lets nobody make networks\n0 passed'); process.exit(0); }
   process.exit(spawnSync('unshare', ['-Urnm', '--kill-child', process.execPath, ...process.argv.slice(1)], { stdio: 'inherit', env: { ...process.env, NAT_INSIDE: '1' } }).status ?? 1);
 }
-const { check, done, freePort } = await import('./check.mjs'), { sleep, until } = await import('./chrome.mjs'), { tmp, visit } = await import('./visit.mjs'), { start } = await import('../dist/home.mjs'), { tracker } = await import('./tracker.mjs');
+const { check, done, freePort } = await import('./check.mjs'), { sleep, until } = await import('./chrome.mjs'), { start, tmp, visit } = await import('./visit.mjs'), { tracker } = await import('./tracker.mjs');
 const sh = (line) => execFileSync('sh', ['-ec', line], { stdio: ['ignore', 'pipe', 'pipe'] }).toString(), only = process.argv.slice(2);
 sh('mount -t tmpfs none /run; mkdir /run/netns; ip link set lo up; ip link add net type bridge; ip addr add 203.0.113.10/24 dev net; ip link set net up');
 /** A home: a router with one address outside, and one computer behind it. All homes use the same addresses inside, as real ones do. */

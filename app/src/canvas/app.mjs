@@ -1,5 +1,5 @@
 // Opens a canvas in a browser: who you are, which canvas, how to reach the others, and the host around it.
-import { NAME } from '../name.mjs';
+import { NAME, SITE } from '../name.mjs';
 import { newKey } from '../core/crypto.mjs';
 import { newSpace, readLink } from '../core/invite.mjs';
 import { Space } from '../core/space.mjs';
@@ -9,7 +9,7 @@ import { Models, machines, servers } from '../models/models.mjs';
 import { Canvas, el } from './canvas.mjs';
 import { Sheet } from './sheet.mjs';
 import { SHELL, STARTERS, firstBoard } from './start.mjs';
-import { FILES, READY } from './ready.mjs'; import PICTURE from '../pieces/picture.html';
+import { FILES, READY } from './ready.mjs'; import { reach } from './reach.mjs'; import { signedIn } from '../models/signin.mjs'; import PICTURE from '../pieces/picture.html';
 import { dressOf } from './theme.mjs';
 const COLORS = ['#3e5a2b', '#a3492f', '#2f5f8a', '#7a4a8c', '#9a6a12', '#2c6e63', '#8c3a5b', '#4f5d9a'], sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -25,26 +25,27 @@ async function whoAmI(root, invited, as = null) {
   Object.assign(me, { name, color: (typeof as?.color === 'string' && as.color) || COLORS[crypto.getRandomValues(new Uint8Array(1))[0] % COLORS.length] }); await kv.set('me', me); return me;
 }
 
-/** network: whether this page itself connects to others; in the extension a hidden page does that for it. here: a machine known to be nearest. */
-export async function boot({ root = document.body, frameUrl, boxed = false, sources = () => [], web = null, linux = null, here = null, network = true, extras = {} }) {
+/** network: whether this page itself connects to others; in the extension a hidden page does that for it. here: a machine known to be nearest. guest: the page comes from
+ * the web, and whoever opens it may know nothing about this yet. */
+export async function boot({ root = document.body, frameUrl, boxed = false, sources = () => [], web = null, linux = null, here = null, network = true, guest = false, site = SITE, extras = {} }) {
   for (const [k, v] of Object.entries(dressOf(null, matchMedia('(prefers-color-scheme: dark)').matches))) document.documentElement.style.setProperty('--' + k, v);
-  let want = await asked(); const me = await whoAmI(root, want.link && (want.link.hints.name || 'a canvas'), want.link?.hints.as); if (!want.link) want = await asked(); let address, text = want.text ?? want.have?.link, fresh = false;
+  const back = await signedIn(kv); let want = await asked(); const me = await whoAmI(root, want.link && (want.link.hints.name || 'a canvas'), want.link?.hints.as); if (!want.link) want = await asked(); let address, text = want.text ?? want.have?.link, fresh = false;
   if (!text) { text = await newSpace(me, { name: 'First canvas' }); fresh = true; }
   address = readLink(text).address; let links = [text];
   const first = !(await spaces.all()).length; await spaces.update(address, (r) => { links = [...new Set([text, ...(r ? [r.link, ...(r.older ?? [])] : [])])].slice(0, 8); return { cursors: {}, name: readLink(text).hints.name ?? 'Canvas', ...r, link: links[0], older: links.slice(1), address, at: Date.now() }; }); // whoever was taken out and is let in again comes with a new link
   history.replaceState(null, '', '#' + address.slice(0, 12)); // the link holds the key: it does not stay in the address bar
-  const near = here ?? (await kv.get('near')) ?? null, space = await Space.open({ link: links, me, store: storeFor(address), offers: network ? null : { direct: false } }), net = connect(space, { here: near, network, secure: location.protocol === 'https:' });
-  const begin = () => space.set({ '_canvas:main': { name: space.link.hints.name ?? 'Canvas' }, ...SHELL, ...(first && fresh ? firstBoard() : {}) }, 'Started this canvas', false);
+  const doors = reach(kv), local = await doors.may(), near = here ?? (local ? await kv.get('near') : null) ?? null, space = await Space.open({ link: links, me, store: storeFor(address), offers: network ? null : { direct: false } }), net = connect(space, { here: near, network, secure: location.protocol === 'https:', local });
+  const begin = () => space.set({ '_canvas:main': { name: space.link.hints.name ?? 'Canvas' }, ...SHELL, ...(first && fresh ? firstBoard(guest) : {}) }, 'Started this canvas', false);
   if (fresh) { await space.join(); await begin(); }
   else { tint(space, me); if (!space.member || space.people.get(me.pub).name !== me.name) await arrive(space, me, root, !!want.link); if (space.starts && space.member && !space.state.list('_piece').length) await begin(); }
 
-  const models = await new Models({ sources: [servers({ saved: async () => (await kv.get('servers')) ?? [], ...(web && { typed: web }) }), ...sources(space), machines(space)], keep: kv }).open();
+  const models = await new Models({ sources: [servers({ saved: async () => (await kv.get('servers')) ?? [], knock: doors.may, ...(web && { typed: web }) }), ...sources(space), machines(space)], keep: kv, far: doors.far }).open();
   const canvas = new Canvas({ space, root, keep: notesFor(address), models, starters: [...STARTERS, ...READY.map((r) => r.code)], frameUrl, boxed, web, linux, near, kit: { files: FILES, picture: PICTURE } }); await canvas.open();
-  const sheet = new Sheet({ canvas, space, net, models, root, kv, spaces, address, here, extras, open: go });
+  const sheet = new Sheet({ canvas, space, net, models, root, kv, spaces, address, here, extras, doors, site, open: go });
   if (fresh && extras.pair) sheet.pair(extras.pair, true).catch(() => {}); // started on the very computer that runs the program: it holds the canvas and lends its models without being asked
   space.on('people', () => sheet.outside()); sheet.outside();
   const title = () => { const name = space.state.get('_canvas:main')?.name ?? 'Canvas'; document.title = `${name} · ${NAME}`; spaces.update(address, (r) => (r && r.name !== name ? { ...r, name } : null)); }; title(); space.on('change', (ids) => { if (ids.has('_canvas:main')) title(); });
-  addEventListener('pagehide', () => { for (const f of canvas.frames.values()) if (!f.trial) f.flush(); canvas.saveNow(); net.close(); space.close(); }); space.on('note', (t) => canvas.note(t)); space.on('trouble', (t) => canvas.note(t, null, null, 20_000)); if (want.wrong) canvas.note(want.wrong);
+  addEventListener('pagehide', () => { for (const f of canvas.frames.values()) if (!f.trial) f.flush(); canvas.saveNow(); net.close(); space.close(); }); space.on('note', (t) => canvas.note(t)); space.on('trouble', (t) => canvas.note(t, null, null, 20_000)); if (want.wrong) canvas.note(want.wrong); if (back?.key) sheet.choice.arrive(back.key); else if (back) canvas.note(back.wrong);
   const app = { space, net, models, canvas, sheet, me, address }; globalThis.app = app; root.classList.add('ready'); return app;
 }
 /** A colour nobody else here has, as long as there are any left. Someone who is already in keeps theirs. */
