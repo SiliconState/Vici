@@ -49,7 +49,7 @@ try {
     await p.run((s) => frame(s), said); await p.run(() => send({ marks: ['note:x', 'body', [{ name: 'Bo', color: 'red', to: 1 }]] })); await sleep(60); const count = () => p.run(() => box.document.querySelectorAll('[data-of]').length); assert.equal(await count(), 1); await p.run(() => box.document.querySelector('textarea').remove()); await sleep(60); assert.equal(await count(), 0);
   });
   await check('a redraw keeps a backwards selection backwards', async () => {
-    await p.run(() => frame(`<textarea>one</textarea><script>space.watch('note', () => { const t = document.querySelector('textarea'); t.replaceWith(t.cloneNode(true)); });</script>`)); await p.run(() => { const t = box.document.querySelector('textarea'); t.focus(); t.setSelectionRange(0, 2, 'backward'); send({ records: [['note:x', { id: 'note:x', body: 'one' }]] }); }); await sleep(60); assert.equal(await p.run(() => box.document.querySelector('textarea').selectionDirection), 'backward');
+    await p.run(() => frame(`<textarea>one</textarea><script>space.watch('note', () => { const t = document.querySelector('textarea'); t.replaceWith(t.cloneNode(true)); });</script>`)); await p.run(() => { const t = box.document.querySelector('textarea'); box.frameElement.focus(); t.focus(); t.setSelectionRange(0, 2, 'backward'); send({ records: [['note:x', { id: 'note:x', body: 'one' }]] }); }); await sleep(60); assert.equal(await p.run(() => box.document.querySelector('textarea').selectionDirection), 'backward');
   });
 } finally { await c.kill(); }
 done();

@@ -14,7 +14,7 @@
   [hidden] { display: none !important; }
 </style>
 <div id="bar">
-  <div id="says" hidden><p></p><small></small><button hidden>Stop</button></div>
+  <div id="says" hidden><p></p><button id="show" hidden>Show it</button><small></small><button id="stop" hidden>Stop</button></div>
   <form>
     <div id="about" hidden><span></span><button type="button" id="who" title="Who gets the change">for all</button><button type="button" title="Ask for something new instead">×</button></div>
     <textarea rows="1" placeholder="What do you want here?" aria-label="What do you want here?"></textarea>
@@ -24,7 +24,7 @@
 </div>
 <script>
   const $ = (s) => document.querySelector(s), text = $('textarea'), says = $('#says'), about = $('#about'), ideas = $('#ideas');
-  let target = null, skipped = null, work = { list: [] }, shut = 0;
+  let target = null, skipped = null, work = { list: [] }, shut = 0, found = null;
   const fit = () => { text.style.height = '36px'; text.style.height = Math.min(text.scrollHeight, 150) + 'px'; piece.size(660, $('#bar').offsetHeight + 4); };
 
   space.pieces((list) => {
@@ -40,7 +40,7 @@
   about.querySelector('button:last-child').onclick = () => { skipped = target.id; target = null; about.hidden = true; $('form > button').textContent = 'Make'; text.placeholder = 'What do you want here?'; text.focus(); fit(); };
 
   space.work((w) => {
-    work = w; const now = w.list.find((x) => x.on) ?? w.list[0], line = says.querySelector('p'), side = says.querySelector('small'), stop = says.querySelector('button');
+    work = w; const now = w.list.find((x) => x.on) ?? w.list[0], line = says.querySelector('p'), side = says.querySelector('small'), stop = $('#stop'), show = $('#show'); show.hidden = !!now?.on || !now?.away || now.away === found; show.onclick = () => { found = now.away; show.hidden = true; space.show(now.away); };
     if (!w.ready && !now?.on) { // nothing to make anything with
       const c = w.could, ask = c?.here && !c.asked; line.textContent = !c ? 'No model yet. Start Ollama, LM Studio or llama.cpp on this computer, or choose one.' : c.asked ? `${c.name} has been asked. If they agree, you can go on right here.` : `No model yet. ${c.name} has one, and could let you use it${c.here ? '' : ' when they are back'}.`;
       says.hidden = false; says.className = ''; side.textContent = ''; stop.hidden = false; stop.textContent = ask ? `Ask ${c.name}` : 'Choose a model'; stop.onclick = () => space.panel(ask ? 'borrow' : 'model'); return fit();

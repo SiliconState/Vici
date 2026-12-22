@@ -13,18 +13,19 @@ const brief_ = (says, most = 240) => { const l = says.split('\n')[0]; if (l.leng
 export async function make(host, { text, target = null, recent = null, near = null, just = false, signal, show }) {
   const state = host.space.state, pieces = host.pieces(state), kinds = [...state.kinds()].filter(([k]) => !host.hidden(k) && !k.startsWith('_')).map(([kind, count]) => ({ kind, count, rows: state.list(kind).slice(-300).map((r) => { const { key, parts, step, ...plain } = r; return { ...(kind === 'file' ? plain : r), $by: host.nameOf(r.$by) }; }), used: usedBy(pieces, kind) }));
   const room = host.models.room?.() ?? 60_000, { system, messages, shown } = brief({ text, pieces, kinds, people: host.space.everyone().filter((p) => !p.machine), target, recent, budget: room });
-  const box = target ? null : spotFor(host, near); let live = [], asked = false, told = ''; const drop = () => { for (const t of live.splice(0)) { t.frame?.close(); t.poke?.close(); if (t.frame && host.coming.get(t.id) === t.frame) host.coming.delete(t.id); } };
+  const box = spotFor(host, near ?? (target && !target.dock ? [target.x + target.w + 24, target.y] : null)); let live = [], asked = false, told = ''; const drop = () => { for (const t of live.splice(0)) { t.frame?.close(); t.poke?.close(); if (t.frame && host.coming.get(t.id) === t.frame) host.coming.delete(t.id); } };
   // The view goes to where something new will stand once the model begins to write it. Until then nobody knows: it may change what is here, or only say something.
-  let from = null, to = null, stay = false; const place = () => { if (to || !box) return; from = host.cam; host.reveal(box); to = host.cam; show({ box }, true); }, back = () => { if (to && to !== from && host.cam === to) host.move(from, true); };
+  // Whoever has gone somewhere else meanwhile is left there: the bar tells them when it is finished, and takes them to it.
+  const began = Date.now(), gone = () => host.went > began; let from = null, to = null, stay = false; const place = () => { if (to) return; from = host.cam; if (!gone()) host.reveal(box); to = host.cam; show({ box }, true); }, back = () => { if (to && to !== from && host.cam === to) host.move(from, true); };
   signal.addEventListener('abort', drop); const talk = {}; // the rounds of one request are one conversation, with one model
   try {
     for (let round = 1; ; round++) {
       show({ state: round === 1 ? 'Thinking' : 'Mending it' }, true);
-      const answer = await host.models.think({ system, messages, signal, talk, onText: (_, all) => { const r = readAnswer(all, { open: true }), at = r.pieces.at(-1); if (at && (at.name ? !pieces.some((p) => same(p.name, at.name)) : at.code.length > 200)) place(); show({ state: at?.name ? `Writing ${at.name}` : r.pieces.length ? 'Writing' : 'Thinking', words: all.length }); } });
+      const answer = await host.models.think({ system, messages, signal, talk, onText: (_, all) => { const r = readAnswer(all, { open: true }), at = r.pieces.at(-1); if (!target && at && (at.name ? !pieces.some((p) => same(p.name, at.name)) : at.code.length > 200)) place(); show({ state: at?.name ? `Writing ${at.name}` : r.pieces.length ? 'Writing' : 'Thinking', words: all.length }); } });
       signal.throwIfAborted(); const read = readAnswer(answer.text);
       const plan = read.pieces.length || read.edits.length ? plan_(host, read, { target, pieces, box, text, shown, look: (p) => { if (round >= ROUNDS || pieces.reduce((n, x) => n + (shown.has(x.id) ? x.code.length : 0), p.code.length) > room) return false; shown.add(p.id); return true; } }) : null, again = (why) => { messages.push({ role: 'assistant', content: answer.text }, { role: 'user', content: why }); };
       if (plan === null) { // words only: right for a question, and otherwise asked about once, because small models forget
-        if (round > 1 && !asked) throw Error('The model stopped answering with a piece.'); if (asked || isQuestion(text)) return { ok: true, says: read.says || 'The model gave no answer.', pieces: [] };
+        if (round > 1 && !asked && !isQuestion(text)) throw Error('The model stopped answering with a piece.'); if (asked || isQuestion(text)) return { ok: true, says: read.says || 'The model gave no answer.', pieces: [] };
         asked = true; again(NO_PIECE); continue;
       }
       told ||= read.says; // what it is for is said with the first version; later ones speak of what was mended
@@ -51,8 +52,9 @@ export async function make(host, { text, target = null, recent = null, near = nu
       const now = live; live = []; for (const t of now) { t.poke?.close(); host.coming.set(t.id, t.frame); }
       for (const t of worn) host.wear(t.id, t.code); if (Object.keys(v).length) await host.space.set(v, text);
       for (const t of now) { host.coming.delete(t.id); t.frame.at = null; t.frame.accept(); host.settle(host.piece(t.id) ?? { id: t.id, dock: null, x: 0, y: 0, w: 400, h: 400, z: 0 }, t.frame); }
-      host.refresh(); const born = now.filter((t) => !t.was && !t.dock).at(-1), other = now.find((t) => !t.dock); if (born) { stay = true; host.focus(born.id, false); if (host.narrow) host.lookAt(born.id); else host.reveal(born); } else if (!target && other) { back(); stay = true; host.lookAt(other.id); }
-      const left = now.flatMap((t) => t.problems); return { ok: true, says: (brief_(told) || `Made ${now.map((t) => t.name).join(' and ')}.`) + now.filter((t) => t.beside).map((t) => ` “${t.beside}” is as it was: this model could not see all of it.`).join('') + (left.length ? ` One thing still goes wrong: ${left[0].text}` : ''), pieces: now.map((t) => t.id) };
+      host.refresh(); const born = now.filter((t) => !t.was && !t.dock).at(-1), other = now.find((t) => !t.dock); let away = null;
+      if (born ?? (!target && other)) { const { id } = born ?? other; if (!born) back(); stay = true; if (gone()) away = host.inView(id) ? null : id; else if (!born || host.narrow) host.lookAt(id); else host.reveal(born); if (born && !gone()) host.focus(id, target?.id ?? null); }
+      const left = now.flatMap((t) => t.problems); return { ok: true, says: (brief_(told) || `Made ${now.map((t) => t.name).join(' and ')}.`) + now.filter((t) => t.beside).map((t) => ` “${t.beside}” is as it was: this model could not see all of it.`).join('') + (left.length ? ` One thing still goes wrong: ${left[0].text}` : ''), pieces: now.map((t) => t.id), away };
     }
   } finally { if (!stay) back(); talk.end?.(); drop(); signal.removeEventListener('abort', drop); }
 }
@@ -60,7 +62,6 @@ export async function make(host, { text, target = null, recent = null, near = nu
 const usedBy = (pieces, kind) => pieces.filter((p) => ['\'', '"', '`'].some((q) => p.code.includes(q + kind + q) || p.code.includes(q + kind + ':'))).map((p) => p.name);
 function spotFor(host, near) { const w = 440, h = 520, [x, y] = host.spot(w, h, near); return { x, y, w, h }; }
 
-/** Which pieces the answer makes and which it changes; or, in words for the model, why it cannot be used. */
 /** The bar, the people, the pointers and what is behind them are the room itself. Small models sometimes give a new tool one of those names. What replaces one of them has
  * to do the same thing still: without the bar nobody can ask for anything, and what lies behind everything cannot be clicked. */
 const CONTROL = /<(button|input|select|textarea|form)\b/i, JOBS = ['space.build(', 'space.people(', 'space.hear('], does = (code) => JOBS.find((x) => code.includes(x)) ?? '';
@@ -74,17 +75,22 @@ export function nameFor(code, text, taken) {
 /** A model that reaches for a piece whose code it was not given can only invent it anew. So it gets to see it first. */
 const LOOK = (p) => `You have not seen the code of ${p.name} yet. This is it:\n\`\`\`html\n${p.code}\n\`\`\`\nNow answer the request again. Change this piece where it has to change and keep everything else in it. If you meant a new piece, give that a name of its own.`;
 
+/** Whether one piece grew out of the other: how many of its lines are still there. */
+export const grewFrom = (old, now) => { const lines = (s) => s.split('\n').map((l) => l.trim()).filter((l) => l.length > 8), had = lines(old), has = new Set(lines(now)); return had.length > 0 && had.filter((l) => has.has(l)).length / had.length >= 0.25; };
+
+/** Which pieces the answer makes and which it changes; or, in words for the model, why it cannot be used. */
 function plan_(host, read, { target, pieces, box, text, shown, look }) {
   const out = [], find = (name) => pieces.find((p) => same(p.name, name)) ?? null, unseen = (p) => !!p && p.id !== target?.id && !shown.has(p.id), taken = () => [...pieces, ...out].map((p) => p.name);
   let shift = 0;
   for (const r of [...read.edits, ...read.pieces].sort((a, b) => a.at - b.at)) { // in the order it was said: an edit after a whole piece is an edit to that
     if ('old' in r) {
-      let p = out.find((x) => same(x.name, r.name)); const was = p ?? find(r.name) ?? target; if (!was) return `There is no piece called ${r.name}. ${DECIDE_REPAIR}`; if (!p && unseen(was) && look(was)) return LOOK(was);
+      let p = out.find((x) => same(x.name, r.name)); const was = p ?? find(r.name) ?? target; if (!was) return `${r.name ? `There is no piece called ${r.name}` : 'The edit does not say which piece it is for'}. ${DECIDE_REPAIR}`; if (!p && unseen(was) && look(was)) return LOOK(was);
       p ??= out.find((x) => x.id === was.id); if (!p) out.push(p = { ...was, was, code: was.code });
       const code = edited(p.code, [r]); if (code === null) return `An edit to ${was.name} did not fit: its OLD lines are not in the piece exactly once. Give the whole piece in one \`\`\`html block instead.`; p.code = code; continue;
     }
     if (!r.code.trim()) return `The block was empty. ${DECIDE_REPAIR}`;
-    let was = find(r.name) ?? (target && read.pieces.length === 1 ? target : null), beside = null; const wrong = !!was && was.id !== target?.id && mistaken(was, r.code), blind = unseen(was) && (!was.dock || wrong); if (blind && look(was)) return LOOK(was);
+    // Another name and other code: that is something new, though a tool was clicked.
+    let was = find(r.name) ?? (target && read.pieces.length === 1 && (!r.name || grewFrom(target.code, r.code)) ? target : null), beside = null; const wrong = !!was && was.id !== target?.id && mistaken(was, r.code), blind = unseen(was) && (!was.dock || wrong); if (blind && look(was)) return LOOK(was);
     if (wrong) { was = null; r.name = nameFor(r.code, text, taken()); r.dock = undefined; } else if (blind) { beside = was.name; was = null; r.name = another(r.name, taken()); }
     if (was) { const twin = out.findIndex((x) => x.id === was.id); if (twin >= 0) out.splice(twin, 1); out.push({ ...was, was, code: r.code, dock: r.dock ?? was.dock, sized: !!r.w && !was.dock && (r.w > was.w || r.h > was.h), w: r.w ? Math.max(r.w, was.w) : was.w, h: r.h ? Math.max(r.h, was.h) : was.h }); continue; }
     const w = Math.min(Math.max(r.w ?? 440, 200), 1600), h = Math.min(Math.max(r.h ?? 520, 100), 1200), dock = r.dock, [x, y] = shift || w > box.w || h > box.h ? host.spot(w, h, [box.x + shift, box.y]) : [box.x, box.y]; shift += w + 24;

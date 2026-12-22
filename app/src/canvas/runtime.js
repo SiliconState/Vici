@@ -182,7 +182,17 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   // --- trouble: said to the host in words, so a person can read it and a model can fix it
   function trouble(e, more = '') { if (notes++ > 40) return; const at = /piece\.html:(\d+)|<anonymous>:(\d+)|:(\d+):\d+\)?$/m.exec(e?.stack ?? ''); send({ trouble: `${e?.name && e?.message ? `${e.name}: ${e.message}` : String(e?.message ?? e)}${more}`, line: at ? +(at[1] ?? at[2] ?? at[3]) : null }); }
   const REACH = { 'script-src-elem': 'Libraries must be classic <script src="https://cdn.jsdelivr.net/..."></script> tags in the HTML of the piece, not added later and not modules.', 'connect-src': 'Use await space.fetch(url) to reach the web.', 'form-action': 'A form cannot send anywhere: handle its submit event and call event.preventDefault().' };
+  // --- a tool may move the cursor within itself while the person is in it, and may not fetch them over from where they are typing: not when it starts, not while it is
+  // tried out unseen, and not when somebody else changes something in it. Newer browsers can forbid that to a frame by themselves; see frame.mjs.
+  let gone = true, asked = -1e9; const inIt = () => D.hasFocus() || (!gone && W.navigator.userActivation?.isActive !== false) || performance.now() - asked < 500;
+  (function manners() {
+    const only = (o, name, else_) => { const f = o?.[name]; if (typeof f === 'function') o[name] = function (...a) { return inIt() ? f.apply(this, a) : else_?.call(this, f, a); }; }, quietly = function (f, a) { const was = this.inert; this.inert = true; try { return f.apply(this, a); } finally { this.inert = was; } };
+    for (const K of [W.HTMLElement, W.SVGElement, W.MathMLElement]) only(K?.prototype, 'focus'); only(W, 'focus'); for (const K of [W.HTMLInputElement, W.HTMLTextAreaElement]) only(K.prototype, 'select', function () { try { this.setSelectionRange(0, this.value.length); } catch { /* has no text to select */ } });
+    for (const name of ['show', 'showModal']) only(W.HTMLDialogElement?.prototype, name, quietly); for (const name of ['showPopover', 'togglePopover']) only(W.HTMLElement.prototype, name, quietly);
+  })();
+
   function listen() { // a new document forgets who listened to the old one
+    W.addEventListener('blur', (e) => { if (e.target === W) gone = true; }); for (const what of ['pointerdown', 'keydown', 'focusin']) W.addEventListener(what, () => { gone = false; }, true); D.addEventListener('invalid', (e) => { if (!inIt()) e.preventDefault(); }, true); // which would put the cursor there
     W.addEventListener('error', (e) => { if (e.target && e.target !== W && e.target.tagName) return void picture(e.target); send({ trouble: e.error ? `${e.error.name}: ${e.error.message}` : String(e.message), line: e.lineno || null }); }, true);
     W.addEventListener('unhandledrejection', (e) => { if (!e.reason?.told) trouble(e.reason, ' (in a promise)'); });
     D.addEventListener('securitypolicyviolation', (e) => { const why = REACH[e.effectiveDirective]; if (why && e.blockedURI !== 'inline') send({ trouble: `${e.blockedURI} was not reached. ${why}`, line: e.lineNumber || null }); });
@@ -266,6 +276,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     if (m.kind) { const s = kinds.get(m.kind[0]) ?? new Map(); for (const r of m.kind[1]) if (!pending.has(r.id)) s.set(r.id, r); kinds.set(m.kind[0], s); stir(m.kind[0]); reread(); }
     if (m.whole) { for (const s of kinds.values()) for (const id of [...s.keys()]) stir(id); kinds.clear(); for (const [kind, rows] of Object.entries(m.whole)) { kinds.set(kind, new Map(rows.map((r) => [r.id, r]))); stir(kind); for (const r of rows) stir(r.id); } reread(); }
     if (m.marks) { for (const b of texts.values()) if (b.id === m.marks[0] && b.f === m.marks[1]) { b.marks = m.marks[2]; paint(b); } }
+    if (m.said?.[0] === 'focus' && m.said[2] === null) asked = performance.now(); // the canvas itself, for the person
     if (m.said) for (const run of ears.get(m.said[0]) ?? []) safely(() => run(m.said[1], m.said[2]));
     if (m.feed) { const f = told.get(m.feed[0]); if (f) { f.now = m.feed[1]; for (const run of f.runs) safely(() => run(clone(f.now))); } }
     if (m.theme) { info.theme = m.theme; dress(m.theme); }

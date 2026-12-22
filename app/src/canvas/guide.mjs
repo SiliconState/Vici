@@ -107,7 +107,7 @@ export function brief({ text, pieces, kinds, people, target, recent = null, budg
   const about = new Set(named.map((p) => p.name)), rows = rowsText(kinds, Math.min(isQuestion(text) ? 30_000 : 6000, budget / 3), (k) => Number(text.toLowerCase().includes(k.kind) || !!k.used?.some((n) => about.has(n))));
   if (rows) lines.push(`THE RECORDS (today is ${new Date().toISOString().slice(0, 10)})\n${rows}`);
   if (full.length) lines.push(`CODE NOW${full.length < usable.length ? ' (of the pieces that matter here)' : ''}`, ...full.map((p) => `Piece ${p.name}:\n\`\`\`html\n${p.code}\n\`\`\``));
-  lines.push(target ? `THE REQUEST, about the piece ${target.name}. Change that piece, and keep everything else in it as it is:\n${text}` : `THE REQUEST\n${text}`);
+  lines.push(target ? `THE REQUEST, about the piece ${target.name}. Change that piece, and keep everything else in it as it is. Only if they clearly ask for something else, make a new piece with a name of its own:\n${text}` : `THE REQUEST\n${text}`);
   return { system: GUIDE + (full.length ? EDITS : ''), messages: [{ role: 'user', content: lines.join('\n\n') }], shown: new Set(full.map((p) => p.id)) };
 }
 

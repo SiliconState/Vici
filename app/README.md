@@ -69,10 +69,10 @@ It keeps everything in `~/.burgus`. For heavy work it needs Chrome, Edge or Chro
 | `src/core/` | The signed history, keys, roles, links, files, shared text, jobs, sharing out work, connections. No screen, no browser needed |
 | `src/canvas/` | The canvas: sealed frames, making and mending tools, settings. `guide.mjs` is what a model reads about writing a tool, so read it before writing one by hand |
 | `src/pieces/` | The first tools: bar, board, people, cursors, background, and the ready-made ones |
-| `src/models/` | Finding a model, nearest first |
+| `src/models/` | Finding models, choosing one, lending them to others |
 | `src/home/` | The full machine: serving, lending, agents, its share of heavy work, installing itself |
 | `src/extension/`, `src/web/` | What only the extension or the web page needs |
-| `desktop/` | Making the one-file programs. It needs the official Node 22.22.1 archives, unpacked in `dist/node/` |
+| `desktop/` | Making the one-file programs from the official Node 22.22.1, which it fetches and checks |
 | `tiny/` | The sealed machine, in Rust. `node build.mjs --tiny` builds it for this computer, `--tiny=all` for the others |
 | `vendor/` | Wasm Spindle 0.2.0, copied from its release and never changed here |
 

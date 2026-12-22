@@ -18,6 +18,9 @@ const pinned = JSON.parse(fs.readFileSync(lock)), wrong = files(vendor).filter((
 
 // --- what goes where
 const small = { bundle: true, minify: !process.argv.includes('--plain'), target: 'es2022', charset: 'utf8', legalComments: 'none', loader: { '.html': 'text' }, logLevel: 'warning' };
+/** Lines are long here, so a comment put into the middle of one takes what follows out of the program without a word. That has happened twice. */
+const HIDDEN = /(?:^|[\s;{}()])\/\/ .*?\b(?:(?:const|let) [\w$[{].*?=|(?:if|for|while) \(|return [\w$!([{]).*[;})]\s*$/, sources = (dir) => fs.readdirSync(at(dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sources(`${dir}/${e.name}`) : /\.m?js$/.test(e.name) ? [`${dir}/${e.name}`] : [])), hidden = ['src', 'desktop'].flatMap(sources).flatMap((f) => fs.readFileSync(at(f), 'utf8').split('\n').flatMap((l, i) => (HIDDEN.test(l) ? [`${f}:${i + 1}`] : [])));
+if (hidden.length) { console.error(`Not built: a comment hides code at ${hidden.join(', ')}.`); process.exit(1); }
 /** What the bundler only warns of, such as one name given twice, is a mistake here. */
 const bundle = async (o) => { const done = await esbuild.build(o); if (done.warnings.length) { console.error('Not built: see the warnings above.'); process.exit(1); } return done; };
 const runtime = (await bundle({ ...small, entryPoints: [at('src/canvas/runtime.js')], write: false, format: 'iife' })).outputFiles[0].text.trim().replace(/<\/script/gi, '<\\/script');

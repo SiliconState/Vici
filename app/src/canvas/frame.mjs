@@ -2,13 +2,16 @@
 import { BASE } from './theme.mjs';
 const kindOf = (id) => { const i = id.indexOf(':'); return i < 0 ? id : id.slice(0, i); };
 
+/** Whether this browser can itself forbid a frame to take the keyboard from somebody who is typing elsewhere. The others have to rely on the manners in runtime.js. */
+const STAYS = globalThis.document?.featurePolicy?.features?.().includes('focus-without-user-activation') ? "; focus-without-user-activation 'none'" : '';
+
 export class Frame {
   /** `piece` is { id, name, code, libs }. A trial is a hidden copy: what it writes is held back until it is accepted. */
   constructor(host, piece, { trial = false, poke = false } = {}) {
     Object.assign(this, { host, id: piece.id, name: piece.name, code: piece.code, trial, poke, problems: [], held: [], feeds: new Set(), kinds: new Set(), doing: null, contained: null, dead: false, out: {}, timer: null, wrote: [], lastInput: 0, looks: new Map(), n: 0, back: (n) => n });
     this.made = Date.now(); this.shown = new Promise((ok) => { this.show = ok; });
     this.el = document.createElement('iframe');
-    Object.assign(this.el, { title: piece.name, src: host.frameUrl, allow: 'fullscreen *; autoplay *; gamepad *; clipboard-write *' });
+    Object.assign(this.el, { title: piece.name, src: host.frameUrl, allow: 'fullscreen *; autoplay *; gamepad *; clipboard-write *' + STAYS });
     if (host.boxed) this.el.setAttribute('sandbox', 'allow-scripts allow-forms');
     this.start = (e) => { if (e.source !== this.el.contentWindow || !e.data?.sealed || this.port) return; const c = new MessageChannel(); this.port = c.port1; this.heard = Date.now(); this.port.onmessage = ({ data }) => { try { this.hear(data); } catch (x) { console.error(x); } }; this.el.contentWindow.postMessage({ piece: true }, '*', [c.port2]); };
     addEventListener('message', this.start);
