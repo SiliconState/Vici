@@ -29,6 +29,10 @@ await space.run('python3 -c "print(1)"')   // Linux; gives { ok, output }
 const id = await space.hand('Scout', text) // give a job to an existing agent by name or id; asks permission first
 space.watch(id, job => draw(job))          // job.state, job.step and job.says.
 
+HEAVY WORK: pictures, simulations, searches. Shared out between this computer and those of others here who help
+const all = await space.spread(items, (item, data) => answer, { data, onPart: (answer, i, { done, of, by }) => draw(i, answer) })
+The function runs elsewhere, in the background. It knows only its item and data, so put everything it needs inside it. Best are 50 to 2000 items of 10 to 300 ms each. Answers: numbers, text, lists, objects, typed arrays.
+
 FILES
 const id = await space.addFile(file)       // a File from <input type="file">, a drop or a paste. It is a record too: { id: 'file:…', name, type, size }
 <img data-file="\${id}">                  // shows it: only this attribute, no src. Also video and audio; <a data-file="\${id}"> saves it

@@ -280,7 +280,7 @@ export class Canvas {
     show({}, true); this.tellOthers();
     try { const done = await make(this, { text: w.text, target: piece, near, just, signal: stop.signal, show }); Object.assign(w, { on: false, ok: done.ok, says: done.says, state: done.ok ? 'Done' : 'Not done', made: done.pieces, box: null, took: Date.now() - w.at }); return { ok: done.ok, says: done.says, pieces: done.pieces }; }
     catch (e) { const quit = stop.signal.aborted; Object.assign(w, { on: false, ok: false, box: null, state: quit ? 'Stopped' : 'Not done', says: quit ? 'Stopped.' : String(e?.message ?? e) }); return { ok: false, says: w.says, pieces: [] }; }
-    finally { show({}, true); this.tellOthers(); this.onWork?.(w); }
+    finally { show({}, true); this.tellOthers(); }
   }
   stopWork(id, frame) { for (const w of this.works) if (w.on && (!id || w.id === id) && (!w.job || !frame || frame === w.frame)) w.stop.abort(); }
 

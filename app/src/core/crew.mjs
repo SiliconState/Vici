@@ -66,15 +66,15 @@ export class Crew {
   }
   async work(h, x) {
     if (!Array.isArray(x?.tasks)) return; const e = await h.engine.catch(() => null); if (!e || this.helping.get(h.k) !== h) return;
-    try { const r = await e.engine.run(x.tasks); if (this.helping.get(h.k) !== h) return; h.done += x.tasks.length; this.send(h.sid, h.j, 'did', { ...r, b: x.b }); this.tell('change'); } catch { if (this.helping.get(h.k) === h) { this.send(h.sid, h.j, 'no', {}); this.drop(h); } }
+    try { const r = await e.engine.run(x.tasks); if (this.helping.get(h.k) !== h) return; h.done += x.tasks.length; this.send(h.sid, h.j, 'did', { ...r, b: x.b }); this.tell('change'); } catch { e.broken = true; this.drop(h, true); }
   }
   /** Stops helping. `say`: and tells them. */
   drop(h, say = false) { if (this.helping.get(h.k) !== h) return; this.helping.delete(h.k); if (say) this.send(h.sid, h.j, 'no', {}); h.engine?.then((e) => this.rest(e), () => {}); this.tell('change'); }
 
   /** An engine that is still warm from the same work, or a new one. */
-  async start({ code, data, cores, key }) { const w = this.warm.get(key); if (w) { this.warm.delete(key); clearTimeout(w.timer); await w.engine.load({ code, data, cores }); return w; } const e = await this.engine({ code, data, cores }); return { engine: e, key }; }
+  async start({ code, data, cores, key }) { const w = this.warm.get(key); if (w) { this.warm.delete(key); clearTimeout(w.timer); if (!w.engine.dead) { await w.engine.load({ code, data, cores }); return w; } } const e = await this.engine({ code, data, cores }); return { engine: e, key }; }
   /** Kept a little while: someone who looks around in a picture asks again and again. */
-  rest(w) { if (this.warm.has(w.key) || this.warm.size > 3) return w.engine.stop(); w.engine.idle?.(); w.timer = setTimeout(() => { if (this.warm.get(w.key) === w) this.warm.delete(w.key); w.engine.stop(); }, WARM); w.timer.unref?.(); this.warm.set(w.key, w); }
+  rest(w) { if (w.broken || this.warm.has(w.key) || this.warm.size > 3) return w.engine.stop(); w.engine.idle?.(); w.timer = setTimeout(() => { if (this.warm.get(w.key) === w) this.warm.delete(w.key); w.engine.stop(); }, WARM); w.timer.unref?.(); this.warm.set(w.key, w); }
 
   // --- asking for help
   /** Works on every item, here and wherever somebody helps. onGot([[i, answer], ...], { done, of, helpers }) is told as they come; if one turns out
@@ -83,8 +83,8 @@ export class Crew {
     const { space } = this, j = id(), n = items.length, from = new Array(n), seats = new Map(), given = new Map(), checks = []; let next = 0, spare = [], done = 0, over = false, wide = false, loose = false, open = [], told = null, asked = new Set(), mine = null, checking = 0; const began = Date.now();
     let ok, no; const all = new Promise((a, b) => { ok = a; no = b; });
     const end = (e = null) => { if (over) return; over = true; clearInterval(clock); clearTimeout(told); this.jobs.delete(j); for (const s of seats.values()) if (s.sid) this.send(s.sid, j, 'end', {}); mine?.then((w) => (e ? w.engine.stop() : this.rest(w)), () => {}); this.tell('change'); if (e) no(e); else { show(); ok(); } };
-    const show = () => { clearTimeout(told); told = null; const got = open; open = []; if (got.length || over) onGot?.(got, { done, of: n, helpers: [...seats.values()].filter((s) => s.sid && s.good).map((s) => s.name) }); };
-    const put = (k, value, seat) => { from[k] = seat; done++; seat.good = true; open.push([k, value]); told ??= setTimeout(show, 30); };
+    const show = () => { clearTimeout(told); told = null; const got = open; open = []; if (!got.length && !over) return; this.tell('change'); onGot?.(got, { done, of: n, helpers: [...seats.values()].filter((s) => s.sid && s.good).map((s) => s.name) }); };
+    const put = (k, value, seat) => { from[k] = seat; done++; seat.good = true; open.push([k, value, seat.name]); told ??= setTimeout(show, 30); };
     /** What is to be worked on next. When everything is given out, what is taking long somewhere else is given a second time: whoever is first counts. */
     const take = (seat) => {
       const per = seat.ms ?? this.pace(seats), most = Math.max(1, Math.min(500, Math.ceil((n - done) / 3 / this.hands(seats)), per === null ? 1 : Math.floor((seat.sid ? 400 : 120) / Math.max(per, 0.01)))), ks = [];

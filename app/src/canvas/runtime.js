@@ -148,10 +148,10 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js';
     async ask(prompt, { json = false, onText = null } = {}) { const text = await call('ask', [typeof prompt === 'string' ? prompt : JSON.stringify(prompt), { json }], onText); if (!json) return text; const m = /```(?:json)?\s*([\s\S]*?)```/.exec(text) ?? [null, text]; try { return JSON.parse(m[1]); } catch { const s = m[1], i = s.search(/[[{]/), j = Math.max(s.lastIndexOf(']'), s.lastIndexOf('}')); return JSON.parse(s.slice(i, j + 1)); } },
     hand: (agent, text) => call('hand', [agent, text]),
     run: (command) => call('run', [String(command)]),
-    /** Heavy work: runs work(item, data) for every item, on this computer and on those of others who help, and gives all the answers in order. onPart(answer, i, { done, of, helpers }) as they come. */
+    /** Heavy work: runs work(item, data) for every item, on this computer and on those of others who help, and gives all the answers in order. onPart(answer, i, { done, of, helpers, by }) as they come; by is whose computer did it, or null for this one. */
     spread(items, work, { data, onPart = null } = {}) {
       if (typeof work !== 'function') throw TypeError('Give the work as a function: space.spread(items, (item, data) => answer).'); const list = [...items], out = new Array(list.length), code = String(work).replace(/__go\(\),?/g, ''); // without the stops for loops that never end: this may take long
-      const all = call('spread', [list, code, data], ({ got, ...how }) => { for (const [i, x] of got) { out[i] = x; if (onPart) safely(() => onPart(x, i, how)); } }).then(() => out), id = seq; all.stop = () => send({ do: 'unspread', args: [id] }); return all;
+      const all = call('spread', [list, code, data], ({ got, ...how }) => { for (const [i, x, by] of got) { out[i] = x; if (onPart) safely(() => onPart(x, i, { ...how, by })); } }).then(() => out), id = seq; all.stop = () => send({ do: 'unspread', args: [id] }); return all;
     },
     async fetch(url, options = {}) { const o = options ?? {}, r = await call('fetch', [String(url?.url ?? url), { method: o.method, headers: o.headers ? Object.fromEntries(new Headers(o.headers)) : undefined, body: typeof o.body === 'string' ? o.body : o.body == null ? undefined : String(o.body) }]); return new Response([204, 304].includes(r.status) ? null : r.body, { status: r.status, headers: r.headers }); },
     open: (url) => send({ do: 'open', args: [String(url)] }),

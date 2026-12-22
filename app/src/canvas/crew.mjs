@@ -36,14 +36,14 @@ export class Together {
   who(by) { return this.canvas.nameOf(this.canvas.space.self(by)); }
   asked({ by, name }) {
     if (this.canvas.mine.helps === true || this.tired || Date.now() - (this.askedAt ?? -1e9) < 3_600_000 || !this.canvas.space.inside(by)) return; this.askedAt = Date.now();
-    this.canvas.note(`${this.who(by)}’s “${name}” has a lot to work out. This computer can help. It works sealed off: it cannot see your files, or reach the web.`, 'Help', () => { this.helps(true); this.canvas.note('Your computer helps with heavy work in this canvas now. You can change that under Machines.'); }, 45_000);
+    this.canvas.note(`${this.who(by)}’s “${name}” has a lot to work out. This computer can help. It works sealed off: it cannot see your files, or reach the web.`, 'Help', () => { this.helps(true); this.canvas.note('Your computer helps with heavy work in this canvas now. You can change that in the settings, under Heavy work.'); }, 45_000);
   }
   /** Someone whose computer is working for others sees that, and can stop it. */
   changed(x) {
     if (x?.wrong) this.canvas.note(`What ${x.wrong}’s computer sent back was not right, so that part was done again.`);
     for (const [k, c] of this.cards) if (!this.crew.helping.has(k)) { clearTimeout(c.timer); c.note?.remove(); this.cards.delete(k); }
     for (const h of this.crew.helping.values()) if (!h.own && !this.cards.has(h.k)) { const c = { note: null, timer: setTimeout(() => { c.note = this.canvas.note(`Helping ${this.who(h.by)} with “${h.name}”.`, 'Stop', () => this.crew.drop(h, true), 36e5); }, 1500) }; this.cards.set(h.k, c); }
-    this.canvas.onWork?.();
+    this.telling ??= setTimeout(() => { this.telling = null; this.canvas.onTogether?.(); }, 300);
   }
   /** For a tool. While a tool is only being tried out it gets this computer alone, and a few seconds. */
   spread(frame, items, code, data, onGot) {
@@ -52,5 +52,5 @@ export class Together {
     if (frame.trial || frame.poke) setTimeout(job.stop, 5000); return job;
   }
   /** For the panel. */
-  lines() { return [...[...this.crew.jobs.values()].map((j) => ({ text: `“${j.name}”: ${Math.floor((j.state.done / Math.max(1, j.state.of)) * 100)}%${j.state.helpers.length ? `, with ${[...new Set(j.state.helpers)].join(', ')}` : ''}`, stop: j.stop })), ...[...this.crew.helping.values()].map((h) => ({ text: `Helping ${h.own ? 'you' : this.who(h.by)} with “${h.name}”: ${h.done} done`, stop: () => this.crew.drop(h, true) }))]; }
+  lines() { return [...[...this.crew.jobs.values()].map((j) => ({ text: j.name, small: `${Math.floor((j.state.done / Math.max(1, j.state.of)) * 100)}%${j.state.helpers.length ? `, with ${[...new Set(j.state.helpers)].join(', ')}` : ''}`, stop: j.stop })), ...[...this.crew.helping.values()].map((h) => ({ text: `${h.name} for ${h.own ? 'you' : this.who(h.by)}`, small: `${h.done} done`, stop: () => this.crew.drop(h, true) }))]; }
 }
