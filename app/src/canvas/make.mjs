@@ -7,7 +7,7 @@ const ROUNDS = 4, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), same = 
 
 /** just: change the piece only for this person; everyone else keeps theirs. */
 export async function make(host, { text, target = null, near = null, just = false, signal, show }) {
-  const state = host.space.state, pieces = host.pieces(state), kinds = [...state.kinds()].filter(([k]) => !host.hidden(k)).map(([kind, count]) => ({ kind, count, rows: state.list(kind).slice(-300).map((r) => ({ ...r, $by: host.nameOf(r.$by) })), used: usedBy(pieces, kind) }));
+  const state = host.space.state, pieces = host.pieces(state), kinds = [...state.kinds()].filter(([k]) => !host.hidden(k)).map(([kind, count]) => ({ kind, count, rows: state.list(kind).slice(-300).map((r) => { const { key, parts, step, ...plain } = r; return { ...(kind === 'file' ? plain : r), $by: host.nameOf(r.$by) }; }), used: usedBy(pieces, kind) }));
   const { system, messages } = brief({ text, pieces, kinds, people: host.space.everyone().filter((p) => !p.machine), target, budget: host.models.room?.() ?? 60_000 });
   const box = target ? null : spotFor(host, near); let live = [], asked = false; const drop = () => { for (const t of live.splice(0)) { t.frame?.close(); t.poke?.close(); if (t.frame && host.coming.get(t.id) === t.frame) host.coming.delete(t.id); } };
   if (box) host.reveal(box); signal.addEventListener('abort', drop); const talk = {}; // the rounds of one request are one conversation, with one model

@@ -68,6 +68,9 @@
     run: (command) => call('run', [String(command)]),
     async fetch(url, options = {}) { const o = options ?? {}, r = await call('fetch', [String(url?.url ?? url), { method: o.method, headers: o.headers ? Object.fromEntries(new Headers(o.headers)) : undefined, body: typeof o.body === 'string' ? o.body : o.body == null ? undefined : String(o.body) }]); return new Response([204, 304].includes(r.status) ? null : r.body, { status: r.status, headers: r.headers }); },
     open: (url) => send({ do: 'open', args: [String(url)] }),
+    /** Files stay with the canvas. Each is a record too: { id: 'file:…', name, type, size }. */
+    addFile: (file, name) => { const b = file instanceof Blob ? file : new Blob([typeof file === 'string' || ArrayBuffer.isView(file) || file instanceof ArrayBuffer ? file : JSON.stringify(file)]); return call('file', [b, String(name ?? b.name ?? 'file')]); },
+    openFile: (id) => call('bytes', [String(id)]), saveFile: (id) => send({ do: 'save', args: [String(id)] }),
     // the canvas itself
     build: (text, { piece: target = null, mine = false } = {}) => call('build', [String(text), target, mine === true]),
     stop: (id) => send({ do: 'stop', args: [id] }), panel: (what) => send({ do: 'panel', args: [String(what)] }), // opens the canvas's own settings: people, model, machines, back
@@ -103,6 +106,19 @@
   }
   /** A picture from the web comes through the host, which asks the person once for each site. */
   async function picture(el) { const src = el.getAttribute?.('src'); if (!/^https?:/.test(src ?? '') || el.tagName === 'SCRIPT' || el.dataset.asked) return; el.dataset.asked = '1'; try { const r = await call('fetch', [src, {}]); el.src = URL.createObjectURL(new Blob([r.body], { type: r.headers['content-type'] })); } catch { /* stays empty */ } }
+
+  /** <img data-file="file:x"> shows a file, as soon as it is here; the same for video, audio and source. <a data-file> saves it. */
+  const urls = new Map(), urlOf = (id) => { if (!urls.has(id)) { const p = space.openFile(id).then((f) => URL.createObjectURL(f)); p.catch(() => urls.delete(id)); urls.set(id, p); } return urls.get(id); };
+  function display(el) {
+    const id = el.dataset.file; if (!id || el.$file === id) return; el.$file = id; if (el.tagName === 'A' || el.tagName === 'BUTTON') { if (!el.$saves) { el.$saves = true; el.addEventListener('click', (e) => { if (!e.defaultPrevented) { e.preventDefault(); space.saveFile(el.dataset.file); } }); } return; }
+    el.classList.add('coming'); urlOf(id).then((u) => { if (el.$file !== id) return; el.classList.remove('coming'); el.src = u; if (el.tagName === 'SOURCE') el.parentElement?.load?.(); }, () => { if (el.$file === id) { el.classList.replace('coming', 'missing'); if (el.tagName === 'IMG' && !el.alt) el.alt = 'This file is not here.'; } });
+  }
+  function files() {
+    new MutationObserver((list) => { for (const m of list) if (m.type === 'attributes') display(m.target); else for (const n of m.addedNodes) if (n instanceof HTMLElement) { if (n.dataset.file) display(n); for (const e of n.querySelectorAll('[data-file]')) display(e); } }).observe(D, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-file'] });
+    // a file dropped or pasted where the piece has no use for it goes to the canvas
+    W.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
+    for (const [what, from] of [['drop', 'dataTransfer'], ['paste', 'clipboardData']]) W.addEventListener(what, (e) => { const f = [...(e[from]?.files ?? [])]; if (!f.length || e.defaultPrevented) return; e.preventDefault(); send({ take: f, on: what === 'drop' ? [e.clientX, e.clientY] : null }); });
+  }
 
   // --- things pages expect that a sealed page does not have
   function furnish() {
@@ -140,7 +156,7 @@
   }
   function become(m) {
     info = m; for (const [kind, rows] of Object.entries(m.records)) kinds.set(kind, new Map(rows.map((r) => [r.id, r])));
-    D.open(); listen(); furnish(); dress(m.theme);
+    D.open(); listen(); files(); furnish(); dress(m.theme);
     D.write(`<!doctype html><meta charset="utf-8"><style>${m.base}</style>`); dress(m.theme);
     D.write(m.code); D.close();
     const shown = () => late(() => { dress(info.theme); send({ shown: seen() }); }, 60);

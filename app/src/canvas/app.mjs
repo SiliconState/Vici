@@ -9,7 +9,7 @@ import { Models, machines, servers } from '../models/models.mjs';
 import { Canvas, el } from './canvas.mjs';
 import { Sheet } from './sheet.mjs';
 import { SHELL, STARTERS, firstBoard } from './start.mjs';
-import { READY } from './ready.mjs';
+import { FILES, READY } from './ready.mjs'; import PICTURE from '../pieces/picture.html';
 import { dressOf } from './theme.mjs';
 const COLORS = ['#3e5a2b', '#a3492f', '#2f5f8a', '#7a4a8c', '#9a6a12', '#2c6e63', '#8c3a5b', '#4f5d9a'], sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -39,7 +39,7 @@ export async function boot({ root = document.body, frameUrl, boxed = false, sour
   else { tint(space, me); if (!space.member || space.people.get(me.pub).name !== me.name) await arrive(space, me, root, !!want.link); if (space.starts && space.member && !space.state.list('piece').length) await begin(); }
 
   const models = await new Models({ sources: [servers({ saved: async () => (await kv.get('servers')) ?? [], ...(web && { typed: web }) }), ...sources(space), machines(space)], keep: kv }).open();
-  const canvas = new Canvas({ space, root, keep: notesFor(address), models, starters: [...STARTERS, ...READY.map((r) => r.code)], frameUrl, boxed, web, linux }); await canvas.open();
+  const canvas = new Canvas({ space, root, keep: notesFor(address), models, starters: [...STARTERS, ...READY.map((r) => r.code)], frameUrl, boxed, web, linux, kit: { files: FILES, picture: PICTURE } }); await canvas.open();
   const sheet = new Sheet({ canvas, space, net, models, root, kv, spaces, address, here, extras, open: go });
   if (fresh && extras.pair) sheet.pair(extras.pair, true).catch(() => {}); // started on the very computer that runs the program: it holds the canvas and lends its models without being asked
   space.on('people', () => sheet.outside()); sheet.outside();

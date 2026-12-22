@@ -26,6 +26,11 @@ await space.ask('Summarise: ' + text)      // this person's own AI model; add { 
 await space.fetch('https://...')           // the web, like fetch(); the person allows each site once
 await space.run('python3 -c "print(1)"')   // Linux; gives { ok, output }
 
+FILES
+const id = await space.addFile(file)       // a File from <input type="file">, a drop or a paste. It is a record too: { id: 'file:…', name, type, size }
+<img data-file="\${id}">                  // shows it: only this attribute, no src. Also video and audio; <a data-file="\${id}"> saves it
+space.list('file'); await space.openFile(id)   // all of them; one as a File, to read
+
 LOOK
 Colours come from CSS variables, so the piece fits the canvas by day and by night: --card (background) --ink --muted --line --wash (quiet fill) --accent --on-accent --good --warn --bad, and --font --mono --round. Buttons, inputs, tables and headings are styled already; class "primary" is the main button. Add the layout and character it needs. It must work from 320px wide and up, and scroll inside itself.
 

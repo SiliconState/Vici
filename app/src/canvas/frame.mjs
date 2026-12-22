@@ -55,6 +55,7 @@ export class Frame {
     if (m.wheel) return host.wheel(this, m.wheel);
     if (m.key) return host.key(m.key, this);
     if (m.grab || m.drag || m.drop) return host.grab(this, m);
+    if (Array.isArray(m.take)) return this.trial ? null : host.take(m.take.filter((x) => x instanceof Blob), m.on && host.fromPiece(this, m.on));
     if (m.do) return this.does(m);
   }
   /** In a copy that is only being tried out, everything a person would be asked for is answered with something harmless. */
@@ -64,6 +65,8 @@ export class Frame {
     if (m.do === 'ask') return this.post({ answer: m.id, value: m.args[1]?.json ? '{}' : 'Words from the model.' });
     if (m.do === 'run') return this.post({ answer: m.id, value: { ok: true, output: '' } });
     if (m.do === 'fetch') return this.post({ answer: m.id, value: { status: 200, headers: { 'content-type': 'application/json' }, body: '{}' } });
+    if (m.do === 'file') return this.post({ answer: m.id, value: 'file:try' });
+    if (m.do === 'bytes' && this.host.state.get(String(m.args?.[0]))) return this.does(m); // only looked at
     if (m.id && m.do !== 'set') this.post({ answer: m.id, value: null });
   }
 
@@ -79,6 +82,9 @@ export class Frame {
       case 'run': return answer(() => host.runFor(this, String(a[0])));
       case 'fetch': return answer(() => host.fetchFor(this, String(a[0]), a[1] ?? {}));
       case 'open': return host.openFor(this, String(a[0]));
+      case 'file': return answer(() => host.addFor(this, a[0], String(a[1] ?? 'file')));
+      case 'bytes': return answer(() => host.space.files.open(String(a[0])));
+      case 'save': return void host.saveFor(this, String(a[0])).catch((e) => host.note(e.message));
       case 'build': return answer(() => host.buildFor(this, String(a[0]), a[1], a[2] === true));
       case 'stop': return host.stopWork(a[0]);
       case 'panel': return host.panel(a[0]);

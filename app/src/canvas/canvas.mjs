@@ -12,11 +12,17 @@ import { shortId } from '../core/space.mjs';
 
 const SYSTEM = new Set(['piece', 'theme', 'lib', 'canvas']), EDGES = new Set(['top', 'bottom', 'left', 'right']), DOCKS = new Set([...EDGES, 'back', 'over']);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), num = (x, or) => (Number.isFinite(x) ? x : or), kindOf = (id) => (id.indexOf(':') < 0 ? id : id.slice(0, id.indexOf(':')));
+/** How large a picture is, made to fit. */
+async function extent(file, kind) {
+  if (kind === 'audio') return [340, 100]; if (kind === 'video') return [560, 330]; const i = new Image(), url = URL.createObjectURL(file); i.src = url;
+  try { await i.decode(); const k = Math.min(1, 520 / i.naturalWidth, 460 / i.naturalHeight) || 1; return [Math.max(120, Math.round(i.naturalWidth * k)), Math.max(90, Math.round(i.naturalHeight * k))]; } catch { return [420, 320]; } finally { URL.revokeObjectURL(url); }
+}
 export const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) e.append(k); return e; };
 
 export class Canvas {
   /** keep: this person's own notes about this canvas ({ get, set }). models: think() and what there is to choose from. starters: code that came with the product. */
-  constructor({ space, root, keep, models, starters = [], frameUrl = 'frame.html', boxed = false, web = null, linux = null, contained = null }) {
+  constructor({ space, root, keep, models, starters = [], frameUrl = 'frame.html', boxed = false, web = null, linux = null, contained = null, kit = null }) {
+    this.kit = kit; // the pieces the canvas puts files in: { files, picture }
     Object.assign(this, { space, root, keep, models, frameUrl, boxed, web, linux, starters: new Set(starters), frames: new Map(), coming: new Map(), stale: new Map(), works: [], looking: null, others: new Map(), asking: [], cam: { x: 0, y: 0, k: 1 }, focused: null, hovered: null, top: 10, contained, mine: { grants: {}, kept: {}, lens: {}, cam: null } });
     this.stage = el('div', { id: 'stage' }); this.hand = el('div', { id: 'hand' }); this.cards = el('div', { id: 'cards' }); root.append(this.stage, this.hand, this.cards);
     this.dark = matchMedia('(prefers-color-scheme: dark)');
@@ -65,7 +71,7 @@ export class Canvas {
   get state() { return this.looking?.state ?? this.space.state; }
   hidden(kind) { return SYSTEM.has(kind); }
   nameOf(pub) { return this.space.people.get(pub)?.name ?? 'Someone'; }
-  shape(r) { const { born, nth } = this.state.records.get(r.id); return { ...r, $by: this.nameOf(r.$by), $n: born.t + nth / 1e5 }; }
+  shape(r) { const { born, nth } = this.state.records.get(r.id), { key, parts, step, ...plain } = r; return { ...(r.id.startsWith('file:') ? plain : r), $by: this.nameOf(r.$by), $n: born.t + nth / 1e5 }; } // how a file is kept is nothing a tool needs to know
   rows(kind) { return this.state.list(kind).map((r) => this.shape(r)); }
   row(id) { if (this.hidden(kindOf(id))) return null; const r = this.state.get(id); return r ? this.shape(r) : null; }
   pieces(state = this.state) { return state.list('piece').filter((p) => typeof p.code === 'string').map((p) => ({ id: p.id, name: typeof p.name === 'string' ? p.name : 'Piece', code: (state === this.space.state && this.mine.lens[p.id]?.code) || p.code, mine: state === this.space.state && !!this.mine.lens[p.id], shared: p.code, libs: Array.isArray(p.libs) ? p.libs : [], dock: DOCKS.has(p.dock) ? p.dock : null, x: num(p.x, 0), y: num(p.y, 0), w: clamp(num(p.w, 440), 80, 4000), h: clamp(num(p.h, 520), 40, 4000), z: num(p.z, 0), $by: p.$by, $at: p.$at })); }
@@ -172,6 +178,8 @@ export class Canvas {
     on(this.stage, 'dblclick', (e) => { if (e.target === this.stage && !this.narrow) this.write(null, { x: e.clientX, y: e.clientY }, this.world(e.clientX, e.clientY)); });
     on(this.stage, 'pointerover', (e) => { const f = this.frameOf(e.target); if (f && !['back', 'over'].includes(f.dock)) this.hover(f.id); });
     on(window, 'wheel', (e) => { if (this.narrow || this.cards.contains(e.target) || e.target.closest?.('#sheet')) return; e.preventDefault(); this.wheel(null, [e.deltaX, e.deltaY, e.ctrlKey || e.metaKey, e.clientX, e.clientY]); }, { passive: false });
+    on(window, 'dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); }); on(window, 'drop', (e) => { if (!e.dataTransfer?.files.length) return; e.preventDefault(); this.take(e.dataTransfer.files, [e.clientX, e.clientY]); });
+    on(window, 'paste', (e) => { if (e.clipboardData?.files.length) { e.preventDefault(); this.take(e.clipboardData.files); } });
     on(window, 'resize', () => this.layAll()); on(this.dark, 'change', () => this.dress());
     on(window, 'keydown', (e) => { const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName), key = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey; if (e.key === 'Escape' || (mod && (key === 'k' || (!typing && key === 'z')))) { if (e.key !== 'Escape') e.preventDefault(); this.key({ key, shift: e.shiftKey, held: e.repeat }); } });
     on(window, 'keyup', (e) => { if (e.key === 'Escape') this.key({ key: 'escape', up: true }); });
@@ -280,7 +288,7 @@ export class Canvas {
   }
   /** Whether a piece may use something of this person's. Asked once; asked again when someone else changes the piece. */
   async allow(frame, power, ask) {
-    const { by, change } = this.author(frame.id), own = by === this.space.me.pub, stock = this.starters.has(frame.code);
+    const { by, change } = this.author(frame.id), own = this.space.isMe(by), stock = this.starters.has(frame.code);
     if ((stock || own) && (power === 'canvas' || (power === 'model' && (stock || this.models.free())))) return true;
     const g = this.mine.grants[frame.id]?.[power]; if (g && (g.change === change || own)) { if (!g.ok) throw Error('This was not allowed.'); return true; }
     const key = frame.id + '|' + power, asked = (this.askingFor ??= new Map()); if (!asked.has(key)) asked.set(key, this.ask({ ...ask, who: own ? null : this.nameOf(by) }).finally(() => asked.delete(key)));
@@ -292,6 +300,26 @@ export class Canvas {
 
   sayFor(f, topic, data) { const now = Date.now(); f.said = (f.said ?? []).filter((t) => now - t < 1000); if (f.trial || f.said.length > 60 || typeof topic !== 'string' || JSON.stringify(data ?? null).length > 60_000) return; f.said.push(now); this.space.say('p', { topic: topic.slice(0, 80), data: data ?? null }).catch(() => {}); }
   hearAll(topic, data, by = null) { const p = by && this.space.people.get(by), from = p ? { name: p.name, color: p.color, id: by } : null; for (const f of this.frames.values()) f.post({ said: [topic, data, from] }); }
+  // --- files
+  /** A file somebody dropped or pasted, or a piece made. */
+  async keepFile(file, name = file.name) { const slow = file.size > 8_000_000 ? this.note(`Adding ${name}…`, null, null, 600_000) : null; try { return await this.space.files.add(file, { name }); } finally { slow?.remove(); } }
+  async addFor(f, file, name) { if (!(file instanceof Blob)) throw Error('Give it a File or a Blob.'); if (Date.now() - f.lastInput > 15_000) await this.allow(f, 'files', { title: `Let “${f.name}” keep files here?`, text: `It wants to add “${name.slice(0, 80)}” to this canvas by itself.` }); return this.keepFile(file, name); }
+  /** Onto this computer, where the browser puts what is saved. Only when somebody has just pressed something. */
+  async saveFor(f, id) { if (Date.now() - f.lastInput < 5000) await this.saveFile(id); }
+  async saveFile(id) { const slow = setTimeout(() => this.note('Fetching that file…'), 1500), file = await this.space.files.open(id).finally(() => clearTimeout(slow)), a = el('a', { href: URL.createObjectURL(new Blob([file], { type: 'application/octet-stream' })), download: file.name.replace(/[\\/:*?"<>|]/g, '-') || 'file' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000); }
+  fromPiece(frame, [x, y]) { return this.screen(frame, num(x, 0), num(y, 0)); }
+  /** Files dropped on the canvas: a few pictures, sounds or films lie where they were dropped; any others are in the Files tool. */
+  async take(files, on = null) {
+    const list = [...files].slice(0, 300); if (!list.length || this.looking) return; if (!this.space.may('set', { 'file:x': 1 })) return this.refused('You can look at this canvas, but not add to it.');
+    let lie = 0, rest = 0; const start = on && !this.narrow ? this.world(...on) : null;
+    for (const file of list) try {
+      const id = await this.keepFile(file), kind = /^(image|video|audio)\//.exec(file.type)?.[1]; if (!kind || list.length > 6 || !this.shapes) { rest++; continue; }
+      const [w, h] = await extent(file, kind), name = file.name.replace(/\.\w+$/, '').slice(0, 40) || 'Picture', at = start ? [Math.round(start[0] - w / 2 + lie * 28), Math.round(start[1] - h / 2 + lie * 28)] : this.spot(w, h), safe = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`); lie++;
+      await this.space.set({ ['piece:' + shortId()]: { name, code: `${this.kit.picture}${{ image: `<img data-file="${id}" alt="${safe(name)}" data-grab>`, video: `<video data-file="${id}" controls playsinline></video>`, audio: `<p data-grab>${safe(name)}</p><audio data-file="${id}" controls></audio>` }[kind]}`, x: at[0], y: at[1], w, h } }, `Added ${name}`);
+    } catch (e) { this.note(e.message); }
+    if (!rest) return; const tool = this.pieces().find((p) => /space\.watch\(\s*['"]file['"]/.test(p.code)); if (tool) return this.show(tool.id); if (!this.shapes) return;
+    const id = 'piece:' + shortId(), [x, y] = this.spot(this.kit.files.w, this.kit.files.h, start), { name, code, w, h } = this.kit.files; await this.space.set({ [id]: { name, code, x, y, w, h } }, 'Added Files'); this.show(id);
+  }
   async askFor(f, prompt, { json }, onText) { await this.allow(f, 'model', { title: `Let “${f.name}” use your model?`, text: `It wants to ask ${this.models.label()} something.` }); if ((f.asks = (f.asks ?? 0) + 1) > 3) { f.asks--; throw Error('Too many questions at once: wait for an answer first.'); } try { return (await this.models.think({ system: json ? 'Answer with JSON only.' : '', messages: [{ role: 'user', content: prompt.slice(0, 200_000) }], onText: (t) => onText(t) })).text; } finally { f.asks--; } }
   async runFor(f, command) { if (!this.linux) throw Error('No Linux here. It runs in the extension.'); await this.allow(f, 'run', { title: `Let “${f.name}” run commands?`, text: `They run in a sealed Linux inside your browser, not on your computer itself. First: ${command.slice(0, 160)}` }); return this.linux(command); }
   async fetchFor(f, url, o) {
