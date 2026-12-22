@@ -50,7 +50,7 @@ The host sees that somebody opens the page, and never which canvas or what is in
     node publish.mjs --go    # puts it there through Vercel, then compares every file and every header
     node test/live.mjs       # tries it there as strangers would, over the internet
 
-The address is `SITE` in `src/name.mjs`. `publish.mjs` touches one project at Vercel, named after `NAME`, and nothing else in the account.
+The address is `SITE` in `src/name.mjs`. `publish.mjs` touches one project at Vercel, `burgus`, and nothing else in the account. That stays so when the product gets another name.
 
 **To hand out a copy of your own instead,** put the folder on any web host with HTTPS and start the program with `--site https://your.address`, or with `--site none` for links that people paste into their own Burgus. A host that reads `vercel.json` or `_headers` (Vercel, Cloudflare Pages, Netlify) is best: with those, Chrome itself keeps tools sealed off, and tools start even when the host can't be reached. On others, such as GitHub Pages, tools are sealed by the page alone, and those that other people wrote ask before they start.
 

@@ -3,8 +3,9 @@
 //   node publish.mjs --go    puts it there, and then compares again
 // Only this one project and this one address are touched.
 import { execFileSync } from 'node:child_process'; import { createHash } from 'node:crypto'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-import { NAME, SITE } from './src/name.mjs';
-const PROJECT = NAME.toLowerCase(), from = fileURLToPath(new URL('./dist/web', import.meta.url)), go = process.argv.includes('--go'), host = new URL(SITE).host, sha = (b) => createHash('sha256').update(b).digest('hex').slice(0, 16), stop = (why) => { console.error(why); process.exit(1); };
+import { SITE } from './src/name.mjs';
+// The project at Vercel keeps this name whatever the product is called one day: a new name could be that of another project in the same account, and this would go over it.
+const PROJECT = 'burgus', from = fileURLToPath(new URL('./dist/web', import.meta.url)), go = process.argv.includes('--go'), host = new URL(SITE).host, sha = (b) => createHash('sha256').update(b).digest('hex').slice(0, 16), stop = (why) => { console.error(why); process.exit(1); };
 const run = (cmd, ...args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 240_000 }), quiet = (...a) => { try { return run(...a).trim(); } catch { return ''; } };
 
 // What goes there: a copy outside of any repository, for Vercel's command would send along who wrote the last change. `_headers` is for other hosts.
