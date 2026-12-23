@@ -1,15 +1,15 @@
-// What there is to download, in the order most people need it. The files are those of a release at GitHub; test/desktop.mjs compares the sizes with what was built.
+// What there is to download, in the order most people need it. The files are those of a release at GitHub; release.mjs compares the sizes with what was built.
 import { NAME, SOURCE } from '../name.mjs';
 const short = NAME.toLowerCase();
 export const RELEASE = `${SOURCE}/releases/latest`;
 /** [which, the system, what else to know, the file, MB] */
 export const DOWNLOADS = [
-  ['windows', 'Windows', '10 or 11', `${short}-windows-x64.exe`, 89],
+  ['windows', 'Windows', '10 or 11', `${short}-windows-x64.exe`, 90],
   ['mac-arm', 'Mac with an Apple chip', 'M1 and later', `${short}-macos-arm64.zip`, 38],
   ['mac-intel', 'Mac with an Intel chip', 'before M1', `${short}-macos-x64.zip`, 39],
   ['linux', 'Linux', 'most computers, also inside Windows (WSL)', `${short}-linux-x64`, 127],
-  ['linux-arm', 'Linux on ARM', '64-bit, such as a Raspberry Pi 4 or 5', `${short}-linux-arm64`, 124],
-  ['chrome', 'Chrome extension', 'with a small Linux inside', `${short}-extension.zip`, 21],
+  ['linux-arm', 'Linux on ARM', '64-bit, such as a Raspberry Pi 4 or 5', `${short}-linux-arm64`, 125],
+  ['chrome', 'Chrome extension', 'with a small Linux inside', `${short}-extension.zip`, 20],
 ];
 /** The small machine: it keeps sealed copies and cannot read them. */
 export const SEALED = [['x64', `holder-linux-x64`], ['64-bit ARM', `holder-linux-arm64`], ['32-bit ARM', `holder-linux-armv7`]];

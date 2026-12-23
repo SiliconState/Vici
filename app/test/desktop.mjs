@@ -48,7 +48,7 @@ for (const [arch, cpu] of [['x64', 62], ['arm64', 183]]) {
   });
 }
 
-await check('the page with the downloads names every file as it is made, and says about how large it is', () => { for (const [, , , name, mb] of DOWNLOADS) { const f = path.join(dist, 'desktop', name); if (!fs.existsSync(f)) continue; const is = fs.statSync(f).size / 1e6; assert(Math.abs(is - mb) < 3, `${name}: ${is.toFixed(1)} MB, and the page says ${mb}`); } });
+await check('the page with the downloads names every file as it is made, and says about how large it is', () => { for (const [, , , name, mb] of DOWNLOADS) { const f = path.join(dist, 'desktop', name); if (!fs.existsSync(f)) continue; const is = fs.statSync(f).size / 1e6; assert(Math.abs(is - mb) <= 1, `${name}: ${is.toFixed(1)} MB, and the page says ${mb}`); } });
 if (built('windows-x64.exe')) await check('Windows starts a 64-bit windowed program, with our icons and our program in its resources', () => {
   const b = fs.readFileSync(file('windows-x64.exe')), u = (i) => b.readUInt32LE(i), h = (i) => b.readUInt16LE(i), p = u(60), opt = p + 24;
   assert.equal(h(0), 0x5a4d); assert.equal(u(p), 0x4550); assert.equal(h(p + 4), 0x8664); assert.equal(h(opt), 0x20b); assert.equal(h(opt + 68), 2);

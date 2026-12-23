@@ -12,6 +12,7 @@
 - While you write in the bar, its own *Change* button is out of the way
 - The panel ends above the bar instead of covering the beginning of what you write
 - A new tool comes to stand in the free part of the canvas, beside the chat
+- When the network changes while the page is loading, as on a phone that leaves the Wi-Fi, the page goes on by itself instead of staying empty
 - Opening a newer desktop program takes the place of the older one that is still running
 - A model in Dext that reaches for a program instead of answering is asked once more
 

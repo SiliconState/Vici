@@ -11,5 +11,7 @@ const take = (from, name) => { const f = path.join(dist, from, name); if (!fs.ex
 fs.writeFileSync(path.join(to, extension), zip(files(path.join(dist, 'extension')).map((f) => [`${short}-extension/${f.replaceAll(path.sep, '/')}`, fs.readFileSync(path.join(dist, 'extension', f))])));
 for (const [, , , name] of DOWNLOADS) if (name !== extension) take('desktop', name); for (const [, name] of SEALED) take('.', name); take('.', 'licenses.txt');
 if (gone.length) { console.error(`Not there, or older than the rest: ${gone.join(', ')}. Run  node build.mjs --tiny=all --desktop`); process.exit(1); }
+const other = DOWNLOADS.map(([, , , name, mb]) => [name, fs.statSync(path.join(to, name)).size / 1e6, mb]).filter(([, is, mb]) => Math.abs(is - mb) > 1);
+if (other.length) { console.error(`The page with the downloads says otherwise: ${other.map(([name, is, mb]) => `${name} has ${is.toFixed(1)} MB, not ${mb}`).join(', ')}. Correct it in src/web/downloads.mjs, and build again`); process.exit(1); }
 const all = fs.readdirSync(to).sort(); fs.writeFileSync(path.join(to, 'SHA256SUMS.txt'), all.map((f) => `${createHash('sha256').update(fs.readFileSync(path.join(to, f))).digest('hex')}  ${f}\n`).join(''));
 for (const f of [...all, 'SHA256SUMS.txt']) console.log(`${(fs.statSync(path.join(to, f)).size / 1e6).toFixed(1).padStart(6)} MB  ${f}`); console.log(`${NAME} ${VERSION} is ready in ${path.relative(process.cwd(), to)}`);

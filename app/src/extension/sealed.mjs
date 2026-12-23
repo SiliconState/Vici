@@ -2,8 +2,8 @@
  * Chrome (137 and later) a process of its own, so a piece that hangs or misbehaves cannot hold up the others or read their memory. */
 export const FRAME_CSP = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: data:; style-src 'unsafe-inline' blob: data:; img-src blob: data:; font-src blob: data:; media-src blob: data:; worker-src blob: data:; connect-src blob: data:; form-action 'none'; base-uri 'none'";
 export const FRAME_HEADERS = { 'content-security-policy': `sandbox allow-scripts allow-forms; ${FRAME_CSP}`, 'connection-allowlist': '()', 'document-isolation-policy': 'isolate-and-credentialless' };
-/** The page around them. */
-export const PAGE_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src * data: blob:; frame-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'";
+/** The page around them. One script stands in the page itself, web/again.js, and this is the mark of its text: no other may. build.mjs says so when it has changed, and tiny/src/http.rs has a copy. */
+export const PAGE_CSP = "default-src 'self'; script-src 'self' 'sha256-aaGEZs21QhtCxQkuoqiHEuHZ/ary1yMFX407NJLdPDc=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src * data: blob:; frame-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'";
 /** It is asked for under a name that changes with what is in it, so a browser may keep it for good. It has to: what a page keeps for later is never used for a sealed frame. */
 export const FRAME_KEPT = { 'cache-control': 'public, max-age=31536000, immutable' };
 /** The same for a web host. One that takes no wishes for headers is sealed by what stands in the pages. While it is being tried out, search engines are asked to leave it alone.

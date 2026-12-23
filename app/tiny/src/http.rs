@@ -15,7 +15,7 @@ pub const FRAME_HTML_HEADERS: &str = concat!(
 );
 
 /// How the canvas itself is answered: only its own scripts, and never inside another page. The same as HOST_CSP in ../src/home/home.mjs.
-pub const PAGE_HEADERS: &str = "content-security-policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src * data: blob:; frame-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'\r\n";
+pub const PAGE_HEADERS: &str = "content-security-policy: default-src 'self'; script-src 'self' 'sha256-aaGEZs21QhtCxQkuoqiHEuHZ/ary1yMFX407NJLdPDc=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src * data: blob:; frame-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'\r\n";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Method {
