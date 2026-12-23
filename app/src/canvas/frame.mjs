@@ -12,7 +12,7 @@ export class Frame {
   /** `piece` is { id, name, code, libs }. A trial is a hidden copy: what it writes is held back until it is accepted. A quiet one stands in the tool's place but is not saved yet: what it
    * writes, asks a model or tells the others by itself is held back until somebody touches it, or every pause in writing its code would cost something. */
   constructor(host, piece, { trial = false, poke = false, quiet = false, unsaved = quiet } = {}) {
-    Object.assign(this, { host, id: piece.id, name: piece.name, code: piece.code, trial, poke, quiet, waits: unsaved ? [] : null, problems: [], held: [], feeds: new Set(), kinds: new Set(), doing: null, contained: null, dead: false, out: {}, timer: null, wrote: [], lastInput: 0, looks: new Map(), n: 0, back: (n) => n });
+    Object.assign(this, { host, id: piece.id, name: piece.name, code: piece.code, trial, poke, quiet, waits: unsaved ? [] : null, problems: [], held: [], feeds: new Set(), kinds: new Set(), doing: null, contained: null, dead: false, out: {}, timer: null, wrote: [], going: new Set(), lastInput: 0, looks: new Map(), n: 0, back: (n) => n });
     this.made = Date.now(); this.shown = new Promise((ok) => { this.show = ok; });
     this.el = document.createElement('iframe');
     Object.assign(this.el, { title: piece.name, src: host.frameUrl, allow: 'fullscreen *; autoplay *; gamepad *; clipboard-write *' + STAYS });
@@ -129,8 +129,9 @@ export class Frame {
     const v = this.out, n = this.upto; if (!Object.keys(v).length) return; this.out = {};
     if (!this.calm()) return;
     if (!this.timer) this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 300);
-    const done = await this.host.space.set(v, this.name).catch((e) => { this.trouble('Not saved: ' + e.message); if (!this.host.space.may('set', v)) this.host.refused(e.message); return null; });
-    this.post({ saved: n, ...(done === null && { records: Object.keys(v).map((id) => [id, this.host.row(id)]) }) });
+    const told = new Map(Object.keys(v).map((id) => [id, 0])); this.going.add(told); // until this is saved the tool goes by what it wrote. If somebody else changes the same meanwhile, it has to be told once more
+    const done = await this.host.space.set(v, this.name).catch((e) => { this.trouble('Not saved: ' + e.message); if (!this.host.space.may('set', v)) this.host.refused(e.message); return null; }); this.going.delete(told);
+    const again = [...told].filter(([, times]) => done === null || times > 1); this.post({ saved: n, ...(again.length && { records: again.map(([id]) => [id, this.host.row(id)]) }) });
   }
   /** Whether it may go on writing. One that writes and writes while nobody touches it may not. */
   calm() {
@@ -142,11 +143,13 @@ export class Frame {
   async type(n, id, f, text, was, caret) {
     const { host } = this; if (typeof id !== 'string' || typeof f !== 'string' || typeof text !== 'string') return; const bad = f[0] === '$' || f === 'id' ? 'That is not a field.' : host.wrongWrite({ [id]: { [f]: text } });
     if (this.trial && !bad) { this.held.push({ [id]: { [f]: text } }); return this.post({ answer: n, value: { text, wait: 300 } }); }
+    if (this.out[id]) this.flush(); // what it wrote before that comes first: it may be the record itself
     try { if (bad) throw Error(bad); if (!this.calm()) throw Error('stuck'); if (!host.looking) await host.space.type(id, f, text, { was: typeof was === 'string' ? was : null, caret: Number.isInteger(caret) ? caret : null, why: this.name }); this.post({ answer: n, value: { text: host.textOf(id, f), wait: host.company() ? 300 : 900 } }); }
     catch (e) { if (e.message !== 'stuck') this.trouble('Not saved: ' + e.message); if (!host.space.may('set', { [id]: {} })) host.refused(e.message); this.post({ records: [[id, host.row(id)]] }); this.post({ answer: n, error: e.message }); }
   }
   /** Records changed, by anyone. */
   tell(ids) {
+    for (const told of this.going) for (const id of ids) if (told.has(id)) told.set(id, told.get(id) + 1);
     for (const kind of new Set(ids.map(kindOf))) if (!this.kinds.has(kind) && !this.host.hidden(kind) && this.names(kind)) this.need(kind); // of a kind that was not there yet when the tool started
     const list = ids.filter((id) => this.kinds.has(kindOf(id))).map((id) => [id, this.host.row(id)]); if (list.length) this.post({ records: list });
   }
