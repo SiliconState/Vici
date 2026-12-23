@@ -96,6 +96,15 @@ test('a disk that takes only part of a write is written to until it has all of i
   const m = await machine(), { a, link } = await begin(m); await until('open', () => a.home.saved); const real = fs.writeSync; let cut = 0; fs.writeSync = (fd, data, at = 0, n) => { if (fd !== m.h.rooms.get(a.address)?.fd) return n === undefined ? real(fd, data) : real(fd, data, at, n); const b = Buffer.from(data); const some = Math.max(1, Math.ceil((b.length - at) / 3)); cut++; return real(fd, b, at, some); };
   try { for (let i = 0; i < 5; i++) await a.set({ ['task:' + i]: { title: 'part ' + i } }); await until('saved', () => a.home.saved); } finally { fs.writeSync = real; } assert(cut > 5); await a.close(); await m.stop(); const again = await machine({ dir: m.dir }), c = await member(link, 'Cy', again); await until('all of it', () => c.state.list('task').length === 5); await c.close(); await again.stop();
 });
+test('a disk that is full for a while: nobody is told it was saved, whoever is at the door meanwhile gets the room the others are in, and all of it is there in the end', async () => {
+  const m = await machine(), { a, link } = await begin(m), other = await begin(m), bo = { me: await person('Bo'), store: memory() }, b = await member(link, 'Bo', m, bo); await same(a, b); await b.close(); await until('saved', () => a.home.saved && other.a.home.saved); const real = fs.writeSync, room = m.h.rooms.get(a.address), said = console.error; let full = true, go; console.error = () => {};
+  fs.writeSync = (fd, ...x) => { if (full && fd === m.h.rooms.get(a.address)?.fd) throw Object.assign(Error('no space left'), { code: 'ENOSPC' }); return real(fd, ...x); }; room.line = new Promise((ok) => (go = ok));
+  try {
+    const c = member(link, 'Bo', m, bo); /* who has nothing to say, and only listens */ await until('at the door', () => m.open() === 3); await sleep(80); const lost = until('it could not save', () => m.h.rooms.get(a.address) !== room); await a.set({ 'task:1': { title: 'one' } }); await lost; go(); await sleep(300); assert.equal(a.home.saved, false); full = false; const back = await c;
+    await until('saved', () => a.home.saved && back.home.saved, 8000); await until('they see each other', () => a.everyone().filter((p) => p.here).length === 2 && back.everyone().filter((p) => p.here).length === 2); await a.set({ 'task:2': { title: 'two' } }); await until('it arrives', () => back.state.get('task:2')); await back.close();
+  } finally { fs.writeSync = real; console.error = said; }
+  await a.close(); await other.a.close(); await m.stop(); const again = await machine({ dir: m.dir }), d = await member(link, 'Di', again); await until('all of it', () => d.state.list('task').length === 2); await d.close(); await again.stop();
+});
 // --- strangers and bad luck
 const raw = (port) => new Promise((ok, no) => { const w = new WebSocket(`ws://127.0.0.1:${port}`), got = []; w.got = got; w.onmessage = (e) => got.push(JSON.parse(e.data)); w.onopen = () => ok(w); w.onerror = no; w.gone = new Promise((r) => (w.onclose = (e) => r(e.code))); });
 test('a stranger is turned away, whatever they send, and the machine goes on', async () => {

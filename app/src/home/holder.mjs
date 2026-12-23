@@ -14,7 +14,7 @@ export class Holder {
    * A canvas nobody has been connected to for a while (`rest`) is on the disk alone. */
   constructor({ dir, name = 'Holder', id = null, may = () => true, own = () => true, most = 1_000_000_000, files = 50_000_000_000, few = { most: 100_000_000, files: 5_000_000_000, rooms: 2000 }, rest = 60_000 }) {
     Object.assign(this, { dir, name, may, own, most, files, few, rooms: new Map(), loading: new Map(), shelves: new Map() }); fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    this.sweep = setInterval(() => { const now = performance.now(); for (const r of [...this.rooms.values()]) if (!r.live.size && !r.wait.length && now - r.used > rest) this.sleep(r); }, rest / 2); this.sweep.unref?.();
+    this.sweep = setInterval(() => { const now = performance.now(); for (const r of [...this.rooms.values()]) if (!r.live.size && !r.wait.length && now - r.used > rest) this.leave(r); }, rest / 2); this.sweep.unref?.();
     this.id = id ?? (() => { const f = path.join(dir, 'id'); try { return fs.readFileSync(f, 'utf8').trim(); } catch { const made = randomBytes(9).toString('base64url').slice(0, 10); fs.writeFileSync(f, made + '\n'); return made; } })(); // the same after every start, whatever its address
   }
   /** How much it takes in for one canvas: { most, files }. */
@@ -60,10 +60,10 @@ export class Holder {
       const said = lines.filter((s) => parts(s).open); if (said.length) r.line = r.line.then(() => this.follow(r, said)).catch((e) => this.lost(r, e));
     } catch (e) { this.lost(r, e); }
   }
-  /** Nobody is connected any more: it goes from memory, and is read again when somebody comes. */
-  sleep(r) { r.over = true; if (this.rooms.get(r.address) === r) this.rooms.delete(r.address); if (r.fd !== null) fs.closeSync(r.fd); r.fd = null; }
+  /** A room that is not used any more: whoever is in it comes again, and then it is read from the disk. Somebody who is still at its door sees by `over` that it is not the one that counts. */
+  leave(r, code = 1000) { r.over = true; if (this.rooms.get(r.address) === r) this.rooms.delete(r.address); if (r.fd !== null) try { fs.closeSync(r.fd); } catch { /* the disk is gone */ } r.fd = null; for (const v of [...r.live.values()]) v.ws.close(code); }
   /** Never says "saved" when it is not: starts over from what the disk has. */
-  lost(r, e) { console.error('This machine could not save:', e.message); for (const v of [...r.live.values()]) v.ws.close(1011); if (this.rooms.get(r.address) === r) this.rooms.delete(r.address); try { fs.closeSync(r.fd); } catch { /* the disk is gone */ } }
+  lost(r, e) { if (!r.over) console.error('This machine could not save:', e.message); this.leave(r, 1011); }
 
   /** Reads what was left for machines: which door counts from now on, and what is to be erased. */
   async follow(r, list) {
@@ -78,7 +78,7 @@ export class Holder {
   turn(r, lock, card) { if (lock && follows(r.lock, card)) { /* another may have come first while it was checked */ r.doors.add(r.lock.door); r.lock = lock; r.doors.delete(lock.door); } }
   /** Drops the content of what was erased, on this disk too. The place of each change in the list stays the same. */
   empty(r) {
-    let hit = false; if (r.wait.length) this.flush(r);
+    let hit = false; if (r.wait.length) this.flush(r); if (r.over) return;
     r.list = r.list.map((s) => { const p = parts(s); if (!p.body || !r.gone.has(headOf(p))) return s; hit = true; const t = emptied(s); r.marks.delete(mark(s)); r.marks.add(mark(t)); r.size += t.length - s.length; return t; }); if (!hit) return;
     if (r.fd !== null) fs.closeSync(r.fd); r.fd = null; replace(this.file(r.address), r.top + r.list.map((s) => s + '\n').join('')); r.fd = fs.openSync(this.file(r.address), 'a', 0o600);
   }
@@ -138,6 +138,6 @@ export class Holder {
   /** One part of a file, if it is what its name says. */
   shelve(r, h, bytes, tell) { if (createHash('sha256').update(bytes).digest('base64url') !== h) return tell({ full: h }); if (r.freed.has(h)) return tell({ kept: h }); r.shelf.most = this.room4(r.address).files; r.shelf.put(h, bytes).then(() => (r.freed.has(h) ? r.shelf.drop([h]) : null)).then(() => tell({ kept: h }), () => tell({ full: h })); }
   /** Stops keeping a canvas. What was kept is put aside under another name, for its owner to delete. */
-  drop(address) { const r = this.rooms.get(address); if (r) { if (r.wait.length) this.flush(r); r.over = true; this.rooms.delete(address); for (const v of [...r.live.values()]) v.ws.close(1000); try { fs.closeSync(r.fd); } catch { /* already */ } } this.shelves.delete(address); for (const [from, to] of [['space', 'left'], ['files', 'left-files']]) try { fs.renameSync(path.join(this.dir, `${address}.${from}`), path.join(this.dir, `${address}.${to}`)); } catch { /* there was none, or one from before is there */ } }
-  close() { clearInterval(this.sweep); for (const r of [...this.rooms.values()]) { if (r.wait.length) this.flush(r); r.over = true; for (const v of [...r.live.values()]) v.ws.close(1001); try { fs.closeSync(r.fd); } catch { /* already */ } } this.rooms.clear(); }
+  drop(address) { const r = this.rooms.get(address); if (r) { if (r.wait.length) this.flush(r); this.leave(r); } this.shelves.delete(address); for (const [from, to] of [['space', 'left'], ['files', 'left-files']]) try { fs.renameSync(path.join(this.dir, `${address}.${from}`), path.join(this.dir, `${address}.${to}`)); } catch { /* there was none, or one from before is there */ } }
+  close() { clearInterval(this.sweep); for (const r of [...this.rooms.values()]) { if (r.wait.length) this.flush(r); this.leave(r, 1001); } }
 }
