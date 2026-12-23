@@ -19,8 +19,9 @@ Two readers who had not written it went through all of Vici. One looked for hole
 
 **On the canvas**
 - **Find something** with the magnifying glass beside the name of the canvas, or `Ctrl+F`: tools, what is in them, and what was said in the chat
-- **A second one of the same kind:** another Board, Timer or vote can show the same as the first, or begin empty
-- **Timer,** a clock that everyone sees. In **Decide** you can vote again or ask a new question, and earlier decisions stay below. What is in **Board** and **Decide** can be copied as text
+- **A second one of the same kind:** another Board, Timer or vote can show the same as the first, or begin empty. If you removed one, what was in it is offered as well
+- **Timer,** a clock that everyone sees. In **Decide** you can vote again or ask a new question, and earlier decisions stay below. What is in **Board** and **Decide** can be copied as text. An example on the first board that you give other words is yours, and stays when you clear the examples
+- What a tool saves in one go is one change, and one step to undo
 - Tools that count something count everybody, also when two people press at the same moment
 - Canvases are called after you, such as *Ana's canvas*, and new ones no longer all have the same name
 
@@ -41,7 +42,7 @@ Two readers who had not written it went through all of Vici. One looked for hole
 
 **Sealed more tightly**
 - What you press and type counts, and nothing that a tool makes up. A yes holds for the code that asked for it, and a tool keeps the libraries it was tried with
-- Whoever was taken out, or may only look, stays so in every copy
+- Whoever was taken out, or may only look, stays so in every copy. A signature holds in all of them or in none, whichever browser looks at it
 - A machine without a key sees a new number at each visit, and not who comes
 - The desktop program and the sealed machine look more closely at who is asking. If a web server stands in front of yours, [it has to pass that on](docs/machines.md#a-web-server-in-front), which is one line
 - [Security](docs/security.md) says anew who can read what, and what nothing protects you from

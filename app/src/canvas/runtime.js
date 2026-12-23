@@ -46,6 +46,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   // What a piece writes in one go, in however many lines, goes to the canvas in one go. So it is one change there, and one step to take back.
   const parcel = () => { if (!bundle) return; const { n, v, from } = bundle; bundle = null; post({ do: 'set', id: n, args: Object.keys(from).length ? [v, from] : [v] }); };
   function gather(n, v, from) {
+    if (!Object.keys(v).every((id) => id.length <= 200 && /^[^\s:_][^\s:]{0,59}(:[^\n]*)?$/.test(id))) { parcel(); return post({ do: 'set', id: n, args: [v] }); } // the canvas will not have this one, and says why: nothing else must be turned away with it
     const size = JSON.stringify(v).length; if (bundle && bundle.size + size > 1e6) parcel(); if (!bundle) { bundle = { v: {}, from: {}, size: 0 }; later_(parcel); } bundle.n = n; bundle.size += size;
     for (const [id, fields] of Object.entries(v)) {
       const was = bundle.v[id]; for (const f of Object.keys(fields)) { const x = from[id]?.[f]; if (x === undefined) delete bundle.from[id]?.[f]; else if (!was || !(f in was)) (bundle.from[id] ??= {})[f] = x; }
