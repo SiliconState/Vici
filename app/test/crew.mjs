@@ -69,9 +69,9 @@ await part('core', async () => {
     let stopped = 0; const f = Object.assign(Object.create(Frame.prototype), { post() {}, host: { together: { spread: () => Object.assign(Promise.resolve(), { stop() { stopped++; } }) } } });
     await f.does({ do: 'spread', id: 1 }); const kept = f.spreading.size; f.spreading.set(2, f.host.together.spread()); f.pretend({ do: 'unspread', args: [2] }); assert.deepEqual([kept, stopped], [0, 1]);
   });
-  await check('closing a canvas forgets battery changes, even before the first reading', async () => {
-    const [space] = await crowd(), battery = new EventTarget(); battery.charging = true; let n = 0; space.here = () => n++; navigator.getBattery = async () => battery;
-    try { for (const early of [true, false]) { const c = new Together({ space, mine: {} }); if (!early) await sleep(0); c.close(); const was = n; await sleep(0); battery.charging = false; battery.level = 0.1; battery.dispatchEvent(new Event('levelchange')); assert.equal(n, was); battery.charging = true; } } finally { delete navigator.getBattery; }
+  await check('a computer whose battery runs low offers no help and gives none, until it is plugged in again', async () => {
+    const [space] = await crowd(), battery = new EventTarget(), is = (charging, level, what) => { Object.assign(battery, { charging, level }); battery.dispatchEvent(new Event(what)); }; Object.assign(battery, { charging: true, level: 1 }); let told = 0; space.here = () => told++; navigator.getBattery = async () => battery;
+    try { const c = new Together({ space, mine: { helps: true } }), helps = () => [!!space.offers.crew, c.crew.helps('somebody')]; await sleep(0); assert.deepEqual(helps(), [true, true]); is(false, 0.8, 'chargingchange'); assert.deepEqual(helps(), [true, true]); const was = told; is(false, 0.2, 'levelchange'); assert.deepEqual([helps(), told], [[false, false], was + 1]); is(false, 0.1, 'levelchange'); assert.equal(told, was + 1, 'said once'); is(true, 0.1, 'chargingchange'); assert.deepEqual(helps(), [true, true]); c.crew.close(); } finally { delete navigator.getBattery; }
   });
   await check('an end that overtakes the work leaves neither pieces nor a helper behind', async () => {
     const [a, b] = await crowd('Bo'), c = crew(b, {}), from = { sid: a.sid, by: a.me.pub }, work = { j: 'one', what: 'work', part: 'p', of: 2 };
