@@ -8,7 +8,7 @@ Two readers who had not written it went through all of Vici. One looked for hole
 
 **Quicker**
 - On a canvas with a hundred tools, those in front of you are there after half a second, where it took almost two. The others start behind them, a few at a time
-- A long history opens faster: 10,000 changes in 0.4 seconds instead of 0.6, and 30,000 in half a second instead of 1.4, once a browser has seen them. On a slow computer the page no longer stands still for seconds meanwhile
+- A long history opens faster: 10,000 changes in 0.4 seconds instead of 0.6, and 30,000 in half a second instead of 1.3, once a browser has seen them. On a slow computer the page no longer stands still for seconds meanwhile
 - Typing writes far less into the history
 
 **Before you have a model**
