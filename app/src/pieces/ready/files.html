@@ -2,8 +2,8 @@
 <style>
 body{padding:0;height:100vh;display:flex;flex-direction:column}
 header{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line)}
-header h2{margin:0;font-size:15px}header small{flex:1;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#find{width:120px}#pick{display:none}
+header h2{margin:0;font-size:15px}/* where there is no room for both, how many there are, and not how large */header small{flex:1;min-width:min-content;color:var(--muted);font-size:12px;line-height:18px;height:18px;overflow:hidden}header small span{display:inline-block;white-space:pre}
+#find{width:120px;min-width:56px}#pick{display:none}
 #all{flex:1;overflow:auto;padding:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:12px;align-content:start}
 .f{border:1px solid var(--line);border-radius:6px;overflow:hidden;display:flex;flex-direction:column;background:var(--card);min-width:0}
 .f .top{height:104px;background:var(--wash);display:grid;place-items:center;overflow:hidden}
@@ -34,7 +34,7 @@ function draw() {
   for (const [id, c] of shown) if (!keep.has(id)) { c.remove(); shown.delete(id); }
   document.querySelector('.none')?.remove(); if (!list.length) all.append(make('div', { className: 'none', textContent: files.length ? 'No file is called that.' : 'Drop files here, or press Add files. Everyone on this canvas can open them.' }));
   for (const f of list) { if (!shown.has(f.id)) shown.set(f.id, card(f)); all.append(shown.get(f.id)); }
-  document.getElementById('sum').textContent = files.length ? `${files.length} ${files.length === 1 ? 'file' : 'files'}, ${size(files.reduce((n, f) => n + (Number(f.size) || 0), 0))}` : '';
+  document.getElementById('sum').replaceChildren(...(files.length ? [`${files.length} ${files.length === 1 ? 'file' : 'files'}`, `, ${size(files.reduce((n, f) => n + (Number(f.size) || 0), 0))}`] : []).map((textContent) => make('span', { textContent })));
 }
 async function add(list) { let n = 0; const many = [...list]; for (const f of many) { busy.hidden = false; busy.textContent = `Adding ${f.name}${many.length > 1 ? ` (${++n} of ${many.length})` : ''}…`; try { await space.addFile(f); } catch (e) { busy.textContent = e.message; await new Promise((r) => setTimeout(r, 4000)); } } busy.hidden = true; }
 document.getElementById('add').onclick = () => pick.click(); pick.onchange = () => { add(pick.files); pick.value = ''; }; find.oninput = draw;

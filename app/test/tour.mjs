@@ -23,6 +23,15 @@ sections.page = async () => {
   await check('whoever is invited sees the invitation, and nothing else is fetched', async () => { const link = (await invite(x, web.url)).message.split('\n').at(-1); web.asked.length = 0; const b = await visit('tour-bo', { url: link, who: 'Bo', quick: false, flags }); await until('he is asked', () => b.p.run(() => !!document.querySelector('#welcome input'))); await sleep(700); assert.equal(await b.p.run(() => document.querySelectorAll('.tour, .cue').length), 0); assert.deepEqual(web.asked.filter((u) => /demo|show/.test(u)), []); await b.end(); });
   await x.end();
 };
+/** Two pointers in the same place cannot be told apart, and neither can the names beside them. These are the steps in which two people have theirs on one canvas. */
+sections.hands = async () => {
+  const seen = await Promise.all([['house', 4], ['globe', 3], ['wind', 1]].map(async ([id, step]) => {
+    const x = await come('hands-' + id), { p } = x; await there(x); await see(x, box(id)); await p.run((id, n) => document.querySelectorAll(`#${id} .steps button`)[n - 1].click(), id, step); await until('it is made', () => stage(x, id, (s) => !!s?.canvas?.works[0]?.ok).catch(() => false), 25_000);
+    await p.run((id) => { const h = (globalThis.hands = { both: 0, now: 0, most: 0 }), look = () => { const all = [...document.querySelector(`#${id} iframe`).contentDocument.querySelectorAll('.hands .pointer.on')].map((e) => e.getBoundingClientRect()), near = all.some((a, i) => all.some((b, k) => k > i && Math.hypot(a.x - b.x, a.y - b.y) < 20)); h.both += all.length > 1; h.now = near ? h.now + 1 : 0; h.most = Math.max(h.most, h.now); }; setInterval(look, 50); }, id);
+    await sleep(9500); const { both, most } = await p.run(() => hands); await x.end(); return [id, both * 50, most * 50];
+  }));
+  for (const [id, both, most] of seen) await check(`“${id}”: no pointer lies on another for longer than it takes to pass`, () => { assert(both > 500, `two are there for ${both} ms only`); assert(most <= 400, `for ${most} ms`); });
+};
 /** Every canvas is played from its first sentence to its last, without the pauses for the eye, and compared with the one that opens at its end. */
 const played = async (...ids) => {
   const x = await come(ids[0], { flags: [STILL] }), { p } = x; await there(x);

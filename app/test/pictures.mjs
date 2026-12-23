@@ -95,7 +95,7 @@ async function phones(w = 390, h = 780) {
 
 /** Canvases at work on the front page, each at a moment that says what it is. */
 async function demos() {
-  const { flagsFor, host } = await import('./web-host.mjs'), web = await host({ kind: 'vercel' }), MOMENTS = { house: [4, 10_500], race: [2, 7500], globe: [3, 6500], wind: [2, 9000] };
+  const { flagsFor, host } = await import('./web-host.mjs'), web = await host({ kind: 'vercel' }), MOMENTS = { house: [4, 9800], race: [2, 7500], globe: [3, 6500], wind: [2, 9000] };
   const one = async (id, how) => {
     const [step, ms] = MOMENTS[id], x = await visit(`demo-${id}-${how}`, { url: `${web.url}tour?theme=${how}`, who: null, quick: false, width: 1240, height: 880, size: [1260, 1000], flags: [...flagsFor(), '--force-device-scale-factor=1.5'] }), { p } = x, stage = (run, ...a) => p.run(`(${run})(document.querySelector('#${id} iframe').contentWindow.stage, ...${JSON.stringify(a)})`); await until('the page', () => p.run(() => document.querySelectorAll('.demo').length > 0));
     await p.run((id, n) => { const s = document.createElement('style'); s.textContent = '.steps, .yours, .faces ~ button { display: none !important } .box { border-radius: 0 !important; box-shadow: none !important } .box .top { padding-right: 10px !important }'; document.head.append(s); document.querySelector(`#${id} .box`).scrollIntoView({ block: 'center', behavior: 'instant' }); document.querySelectorAll(`#${id} .steps button`)[n - 1].click(); }, id, step);
