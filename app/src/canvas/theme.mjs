@@ -29,10 +29,10 @@ export function dressOf(theme, dark) {
   return out;
 }
 
-/** A look as it is kept: what there is to set, and by day or by night, as its ground says. */
+/** A look as it is kept: what there is to set, and by day or by night, as its ground says, whatever else is said about that. */
 export function asLook(look) {
   const out = Object.fromEntries(Object.entries(look).filter(([k, v]) => TOKENS.includes(k) && (v === null || typeof v === 'string'))), ground = colour(out.card ?? out.desk);
-  if (ground && out.scheme !== 'dark' && out.scheme !== 'light') out.scheme = light(ground.slice(0, 3)) < 0.18 ? 'dark' : 'light'; return out;
+  if (ground) out.scheme = light(ground.slice(0, 3)) < 0.18 ? 'dark' : 'light'; return out;
 }
 
 /** The same as rules, for a page to have its colours before anything runs. */

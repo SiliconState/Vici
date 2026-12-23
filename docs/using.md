@@ -138,4 +138,4 @@ The name of the canvas at the top left opens the panel: people, models, machines
 | `Escape` | close what was opened last, leave a tool that has the whole screen, or fold the chat away while you are in it |
 | hold `Escape` | open the panel, whatever is in the way |
 
-**On a phone** the tools stand one under another, and a swipe scrolls through them. The small box over each one gives it [the whole screen](#as-large-as-the-screen).
+**On a phone** the tools stand one under another, and a swipe scrolls through them. Tap one to say what should change about it. The small box over each one gives it [the whole screen](#as-large-as-the-screen).

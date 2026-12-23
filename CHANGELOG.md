@@ -15,6 +15,13 @@
 
 **The look of a whole canvas**
 - Say it in the bar: "make everything look like a blueprint". Colours, letters and corners change for everyone, and **Plain colours** in the panel puts the first ones back
+- Words stay readable whatever colours a model picks, on every screen, by day and by night
+
+**On a phone**
+- Swiping past a tool no longer takes it for the one you mean. A tap does
+
+**Smaller things**
+- If your device asks for little motion, the bar becomes small again when you have cleared what you wrote
 
 ## 0.0.3 (2026-12-22)
 
