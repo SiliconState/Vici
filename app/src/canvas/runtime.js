@@ -3,7 +3,7 @@
 import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; import { takeAlong } from './around.mjs'; import { placed } from './loops.mjs'; import FACES from 'font-faces';
 (() => {
   'use strict';
-  const up = parent, W = window, D = document, clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x))), late = setTimeout.bind(W), later_ = queueMicrotask.bind(W);
+  const up = parent, W = window, D = document, clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x))), late = setTimeout.bind(W), later_ = queueMicrotask.bind(W), picture_ = requestAnimationFrame.bind(W);
   let port = null, seq = 0, info = null, notes = 0;
   const calls = new Map(), kinds = new Map(), watchers = new Map(), pending = new Map(), ears = new Map(), told = new Map();
   /** Asked before each round of a loop (see loops.mjs). One that has gone on for seconds without a pause will not end. Word of a pause must not
@@ -253,6 +253,48 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   const visible = (e) => { if (!e.isConnected || e.disabled) return false; if (laid()) return e.getClientRects().length > 0; for (let x = e; x instanceof Element; x = x.parentElement) if (getComputedStyle(x).display === 'none') return false; return true; };
   const seen = () => ({ records: [...new Set([...D.querySelectorAll('[data-record]')].map((e) => e.dataset.record))].slice(0, 20000), text: words().slice(0, 200_000) + '\n' + [...D.querySelectorAll('input,textarea,select')].map((e) => (e.type === 'password' ? '' : e.value)).join('\n').slice(0, 100_000), things: D.body ? D.body.querySelectorAll('*').length : 0, wide: (D.documentElement?.scrollWidth ?? 0) - (D.documentElement?.clientWidth ?? 0), high: D.documentElement?.scrollHeight ?? 0 });
 
+  // --- as large as the screen (see large.mjs)
+  /** Boxes of one size in rows and columns, about as wide as they are high: a board, a keypad. Gives the room they take together. */
+  function cells(e, box) {
+    let all = [...e.children]; const [a] = all; if (all.length > 1 && a.childElementCount > 1 && all.every((x) => x.childElementCount === a.childElementCount)) all = all.flatMap((x) => [...x.children]); // rows with the boxes in them
+    if (all.length < 4 || all.length > 3000) return null; const r = all.map(box), mid = (k) => r.map((x) => x[k]).sort((x, y) => x - y)[r.length >> 1], w = mid('width'), h = mid('height'); if (w < 14 || h < 14 || w > h * 1.7 || h > w * 1.7) return null;
+    const own = r.filter((x) => Math.abs(x.width - w) < 2 && Math.abs(x.height - h) < 2), lines = (k) => new Set(own.map((x) => Math.round(x[k] / 4))).size; if (own.length < r.length * 0.9 || lines('left') < 2 || lines('top') < 2) return null;
+    const left = Math.min(...own.map((x) => x.left)), top = Math.min(...own.map((x) => x.top)), right = Math.max(...own.map((x) => x.right)), bottom = Math.max(...own.map((x) => x.bottom)); return { left, top, right, bottom, width: right - left, height: bottom - top };
+  }
+  /** How much of what lies in here has no room, across and down. A bar to scroll with counts too: it takes room of its own, and what has become narrower for it is often less high, so that it seems to fit. */
+  function lacks(e, page) {
+    const s = getComputedStyle(e), all = page ? [s, getComputedStyle(D.body)] : [s], free = (k) => all.every((x) => x[k] !== 'scroll' && !/stable/.test(x.scrollbarGutter)), edge = (...k) => k.reduce((n, x) => n + (parseFloat(s[`border${x}Width`]) || 0), 0);
+    const side = free('overflowY') ? Math.max(0, (page ? W.innerWidth : e.offsetWidth - edge('Left', 'Right')) - e.clientWidth) : 0, foot = free('overflowX') ? Math.max(0, (page ? W.innerHeight : e.offsetHeight - edge('Top', 'Bottom')) - e.clientHeight) : 0;
+    return [Math.max(0, e.scrollWidth - e.clientWidth - side) + foot, Math.max(0, e.scrollHeight - e.clientHeight - foot) + side].map((x) => (x < 1 ? 0 : x));
+  }
+  /** What this tool is about, if that is a thing with a size: the field of a game, a drawing, a picture. With its place goes about how much room it needs together with all that stands beside, above and below
+   * it; how much of what it lies in has no room, and would have to be scrolled to; whether it can be seen whole; and whether it takes all the room it has. Null for words, lists and forms, also with a picture
+   * or two among them: they take the room they get. `at`: the same in a window of that size, found out without anything being drawn, for all that goes by its styles alone. */
+  function thing(at = null) {
+    const root = D.documentElement, page = D.scrollingElement ?? root; if (!at) return about(page, page.clientWidth, page.clientHeight, false);
+    const style = root.getAttribute('style'), { scrollLeft, scrollTop } = page; root.style.cssText += `;width:${at[0]}px!important;height:${at[1]}px!important;min-height:0!important;max-height:none!important;min-width:0!important;max-width:none!important;overflow:hidden!important`;
+    try { return about(page, ...at, true); } finally { if (style === null) root.removeAttribute('style'); else root.setAttribute('style', style); page.scrollLeft = scrollLeft; page.scrollTop = scrollTop; }
+  }
+  function about(page, wide, high, tried) {
+    const root = D.documentElement, { scrollLeft, scrollTop } = page, boxes = new Map(), box = (e) => { let r = boxes.get(e); if (!r) boxes.set(e, r = e.getBoundingClientRect()); return r; }; let best = null, el = null;
+    const kinds = new Map(), flow = (e) => { let k = kinds.get(e); if (k === undefined) { const o = getComputedStyle(e).overflow; kinds.set(e, k = /auto|scroll/.test(o) ? 'scrolls' : /hidden|clip/.test(o) ? 'cut' : ''); } return k; };
+    /** What one sees of it: a map one looks at through a window, a list of moves that scrolls by itself beside the board. What scrolls together with the thing itself is wanted in full. */
+    const seen_ = (e, r) => { for (; r && e && e !== D.body && e !== root; e = e.parentElement) { const k = flow(e); if (!k || (k === 'scrolls' && (!el || e.contains(el)))) continue; const c = box(e), left = Math.max(r.left, c.left), top = Math.max(r.top, c.top), right = Math.min(r.right, c.right), bottom = Math.min(r.bottom, c.bottom); r = { left, top, right, bottom, width: Math.max(0, right - left), height: Math.max(0, bottom - top) }; } return r; };
+    for (const e of [...D.body.querySelectorAll('*')].slice(0, 6000)) { const r = /^(canvas|svg|img|video)$/i.test(e.tagName) ? (!e.parentElement.closest('svg') && getComputedStyle(e).pointerEvents !== 'none' ? seen_(e, box(e)) : null) : seen_(e, cells(e, box)); if (r && Math.min(r.width, r.height) >= 96 && (!best || r.width * r.height > best.width * best.height)) { best = r; el = e; } }
+    if (!best) return null; const x = best.left + scrollLeft, y = best.top + scrollTop, body = box(D.body), far = [body.right, body.bottom];
+    const rows = [[best.top, best.bottom]], cols = [[best.left, best.right]], add = (r) => { if (r.width < 2 || r.height < 2) return; far[0] = Math.max(far[0], r.right); far[1] = Math.max(far[1], r.bottom); rows.push([r.top, r.bottom]); if (r.bottom > best.top && r.top < best.bottom) cols.push([r.left, r.right]); };
+    const words = D.createTreeWalker(D.body, NodeFilter.SHOW_TEXT), range = D.createRange(); for (let n = 0; n < 6000 && words.nextNode(); n++) { const t = words.currentNode; if (!t.data.trim() || el.contains(t) || /^(SCRIPT|STYLE|TEMPLATE)$/.test(t.parentElement.tagName)) continue; range.selectNodeContents(t); add(seen_(t.parentElement, range.getBoundingClientRect())); }
+    for (const e of D.body.querySelectorAll('button,input,select,textarea,canvas,svg,img,video')) if (!el.contains(e) && !e.contains(el)) add(seen_(e, box(e)));
+    const rims = [0, 0]; for (let e = el.parentElement; e; e = e.parentElement) { const s = getComputedStyle(e), of = (...k) => k.reduce((n, x) => n + (parseFloat(s[`padding${x}`]) || 0) + (parseFloat(s[`border${x}Width`]) || 0), 0); rims[0] += of('Left', 'Right'); rims[1] += of('Top', 'Bottom'); }
+    const room = (list, rim) => { let sum = Math.max(8, rim), end = null; for (const [from, to] of list.sort((a, b) => a[0] - b[0])) { sum += end === null ? to - from : from > end ? to - from + Math.min(from - end, 14) : Math.max(0, to - end); end = Math.max(end ?? to, to); } return sum; }; // empty stretches count for little
+    const needs = [room(cols, rims[0]), room(rows, rims[1])]; if (best.width * best.height < needs[0] * needs[1] * 0.3) return null; const over = tried ? [Math.max(0, far[0] + scrollLeft - wide), Math.max(0, far[1] + scrollTop - high)].map((v) => (v < 1 ? 0 : v)) : lacks(page, true);
+    for (let e = el.parentElement; e && e !== D.body && e !== page; e = e.parentElement) if (flow(e) === 'scrolls') lacks(e).forEach((v, i) => { over[i] += v; });
+    return { x, y, w: best.width, h: best.height, needs, over, single: el.childElementCount === 0 || /^svg$/i.test(el.tagName), all: best.width >= wide - 40 && best.bottom + scrollTop >= high - 24, whole: !over[0] && !over[1] && x >= -1 && y >= -1 && x + best.width <= wide + 1 && y + best.height <= high + 1 };
+  }
+  const drawnOnce = () => new Promise((ok) => { const t = late(ok, 50); picture_(() => { clearTimeout(t); ok(); }); });
+  /** Once this size has arrived here, and the tool has had the time to draw itself in it. Without one, it is as it is now. */
+  async function sized(at) { if (!at) return; const [w, h] = at, end = performance.now() + 180; do await drawnOnce(); while ((Math.abs(W.innerWidth - w) > 1.5 || Math.abs(W.innerHeight - h) > 1.5) && performance.now() < end); await drawnOnce(); }
+
   /** Tries the piece out as a person would: fills things in, clicks what can be clicked. Only ever done in a hidden copy whose writes go nowhere. */
   async function poke() {
     const did = [], label = (e) => (e.innerText || e.value || e.title || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 40);
@@ -289,7 +331,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     if (m.feed) { const f = told.get(m.feed[0]); if (f) { f.now = m.feed[1]; for (const run of f.runs) safely(() => run(clone(f.now))); } }
     if (m.theme) { info.theme = m.theme; dress(m.theme); } if ('column' in m) { info.column = m.column; dress(info.theme); } // one tool under another, as on a phone
     if (m.me) info.me = m.me; if (m.real) info.trial = false; // it was tried out, and is the tool itself now
-    if (m.look) send({ answer: m.look, value: seen() });
+    if (m.look) send({ answer: m.look, value: seen() }); if (m.thing) sized(m.size).then(() => thing(m.at)).catch(() => null).then((value) => send({ answer: m.thing, value: value ?? false })); // no answer at all is something else than that there is nothing of the kind
     if (m.poke) poke().then((did) => send({ answer: m.poke, value: did }));
   }
   const reread = () => { for (const b of [...texts.values()]) if (b.said || shelf(kindOf(b.id)).has(b.id)) { const r = shelf(kindOf(b.id)).get(b.id), v = arrived(b, shownIn(b.id, b.f)); if (r) r[b.f] = v; } };

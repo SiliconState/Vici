@@ -8,6 +8,12 @@
 - The model knows what was said before, so "the same for breakfast" is enough
 - What you asked for only for yourself is shown to you alone
 
+**A tool as large as the screen**
+- One tap on a phone, one press on a computer, and a tool has the whole screen; one more, and it is back in its place
+- A game, a drawing or a board becomes as large as it can be while all of it is still to be seen, and goes on running
+- It is how one person looks at it: nothing changes for the others
+- The browser's own way back, and `Escape`, lead out of it
+
 **Smaller things**
 - While you write in the bar, its own *Change* button is out of the way
 - The panel ends above the bar instead of covering the beginning of what you write

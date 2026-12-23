@@ -57,6 +57,11 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 18px; border: 0; bord
 .tab :not(:first-child) { border-left: 1px solid var(--line); }
 .tab button:hover { background: var(--wash); color: var(--ink); }
 .tab button.warn { color: var(--warn); }
+/* As large as it goes, and back: two corners that point outwards, and inwards once it is. */
+.fill { display: grid; place-items: center; padding: 0; color: var(--muted); } .fill:hover { color: var(--ink); }
+.fill::before { content: ''; width: 12px; height: 12px; background: linear-gradient(currentColor 0 0) 0 0 / 6px 1.5px, linear-gradient(currentColor 0 0) 0 0 / 1.5px 6px, linear-gradient(currentColor 0 0) 100% 100% / 6px 1.5px, linear-gradient(currentColor 0 0) 100% 100% / 1.5px 6px; background-repeat: no-repeat; }
+:is(.fill.on, .code.full .fill)::before { width: 13px; height: 13px; background-position: 0 4px, 4px 0, 100% 8px, 8px 100%; background-size: 5px 1.5px, 1.5px 5px, 5px 1.5px, 1.5px 5px; }
+.tab button.fill { width: 33px; padding: 0; }
 .grip { position: absolute; width: 20px; height: 20px; pointer-events: auto; cursor: nwse-resize; touch-action: none; }
 .grip::after { content: ''; position: absolute; right: 6px; bottom: 6px; width: 7px; height: 7px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); }
 .who { position: absolute; display: flex; gap: 4px; font-size: 11.5px; }
@@ -66,6 +71,18 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 18px; border: 0; bord
 .resting { padding: 0 16px; overflow: auto; background: var(--card); border-style: solid; border-color: var(--line); pointer-events: auto; text-align: center; animation: none; }
 .resting button { margin: 0 3px 6px; }
 @keyframes sheen { from { background-position: 125% 0, 0 0; } to { background-position: -125% 0, 0 0; } }
+
+/* --- one tool as large as the screen, under a single line. What is around it goes, and comes back. */
+#large { --l: env(safe-area-inset-left, 0px); --r: env(safe-area-inset-right, 0px); --b: env(safe-area-inset-bottom, 0px); position: fixed; inset: 0 0 auto; z-index: 1000001; display: flex; align-items: stretch; height: calc(45px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) var(--r) 0 calc(14px + var(--l)); background: var(--card); border-bottom: 1px solid var(--line); animation: under .2s ease-out; }
+@keyframes under { from { opacity: 0; } }
+#large > * { flex: none; } #large b { align-self: center; flex: 0 1 auto; min-width: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 550; }
+#large small { align-self: center; flex: 1 1 0; min-width: 0; margin: 0 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--muted); }
+#large .who { position: static; align-items: center; flex: 0 1 auto; min-width: 0; margin-left: 10px; overflow: hidden; } #large .who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: auto; } #large .who:empty { display: none; } .narrow #large .who { flex: none; max-width: 40%; } #large .marks { display: flex; }
+#large button { padding: 0 14px; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: none; color: var(--muted); } #large button:hover { background: var(--wash); color: var(--ink); } #large button:focus-visible { outline-offset: -2px; } #large button.warn { color: var(--warn); } #large button.fill { width: 46px; padding: 0; }
+.large > :is(#home, #zoom, #folded, #chat, #sheet, #hand, #gone) { visibility: hidden; opacity: 0; transition: opacity .16s, visibility 0s .16s; }
+:is(.large, .narrow.large) #stage { overflow: hidden; } .large #stage > :not(.large, .trying, .fresh) { visibility: hidden; opacity: 0; transition: opacity .16s, visibility 0s .16s; }
+#stage iframe.large { z-index: 900002; border-radius: 0; box-shadow: 0 0 0 1px var(--line); } #stage iframe.sizing { opacity: 0; transition: none; } #stage iframe.gliding { z-index: 900002 !important; }
+.large #cards { bottom: 14px; } .passing > :not(#cards), .passing #stage > * { pointer-events: none !important; } :root:has(> .large) { overscroll-behavior: none; }
 
 /* --- where one is: always there, over everything. While somebody comes in, it stands where stackhaus.xyz has its own name. */
 #home { position: fixed; left: 14px; top: 14px; z-index: 1000006; display: flex; align-items: center; gap: 10px; height: 44px; max-width: min(320px, 46vw); padding: 0 13px 0 9px; border-radius: 8px; text-align: left; letter-spacing: -.011em; opacity: 1; transition: left .42s cubic-bezier(.22, 1, .36, 1), top .42s cubic-bezier(.22, 1, .36, 1), background .3s, border-color .3s; }
@@ -177,7 +194,7 @@ html:not(.entering) body:not(.ready) #home { visibility: hidden; }
 .code header select { appearance: none; min-width: 0; padding: 4px 21px 4px 7px; border-color: transparent; background: linear-gradient(45deg, transparent 50%, var(--muted) 50%) calc(100% - 12px) 55% / 4px 4px no-repeat, linear-gradient(-45deg, transparent 50%, var(--muted) 50%) calc(100% - 8px) 55% / 4px 4px no-repeat; text-overflow: ellipsis; cursor: pointer; } .code header select:hover, .code header select:focus-visible { border-color: var(--line); }
 .code .name { max-width: 210px; field-sizing: content; font-size: 14.5px; font-weight: 600; letter-spacing: -.018em; } .code .when { flex: 0 1 auto; max-width: 210px; font-size: 12.5px; color: var(--muted); field-sizing: content; }
 .code .acts { flex: none; display: flex; } .code .acts button { border-color: transparent; background: none; padding: 5px 9px; font-size: 12.5px; font-weight: 450; color: var(--muted); } .code .acts button:hover { background: var(--wash); color: var(--ink); } .code .acts button[aria-pressed=true] { background: var(--wash); color: var(--ink); }
-.code header .fill { flex: none; width: 30px; height: 28px; margin-left: 4px; padding: 0; display: grid; place-items: center; border-color: transparent; background: none; color: var(--muted); } .code header .fill:hover { background: var(--wash); color: var(--ink); } .code .fill::before { content: ''; width: 12px; height: 12px; background: linear-gradient(currentColor 0 0) 0 0 / 6px 1.5px, linear-gradient(currentColor 0 0) 0 0 / 1.5px 6px, linear-gradient(currentColor 0 0) 100% 100% / 6px 1.5px, linear-gradient(currentColor 0 0) 100% 100% / 1.5px 6px; background-repeat: no-repeat; } .code.full .fill::before { width: 13px; height: 13px; background-position: 0 4px, 4px 0, 100% 8px, 8px 100%; background-size: 5px 1.5px, 1.5px 5px, 5px 1.5px, 1.5px 5px; }
+.code header .fill { flex: none; width: 30px; height: 28px; margin-left: 4px; border-color: transparent; background: none; } .code header .fill:hover { background: var(--wash); color: var(--ink); }
 .code .room { flex: 1 1 auto; min-height: 0; overflow: hidden; } .code .room > pre { height: 100%; margin: 0; padding: 10px 18px 10px 64px; overflow: hidden; background: none; border-radius: 0; font: 12.5px/1.65 var(--mono); max-height: none; } .code .bare { width: 100%; height: 100%; padding: 10px 14px; border: 0; border-radius: 0; resize: none; font: 12.5px/1.65 var(--mono); letter-spacing: 0; }
 .code footer { flex: none; display: flex; align-items: center; gap: 14px; min-height: 50px; padding: 8px 12px 8px 16px; border-top: 1px solid var(--line); } .code footer .word { flex: 1; min-width: 0; display: flex; align-items: center; } .code footer .only { flex: none; } .code footer .row { flex: none; flex-wrap: nowrap; }
 .code .says { min-width: 0; padding: 0; border: 0; background: none; font-size: 12.5px; font-weight: 400; line-height: 1.4; color: var(--muted); text-align: left; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; } .code button.says { color: var(--bad); } .code button.says:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -243,6 +260,9 @@ html[data-look=dark] #welcome { background-color: var(--desk); }
 .narrow #stage iframe:not([data-dock='']) { position: fixed; }
 .narrow #stage iframe:is(.trying, .stood)[data-dock=''] { position: fixed; left: 8px; top: 0; width: calc(100% - 16px) !important; }
 .narrow :is(.grip, #zoom, .side, .dots), .narrow #sheet header .columns { display: none; }
+/* Over every tool, at the right: one press and it is as large as the screen. It stands in the gap between two tools, and what it takes there its margins give back. The handle, at the left, leaves it free. */
+#stage > .fill { position: relative; z-index: 1; flex: none; align-self: flex-end; width: 33px; height: 27px; margin: -33px 0 -28px; } #stage > .fill::after { content: ''; position: absolute; inset: -5px -8px -4px -14px; }
+.narrow .tab { max-width: calc(100vw - 57px); } .narrow .tab > * { flex: none; } .narrow .tab .name { flex: 0 1 auto; min-width: 40px; display: block; line-height: 25px; }
 /* On a phone the code covers the lower half, so that the tool is still seen above it, or all of it. */
 .narrow .code { inset: auto 0 0; translate: none; width: 100%; height: 56dvh; border-width: 1px 0 0; border-radius: 10px 10px 0 0; } .narrow .code.full { height: 100dvh; border: 0; border-radius: 0; } .narrow .code header { padding-left: 10px; } .narrow :is(#sheet, .dialog) header { cursor: default; touch-action: auto; } .narrow #sheet header { padding-left: 18px; } .narrow #sheet .title { flex: 1; }
 .narrow.ready #home { left: 8px; top: 8px; max-width: calc(100vw - 214px); }

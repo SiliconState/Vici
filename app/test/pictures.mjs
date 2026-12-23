@@ -1,16 +1,17 @@
 // Not a check: takes the pictures in ../docs/images from the product itself, so that they show what is there. Take them anew when the look changes.
-//   node build.mjs && node test/pictures.mjs
+//   node build.mjs && node test/pictures.mjs          or, for the one with the phones alone:  node test/pictures.mjs phones
 import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 import { MOUSE, sleep, until } from './chrome.mjs'; import { freePort } from './check.mjs'; import { fakeModel } from './fake-model.mjs'; import { here, start, tmp, visit } from './visit.mjs';
 const to = process.env.SHOTS ?? fileURLToPath(new URL('../../docs/images', import.meta.url)); fs.mkdirSync(to, { recursive: true });
 /** The packing list is the example in the guide, word for word: if it does not work there, it does not work here. */
 const guide = fs.readFileSync(new URL('../../docs/tools.md', import.meta.url), 'utf8'), PACKING = /```html\n([\s\S]*?)```/.exec(guide)[1];
+if (process.argv[2] === 'phones') { await phones(); process.exit(0); }
 const TASKS = [['idea', 'Swim at sunrise'], ['idea', 'Guitar or cards?'], ['next', 'Who brings the big tent?', 'Bo'], ['next', 'Rain jackets, just in case'], ['doing', 'Book the ferry', 'Ana'], ['done', 'Pick the weekend', 'Cy'], ['done', 'Ask the neighbours', 'Ana']];
 const VOTES = { 'poll:main': { title: 'Where do we go?', round: 1 }, 'opt:lake': { text: 'The lake', round: 1 }, 'opt:dunes': { text: 'The dunes', round: 1 }, 'opt:hut': { text: 'The old hut', round: 1 }, 'vote:Ana': { order: ['opt:lake', 'opt:hut', 'opt:dunes'], round: 1, by: 'Ana' }, 'vote:Bo': { order: ['opt:lake', 'opt:dunes', 'opt:hut'], round: 1, by: 'Bo' }, 'vote:Cy': { order: ['opt:hut', 'opt:lake', 'opt:dunes'], round: 1, by: 'Cy' } };
 const ring = (x, y, r, n = 26) => Array.from({ length: n + 1 }, (_, i) => [x + r * Math.cos((i / n) * 6.2832), y + r * Math.sin((i / n) * 6.2832)]).flat(), hill = Array.from({ length: 36 }, (_, i) => [8 + i * 11, 232 - 26 * Math.sin(i / 7.5)]).flat();
 const STROKES = [['good', 4, hill], ['bad', 4, [90, 214, 160, 96]], ['bad', 4, [160, 96, 232, 220]], ['bad', 4, [90, 214, 232, 220]], ['bad', 4, [138, 217, 160, 158]], ['bad', 4, [160, 158, 184, 219]], ['warn', 4, ring(312, 74, 25)], ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => { const a = i * 0.7854, at = (r) => [312 + r * Math.cos(a), 74 + r * Math.sin(a)]; return ['warn', 4, [...at(35), ...at(48)]]; }), ['ink', 2, [272, 208, 276, 178, 280, 208]], ['ink', 2, [262, 192, 290, 192]], ['ink', 2, ring(276, 168, 9, 14)]];
 const W = 1440, H = 1000, SHARP = ['--force-device-scale-factor=1.5', MOUSE], home = await start({ port: await freePort(), dir: path.join(tmp, 'pictures'), models: false, quiet: true, name: 'Den', heavy: false });
-const chatted = chatting(), model = await fakeModel(() => ''), a = await visit('ana', { home, model, width: W, height: H, size: [W, H + 90], flags: SHARP });
+const beside = Promise.all([chatting(), phones()]), model = await fakeModel(() => ''), a = await visit('ana', { home, model, width: W, height: H, size: [W, H + 90], flags: SHARP });
 for (const name of ['Whiteboard', 'Decide']) { await a.p.run(() => app.sheet.toggle(true)); await a.p.run((n) => [...document.querySelectorAll('#sheet [data-part=ready] button')].find((b) => b.textContent === n).click(), name); await until(name, () => a.p.run((n) => app.canvas.pieces().some((p) => p.name === n), name)); }
 await a.p.run((tasks, strokes, packing, votes) => {
   const { space, canvas } = app, all = Object.fromEntries(space.state.list('task').map((t) => [t.id, { $gone: true }])), at = (n) => canvas.pieces().find((p) => p.name === n).id; tasks.forEach(([state, title, who], i) => { all[`task:card-${i}`] = { state, title, rank: i, ...(who && { who }) }; }); strokes.forEach(([c, w, p], i) => { all[`stroke:line-${i}`] = { c, w, p }; });
@@ -33,7 +34,7 @@ for (const how of ['light', 'dark']) { await light(how === 'light'); await sleep
 await a.p.run(() => { app.canvas.focus(null); }); await a.p.inside('Bar', () => { const t = document.querySelector('textarea'); t.value = ''; t.dispatchEvent(new Event('input', { bubbles: true })); }); await a.p.run((id) => app.canvas.onCode(app.canvas.pieces().find((p) => p.id === id)), '_piece:packing'); await until('the editor', () => a.p.run(() => !!document.querySelector('.code .cm-content')), 5000); await sleep(500);
 const line = await a.p.run(() => { const l = [...document.querySelectorAll('.code .cm-line')].find((x) => x.textContent.includes('text-decoration')); l.scrollIntoView({ block: 'center' }); const r = l.getBoundingClientRect(); return [r.right - 6, r.top + r.height / 2]; }); await a.p.click(...line); await a.p.key('End'); await a.p.key('Enter'); await a.p.type('.done small::before { content: "packed, " }'); await until('it runs as it is written', () => a.p.inside('Packing', () => getComputedStyle(document.querySelector('.done small'), '::before').content.includes('packed'))); await sleep(500); await a.p.move(4, H - 4);
 for (const how of ['light', 'dark']) { await light(how === 'light'); await sleep(500); await save('code-' + how); }
-await Promise.all([...others.map((x) => x.end()), chatted]); await a.end(); await home.close(); process.exit(0);
+await Promise.all([...others.map((x) => x.end()), beside]); await a.end(); await home.close(); process.exit(0);
 
 /** The chat, beside the tools. What the model says here, a model on the computer of the one who took the pictures has said to these words and this board, and took as long for it; see film-take.json. */
 async function chatting(H = 1100) {
@@ -48,4 +49,46 @@ async function chatting(H = 1100) {
   await p.click(60, H - 30); await sleep(700); const [x, y] = await p.run(() => { const r = document.querySelector('#chat').getBoundingClientRect(); return [r.left + r.width / 2, r.top]; }); await p.drag([x, y + 1], [x, 106]); await set(a, { [id]: { x: 0, y: 424, w: 490, h: 440 } }, 'x'); await a.fit(); await p.run(() => { app.canvas.focus(null); app.canvas.chat.mark = null; app.canvas.chat.draw(); const { body } = app.canvas.chat, first = body.querySelector('.turn'); body.scrollTop = first.offsetTop - body.offsetTop - 16; }); await p.move(W / 2, 60);
   for (const how of ['light', 'dark']) { await p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: how }] }); await sleep(600); const { data } = await p.send('Page.captureScreenshot', { format: 'png' }), f = path.join(to, `chat-${how}.png`); fs.writeFileSync(f, Buffer.from(data, 'base64')); console.log(f, Math.round(fs.statSync(f).size / 1000), 'KB'); }
   for (const x of [bo, cy, a]) await x.end(); model.close(); await home.close();
+}
+
+/** One tool as large as the screen: a phone before the tap, and after it. The game is a real one; for the picture it is held in the middle of a round. */
+async function phones(w = 390, h = 780) {
+  const GAME = `<style>body { padding: 0; overflow: hidden; } canvas { display: block; touch-action: none; }</style>
+<canvas></canvas>
+<script>
+  const c = document.querySelector('canvas'), g = c.getContext('2d'), colour = (name) => getComputedStyle(document.documentElement).getPropertyValue('--' + name);
+  const rows = ['bad', 'warn', 'good', 'accent'], game = { gone: new Set(), ball: { x: 0.5, y: 0.7 }, go: { x: 0.004, y: -0.006 }, bat: 0.5, points: 0, held: false }; let W = 0, H = 0;
+  const brick = (row, i) => ({ x: 16 + i * ((W - 32 + 6) / 6), y: 58 + row * 28, w: (W - 32 - 30) / 6, h: 22 });
+  function fit() { W = innerWidth; H = innerHeight; const d = devicePixelRatio; c.width = W * d; c.height = H * d; c.style.width = W + 'px'; c.style.height = H + 'px'; g.setTransform(d, 0, 0, d, 0, 0); draw(); }
+  function box(x, y, w, h, fill) { g.fillStyle = fill; g.beginPath(); g.roundRect(x, y, w, h, 3); g.fill(); }
+  function draw() {
+    g.fillStyle = colour('card'); g.fillRect(0, 0, W, H); g.fillStyle = colour('ink'); g.font = '600 17px ' + colour('font'); g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillText('Level 2', 16, 29); g.textAlign = 'right'; g.font = '500 14px ' + colour('font'); g.fillStyle = colour('muted'); g.fillText(game.points + ' points', W - 16, 29);
+    rows.forEach((name, row) => { for (let i = 0; i < 6; i++) if (!game.gone.has(row * 6 + i)) { const b = brick(row, i); box(b.x, b.y, b.w, b.h, colour(name)); } });
+    box(game.bat * (W - 32) + 16 - 38, H - 30, 76, 9, colour('ink')); g.fillStyle = colour('ink'); g.beginPath(); g.arc(game.ball.x * W, game.ball.y * H, 7, 0, 7); g.fill();
+  }
+  function step() {
+    const { ball, go } = game; ball.x += go.x; ball.y += go.y; if (ball.x < 0.02 || ball.x > 0.98) go.x = -go.x; if (ball.y < 0.02) go.y = Math.abs(go.y); const x = ball.x * W, y = ball.y * H;
+    rows.forEach((name, row) => { for (let i = 0; i < 6; i++) { const b = brick(row, i); if (!game.gone.has(row * 6 + i) && x > b.x - 4 && x < b.x + b.w + 4 && y > b.y - 4 && y < b.y + b.h + 4) { game.gone.add(row * 6 + i); game.points += 10; go.y = -go.y; } } });
+    if (y > H - 36 && go.y > 0) { const off = (x - (game.bat * (W - 32) + 16)) / 38; if (Math.abs(off) < 1.2) { go.y = -Math.abs(go.y); go.x = off * 0.007; } else if (y > H) { ball.x = 0.5; ball.y = 0.7; go.y = -Math.abs(go.y); } } if (game.gone.size === 24) game.gone.clear();
+  }
+  addEventListener('resize', fit); addEventListener('pointermove', (e) => { game.bat = Math.min(1, Math.max(0, (e.clientX - 16) / (W - 32))); }); fit(); globalThis.game = game; globalThis.draw = draw;
+  (function run() { if (!game.held) { step(); draw(); } requestAnimationFrame(run); })();
+</script>`;
+  const x = await visit('phones', { width: w, height: h, size: [w, h], flags: ['--force-device-scale-factor=2'] }), { p } = x, id = '_piece:bricks'; await p.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: true }); await p.send('Emulation.setScrollbarsHidden', { hidden: true });
+  await p.run(([id, code, packing]) => app.space.set({ '_canvas:main': { name: 'Family' }, [id]: { name: 'Bricks', code, x: 0, y: -900, w: 360, h: 400 }, '_piece:packing': { name: 'Packing', code: packing, x: 0, y: -460, w: 360, h: 400 }, 'item:1': { what: 'Swimming things', packed: true }, 'item:2': { what: 'Something to read', packed: false } }, 'A game').then(() => null), [id, GAME, PACKING]); await until('it runs', () => p.run((k) => app.canvas.frames.get(k)?.seen, id)); await sleep(300);
+  await p.inside('Bricks', () => { Object.assign(game, { held: true, points: 90, bat: 0.62, ball: { x: 0.56, y: 0.62 } }); for (const n of [18, 19, 20, 21, 13, 14, 15, 8, 9]) game.gone.add(n); draw(); }); await p.run(() => { document.querySelector('#stage').scrollTop = 0; app.canvas.focus(null); });
+  const shot = async () => 'data:image/png;base64,' + (await p.send('Page.captureScreenshot', { format: 'png' })).data, takes = {};
+  for (const how of ['light', 'dark']) {
+    await p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: how }] }); await sleep(500); await p.run(() => { app.canvas.focus(null); document.activeElement?.blur(); }); await p.inside('Bricks', () => draw()); await sleep(250); const at = await p.run((k) => { const r = app.canvas.large.boxes.get(k).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, id), one = await shot();
+    await p.run((k) => { app.canvas.large.open(k); }, id); await until('it is large', () => p.run(() => app.canvas.large.how && !app.canvas.large.motion)); await sleep(400); takes[how] = { at, one, two: await shot() }; await p.run(() => { app.canvas.large.close(); }); await sleep(500);
+  }
+  const gap = 40, W = (w + 2) * 2 + gap + 2, H = h + 4, t = await x.c.open('about:blank', { width: W, height: H }); await t.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1.6, mobile: false }); await t.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
+  for (const [how, { at, one, two }] of Object.entries(takes)) {
+    await t.run(async (one, two, [x, y], line, ring, w, h, gap) => {
+      document.documentElement.style.overflow = 'hidden'; document.body.style.cssText = `margin:0;padding:1px;display:flex;gap:${gap}px;width:max-content;background:none`; document.body.replaceChildren(...[one, two].map((src) => { const d = document.createElement('div'), i = new Image(); d.style.cssText = `position:relative;width:${w}px;height:${h}px;border:1px solid ${line};border-radius:14px;overflow:hidden`; i.src = src; i.style.cssText = 'display:block;width:100%;height:100%'; d.append(i); return d; }));
+      const r = document.createElement('i'); r.style.cssText = `position:absolute;left:${x - 24}px;top:${y - 24}px;width:47px;height:47px;border:2.5px solid ${ring};border-radius:50%`; document.body.append(r); await Promise.all([...document.images].map((i) => i.decode())); return null;
+    }, one, two, at, how === 'light' ? '#dcdcdf' : '#3a3a41', how === 'light' ? '#e4572e' : '#ff7a52', w, h, gap);
+    await sleep(150); const { data } = await t.send('Page.captureScreenshot', { format: 'png' }), f = path.join(to, `large-${how}.png`); fs.writeFileSync(f, Buffer.from(data, 'base64')); console.log(f, Math.round(fs.statSync(f).size / 1000), 'KB');
+  }
+  await x.end();
 }

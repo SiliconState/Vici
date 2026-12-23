@@ -45,6 +45,8 @@ A vote on where to go. A rota for the flat. A score sheet for game night. The on
 
 **It is live, like a document.** You see each other's pointers, type in the same text and vote at the same time. Tools share what is in the canvas, so a calendar can show the tasks from the board. A chat beside them keeps what everyone has asked for and what came of it.
 
+**It works on a phone.** The tools stand one under another, and one tap gives any of them the whole screen. One more brings it back.
+
 **It lives on your computers.** There is no server of ours in the middle, and no company that has your data, not even us. Everybody in a canvas has all of it, every change is signed, and any one computer can fail without the others losing anything. A machine of your own keeps it reachable day and night, and it can do that without being able to read it.
 
 **Any model will do.** Your ChatGPT plan, a key from any of thirteen providers, or a model on your own computer. It takes a model to make a tool or to change it, and none to use it.

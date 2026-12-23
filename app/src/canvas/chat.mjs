@@ -55,7 +55,7 @@ export class Chat {
 
   /** `still`: it is as it was left, so nothing moves for it. */
   toggle(on = !this.open, still = false) {
-    if (on === this.open) { if (on) this.front(true); return; } const { canvas } = this, inside = this.el.contains(document.activeElement); if (on) this.mark = this.news(this.items())[0]?.key ?? null; this.el.hidden = !on; this.box.hidden = on; this.el.classList.toggle('still', still); this.front(on && !still);
+    if (on && !still) this.canvas.large.close(); if (on === this.open) { if (on) this.front(true); return; } const { canvas } = this, inside = this.el.contains(document.activeElement); if (on) this.mark = this.news(this.items())[0]?.key ?? null; this.el.hidden = !on; this.box.hidden = on; this.el.classList.toggle('still', still); this.front(on && !still);
     if (on) { this.float.lay(); this.draw(); this.grow(); const m = this.list.querySelector('.new'); this.body.scrollTop = m ? m.offsetTop - this.body.offsetTop - 14 : this.body.scrollHeight; this.below.hidden = this.atEnd; this.scrolled(); } else { this.most = STEP; this.draw(); }
     canvas.layAll(); if (!still) { canvas.giveWay(on); this.keep(); if (on) this.body.focus({ preventScroll: true }); else if (inside) this.box.focus({ preventScroll: true }); } canvas.tellAll('work');
   }

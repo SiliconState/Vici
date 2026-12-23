@@ -44,7 +44,7 @@ export class Frame {
     for (const p of ready.problems) this.trouble(p);
     const records = {};
     for (const kind of host.state.kinds().keys()) if (!host.hidden(kind) && this.names(kind)) { records[kind] = host.rows(kind); this.kinds.add(kind); }
-    this.post({ become: { code: ready.code, base: BASE, id: this.id, name: this.name, me: host.meFor(), records, kept: host.keptFor(this.id), theme: host.theme, column: host.narrow, trial: this.trial } });
+    this.post({ become: { code: ready.code, base: BASE, id: this.id, name: this.name, me: host.meFor(), records, kept: host.keptFor(this.id), theme: host.theme, column: host.narrow || host.large.id === this.id, trial: this.trial } });
   }
   /** Whether the code speaks of this kind: then its records are there from the first line. Others come when asked for. */
   names(kind) { return ["'", '"', '`'].some((q) => this.code.includes(q + kind)); }
@@ -150,7 +150,7 @@ export class Frame {
     const list = ids.filter((id) => this.kinds.has(kindOf(id))).map((id) => [id, this.host.row(id)]); if (list.length) this.post({ records: list });
   }
   whole() { const out = {}; for (const kind of this.kinds) out[kind] = this.host.hidden(kind) ? [] : this.host.rows(kind); this.post({ whole: out }); }
-  request(what, most = 3000) { const n = 'q' + ++this.n; return new Promise((ok) => { this.looks.set(n, ok); this.post({ [what]: n }); setTimeout(() => { if (this.looks.delete(n)) ok(null); }, most); }); }
+  request(what, most = 3000, more = {}) { const n = 'q' + ++this.n; return new Promise((ok) => { this.looks.set(n, ok); this.post({ [what]: n, ...more }); setTimeout(() => { if (this.looks.delete(n)) ok(null); }, most); }); }
   look() { return this.request('look'); }
   /** The trial went well, and it takes the tool's place, but it is not saved yet. */
   stand() { this.trial = false; this.quiet = true; this.post({ real: true }); if (this.keptHere) this.host.keepFor(this.id, this.keptHere); }

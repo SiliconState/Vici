@@ -1,6 +1,7 @@
 # Using it
 
 - [Making and changing tools](#making-and-changing-tools)
+- [As large as the screen](#as-large-as-the-screen)
 - [The chat](#the-chat)
 - [Only for you](#only-for-you)
 - [The code behind a tool](#the-code-behind-a-tool)
@@ -20,6 +21,22 @@ You can go on using everything while a tool is being made. If the new version fa
 Tools share what is in the canvas. Ask for a calendar beside the board and it can show the same tasks, and when you move a task in one it moves in the other.
 
 **Ready-made tools** are behind the name of the canvas at the top left: Board, Whiteboard, Notes, Files, Decide, Jam, Duel, Deep zoom and Studio. They are ordinary tools, so you can change them like any other.
+
+## As large as the screen
+
+One tap gives a tool the whole screen, and one more brings it back. On a phone, tap the small box over the tool, at the right. On a computer, press the same sign at the end of its handle.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/large-dark.png">
+  <img src="images/large-light.png" alt="A phone, twice. First a small game between other tools, with a ring around the small box at its top right. Then the same game over the whole screen, under a line with its name" width="560">
+</picture>
+
+- **It uses the room.** A game, a drawing or a board becomes as large as it can be while you still see all of it. A list gets the whole width of a phone, and larger letters on a computer.
+- **It goes on running.** Nothing starts again, neither on the way there nor on the way back.
+- **Only you see it like that.** On the canvas it keeps its place and its size, for you and for everybody else.
+- **You can change it there too,** with **Change** at the top. The new version takes the place of the old one.
+
+The way back of your phone or your browser leads out of it as well, and so does `Escape`.
 
 ## The chat
 
@@ -117,7 +134,7 @@ The name of the canvas at the top left opens the panel: people, models, machines
 | `Ctrl+K` | go to the bar |
 | `Ctrl+Z` | take back your last change |
 | `Ctrl+Shift+Z` | and bring it back again |
-| `Escape` | close what was opened last, or fold the chat away while you are in it |
+| `Escape` | close what was opened last, leave a tool that has the whole screen, or fold the chat away while you are in it |
 | hold `Escape` | open the panel, whatever is in the way |
 
-**On a phone** the tools stand one under another, and a swipe scrolls through them.
+**On a phone** the tools stand one under another, and a swipe scrolls through them. The small box over each one gives it [the whole screen](#as-large-as-the-screen).

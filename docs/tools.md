@@ -179,6 +179,8 @@ Use these variables instead of colours of your own, and the tool fits the canvas
 
 A tool should work from 320 pixels wide and up, and scroll inside itself.
 
+**The whole screen.** Anybody can [give a tool their whole screen](using.md#as-large-as-the-screen), so it needs no button for that. A field with a size of its own is then shown larger, as far as all of it can still be seen. A field that takes its size from `innerWidth` and `innerHeight`, and is drawn again on `resize`, has the whole screen to draw on.
+
 ## Rules, and what a tool cannot do
 
 Every tool runs in a sealed frame. It cannot see other tools, your files or the page around it, it stores nothing by itself, and it reaches the network only through `space`.

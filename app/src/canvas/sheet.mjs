@@ -36,7 +36,7 @@ export class Sheet {
   }
   /** Somebody goes on to something else. Under the name it is a menu, and closes then. Taken from there it is a window, and stays until it is closed. */
   aside() { if (!this.el.hidden && !this.canvas.looking && !this.float.moved) this.toggle(false); }
-  toggle(on = this.el.hidden) { this.el.hidden = !on; this.home.classList.toggle('open', on); this.home.ariaExpanded = String(on); if (on) { this.chat?.front(false); this.float.lay(); this.canvas.layAll(); this.models.look(); this.draw(); } else if (this.canvas.looking) this.canvas.look(null); }
+  toggle(on = this.el.hidden) { if (on) this.canvas.large.close(); this.el.hidden = !on; this.home.classList.toggle('open', on); this.home.ariaExpanded = String(on); if (on) { this.chat?.front(false); this.float.lay(); this.canvas.layAll(); this.models.look(); this.draw(); } else if (this.canvas.looking) this.canvas.look(null); }
   /** Escape closes what was opened last: a question or a list, then the panel. In a field with something in it, it leaves the field first, so that no single press throws away what was typed. */
   escape() {
     const at = document.activeElement, d = [...this.canvas.cards.querySelectorAll('.dialog')].at(-1), top = d ?? (this.el.hidden ? null : this.el), inside = top?.contains(at); if (!top) return;
