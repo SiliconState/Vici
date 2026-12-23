@@ -1,7 +1,7 @@
 // Entry point of the downloads only. The program run with Node is also a library for the tests.
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite'; import { spawn } from 'node:child_process'; import { pathToFileURL } from 'node:url';
-import { NAME, VERSION } from '../src/name.mjs'; import { HELP, options, start } from '../src/home/home.mjs';
+import { NAME, VERSION } from '../src/name.mjs'; import { HELP, folder, options, start } from '../src/home/home.mjs';
 import { install, log, short } from '../src/home/install.mjs'; import { openWindow } from '../src/home/window.mjs';
 import icon from '../src/extension/icons/icon-128.png';
 
@@ -9,7 +9,7 @@ const help = HELP.replace('node home.mjs [options]', `${short} [options]      wi
   ${short} install [--no-login]
   ${short} uninstall
   ${short} status | stop [--dir FOLDER]`);
-const home = path.join(os.homedir(), '.' + short);
+const home = folder();
 let logDir = home;
 if (process.platform === 'win32') console.log = console.warn = console.error = (...a) => log(logDir, ...a);
 

@@ -1,9 +1,10 @@
 // Per person, never for the whole computer. None of these paths is the folder that holds the canvases.
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process'; import { setTimeout as wait } from 'node:timers/promises';
-import { format } from 'node:util'; import { NAME } from '../name.mjs';
+import { format } from 'node:util'; import { EARLIER, NAME } from '../name.mjs';
 
-export const short = NAME.toLowerCase(), id = `local.${short}.home`;
+const idOf = (name) => `local.${name.toLowerCase()}.home`;
+export const short = NAME.toLowerCase(), id = idOf(NAME);
 // Without a console on Windows the pairing line must still reach the owner, in the same private folder.
 export function log(dir, ...args) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -23,43 +24,45 @@ export function plist(values) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">${value(values)}</plist>\n`;
 }
 
-export function layout(platform, home, env = {}) {
+/** Everything that belongs to a program of this name. */
+export function layout(platform, home, env = {}, name = NAME) {
+  const low = name.toLowerCase(), id = idOf(name);
   if (platform === 'win32') {
-    const join = path.win32.join, folder = join(env.LOCALAPPDATA || join(home, 'AppData/Local'), 'Programs', NAME);
-    const shortcut = join(env.APPDATA || join(home, 'AppData/Roaming'), 'Microsoft/Windows/Start Menu/Programs', `${NAME}.lnk`);
-    const exe = join(folder, `${NAME}.exe`);
-    return { target: exe, exe, shortcut, folder };
+    const join = path.win32.join, folder = join(env.LOCALAPPDATA || join(home, 'AppData/Local'), 'Programs', name);
+    const shortcut = join(env.APPDATA || join(home, 'AppData/Roaming'), 'Microsoft/Windows/Start Menu/Programs', `${name}.lnk`);
+    const exe = join(folder, `${name}.exe`);
+    return { name, target: exe, exe, shortcut, folder };
   }
   const join = path.posix.join;
   if (platform === 'darwin') {
-    const target = join(home, 'Applications', `${NAME}.app`), exe = join(target, 'Contents/MacOS', NAME);
-    return { target, exe, agent: join(home, 'Library/LaunchAgents', `${id}.plist`),
+    const target = join(home, 'Applications', `${name}.app`), exe = join(target, 'Contents/MacOS', name);
+    return { name, target, exe, agent: join(home, 'Library/LaunchAgents', `${id}.plist`),
       login: plist({ Label: id, ProgramArguments: [exe, '--quiet'], RunAtLoad: true }) };
   }
   const xdg = (folder, fallback) => folder?.startsWith('/') ? folder : join(home, fallback);
   const config = xdg(env.XDG_CONFIG_HOME, '.config'), share = xdg(env.XDG_DATA_HOME, '.local/share');
-  const exe = join(home, '.local/bin', short), icon = join(share, 'icons/hicolor/128x128/apps', `${short}.png`);
+  const exe = join(home, '.local/bin', low), icon = join(share, 'icons/hicolor/128x128/apps', `${low}.png`);
   if (/[\r\n]/.test(exe + icon)) throw Error('The menu needs a path without line breaks.');
   // The menu reads escapes twice, once for the file, then again for the command. Neither command needs a shell.
   const quoted = exe.replace(/(["`$\\])/g, '\\$1').replaceAll('\\', '\\\\').replaceAll('%', '%%');
-  const entry = (args) => `[Desktop Entry]\nType=Application\nName=${NAME}\nExec="${quoted}"${args}\nIcon=${icon.replaceAll('\\', '\\\\')}\nTerminal=false\nCategories=Office;\n`;
+  const entry = (args) => `[Desktop Entry]\nType=Application\nName=${name}\nExec="${quoted}"${args}\nIcon=${icon.replaceAll('\\', '\\\\')}\nTerminal=false\nCategories=Office;\n`;
   const command = exe.replace(/(["\\])/g, '\\$1').replaceAll('%', '%%');
-  return { target: exe, exe, icon, menu: join(share, 'applications', `${short}.desktop`), entry: entry(''),
-    autostart: join(config, 'autostart', `${short}.desktop`), login: entry(' --quiet'),
-    unit: join(config, 'systemd/user', `${short}.service`),
-    service: `[Unit]\nDescription=${NAME}\n\n[Service]\nExecStart="${command}" --quiet\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n` };
+  return { name, target: exe, exe, icon, menu: join(share, 'applications', `${low}.desktop`), entry: entry(''),
+    autostart: join(config, 'autostart', `${low}.desktop`), login: entry(' --quiet'),
+    unit: join(config, 'systemd/user', `${low}.service`),
+    service: `[Unit]\nDescription=${name}\n\n[Service]\nExecStart="${command}" --quiet\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n` };
 }
 
 const quote = (s) => `'${s.replaceAll("'", "''")}'`;
-export function windowsMenu({ exe, shortcut, folder }, remove, login) {
+export function windowsMenu({ name, exe, shortcut, folder }, remove, login) {
   const key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
   return ["$ErrorActionPreference = 'Stop'", `$key = ${quote(key)}`,
     ...(!remove ? [
       `$link = (New-Object -ComObject WScript.Shell).CreateShortcut(${quote(shortcut)})`,
       `$link.TargetPath = ${quote(exe)}`, `$link.WorkingDirectory = ${quote(folder)}`, `$link.IconLocation = ${quote(exe + ',0')}`, '$link.Save()'
     ] : []),
-    !remove && login ? `if (!(Test-Path $key)) { New-Item -Path $key | Out-Null }\nNew-ItemProperty -Path $key -Name ${quote(NAME)} -PropertyType String -Value ${quote('"' + exe + '" --quiet')} -Force | Out-Null`
-      : `if ((Test-Path $key) -and ((Get-Item $key).GetValueNames() -contains ${quote(NAME)})) { Remove-ItemProperty -Path $key -Name ${quote(NAME)} }`
+    !remove && login ? `if (!(Test-Path $key)) { New-Item -Path $key | Out-Null }\nNew-ItemProperty -Path $key -Name ${quote(name)} -PropertyType String -Value ${quote('"' + exe + '" --quiet')} -Force | Out-Null`
+      : `if ((Test-Path $key) -and ((Get-Item $key).GetValueNames() -contains ${quote(name)})) { Remove-ItemProperty -Path $key -Name ${quote(name)} }`
   ].join('\n');
 }
 
@@ -81,7 +84,7 @@ function menus(where, remove, login, icon) {
     if (result.status !== 0) throw result.error ?? Error(result.stderr || 'Could not change the Start menu.');
     if (remove) drop(where.shortcut);
   } else if (where.agent) {
-    if (fs.existsSync(where.agent)) run('/bin/launchctl', 'bootout', `gui/${process.getuid()}/${id}`);
+    if (fs.existsSync(where.agent)) run('/bin/launchctl', 'bootout', `gui/${process.getuid()}/${idOf(where.name)}`);
     if (!remove && login) put(where.agent, where.login); else drop(where.agent);
   } else {
     const { menu, unit, autostart } = where, service = path.basename(unit);
@@ -105,12 +108,12 @@ function menus(where, remove, login, icon) {
 }
 
 // Only these files belong to us. Never remove a whole folder just because it has the right name.
-const contents = ['Info.plist', `MacOS/${NAME}`, `Resources/${NAME}.icns`, '_CodeSignature/CodeResources'];
-function discard(target, mac) {
+const contents = (name) => ['Info.plist', `MacOS/${name}`, `Resources/${name}.icns`, '_CodeSignature/CodeResources'];
+function discard(target, mac, name = NAME) {
   if (!mac) return drop(target);
   if (!fs.existsSync(target)) return;
   if (!fs.lstatSync(target).isDirectory()) throw Error(`Not an application folder: ${target}`);
-  for (const f of contents) drop(path.join(target, 'Contents', f));
+  for (const f of contents(name)) drop(path.join(target, 'Contents', f));
   for (const dir of ['MacOS', 'Resources', '_CodeSignature', '']) empty(path.join(target, 'Contents', dir));
   empty(target);
 }
@@ -120,13 +123,22 @@ export function windowsCleanup(file, folder, pid) {
 }
 
 // A running Windows program may still be mapped for a moment after it has closed its files.
-async function move(from, to) {
+async function patient(act) {
   for (let i = 0; ; i++) {
-    try { fs.renameSync(from, to); return; } catch (e) {
+    try { act(); return; } catch (e) {
       if (i === 30 || !['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) throw e;
       await wait(100);
     }
   }
+}
+
+const move = (from, to) => patient(() => fs.renameSync(from, to));
+
+/** The same program under a name it had before, if somebody installed that: it goes, with its places in the menu and at login. Its folder with the canvases is the one this program goes on with. */
+async function clear(name) {
+  const where = layout(process.platform, os.homedir(), process.env, name), mac = !!where.agent;
+  if (![where.target, where.menu, where.agent, where.shortcut].some((f) => f && fs.existsSync(f))) return;
+  menus(where, true, false); await patient(() => discard(where.target, mac, name)); if (where.folder) empty(where.folder);
 }
 
 export async function install({ remove, login, icon, stop, restart }) {
@@ -137,7 +149,7 @@ export async function install({ remove, login, icon, stop, restart }) {
   if (fs.existsSync(old)) { if (!fs.existsSync(target)) await move(old, target); else discard(old, mac); }
   discard(next, mac);
   if (remove) {
-    await stop(); menus(where, true, false);
+    await stop(); menus(where, true, false); for (const name of EARLIER) await clear(name);
     if (where.shortcut && self) {
       // This very command still has the image open. Give it a new name so a quick reinstall cannot lose its copy.
       const file = target + `.removing-${process.pid}`; await move(target, file);
@@ -154,7 +166,7 @@ export async function install({ remove, login, icon, stop, restart }) {
     if (!self) {
       fs.mkdirSync(path.dirname(target), { recursive: true });
       if (mac) {
-        for (const f of contents) {
+        for (const f of contents(NAME)) {
           const dest = path.join(next, 'Contents', f); fs.mkdirSync(path.dirname(dest), { recursive: true });
           fs.copyFileSync(path.join(source, 'Contents', f), dest, fs.constants.COPYFILE_EXCL);
         }
@@ -168,6 +180,7 @@ export async function install({ remove, login, icon, stop, restart }) {
     }
     if (!self) { await move(next, target); placed = true; }
     menus(where, false, login, icon);
+    for (const name of EARLIER) await clear(name).catch((e) => console.warn(`${name}, as it was called before, could not be removed: ${e.message}`));
     if (running) await restart(exe, running);
   } catch (e) {
     if (placed && saved && mac) discard(target, true);

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.0.3 (2026-12-22)
+
+**Vicus is now called Vici**
+- It lives at [vici.stackhaus.xyz](https://vici.stackhaus.xyz). Every old address and every link you have sent still works, and leads there
+- Your canvases come along by themselves, with their files, your name, your models and the look you chose. What you had at the old address stays there too
+- The desktop program goes on with the folder it has, and takes the place of an installed Vicus
+- The files to download begin with `vici-`. The extension goes into the folder where the old one is, as with every newer version
+
+**On a phone**
+- The chat opens at its end, and its end stays in sight when the bar beneath it grows
+
+**Smaller things**
+- A link that is pasted into a tab where a canvas is already open leads to its own canvas, and so does the way back
+- A copy that you load on another device under another key is yours there too
+- A model on your computer is found while that computer is busy, too
+
 ## 0.0.2 (2026-12-22)
 
 **A chat for the whole canvas**

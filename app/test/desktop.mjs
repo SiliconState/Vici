@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import { createHash } from 'node:crypto';
 import { crc32, inflateRawSync } from 'node:zlib'; import { spawn, execFile } from 'node:child_process'; import { promisify } from 'node:util'; import { once } from 'node:events';
 import { check, done, freePort } from './check.mjs'; import { until } from './chrome.mjs';
-import { layout, log, windowsMenu, windowsCleanup } from '../src/home/install.mjs'; import { NAME, VERSION } from '../src/name.mjs';
+import { layout, log, windowsMenu, windowsCleanup } from '../src/home/install.mjs'; import { EARLIER, NAME, VERSION } from '../src/name.mjs';
 import { browsers, openWindow } from '../src/home/window.mjs'; import { DOWNLOADS } from '../src/web/downloads.mjs';
 import { holder } from '../src/core/links.mjs'; import { handOver } from '../src/core/pair.mjs'; import { begin } from './crowd.mjs';
 
@@ -85,7 +85,7 @@ if (built('windows-x64.exe')) await check('Windows starts a 64-bit windowed prog
 await check('Windows uses only this person’s Start menu, Run value and Programs folder, even with a quote in their name', () => {
   const w = layout('win32', 'C:\\Users\\Ana', { LOCALAPPDATA: "D:\\Ana's Files", APPDATA: 'E:\\Apps' });
   const folder = `D:\\Ana's Files\\Programs\\${NAME}`, exe = `${folder}\\${NAME}.exe`, shortcut = `E:\\Apps\\Microsoft\\Windows\\Start Menu\\Programs\\${NAME}.lnk`;
-  assert.deepEqual(w, { exe, target: exe, folder, shortcut });
+  assert.deepEqual(w, { name: NAME, exe, target: exe, folder, shortcut });
   const head = `$ErrorActionPreference = 'Stop'\n$key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'\n`;
   const link = `$link = (New-Object -ComObject WScript.Shell).CreateShortcut('${shortcut}')
 $link.TargetPath = 'D:\\Ana''s Files\\Programs\\${NAME}\\${NAME}.exe'
@@ -160,7 +160,7 @@ for (const [arch, cpu] of [['arm64', 0x100000c], ['x64', 0x1000007]]) {
 }
 await check('a Mac installs under Applications for one person and starts without a window at login', () => {
   const home = '/Users/A & B', target = `${home}/Applications/${NAME}.app`, exe = `${target}/Contents/MacOS/${NAME}`;
-  assert.deepEqual(layout('darwin', home), { target, exe, agent: `${home}/Library/LaunchAgents/${macID}.plist`,
+  assert.deepEqual(layout('darwin', home), { name: NAME, target, exe, agent: `${home}/Library/LaunchAgents/${macID}.plist`,
     login: `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -289,6 +289,17 @@ async function linuxTests(download) {
       assert.deepEqual(browsers({ platform: 'linux', env, there: (f) => /\/(brave|microsoft-edge-stable)$/.test(f) }), [at('bin/microsoft-edge-stable'), at('bin/brave')]);
       await assert.rejects(run(download, 'install', '--bogus'), /no option/);
     }, 4000);
+    await check('installed where there is one with the name it had before, it takes its place: it goes on with the same folder, and nothing of the old one is left', async () => {
+      const [earlier] = EARLIER, other = at('renamed'), own = { ...env, HOME: other, XDG_CONFIG_HOME: path.join(other, 'config'), XDG_DATA_HOME: path.join(other, 'share') }, was = layout('linux', other, own, earlier), now = layout('linux', other, own), folder = path.join(other, '.' + earlier.toLowerCase());
+      const go = async (exe, ...args) => (await promisify(execFile)(exe, args, { env: own, cwd: home, timeout: 6000 })).stdout, there = () => { try { return JSON.parse(read(path.join(folder, 'desktop.json'))); } catch { return null; } };
+      for (const f of [was.exe, was.menu, was.icon, was.unit]) fs.mkdirSync(path.dirname(f), { recursive: true }); for (const f of [was.menu, was.icon, was.unit]) fs.writeFileSync(f, 'old'); fs.copyFileSync(old, was.exe);
+      const p = spawn(was.exe, ['--dir', folder, '--port', String(port), '--no-models', '--quiet'], { env: own, cwd: home, stdio: 'ignore' }), exit = once(p, 'exit'); children.add(p); await until('the old one', () => there()?.pid === p.pid, 3000); const before = await json('health');
+      try {
+        assert((await go(download, 'install')).includes(now.exe)); await exit; assert.deepEqual(await json('health'), { ...before, version: VERSION }); assert.equal(fs.readlinkSync(`/proc/${there().pid}/exe`), now.exe);
+        for (const f of [was.exe, was.menu, was.icon, was.unit, was.autostart, path.join(other, '.' + short)]) assert(!fs.existsSync(f), f); for (const f of [now.exe, now.menu, now.icon]) assert(fs.existsSync(f), f); assert(read(path.join(other, 'units')).includes(`--user disable ${path.basename(was.unit)}`));
+        assert.match(await go(now.exe, 'status'), /is running at/, 'it knows that folder by itself'); assert((await go(now.exe, '--help')).includes(`(default ~/.${earlier.toLowerCase()})`)); assert((await go(now.exe, 'uninstall')).includes(folder)); assert(fs.existsSync(path.join(folder, 'home.json')));
+      } finally { try { const pid = there()?.pid; if (pid && fs.readlinkSync(`/proc/${pid}/cwd`) === home) process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
+    }, 15_000);
   } finally { process.removeListener('exit', clean); clean(); }
 }
 

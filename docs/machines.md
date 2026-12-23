@@ -11,25 +11,27 @@ A canvas is kept by the computers of the people in it. A machine is one more of 
 
 ## The desktop program
 
-One file that needs nothing else. Get it at **[vicus.stackhaus.xyz/get](https://vicus.stackhaus.xyz/get)**, or from the [latest release](https://github.com/SiliconState/Vicus/releases/latest).
+One file that needs nothing else. Get it at **[vici.stackhaus.xyz/get](https://vici.stackhaus.xyz/get)**, or from the [latest release](https://github.com/SiliconState/Vici/releases/latest).
 
 | System | How to open it |
 | :--- | :--- |
-| Windows | Double-click `vicus-windows-x64.exe` |
-| Mac | Unpack the zip and open **Vicus** |
-| Linux | `chmod +x vicus-linux-x64`, then `./vicus-linux-x64` |
+| Windows | Double-click `vici-windows-x64.exe` |
+| Mac | Unpack the zip and open **Vici** |
+| Linux | `chmod +x vici-linux-x64`, then `./vici-linux-x64` |
 | Windows with WSL | The Linux file, in your WSL terminal. The window opens in Windows |
 
 It opens the canvas in a window of its own, made by the Chrome, Edge, Brave or Chromium that is on the computer. Without any of these, it opens as a page in the browser there is. Closing the window leaves the program running, so your canvases stay reachable.
 
 | Command | What it does |
 | :--- | :--- |
-| `vicus install` | puts it in the menu, and starts it when you sign in (`--no-login` leaves that out) |
-| `vicus status` | says whether it runs, and prints the line that adds it to another canvas |
-| `vicus stop` | stops it |
-| `vicus uninstall` | removes the program and keeps your canvases, which are in the folder `.vicus` in your home folder |
+| `vici install` | puts it in the menu, and starts it when you sign in (`--no-login` leaves that out) |
+| `vici status` | says whether it runs, and prints the line that adds it to another canvas |
+| `vici stop` | stops it |
+| `vici uninstall` | removes the program and keeps your canvases, which are in the folder `.vici` in your home folder |
 
-`vicus` stands for whatever the file is called on your computer. On Windows the program has no console, so it writes what it has to say into `.vicus\vicus.log` in your user folder.
+`vici` stands for whatever the file is called on your computer. On Windows the program has no console, so it writes what it has to say into `.vici\vici.log` in your user folder.
+
+Up to version 0.0.2 it was called Vicus. If you have used that, the new program goes on with the folder `.vicus` and everything in it, and `vici install` takes the place of an installed Vicus.
 
 ### A newer version
 
@@ -46,17 +48,17 @@ You can check that a file is the one published here: compare it with `SHA256SUMS
 
 ```sh
 sha256sum -c SHA256SUMS.txt --ignore-missing        # Linux
-shasum -a 256 vicus-macos-arm64.zip                 # Mac
-Get-FileHash vicus-windows-x64.exe                  # Windows, in PowerShell
+shasum -a 256 vici-macos-arm64.zip                 # Mac
+Get-FileHash vici-windows-x64.exe                  # Windows, in PowerShell
 ```
 
 ## Together with the web page
 
-A canvas at vicus.stackhaus.xyz can use the program on the same computer: your ChatGPT plan, the models you have there, and a copy of the canvas on your disk.
+A canvas at vici.stackhaus.xyz can use the program on the same computer: your ChatGPT plan, the models you have there, and a copy of the canvas on your disk.
 
 On the web page, open the panel, choose **Add a machine** under **Machines**, and press **Connect this computer**. The program asks whether the page may, and you press **Allow**. That is all.
 
-**From another computer,** or a phone, you need a line that names the program and lets the canvas in. Open the panel in the program's own window, and under **Machines** press **Use this computer elsewhere**. `vicus status` prints the line too. Paste it where the web page asks for it, and treat it like a password: it gives full access.
+**From another computer,** or a phone, you need a line that names the program and lets the canvas in. Open the panel in the program's own window, and under **Machines** press **Use this computer elsewhere**. `vici status` prints the line too. Paste it where the web page asks for it, and treat it like a password: it gives full access.
 
 ## A machine that stays on
 
@@ -65,10 +67,10 @@ Without one, somebody new can come in only while one of you has the canvas open.
 Start the desktop program there without a window:
 
 ```sh
-./vicus-linux-x64 --quiet
+./vici-linux-x64 --quiet
 ```
 
-`./vicus-linux-x64 status` prints the line that lets a canvas in. In your canvas, open the panel, choose **Add a machine** under **Machines**, and paste it. The machine now keeps a copy, and can lend you its models, run agents and help with heavy work.
+`./vici-linux-x64 status` prints the line that lets a canvas in. In your canvas, open the panel, choose **Add a machine** under **Machines**, and paste it. The machine now keeps a copy, and can lend you its models, run agents and help with heavy work.
 
 That line gives full access, so it is for machines you trust.
 
@@ -99,7 +101,7 @@ In the same house nothing is needed. From other places, there are three ways:
 | `--port N` | where to listen. Otherwise 4747, or one of the next two if another program was there the first time |
 | `--name TEXT` | what the machine is called |
 | `--url URL` | an address it can be reached at from elsewhere; may be given more than once |
-| `--dir FOLDER` | where it keeps things (`~/.vicus`) |
+| `--dir FOLDER` | where it keeps things (`~/.vici`) |
 | `--model WHICH` | one more model to lend: a server's address, or `dext` |
 | `--lend` | lend its models, and its share of heavy work, to everyone in your canvases. Never a ChatGPT plan |
 | `--no-models` | lend no models |
@@ -110,4 +112,4 @@ In the same house nothing is needed. From other places, there are three ways:
 | `--cert`, `--key` | files for HTTPS of its own |
 | `--quiet` | say nothing but errors |
 
-`vicus --help` prints them all.
+`vici --help` prints them all.

@@ -10,11 +10,12 @@ const QUIET = ['--no-default-browser-check', '--disable-sync', '--disable-backgr
 export const NOBODY = HERE.map(([, port]) => `MAP *:${port} ~NOTFOUND`), NOWHERE = [...NOBODY, 'MAP localhost localhost', 'MAP 127.0.0.1 127.0.0.1', 'MAP * ~NOTFOUND', ...['*.local', '192.168.*', '203.0.113.*', '172.*', '10.*'].map((h) => `EXCLUDE ${h}`)].join(' , ');
 /** Without a screen, Chrome behaves as if it had no mouse either. With this it has one that can rest on something. */
 export const MOUSE = '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4';
-export async function chrome({ flags = [], extension = null, size = [1360, 860] } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-chrome-')), wait = new Map(), hears = new Map(); let id = 0, buf = '';
+/** `keep`: a folder for what this browser keeps, which is still there afterwards. */
+export async function chrome({ flags = [], extension = null, size = [1360, 860], keep = null } = {}) {
+  const dir = keep ?? fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-chrome-')), wait = new Map(), hears = new Map(); let id = 0, buf = '';
   const c = spawn(process.env.CHROME || browsers()[0], ['--headless=new', '--no-first-run', ...QUIET, '--no-sandbox', `--host-resolver-rules=${NOWHERE}`, '--disable-gpu', '--remote-debugging-pipe', `--window-size=${size}`, ...(extension ? ['--enable-unsafe-extension-debugging'] : []), ...flags, `--user-data-dir=${dir}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true, env: { ...process.env, TMPDIR: dir } });
   const stop = () => { if (process.platform !== 'win32') return process.kill(-c.pid, 'SIGKILL'); if (c.exitCode !== null) throw Error('gone'); spawnSync('taskkill', ['/pid', String(c.pid), '/T', '/F'], { windowsHide: true }); };
-  const end = () => { live.delete(end); try { stop(); } catch { /* gone */ } try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } catch { /* later */ } }; live.add(end); c.stdio[3].on('error', () => {});
+  const end = () => { live.delete(end); try { stop(); } catch { /* gone */ } if (!keep) try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } catch { /* later */ } }; live.add(end); c.stdio[3].on('error', () => {});
   c.stdio[4].on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\0')) >= 0) { const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); if (m.id) { wait.get(m.id)?.(m); wait.delete(m.id); } else for (const run of hears.get(m.sessionId ?? '') ?? []) run(m); } });
   const send = (method, params = {}, sessionId) => new Promise((ok, no) => { const n = ++id, late = setTimeout(() => no(Error('Chrome gave no answer to ' + method)), 30_000); wait.set(n, (m) => { clearTimeout(late); if (m.error) no(Error(m.error.message)); else ok(m.result); }); c.stdio[3].write(JSON.stringify({ id: n, method, params, sessionId }) + '\0'); });
   const base = extension ? `chrome-extension://${(await send('Extensions.loadUnpacked', { path: extension })).id}/` : '';

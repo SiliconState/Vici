@@ -2,7 +2,7 @@
 // One computer that stays on: a PC at home, a cloud machine, a small device. It holds copies of your canvases so they can always
 // be reached, serves the canvas to any browser, introduces people to each other, and lends you the models it can run.
 import fs from 'node:fs'; import http from 'node:http'; import https from 'node:https'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-import { NAME, SITE, VERSION } from '../name.mjs';
+import { EARLIER, NAME, SITE, VERSION } from '../name.mjs';
 import { box as box_, newKey, random } from '../core/crypto.mjs'; import { b64, unb64 } from '../core/bytes.mjs';
 import { readLink } from '../core/invite.mjs'; import { Space, memory } from '../core/space.mjs'; import { holder } from '../core/links.mjs'; import { homesOf, outside, wsOf } from '../core/connect.mjs'; import { box, pairLine, unbox } from '../core/pair.mjs';
 import { Holder } from './holder.mjs'; import { swap } from './shelf.mjs'; import { accept } from './ws.mjs'; import { stun } from './stun.mjs'; import { Lend } from './lend.mjs'; import { CALLBACK, Plan, page as plain } from './plan.mjs'; import { kindOf } from '../models/lend.mjs'; import { openWindow } from './window.mjs';
@@ -11,6 +11,8 @@ import { work } from './work.mjs'; import { Crew } from '../core/crew.mjs'; impo
 import FILES from 'web-files'; // the canvas itself: [path, type, base64], put in by build.mjs
 import FRAME_URL from 'frame-url';
 
+/** Where it keeps things, unless it is told. Whoever had it under an earlier name has a folder with that one, and goes on with it: nothing is moved, and nothing can get lost on the way. */
+export const folder = (home = os.homedir()) => { const all = [NAME, ...EARLIER].map((n) => path.join(home, '.' + n.toLowerCase())); return all.find((d) => fs.existsSync(path.join(d, 'home.json'))) ?? all[0]; };
 export const HELP = `${NAME} ${VERSION}, on a computer that stays on.
 
   node home.mjs [options]
@@ -20,7 +22,7 @@ export const HELP = `${NAME} ${VERSION}, on a computer that stays on.
   --url URL       an address it can be reached at from elsewhere, such as a tunnel's; may be given more than once
   --site URL      where the web version stands that links to your canvases lead to (default ${SITE ?? 'none'}). It is a folder of plain
                   files, so it can be your own copy. With "none", people elsewhere paste your link into their own ${NAME}
-  --dir FOLDER    where it keeps things (default ~/.${NAME.toLowerCase()})
+  --dir FOLDER    where it keeps things (default ${folder().replace(os.homedir(), '~')})
   --model WHICH   one more model to lend: a server's address, or dext, or dext:PROVIDER; may be given more than once
   --lend          lend its models and its share of heavy work to everyone in all your canvases. For one canvas you choose that in the
                   canvas itself, under Machines. The terms of paid models may forbid it
@@ -63,7 +65,7 @@ const inner = (hold) => class {
 };
 
 export async function start(o = {}) {
-  o = { ...options([]), any: false, ...o }; const say = o.quiet ? () => {} : o.say ?? ((...a) => console.log(...a)), dir = o.dir ?? path.join(os.homedir(), '.' + NAME.toLowerCase()), file = path.join(dir, 'home.json');
+  o = { ...options([]), any: false, ...o }; const say = o.quiet ? () => {} : o.say ?? ((...a) => console.log(...a)), dir = o.dir ?? folder(), file = path.join(dir, 'home.json');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); let me; try { me = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw Error(`${file} cannot be read: ${e.message}`); }
   const save = () => { const t = file + '.new'; fs.writeFileSync(t, JSON.stringify(me, null, 1), { mode: 0o600 }); swap(t, file); };
   if (!me) { me = { ...(await newKey()), secret: b64(random(32)), canvases: [] }; save(); } if (o.name) me.name = o.name; me.name ??= os.hostname().split('.')[0] || 'Home';

@@ -1,10 +1,10 @@
-# Developing Vicus
+# Developing Vici
 
 - [Build it](#build-it)
 - [Test it](#test-it)
 - [Find your way](#find-your-way)
 - [A copy of your own on the web](#a-copy-of-your-own-on-the-web)
-- [Publishing vicus.stackhaus.xyz](#publishing-vicusstackhausxyz)
+- [Publishing vici.stackhaus.xyz](#publishing-vicistackhausxyz)
 - [What is inside](#what-is-inside)
 
 ## Build it
@@ -12,14 +12,14 @@
 You need [Node](https://nodejs.org) 22 or later. Tools that run in a browser need Chrome, Edge or Chromium for the tests.
 
 ```sh
-git clone https://github.com/SiliconState/Vicus
-cd Vicus/app
+git clone https://github.com/SiliconState/Vici
+cd Vici/app
 npm install
 node build.mjs            # about a second
 node dist/home.mjs --window
 ```
 
-The last line starts the desktop program from source, with your canvases in `~/.vicus`. Everything ends up in `dist/`:
+The last line starts the desktop program from source, with your canvases in `~/.vici`. Everything ends up in `dist/`:
 
 | Folder or file | What it is |
 | :--- | :--- |
@@ -81,14 +81,14 @@ Everything is in `app/`.
 
 ```sh
 node dist/home.mjs --site https://canvas.example.com     # links from this program lead there
-node dist/home.mjs --site none                           # or people paste them into their own Vicus
+node dist/home.mjs --site none                           # or people paste them into their own Vici
 ```
 
 A host that reads `vercel.json` or `_headers` is best, such as Vercel, Cloudflare Pages or Netlify. With those, Chrome itself keeps the tools sealed, and they start even when the host cannot be reached. On others, such as GitHub Pages, tools are sealed by the page alone, and those that other people wrote ask before they start.
 
-A canvas is kept for one web address. If yours moves, people take theirs along with **Save a copy** and **Load a copy**.
+A canvas is kept for one web address. When yours moves, write the new one as `SITE` into `src/name.mjs` and put the old one into `FORMER`, and let both serve the same files. Whoever comes by the old address is then led to the new one, and their canvases, files and models come along by themselves (`src/web/moved.mjs`).
 
-## Publishing vicus.stackhaus.xyz
+## Publishing vici.stackhaus.xyz
 
 ```sh
 node build.mjs --tiny=all --desktop && node test/all.mjs
@@ -97,7 +97,7 @@ node publish.mjs --go    # puts it there, then compares every file and every hea
 node test/live.mjs       # tries it there as strangers would
 ```
 
-The page at `/get` leads to the newest release on GitHub. It expects the files in `dist/desktop/`, the three `dist/holder-linux-*`, `vicus-extension.zip`, `licenses.txt` and `SHA256SUMS.txt`, under exactly these names. `node release.mjs` gathers them.
+The page at `/get` leads to the newest release on GitHub. It expects the files in `dist/desktop/`, the three `dist/holder-linux-*`, `vici-extension.zip`, `licenses.txt` and `SHA256SUMS.txt`, under exactly these names. `node release.mjs` gathers them.
 
 **Links into a canvas from another site.** `?theme=light` or `dark` sets the look, `#tool=board` brings a ready-made tool, and `#make=…` a wish in the visitor's own words. The tool or the wish waits until they press the button, and nothing after the `#` reaches a server. The names of the tools are in `src/canvas/ready.mjs`.
 

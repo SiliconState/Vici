@@ -1,8 +1,8 @@
 // The host's own panel, under the name in the corner. No piece can draw over the name or change what it opens, so whatever
 // happens on the canvas, this always gets you back.
 import { FORMER, GET, HOUSE, NAME, SOURCE, VERSION } from '../name.mjs';
-import { findLink, linkOf, newInvite, newSpace, proveInvite, readLink, withHints } from '../core/invite.mjs';
-import { b64, unb64 } from '../core/bytes.mjs'; import { boxKey, sha256 } from '../core/crypto.mjs'; import { isPart, partsOf } from '../core/files.mjs';
+import { findLink, letIn, linkOf, newSpace, readLink, withHints } from '../core/invite.mjs';
+import { b64, unb64 } from '../core/bytes.mjs'; import { sha256 } from '../core/crypto.mjs'; import { isPart, partsOf } from '../core/files.mjs';
 import { homesOf } from '../core/connect.mjs'; import { MEET } from '../core/meet.mjs'; import { homeOf } from '../core/jobs.mjs';
 import { greet, handOver, readPair } from '../core/pair.mjs';
 import { shortId } from '../core/space.mjs';
@@ -228,10 +228,7 @@ export class Sheet {
   /** Puts a saved canvas on this computer. Whoever saved it lets this computer in, as another device of theirs. */
   async restore(text) {
     const f = JSON.parse(text), link = readLink(f.link), { address } = link, me = this.space.me, old = f.me?.pub ? f.me : null, { storeFor } = await import('../core/store-web.mjs'), { History } = await import('../core/history.mjs'), h = new History({ ...link, me: old ?? me }); await h.take(await h.read(f.changes)); if (!h.log.size) throw Error('There is no canvas in it.');
-    const role = (pub) => h.people.get(pub)?.role ?? 'out';
-    if (old && old.pub !== me.pub && role(me.pub) === 'out' && ['member', 'admin'].includes(role(old.pub))) {
-      const { seed, pub } = await newInvite(), [i] = await h.write(old, 'invite', { p: pub, box: await boxKey(b64(seed)), role: 'member', kind: 'device' }, 'Loaded a saved copy'); await h.write(me, 'join', { name: me.name, ...(me.color && { color: me.color }), box: await boxKey(me.seed), via: i.id, proof: await proveInvite(address, seed, me) }); if (role(old.pub) === 'admin') await h.turn(old, { role: { [me.pub]: 'admin' } }, 'Loaded a saved copy');
-    }
+    if (old) await letIn(h, old, me, 'Loaded a saved copy');
     const store = storeFor(address); await store.add([...h.log.values()]); for (const [h, s] of Object.entries(f.parts ?? {})) if (isPart(h)) { const bytes = unb64(s); if (b64(await sha256(bytes)) === h) await store.parts.put(h, bytes); } await this.spaces.update(address, (r) => ({ cursors: {}, name: link.hints.name ?? 'Canvas', ...r, link: r?.link ?? f.link, older: r ? [...new Set([f.link, ...(r.older ?? [])])].slice(0, 7) : [], address, at: Date.now() })); return address.slice(0, 12);
   }
 }

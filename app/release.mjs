@@ -1,6 +1,6 @@
 // Gathers what a release at GitHub holds into dist/release/, under the names that the page at /get leads to.
 //   node build.mjs --tiny=all --desktop && node release.mjs
-//   gh release create v0.0.2 dist/release/* --title "Vicus 0.0.2" --notes-file FILE       (with the number from src/name.mjs)
+//   gh release create v0.0.3 dist/release/* --title "Vici 0.0.3" --notes-file FILE       (with the number from src/name.mjs)
 import { createHash } from 'node:crypto'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 import { zip } from './desktop/zip.mjs'; import { NAME, VERSION } from './src/name.mjs'; import { DOWNLOADS, SEALED } from './src/web/downloads.mjs';
 const dist = fileURLToPath(new URL('dist', import.meta.url)), to = path.join(dist, 'release'), files = (dir, under = '') => fs.readdirSync(path.join(dir, under), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(dir, path.join(under, e.name)) : [path.join(under, e.name)])).sort();

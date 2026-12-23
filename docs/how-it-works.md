@@ -1,6 +1,6 @@
 # How it works
 
-Vicus has no server that owns your canvas. Every computer in it has all of it, and any of them can go away.
+Vici has no server that owns your canvas. Every computer in it has all of it, and any of them can go away.
 
 ```text
    Browser              Desktop program         Chrome extension        Sealed machine

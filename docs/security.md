@@ -56,9 +56,9 @@ We tried 32 ways to get data out of such a frame in Chrome, and four ways to loo
 ## What nothing protects you from
 
 - **People you let in** can read and copy everything. Choose them as you would for a shared folder.
-- **The address you open.** Whoever controls a web page controls the program you get there. Open Vicus only from an address or a machine that you trust. The desktop program and the extension carry their own code and do not depend on a web page.
+- **The address you open.** Whoever controls a web page controls the program you get there. Open Vici only from an address or a machine that you trust. The desktop program and the extension carry their own code and do not depend on a web page.
 - **A machine that holds something back.** It cannot change or invent anything, but it can leave out the newest changes for a while, until you meet somebody else who has them.
-- **What a tool shows you.** It can be wrong, or say something misleading. The panel at the top left belongs to Vicus itself, and no tool can cover it or change it.
+- **What a tool shows you.** It can be wrong, or say something misleading. The panel at the top left belongs to Vici itself, and no tool can cover it or change it.
 - **A computer that is no longer yours.** Whoever controls it can read what you can.
 
 ## Found something?

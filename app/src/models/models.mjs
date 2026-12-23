@@ -120,6 +120,8 @@ export function claude({ base, model, key = null, most = null, call = (...a) => 
   };
 }
 
+/** How long a program on this computer may take to say that it is there. One that is not there is refused at once, after two seconds on Windows; but one whose computer is busy with a model takes its time. */
+export const PATIENCE = 5000;
 export const HERE = [['Ollama', 11434], ['LM Studio', 1234], ['llama.cpp', 8080], ['vLLM', 8000], ['Jan', 1337]];
 /** Model servers on this computer, found by knocking, and any address the person typed in, which `typed` may reach in ways a knock should not.
  * `saved` gives [{ base, model, key, name }]. `knock` may be a question of its own: a page from the web has to ask first. */
@@ -131,7 +133,7 @@ export function servers({ saved = async () => [], call = (...a) => fetch(...a), 
   /** The models of a server, each as what `route` needs to know. Any server may be Ollama, wherever it is, and that one is asked in its own way. Both questions go out
    * at once, so that one that is switched off holds nobody up twice; what it turned out to be is remembered. */
   const own = new Map();
-  const list = async (base, key, call, ms = 1500, want = null) => {
+  const list = async (base, key, call, ms = PATIENCE, want = null) => {
     const meant = (name) => name === want || name === `${want}:latest`, among = (all, name, rank) => (want ? all.filter((m) => meant(name(m))) : all.filter((m) => fine(name(m))).sort((a, b) => rank(a) - rank(b)).slice(0, 12)); // one that was chosen by name counts wherever it stands in the list
     const ask = async (url, body) => { const r = await call(url, { signal: AbortSignal.timeout(ms), headers: { ...pass(base, key), ...(body && { 'content-type': 'application/json' }) }, ...(body && { method: 'POST', body: JSON.stringify(body) }) }); if (!r.ok) throw Error(String(r.status)); return r.json(); }, fine = (x) => typeof x === 'string' && !/embed|rerank|whisper|tts/i.test(x), root = /\/v1$/.test(base) && !nameOf(base) ? base.slice(0, -3) : null; // a provider that is known by name is no Ollama
     const [is, plain] = await Promise.all([own.get(base) ?? (root && ask(`${root}/api/version`).then((v) => typeof v?.version === 'string', () => false)), ask(`${base}/models${isClaude(base) ? '?limit=200' : ''}`).catch((e) => e)]); if (is || !(plain instanceof Error)) own.set(base, !!is);
@@ -144,8 +146,8 @@ export function servers({ saved = async () => [], call = (...a) => fetch(...a), 
     if (plain instanceof Error) throw plain; return among(want ? (Array.isArray(plain) ? plain : plain.data ?? []) : rowsOf(plain), (m) => m?.id, (m) => (isHere(base) || isHome(base) ? best(m.id) : 0)).map((m) => [m.id, { title: nameOf(base) ? titleOf(m) : null, longest: m.max_tokens > 0 ? m.max_tokens : null, most: [m.max_input_tokens, m.max_model_len, m.loaded_context_length, m.context_length, m.context_window, m.max_context_length, m.meta?.n_ctx].find((x) => x > 0) ?? null }]);
   };
   return { async routes() {
-    const mine = await saved(), known = new Set(mine.map((s) => s.base)), found = (typeof knock === 'function' ? await knock() : knock) ? await Promise.all(ports.map(async ([name, port]) => { const base = `http://127.0.0.1:${port}/v1`; if (known.has(base)) return []; try { return (await list(base, null, call)).map(([m, more]) => route(base, m, name, null, call, more)); } catch { return []; } })) : [];
-    const typed = await Promise.all(mine.map(async (s) => { try { const all = await list(s.base, s.key, reach, s.model ? 2500 : 5000, s.model).catch((e) => { if (s.model) return []; throw e; }); return (s.model && !all.length ? [[s.model]] : all).map(([m, more]) => route(s.base, m, s.name ?? 'Model server', s.key, reach, more)); } catch { return s.model ? [route(s.base, s.model, s.name ?? 'Model server', s.key, reach)] : []; } })); return [...typed.flat(), ...found.flat()];
+    const mine = await saved(), known = new Set(mine.map((s) => s.base)), look = async () => ((typeof knock === 'function' ? await knock() : knock) ? Promise.all(ports.map(async ([name, port]) => { const base = `http://127.0.0.1:${port}/v1`; if (known.has(base)) return []; try { return (await list(base, null, call)).map(([m, more]) => route(base, m, name, null, call, more)); } catch { return []; } })) : []);
+    const [found, typed] = await Promise.all([look(), Promise.all(mine.map(async (s) => { try { const all = await list(s.base, s.key, reach, s.model ? 2500 : 5000, s.model).catch((e) => { if (s.model) return []; throw e; }); return (s.model && !all.length ? [[s.model]] : all).map(([m, more]) => route(s.base, m, s.name ?? 'Model server', s.key, reach, more)); } catch { return s.model ? [route(s.base, s.model, s.name ?? 'Model server', s.key, reach)] : []; } }))]); return [...typed.flat(), ...found.flat()]; // both at once: neither waits for the other
   } };
 }
 

@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<h1 align="center">Vicus</h1>
+<h1 align="center">Vici</h1>
 
 <p align="center">
   <strong>A canvas that becomes what you need.</strong><br>
@@ -13,8 +13,8 @@
 </p>
 
 <p align="center">
-  <a href="https://vicus.stackhaus.xyz"><strong>Open it in your browser</strong></a> ·
-  <a href="https://vicus.stackhaus.xyz/get">Download</a> ·
+  <a href="https://vici.stackhaus.xyz"><strong>Open it in your browser</strong></a> ·
+  <a href="https://vici.stackhaus.xyz/get">Download</a> ·
   <a href="docs/README.md">Documentation</a> ·
   <a href="SECURITY.md">Security</a>
 </p>
@@ -29,13 +29,13 @@
   <sub>Both answers came from a model on the same computer, in 34 and 17 seconds. The film shortens the wait.</sub>
 </p>
 
-Most software is made for everybody, so it never quite fits. Vicus starts as an empty sheet. Type *a packing list that shows who brings what*, and in less than a minute there is one, on a canvas that your friends are on too. If something about it bothers you, say so. It changes in front of you, and nothing that was in it is lost.
+Most software is made for everybody, so it never quite fits. Vici starts as an empty sheet. Type *a packing list that shows who brings what*, and in less than a minute there is one, on a canvas that your friends are on too. If something about it bothers you, say so. It changes in front of you, and nothing that was in it is lost.
 
 A vote on where to go. A rota for the flat. A score sheet for game night. The one odd list at work that no app was ever made for. Small tools, made by the people who use them, for as long as they need them.
 
 ## Try it
 
-1. Open **[vicus.stackhaus.xyz](https://vicus.stackhaus.xyz)** and say what you are called. There is no account and nothing to install.
+1. Open **[vici.stackhaus.xyz](https://vici.stackhaus.xyz)** and say what you are called. There is no account and nothing to install.
 2. Type what you want and press **Make**. The first time, it asks which model should build it. No model at hand? Click the name at the top left: a board, a whiteboard, a vote and six more are ready-made.
 3. Press **Invite** and send the link. It opens in any browser.
 
@@ -59,9 +59,9 @@ A vote on where to go. A rota for the flat. A score sheet for game night. The on
 
 | Where | Good for | Get it |
 | :--- | :--- | :--- |
-| **In a browser** | Trying it, and everyone you invite | [Open it](https://vicus.stackhaus.xyz) |
-| **On your computer** | Canvases as files on your own disk, your ChatGPT plan, models that run at home. It stays on when you close the window | [Windows, Mac, Linux](https://vicus.stackhaus.xyz/get) |
-| **In Chrome** | Tools that can use a small Linux, inside the browser | [Extension](https://vicus.stackhaus.xyz/get) |
+| **In a browser** | Trying it, and everyone you invite | [Open it](https://vici.stackhaus.xyz) |
+| **On your computer** | Canvases as files on your own disk, your ChatGPT plan, models that run at home. It stays on when you close the window | [Windows, Mac, Linux](https://vici.stackhaus.xyz/get) |
+| **In Chrome** | Tools that can use a small Linux, inside the browser | [Extension](https://vici.stackhaus.xyz/get) |
 | **On a small device** | A Raspberry Pi or a cheap server that keeps sealed copies of your canvases and cannot read them | [Sealed machine](app/tiny/README.md) |
 
 They all open the same canvases, and people can come in from any of them. The programs are not signed yet, so Windows and macOS warn you before they open one: [what to do then](docs/machines.md#windows-or-macos-warns-about-it).
@@ -113,13 +113,13 @@ What has not happened yet:
 | **[Writing tools](docs/tools.md)** | Everything a tool can do |
 | **[Security](docs/security.md)** | What is sealed off, who can read what, and what nothing protects you from |
 | **[How it works](docs/how-it-works.md)** | The signed history, and how computers find each other |
-| **[Developing Vicus](docs/develop.md)** | Build it, test it, put a copy of your own on the web |
+| **[Developing Vici](docs/develop.md)** | Build it, test it, put a copy of your own on the web |
 
 ## Build it yourself
 
 ```sh
-git clone https://github.com/SiliconState/Vicus
-cd Vicus/app
+git clone https://github.com/SiliconState/Vici
+cd Vici/app
 npm install && node build.mjs
 node dist/home.mjs --window
 ```
@@ -128,8 +128,8 @@ You need [Node](https://nodejs.org) 22 or later, and building takes about a seco
 
 ## Licence
 
-None has been chosen for Vicus itself yet. The work of others in it is named, with their licences, in the `licenses.txt` that comes with every copy.
+None has been chosen for Vici itself yet. The work of others in it is named, with their licences, in the `licenses.txt` that comes with every copy.
 
 ---
 
-<p align="center"><sub>Vicus is made by <a href="https://stackhaus.xyz">Stackhaus</a>. The Chrome extension stands on <a href="https://github.com/SiliconState/WASM_Spindle">Wasm Spindle</a>.</sub></p>
+<p align="center"><sub>Vici is made by <a href="https://stackhaus.xyz">Stackhaus</a>. The Chrome extension stands on <a href="https://github.com/SiliconState/WASM_Spindle">Wasm Spindle</a>.</sub></p>

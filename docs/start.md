@@ -4,17 +4,17 @@ There are three ways in. They open the same canvases, so begin with whichever is
 
 ## In a browser
 
-Open **[vicus.stackhaus.xyz](https://vicus.stackhaus.xyz)** and say what you are called. That is all: no account, nothing to install. Your canvas is kept in that browser.
+Open **[vici.stackhaus.xyz](https://vici.stackhaus.xyz)** and say what you are called. That is all: no account, nothing to install. Your canvas is kept in that browser.
 
 ## On your computer
 
-**[vicus.stackhaus.xyz/get](https://vicus.stackhaus.xyz/get)** offers the file for your system. It is one file and needs nothing else to be installed. Open it, and the canvas appears in a window of its own. The programs are not signed yet, so Windows and macOS will warn you first: [what to do then](machines.md#windows-or-macos-warns-about-it).
+**[vici.stackhaus.xyz/get](https://vici.stackhaus.xyz/get)** offers the file for your system. It is one file and needs nothing else to be installed. Open it, and the canvas appears in a window of its own. The programs are not signed yet, so Windows and macOS will warn you first: [what to do then](machines.md#windows-or-macos-warns-about-it).
 
 What it adds to the browser: your canvases are files on your own disk, your ChatGPT plan can build tools, and models that run on your computer are found by themselves. A canvas that you began in the browser can [use all of this too](machines.md#together-with-the-web-page).
 
 ## In Chrome, as an extension
 
-Get `vicus-extension.zip` from [the same page](https://vicus.stackhaus.xyz/get) and unpack it into a folder that can stay where it is. Open `chrome://extensions`, switch on **Developer mode**, choose **Load unpacked**, and pick that folder.
+Get `vici-extension.zip` from [the same page](https://vici.stackhaus.xyz/get) and unpack it into a folder that can stay where it is. Open `chrome://extensions`, switch on **Developer mode**, choose **Load unpacked**, and pick that folder.
 
 A newer version goes into the same folder. Then press the round arrow on its card in `chrome://extensions`. Chrome knows an unpacked extension by its folder, and your canvases belong to that one.
 

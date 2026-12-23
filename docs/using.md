@@ -100,7 +100,7 @@ The same place shows who is in. There you can end a link, take somebody out, or 
 
 **From another place.** Tick **It works in other places too** before you copy the link. Your computers then find each other through public servers, the ones BitTorrent uses, and talk directly from there on. Those servers see network addresses and a number that means nothing to them, and nothing of the canvas.
 
-**When there is no direct way.** Some office and phone networks allow none. Then one computer that both of you can reach is enough, a third person's or [a machine that stays on](machines.md#a-machine-that-stays-on). Vicus passes things on by itself, and says so when nobody can.
+**When there is no direct way.** Some office and phone networks allow none. Then one computer that both of you can reach is enough, a third person's or [a machine that stays on](machines.md#a-machine-that-stays-on). Vici passes things on by itself, and says so when nobody can.
 
 **Copies.** **Save a copy** in the panel writes a file with the whole canvas and the key to it, and **Load a copy** opens it in any browser. Treat that file like the canvas itself: whoever has it can read everything.
 

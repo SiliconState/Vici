@@ -1,6 +1,6 @@
 # Models
 
-Vicus needs a model to make and change tools. It needs none to use them, so people you invite can do without.
+Vici needs a model to make and change tools. It needs none to use them, so people you invite can do without.
 
 It has no model of its own and prefers none. Click the name of the canvas at the top left and look under **Model**.
 
@@ -31,9 +31,9 @@ With a model on your own computer, none of this leaves it.
 
 Press **Continue with ChatGPT** and sign in at OpenAI. What you make then counts towards your plan.
 
-OpenAI allows this for programs on people's own computers, and not for web pages. In the desktop program and in the extension it is one press. On a web page such as vicus.stackhaus.xyz, the desktop program does it for you:
+OpenAI allows this for programs on people's own computers, and not for web pages. In the desktop program and in the extension it is one press. On a web page such as vici.stackhaus.xyz, the desktop program does it for you:
 
-1. Open [the desktop program](https://vicus.stackhaus.xyz/get) on the same computer.
+1. Open [the desktop program](https://vici.stackhaus.xyz/get) on the same computer.
 2. On the web page, press **Continue with ChatGPT**, then **Connect this computer**.
 3. The program asks whether the page may use this computer. Press **Allow**, and you go on to OpenAI.
 
@@ -47,9 +47,9 @@ If you have no model, the bar offers to ask somebody in the canvas who has. They
 
 To lend yours to everyone in a canvas, open the panel on the machine that has it and choose so under **Machines**. The terms of some paid models forbid lending. That is between you and them.
 
-## A model that Vicus does not know
+## A model that Vici does not know
 
-Write a file `models.json` into the folder where the desktop program keeps its things (`~/.vicus`):
+Write a file `models.json` into the folder where the desktop program keeps its things (`~/.vici`):
 
 ```json
 [
@@ -58,4 +58,4 @@ Write a file `models.json` into the folder where the desktop program keeps its t
 ]
 ```
 
-A command reads the question from its input and prints the answer. `vicus --help` says how to describe one that prints JSON, or one that can also use tools.
+A command reads the question from its input and prints the answer. `vici --help` says how to describe one that prints JSON, or one that can also use tools.

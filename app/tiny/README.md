@@ -6,7 +6,7 @@ It does three things. It saves changes, it passes messages between the people wh
 
 ## Use it
 
-Take the file for your device from the [latest release](https://github.com/SiliconState/Vicus/releases/latest).
+Take the file for your device from the [latest release](https://github.com/SiliconState/Vici/releases/latest).
 
 | Device | File |
 | :--- | :--- |

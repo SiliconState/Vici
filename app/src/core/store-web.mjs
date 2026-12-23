@@ -22,5 +22,7 @@ export const storeFor = (address) => ({ parts: partsFor(address),
   cursors: async () => (await spaces.get(address))?.cursors ?? {},
   setCursor: (log, n) => spaces.update(address, (r) => (r ? { ...r, cursors: { ...r.cursors, [log]: n } } : null)),
 });
+/** All that lies here, by its key, as it is: for the day this page gets another address (see web/moved.mjs). */
+export const shelves = { keys: (store) => run(store, 'readonly', (s) => s.getAllKeys()), values: (store, keys) => Promise.all(keys.map((k) => run(store, 'readonly', (s) => s.get(k)))), put: (store, keys, values) => run(store, 'readwrite', (s) => { keys.forEach((k, i) => s.put(values[i], k)); }, { durability: 'strict' }) };
 /** This person's own notes about one canvas: what they allowed, where they were looking. */
 export const notesFor = (address) => ({ get: async () => (await kv.get('notes:' + address)) ?? {}, change: (how) => kv.change('notes:' + address, how) });

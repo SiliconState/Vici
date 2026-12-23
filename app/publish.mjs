@@ -1,9 +1,9 @@
 // Puts the web version on the address written down in src/name.mjs, through Vercel's own command, which has to be signed in. What goes there is dist/web as it stands, so build and test first.
 //   node publish.mjs         looks through it, compares it with what is online, and changes nothing
 //   node publish.mjs --go    puts it there, and then compares again
-// Only this one project and this one address are touched.
+// Only this one project and this one address are touched. The addresses it had before belong to the same project and have to stay with it: the page there hands over what people made at them.
 import { execFileSync } from 'node:child_process'; import { createHash } from 'node:crypto'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-import { SITE, SOURCE } from './src/name.mjs';
+import { FORMER, SITE, SOURCE } from './src/name.mjs';
 // The project at Vercel keeps this name whatever the product is called one day: a new name could be that of another project in the same account, and this would go over it.
 const PROJECT = 'burgus', from = fileURLToPath(new URL('./dist/web', import.meta.url)), go = process.argv.includes('--go'), host = new URL(SITE).host, sha = (b) => createHash('sha256').update(b).digest('hex').slice(0, 16), stop = (why) => { console.error(why); process.exit(1); };
 const run = (cmd, ...args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 240_000 }), quiet = (...a) => { try { return run(...a).trim(); } catch { return ''; } };
@@ -21,8 +21,9 @@ console.log(`${files.length} files, ${Math.round(files.reduce((n, f) => n + fs.s
 /** What differs between the build and the address: each file, and each header we ask for. */
 async function differs() {
   const { headers } = JSON.parse(fs.readFileSync(path.join(dir, 'vercel.json'))), want = (at) => Object.assign({}, ...headers.filter((h) => new RegExp(`^${h.source}$`).test(at)).map((h) => Object.fromEntries(h.headers.map((x) => [x.key.toLowerCase(), x.value]))));
-  const one = async (f) => { const at = f === 'index.html' ? '/' : '/' + f, file = pages[f] ?? f; try { const r = await fetch(SITE + at, { redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(15_000) }), b = Buffer.from(await r.arrayBuffer()); if (r.status !== 200) return [`${at} answers ${r.status} ${r.headers.get('x-vercel-error') ?? ''}`.trim()]; const wrong = Object.entries(want(at)).filter(([k, v]) => r.headers.get(k) !== v).map(([k]) => `${at} without the right ${k}`); return sha(b) === sha(fs.readFileSync(path.join(dir, file))) ? wrong : [`${at} is another one`, ...wrong]; } catch (e) { return [`${at} cannot be reached (${e.cause?.code ?? e.name})`]; } };
-  const all = [], list = [...served, ...Object.keys(pages)]; for (let i = 0; i < list.length; i += 6) all.push(...(await Promise.all(list.slice(i, i + 6).map(one))).flat()); return all;
+  const one = async (f, site = SITE) => { const name = f === 'index.html' ? '/' : '/' + f, at = site === SITE ? name : site + name, file = pages[f] ?? f; try { const r = await fetch(site + name, { redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(15_000) }), b = Buffer.from(await r.arrayBuffer()); if (r.status !== 200) return [`${at} answers ${r.status} ${r.headers.get('x-vercel-error') ?? ''}`.trim()]; const wrong = Object.entries(want(name)).filter(([k, v]) => r.headers.get(k) !== v).map(([k]) => `${at} without the right ${k}`); return sha(b) === sha(fs.readFileSync(path.join(dir, file))) ? wrong : [`${at} is another one`, ...wrong]; } catch (e) { return [`${at} cannot be reached (${e.cause?.code ?? e.name})`]; } };
+  const all = [], list = [...served, ...Object.keys(pages)]; for (let i = 0; i < list.length; i += 6) all.push(...(await Promise.all(list.slice(i, i + 6).map((f) => one(f)))).flat());
+  for (const was of FORMER) all.push(...(await Promise.all(['index.html', 'carry.html', 'carry.js'].filter((f) => served.includes(f)).map((f) => one(f, was)))).flat()); return all;
 }
 const say = (all) => all.slice(0, 8).map((x) => '  ' + x).join('\n') + (all.length > 8 ? `\n  and ${all.length - 8} more` : '');
 

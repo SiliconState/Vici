@@ -1,10 +1,10 @@
 # Security policy
 
-Vicus is young. No outside expert has checked its cryptography yet. [What protects you, and what does not](docs/security.md) says where things stand.
+Vici is young. No outside expert has checked its cryptography yet. [What protects you, and what does not](docs/security.md) says where things stand.
 
 ## Reporting a problem
 
-Please do not open a public issue for something that could harm people. Use GitHub's private form: **[Report a vulnerability](https://github.com/SiliconState/Vicus/security/advisories/new)**.
+Please do not open a public issue for something that could harm people. Use GitHub's private form: **[Report a vulnerability](https://github.com/SiliconState/Vici/security/advisories/new)**.
 
 It helps to say what you did, what happened, and what you expected. A tool that shows the problem, or a few steps, is worth more than a long description.
 

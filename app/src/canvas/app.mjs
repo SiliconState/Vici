@@ -24,17 +24,17 @@ async function asked() {
   let h = ''; try { h = brought() ? '' : decodeURIComponent(location.hash.slice(1)); } catch { /* not ours */ } if (h.includes('~') && h.length > 120) { try { const link = readLink(h); return { address: link.address, text: h, link }; } catch (e) { return { wrong: e.message }; } }
   const all = (await spaces.all()).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)); return { have: h.length > 5 ? all.find((s) => s.address.startsWith(h)) ?? all[0] : all[0] };
 }
-async function whoAmI(front, invited, brings, as = null) {
+async function whoAmI(front, invited, brings, as, coming) {
   const kept = await kv.get('me'); if (kept) return kept;
   const me = await newKey(), name = (typeof as?.name === 'string' && as.name.slice(0, 40)) || await front.ask(invited, brings);
-  const other = await kv.get('me'); if (other) return other; // said in another tab meanwhile
+  await coming?.(); const other = await kv.get('me'); if (other) return other; // said in another tab meanwhile, or brought along from another address
   Object.assign(me, { name, color: (typeof as?.color === 'string' && as.color) || COLORS[crypto.getRandomValues(new Uint8Array(1))[0] % COLORS.length] }); await kv.set('me', me); return me;
 }
 
 /** network: whether this page itself connects to others; in the extension a hidden page does that for it. here: a machine known to be nearest. guest: the page comes from
- * the web, and whoever opens it may know nothing about this yet. */
-export async function boot({ root = document.body, frameUrl, boxed = false, sources = () => [], web = null, linux = null, here = null, network = true, guest = false, site = SITE, extras = {} }) {
-  settle(); const front = new Front(root, guest), brings = brought(), back = await signedIn(kv), joins = await given(kv); let want = await asked(); const me = await whoAmI(front, want.link && (want.link.hints.name || 'a canvas'), brings, want.link?.hints.as); if (!front.el) front.leave();
+ * the web, and whoever opens it may know nothing about this yet. coming(): waits for what this browser may have at another address, before anybody new is written down. */
+export async function boot({ root = document.body, frameUrl, boxed = false, sources = () => [], web = null, linux = null, here = null, network = true, guest = false, site = SITE, coming = null, extras = {} }) {
+  settle(); const front = new Front(root, guest), brings = brought(), back = await signedIn(kv), joins = await given(kv); let want = await asked(); const me = await whoAmI(front, want.link && (want.link.hints.name || 'a canvas'), brings, want.link?.hints.as, coming); if (!front.el) front.leave();
   if (document.prerendering) await new Promise((ok) => document.addEventListener('prerenderingchange', ok, { once: true })); // made ready in case somebody comes: until they do, no canvas is opened and nobody is called
   if (!want.link) want = await asked(); // meanwhile another tab may have changed or deleted some
   let address, text = want.text ?? want.have?.link, fresh = false;
@@ -58,6 +58,7 @@ export async function boot({ root = document.body, frameUrl, boxed = false, sour
   const title = () => { const name = space.state.get('_canvas:main')?.name ?? 'Canvas'; document.title = `${name} · ${NAME}`; spaces.update(address, (r) => (r && r.name !== name ? { ...r, name } : null)); }; title(); space.on('change', (ids) => { if (ids.has('_canvas:main')) title(); });
   let left = null; addEventListener('pagehide', () => { for (const f of canvas.frames.values()) if (!f.trial) f.flush(); const kept = canvas.saveNow(); net.close(); left = Promise.allSettled([kept, space.close()]); });
   addEventListener('pageshow', (e) => { if (e.persisted && left) Promise.race([left, sleep(1500)]).then(() => location.reload()); }); // back from another page, and the browser had kept this one as it was: it let go of everybody when it was left, so it begins afresh
+  addEventListener('hashchange', () => { const h = location.hash.slice(1); if (h && h !== address.slice(0, 12)) location.reload(); }); // another link was pasted into the address of this very tab, or it is the way back to the canvas before: a browser loads nothing anew for that
   space.on('note', (t) => canvas.note(t)); space.on('trouble', (t) => canvas.note(t, null, null, 20_000)); if (want.wrong) canvas.note(want.wrong); const went = await kv.get('planning'); if (went) { await kv.set('planning', undefined); sheet.choice.gpt.back(went); } if (back?.key) sheet.choice.arrive(back.key); else if (back) canvas.note(back.wrong);
   const app = { space, net, models, canvas, sheet, me, address }; globalThis.app = app; root.classList.add('ready'); Promise.race([canvas.settled(), sleep(1500)]).then(() => { front.leave(); sheet.light(); canvas.large.again(); if (brings?.make) { if (takes && canvas.bar) canvas.key({ key: 'k' }); else canvas.write(null, null, null, false, brings.make); } });
   if (brings?.tool && !fresh && canvas.shapes) canvas.note(`${brings.tool.name}: put one on this canvas?`, 'Put it here', () => sheet.add(brings.tool), 30_000); // a link alone changes nothing in a canvas that is there already
