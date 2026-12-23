@@ -32,11 +32,11 @@ export class Sheet {
     space.on('links', soon); space.on('people', () => { const p = this.inviting && this.passes?.get(this.pass); if (p?.id && !space.history.who.invites().some((i) => i.id === p.id)) this.inviting = null; soon(); }); // the link on show has just ended: nobody should copy that one
     space.on('change', (ids) => { if ([...ids].some((id) => id[0] === '_')) soon(); }); models.on('change', soon); this.plans.on(soon); canvas.onTogether = () => { if (!this.el.hidden) this.el.querySelector('[data-part=heavy]')?.replaceWith(this.heavy()); }; this.light();
     addEventListener('pointerdown', (e) => { if (!this.el.contains(e.target) && !this.home.contains(e.target) && !canvas.cards.contains(e.target)) this.aside(); });
-    this.float = new Floating(this.el, { head: this.head, sides: true, home: [14, 66], narrow: () => canvas.narrow, hold: (on) => canvas.grabbing(on), save: (at) => this.kv.set('panel', at) }); this.kv.get('panel').then((at) => { if (at) this.float.put(at); }); this.chat = new Chat(this);
+    this.float = new Floating(this.el, { head: this.head, sides: true, home: [14, 66], narrow: () => canvas.narrow, hold: (on) => canvas.grabbing(on), save: (at) => { this.kv.set('panel', at); canvas.layAll(); } }); this.kv.get('panel').then((at) => { if (at) this.float.put(at); }); this.chat = new Chat(this);
   }
   /** Somebody goes on to something else. Under the name it is a menu, and closes then. Taken from there it is a window, and stays until it is closed. */
   aside() { if (!this.el.hidden && !this.canvas.looking && !this.float.moved) this.toggle(false); }
-  toggle(on = this.el.hidden) { this.el.hidden = !on; this.home.classList.toggle('open', on); this.home.ariaExpanded = String(on); if (on) { this.chat?.front(false); this.float.lay(); this.models.look(); this.draw(); } else if (this.canvas.looking) this.canvas.look(null); }
+  toggle(on = this.el.hidden) { this.el.hidden = !on; this.home.classList.toggle('open', on); this.home.ariaExpanded = String(on); if (on) { this.chat?.front(false); this.float.lay(); this.canvas.layAll(); this.models.look(); this.draw(); } else if (this.canvas.looking) this.canvas.look(null); }
   /** Escape closes what was opened last: a question or a list, then the panel. In a field with something in it, it leaves the field first, so that no single press throws away what was typed. */
   escape() {
     const at = document.activeElement, d = [...this.canvas.cards.querySelectorAll('.dialog')].at(-1), top = d ?? (this.el.hidden ? null : this.el), inside = top?.contains(at); if (!top) return;

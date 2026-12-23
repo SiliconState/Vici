@@ -10,7 +10,8 @@
 
 **Smaller things**
 - While you write in the bar, its own *Change* button is out of the way
-- A new tool comes to stand in the free part of the canvas, beside the chat or the panel
+- The panel ends above the bar instead of covering the beginning of what you write
+- A new tool comes to stand in the free part of the canvas, beside the chat
 - Opening a newer desktop program takes the place of the older one that is still running
 - A model in Dext that reaches for a program instead of answering is asked once more
 
