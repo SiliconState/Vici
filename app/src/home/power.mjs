@@ -30,7 +30,7 @@ export class Power {
   /** Something that runs this work, as the crew wants it. */
   async engine(work) {
     const line = await this.open(); if (this.closed) throw Error('It was stopped.'); clearTimeout(this.timer); const e = ++this.n, flying = new Map(), all = this.all; let b = 0; const out = { get dead() { return !all.has(e); },
-      run: (tasks) => new Promise((ok, no) => { if (!this.all.has(e)) return no(Error('It was stopped.')); flying.set(++b, { ok, no }); line.say({ e, what: 'do', x: { b, tasks } }); }), load: (x) => line.say({ e, what: 'work', x }),
+      run: (tasks) => new Promise((ok, no) => { if (!this.all.has(e)) return no(Error('It was stopped.')); flying.set(++b, { ok, no }); line.say({ e, what: 'do', x: { b, tasks } }); }), load: (x) => line.say({ e, what: 'work', x }), share: (n) => line.say({ e, what: 'share', x: n }),
       idle: () => { if (flying.size) { it.fail(Error('It was stopped.')); line.say({ e, what: 'idle' }); } }, stop: () => { if (this.leave(line, e)) it.fail(Error('It was stopped.')); } };
     const it = { hear: (m) => { const f = flying.get(m.b); flying.delete(m.b); if (m.wrong) f?.no(Error(m.wrong)); else f?.ok({ got: m.got, ms: m.ms }); }, fail: (w) => { for (const f of flying.values()) f.no(w); flying.clear(); } }; try { line.say({ e, what: 'work', x: work }); } catch (err) { if (!all.size) line.end?.(); throw err; } this.all.set(e, it); return out;
   }

@@ -101,6 +101,8 @@ export class Space {
   leave() { return this.write('leave', {}); }
   /** Who that is as a person: someone may be here with a laptop and a phone, each with a key of its own, so that one can be taken out when it is lost. */
   self(pub) { const p = this.people.get(pub); return p?.device ? p.owner : pub; }
+  /** Whether they do more here than look on. Only for those does anybody else's computer work, or answer. */
+  takesPart(pub) { return this.inside(pub) && LEVEL[this.people.get(this.self(pub))?.role] >= LEVEL.guest; }
   isMe(pub) { return this.self(pub) === this.self(this.me.pub); }
   /** Whoever belongs to a person: their other devices, their machines and agents. */
   belongings(pub) { const top = this.self(pub); return [...this.people.values()].filter((p) => (p.owner === top || p.pub === top) && p.pub !== pub && p.role !== 'out').map((p) => p.pub); }

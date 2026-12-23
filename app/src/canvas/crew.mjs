@@ -1,7 +1,8 @@
 // Heavy work as people meet it: what a tool asks for, who is asked to help, and what is going on right now.
-import { Crew } from '../core/crew.mjs'; import { Frame } from './frame.mjs';
+import { Crew } from '../core/crew.mjs'; import { isHere } from '../core/near.mjs'; import { Frame } from './frame.mjs';
 
-/** A sealed frame with no tool in it, only workers (engine.js). The code it is given runs in those, and can reach nothing. */
+/** A sealed frame with no tool in it, only workers (engine.js). The code it is given runs in those, and can reach nothing. That holds in every browser, also where a tool
+ * has to be asked about first (see `contained` in runtime.js): what a page could get out by there does not exist in a worker. */
 export class Engine extends Frame {
   constructor({ frameUrl, boxed = false }, work) {
     super({ frameUrl, boxed, trouble: (f, p) => this.fail(p.text) }, { id: 'engine', name: 'Engine', code: '' }, { trial: true }); Object.assign(this, { work, b: 0, up: false, flying: new Map() });
@@ -13,6 +14,7 @@ export class Engine extends Frame {
   }
   run(tasks) { return new Promise((ok, no) => { if (this.dead) return no(Error('It was stopped.')); const b = ++this.b; this.flying.set(b, { tasks, ok, no }); if (this.up) this.post({ engine: { b, tasks } }); }); }
   load(work) { this.work = work; if (this.up) this.post({ engine: { work } }); }
+  share(cores) { this.work = { ...this.work, cores }; if (this.up) this.post({ engine: { cores } }); }
   idle() { if (this.flying.size) { this.fail('It was stopped.'); this.post({ engine: { end: true } }); } } // what nobody waits for any more
   fail(why) { for (const f of this.flying.values()) f.no(Error(why)); this.flying.clear(); }
   stop() { this.fail('It was stopped.'); this.close(); }
@@ -24,13 +26,18 @@ export const coresHere = (own) => { const n = navigator.hardwareConcurrency || 2
 export class Together {
   /** near: the machine that is a program on this very computer: { id, url }. Two on one computer would only be in each other's way. */
   constructor(canvas, { near = null, cores = coresHere } = {}) {
-    const { space } = canvas, here = near && /^\w+:\/\/(localhost|127\.|\[::1\])/.test(near.url ?? '') ? near.id : null; this.canvas = canvas; this.cards = new Map(); this.cores = cores;
-    this.crew = new Crew(space, { cores, engine: (work) => new Engine(canvas, work), helps: (by) => !this.tired && (this.crew.own(by) || canvas.mine.helps === true), near: (by) => !!here && by.startsWith(here) });
+    const { space } = canvas, here = near && URL.canParse(near.url) && isHere(new URL(near.url).hostname) ? near.id : null; this.canvas = canvas; this.cards = new Map(); this.cores = cores;
+    this.crew = new Crew(space, { cores, turn: () => this.turn(), engine: (work) => new Engine(canvas, work), helps: (by) => !this.tired && (this.crew.own(by) || canvas.mine.helps === true), near: (by) => !!here && by.startsWith(here) });
     this.crew.on('ask', (x) => this.asked(x)); this.crew.on('change', (x) => this.changed(x)); this.offer();
     navigator.getBattery?.().then((b) => { const look = () => { const was = this.tired; this.tired = !b.charging && b.level < 0.3; if (was !== this.tired) this.offer(); }; for (const e of ['levelchange', 'chargingchange']) b.addEventListener(e, look); look(); }).catch(() => {});
   }
   /** Says to the others what this computer would do for them. */
-  offer() { const { space } = this.canvas, { crew, all, ...rest } = space.offers ?? {}; space.offers = { ...rest, ...(!this.tired && { crew: this.cores(false) }), ...(this.canvas.mine.helps === true && { all: true }) }; space.here(); }
+  offer() { const { space } = this.canvas, { crew, all, ...rest } = space.offers ?? {}; space.offers = { ...rest, ...(!this.tired && { crew: this.cores(true) }), ...(this.canvas.mine.helps === true && { all: this.cores(false) }) }; space.here(); }
+  /** One page of this browser at a time works for others: two of them would take twice of what was promised. Whoever it helps then shares that page's turn. */
+  async turn() {
+    const { locks } = navigator; if (!locks) return () => {}; this.turns ??= { n: 0, held: new Promise((got) => { locks.request('heavy-work', { ifAvailable: true }, (lock) => (lock ? new Promise((end) => got(end)) : got(null))).catch(() => got(() => {})); }) };
+    const t = this.turns; t.n++; const end = await t.held, back = () => { if (--t.n > 0) return; if (this.turns === t) this.turns = null; end?.(); }; if (end) return back; back(); return null;
+  }
   helps(yes) { this.canvas.mine.helps = yes; this.canvas.saveMine(); this.offer(); if (!yes) for (const h of [...this.crew.helping.values()]) if (!h.own) this.crew.drop(h, true); }
   who(by) { return this.canvas.nameOf(this.canvas.space.self(by)); }
   asked({ by, name }) {

@@ -5,7 +5,7 @@
 //   ask  -> someone who has not said yet whether they help     work -> the function, and what every item needs
 //   do   -> items                                              did  <- their answers
 //   end  -> it is over                                         no   <- not from me
-import { b64, unb64 } from './bytes.mjs'; import { LEVEL } from './who.mjs';
+import { b64, unb64 } from './bytes.mjs';
 
 // --- values on their way: JSON, with room for what JSON leaves out, and for numbers in bulk
 const BULK = Object.fromEntries([Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array, DataView].map((T) => [T.name, T])), IS = '\u0000';
@@ -34,49 +34,73 @@ export function alike(a, b) {
   const k = Object.keys(a); return k.length === Object.keys(b).length && k.every((x) => Object.hasOwn(b, x) && alike(a[x], b[x]));
 }
 
-const PIECE = 300_000, WAY = 12_000_000, KEEP = 64_000_000, WARM = 20_000, id = () => b64(crypto.getRandomValues(new Uint8Array(9)));
+const PIECE = 300_000, WAY = 12_000_000, KEEP = 64_000_000, WARM = 20_000, LONG = 120_000, id = () => b64(crypto.getRandomValues(new Uint8Array(9)));
 /** Somebody may come and go several times while one job runs. Each time has a number of its own, so that nothing from the time before counts. */
 const jobOf = (j) => j.split('.', 1)[0];
 
 export class Crew {
   /** engine({ code, data, cores, key }): something that runs the work on this computer, as { run(tasks) -> [{ got: [[k, value, error?]], ms }], load({ code, data }), stop() }.
-   * cores(own): how many of this computer's cores work, for its owner or for others. helps(by): whether it works for them. near(by): another program on this same computer. */
-  constructor(space, { engine, cores = () => 1, helps = () => false, near = () => false }) {
-    Object.assign(this, { space, engine, cores, helps, near, jobs: new Map(), helping: new Map(), warm: new Map(), parts: new Map(), ended: new Set(), hooks: { ask: [], change: [] } });
+   * cores(own): how many of this computer's cores work, for its owner or for others. helps(by): whether it works for them. near(by): another program on this same computer.
+   * pool: all of these on one computer, for what it gives to others is shared out among all whom it helps. turn(): resolves to a way to give the turn back, or to null when others are being helped from elsewhere here. */
+  constructor(space, { engine, cores = () => 1, helps = () => false, near = () => false, pool = new Set(), turn = async () => () => {} }) {
+    Object.assign(this, { space, engine, cores, helps, near, pool, turn, jobs: new Map(), helping: new Map(), warm: new Map(), parts: new Map(), ended: new Set(), slow: new Set(), hooks: { ask: [], change: [] } }); pool.add(this);
     this.offs = [space.on('say:crew', (d, f) => this.hear(d, f)), space.on('left', (sid) => this.left(sid)), space.on('people', () => { for (const j of this.jobs.values()) j.look(); })];
   }
   on(what, run) { this.hooks[what].push(run); return () => { this.hooks[what] = this.hooks[what].filter((x) => x !== run); }; }
   tell(what, x) { for (const run of this.hooks[what]) run(x); }
-  close() { this.closed = true; this.parts.clear(); this.ended.clear(); this.offs.forEach((off) => off()); for (const j of [...this.jobs.values()]) j.stop(); for (const h of [...this.helping.values()]) this.drop(h); for (const w of this.warm.values()) { clearTimeout(w.timer); w.engine.stop(); } this.warm.clear(); }
+  close() { this.closed = true; this.pool.delete(this); clearTimeout(this.sweeping); this.parts.clear(); this.ended.clear(); this.offs.forEach((off) => off()); for (const j of [...this.jobs.values()]) j.stop(); for (const h of [...this.helping.values()]) this.drop(h); for (const w of this.warm.values()) { clearTimeout(w.timer); w.engine.stop(); } this.warm.clear(); }
   own(by) { const { space } = this, top = (p) => space.self(space.people.get(p)?.machine ? space.people.get(p).owner ?? p : p); return top(by) === top(space.me.pub); }
 
   // --- messages, in pieces that every machine between two people passes on
   send(to, j, what, x) { const text = pack(x), part = id(), of = Math.ceil(text.length / PIECE) || 1; for (let i = 0; i < of; i++) this.space.say('crew', { j, what, part, i, of, t: text.slice(i * PIECE, (i + 1) * PIECE) }, to).catch(() => {}); return text.length; }
   hear(d, { by, sid }) {
-    if (!d || typeof d.j !== 'string' || d.j.length > 40 || typeof d.t !== 'string' || !(d.of > 0 && d.of <= KEEP / PIECE) || !(d.i >= 0 && d.i < d.of)) return; let text = d.t;
-    const k = `${sid}|${d.j}`, job = this.jobs.get(jobOf(d.j)); if ((d.what === 'did' && !job) || this.ended.has(k)) return;
-    if (d.of > 1) { const k = `${sid}|${d.part}`, p = this.parts.get(k) ?? { sid, j: d.j, size: 0, n: 0, all: [] }; if (p.all[d.i] !== undefined) return; p.all[d.i] = text; p.n++; p.size += text.length; this.parts.set(k, p); let held = 0; for (const x of this.parts.values()) if (x.sid === sid) held += x.size; if (held > 2 * KEEP) return this.forget(sid); if (p.n < d.of) return; this.parts.delete(k); text = p.all.join(''); }
-    let x; try { x = unpack(text); } catch { return; } const h = this.helping.get(k);
+    if (!d || typeof d.j !== 'string' || d.j.length > 40 || typeof d.t !== 'string' || !Number.isInteger(d.of) || !Number.isInteger(d.i) || !(d.of > 0 && d.of <= KEEP / PIECE) || !(d.i >= 0 && d.i < d.of)) return; let text = d.t;
+    const k = `${sid}|${d.j}`, job = this.jobs.get(jobOf(d.j)), h = this.helping.get(k); if (this.ended.has(k) || (d.what === 'did' && !job?.asked(sid, d.j))) return;
+    if ((d.what === 'work' && (h || !this.may(by))) || (d.what === 'do' && !h && !this.coming(k))) return this.refuse(k, sid, d.j); // before any of it is laid by
+    if (d.of > 1) { if (!['work', 'do', 'did'].includes(d.what)) return; text = this.whole(k, d, this.space.self(by), sid); if (text === null) return; }
+    let x; try { x = unpack(text); } catch { return; }
     if (d.what === 'did') job.came(sid, x, d.j); else if (d.what === 'no') job?.leave(sid, d.j); else if (d.what === 'ask') this.tell('ask', { by, sid, name: String(x?.name ?? '').slice(0, 60) });
-    else if (d.what === 'end') { this.forget(sid, d.j); this.ended.add(k); if (this.ended.size > 512) this.ended.delete(this.ended.values().next().value); if (h) this.drop(h); } else if (d.what === 'work') this.help(k, { j: d.j, by, sid, x }); else if (d.what === 'do') { if (h) this.work(h, x); else this.send(sid, d.j, 'no', {}); }
+    else if (d.what === 'end') { this.forget(sid, d.j); this.over(k); if (h) this.drop(h); } else if (d.what === 'work') this.help(k, { j: d.j, by, sid, x }); else if (d.what === 'do') { if (h) this.work(h, x); else this.refuse(k, sid, d.j); }
   }
+  /** Puts together what came in pieces. Null as long as some are missing. What is laid by for that has its limits, for each person and for all, and does not wait for ever. */
+  whole(job, d, who, sid) {
+    const k = `${sid}|${d.part}`, p = this.parts.get(k) ?? { sid, who, job, j: d.j, what: d.what, of: d.of, size: 0, n: 0, all: [] }; if (p.of !== d.of || p.all[d.i] !== undefined) return null; p.all[d.i] = d.t; p.n++; p.size += d.t.length; p.at = performance.now(); this.parts.set(k, p);
+    let all = 0, own = 0, n = 0; for (const x of this.parts.values()) { all += x.size; if (x.who === who) { own += x.size; n++; } } if (own > 1.5 * KEEP || n > 300 || all > 3 * KEEP) { this.forget(sid); return null; }
+    if (p.n === p.of) { this.parts.delete(k); return p.all.join(''); }
+    this.sweeping ??= setTimeout(() => { this.sweeping = null; const old = performance.now() - LONG; for (const [k, p] of this.parts) if (p.at < old) this.parts.delete(k); }, LONG); this.sweeping.unref?.(); return null;
+  }
+  /** Whether the work itself is still on its way, in pieces. */
+  coming(k) { for (const p of this.parts.values()) if (p.job === k && p.what === 'work') return true; return false; }
+  /** Once, and from then on nothing about that is heard any more. */
+  refuse(k, sid, j) { if (!this.helping.has(k)) this.over(k); this.send(sid, j, 'no', {}); }
+  over(k) { this.ended.add(k); if (this.ended.size > 512) this.ended.delete(this.ended.values().next().value); }
   forget(sid, j = null) { for (const [k, p] of this.parts) if ((!sid || p.sid === sid) && (!j || p.j === j || jobOf(p.j) === j)) this.parts.delete(k); }
   left(sid) { this.forget(sid); for (const j of this.jobs.values()) j.leave(sid); for (const h of [...this.helping.values()]) if (h.sid === sid) this.drop(h); }
 
   // --- helping somebody
+  /** Whether this computer works for them now. Whoever may only look on has no work done by others. */
+  may(by) { return this.space.takesPart(by) && this.helps(by) && (this.own(by) || (this.others().length < 2 && !this.slow.has(this.space.self(by)))); }
+  /** Everybody else whom this computer helps, in whatever canvas. */
+  others() { return [...this.pool].flatMap((c) => [...c.helping.values()].filter((h) => !h.own)); }
+  /** What each of the others gets: together no more than there is for all of them. */
+  part() { return Math.max(1, Math.floor(this.cores(false) / Math.max(1, this.others().length))); }
   async help(k, { j, by, sid, x }) {
-    const may = typeof x?.code === 'string' && this.space.inside(by) && LEVEL[this.space.people.get(this.space.self(by))?.role] >= LEVEL.guest && this.helps(by); if (!may || this.helping.has(k) || [...this.helping.values()].filter((h) => !h.own).length >= 2) return void this.send(sid, j, 'no', {});
-    const own = this.own(by), h = { k, j, by, sid, own, name: String(x.name ?? '').slice(0, 60), done: 0, engine: null }; this.helping.set(k, h); h.engine = this.start({ code: x.code, data: x.data, cores: this.cores(own), key: `${sid}|${x.code}` }); this.tell('change'); h.engine.catch(() => { this.send(sid, j, 'no', {}); this.drop(h); });
+    if (typeof x?.code !== 'string' || this.helping.has(k) || !this.may(by)) return this.refuse(k, sid, j);
+    const own = this.own(by), h = { k, j, by, sid, own, name: String(x.name ?? '').slice(0, 60), done: 0, late: 0, engine: null, back: null }; this.helping.set(k, h);
+    h.engine = (async () => { if (!own) { const back = await this.turn(); if (!back) throw Error('not now'); if (this.helping.get(k) !== h) { back(); throw Error('over'); } h.back = back; } return this.start({ code: x.code, data: x.data, cores: own ? this.cores(true) : this.part(), limit: own ? 0 : LONG, key: `${sid}|${x.code}` }); })();
+    this.divide(); this.tell('change'); h.engine.catch(() => { this.send(sid, j, 'no', {}); this.drop(h); });
   }
+  /** Somebody else has come or gone: what there is for others is shared out anew. */
+  divide() { const n = this.part(); for (const h of this.others()) if (h.cores !== n) { h.cores = n; h.engine?.then((w) => w.engine.share?.(n), () => {}); } }
   async work(h, x) {
     if (!Array.isArray(x?.tasks)) return; const e = await h.engine.catch(() => null); if (!e || this.helping.get(h.k) !== h) return;
-    try { const r = await e.engine.run(x.tasks); if (this.helping.get(h.k) !== h) return; h.done += x.tasks.length; this.send(h.sid, h.j, 'did', { ...r, b: x.b }); this.tell('change'); } catch { if (this.helping.get(h.k) === h) { e.broken = true; this.drop(h, true); } }
+    try { const r = await e.engine.run(x.tasks); if (this.helping.get(h.k) !== h) return; if (r.late && ++h.late > 2) { this.slow.add(this.space.self(h.by)); return this.drop(h, true); } /* it never ends, or is nothing for somebody else's computer */ h.done += x.tasks.length; this.send(h.sid, h.j, 'did', { ...r, b: x.b }); this.tell('change'); } catch { if (this.helping.get(h.k) === h) { e.broken = true; this.drop(h, true); } }
   }
   /** Stops helping. `say`: and tells them. */
-  drop(h, say = false) { if (this.helping.get(h.k) !== h) return; this.helping.delete(h.k); if (say) this.send(h.sid, h.j, 'no', {}); h.engine?.then((e) => this.rest(e), () => {}); this.tell('change'); }
+  drop(h, say = false) { if (this.helping.get(h.k) !== h) return; this.helping.delete(h.k); if (say) this.send(h.sid, h.j, 'no', {}); h.engine?.then((e) => this.rest(e), () => {}).then(() => h.back?.()); this.divide(); this.tell('change'); }
 
   /** An engine that is still warm from the same work, or a new one. */
-  async start({ code, data, cores, key }) { const w = this.warm.get(key); if (w) { this.warm.delete(key); clearTimeout(w.timer); if (!w.engine.dead) try { await w.engine.load({ code, data, cores }); return w; } catch (e) { w.engine.stop(); throw e; } } const e = await this.engine({ code, data, cores }); return { engine: e, key }; }
+  async start({ code, data, cores, limit = 0, key }) { const w = this.warm.get(key), work = { code, data, cores, limit }; if (w) { this.warm.delete(key); clearTimeout(w.timer); if (!w.engine.dead) try { await w.engine.load(work); return w; } catch (e) { w.engine.stop(); throw e; } } const e = await this.engine(work); return { engine: e, key }; }
   /** Kept a little while: someone who looks around in a picture asks again and again. */
   rest(w) { if (this.closed || w.broken || this.warm.has(w.key) || this.warm.size > 3) return w.engine.stop(); w.engine.idle?.(); w.timer = setTimeout(() => { if (this.warm.get(w.key) === w) this.warm.delete(w.key); w.engine.stop(); }, WARM); w.timer.unref?.(); this.warm.set(w.key, w); }
 
@@ -119,14 +143,14 @@ export class Crew {
     const look = () => {
       if (!wide || over || alone()) return;
       for (const s of space.present) {
-        const cores = Math.min(64, Math.floor(s.offers?.crew ?? 0)); if (s.kind === 'tab' || !(cores > 0) || seats.has(s.sid) || gone.has(s.sid) || this.near(s.by) || !space.inside(s.by)) continue; const p = space.people.get(s.by), own = this.own(s.by), who = p?.device ? space.people.get(space.self(s.by))?.name : p?.name;
-        if (!own && !s.offers.all) { if (!p.machine && !asked.has(s.sid)) { asked.add(s.sid); this.send(s.sid, j, 'ask', { name }); } continue; }
+        const own = this.own(s.by), { crew, all } = s.offers ?? {}, cores = Math.min(64, Math.floor(Number(!own && typeof all === 'number' ? all : crew) || 0)); if (s.kind === 'tab' || !(cores > 0) || seats.has(s.sid) || gone.has(s.sid) || this.near(s.by) || !space.inside(s.by)) continue; const p = space.people.get(s.by), who = p?.device ? space.people.get(space.self(s.by))?.name : p?.name;
+        if (!own && !all) { if (!p.machine && !asked.has(s.sid)) { asked.add(s.sid); this.send(s.sid, j, 'ask', { name }); } continue; }
         const seat = { j: `${j}.${++turns}`, sid: s.sid, by: s.by, own, name: who ?? 'Someone', cores, flying: new Map(), b: 0, way: 0 }; seat.give = (b, tasks) => { const size = this.send(s.sid, seat.j, 'do', { b, tasks }); seat.flying.get(b).size = size; seat.way += size; }; seats.set(s.sid, seat); this.send(s.sid, seat.j, 'work', { code, data, name }); fill(seat); this.tell('change');
       }
     };
     const gone = new Set(), here = { sid: null, cores: this.cores(true), flying: new Map(), b: 0, way: 0, name: null, good: false }; seats.set('', here); here.give = (b, tasks) => { mine.then((w) => !over && w.engine.run(tasks)).then((r) => { if (!over) came(here, { b, got: r.got, ms: r.ms }); }).catch((e) => end(e)); };
     mine = this.start({ code, data, cores: here.cores + 1, key: `${key}|${code}` }); mine.catch((e) => end(e)); const clock = setInterval(() => { if (!wide && !alone() && Date.now() - began > 1500) { wide = true; look(); } round(); }, 500); clock.unref?.();
-    const job = { id: j, name, look, stop: () => end(Object.assign(Error('Stopped.'), { name: 'AbortError' })), came: (sid, x, as) => { const s = seats.get(sid); if (s?.j === as) came(s, x ?? {}); }, /** `no`: they said so, about this job or their part in it. Without it their line has ended, and they may be back. */ leave: (sid, no = null) => { const s = seats.get(sid); if (no !== null && no !== j && no !== s?.j) return; if (no !== null) gone.add(sid); if (s) leave(s); }, get state() { return { name, done, of: n, helpers: [...seats.values()].filter((s) => s.sid).map((s) => s.name) }; } };
+    const job = { id: j, name, look, asked: (sid, as) => seats.get(sid)?.j === as, stop: () => end(Object.assign(Error('Stopped.'), { name: 'AbortError' })), came: (sid, x, as) => { const s = seats.get(sid); if (s?.j === as) came(s, x ?? {}); }, /** `no`: they said so, about this job or their part in it. Without it their line has ended, and they may be back. */ leave: (sid, no = null) => { const s = seats.get(sid); if (no !== null && no !== j && no !== s?.j) return; if (no !== null) gone.add(sid); if (s) leave(s); }, get state() { return { name, done, of: n, helpers: [...seats.values()].filter((s) => s.sid).map((s) => s.name) }; } };
     this.jobs.set(j, job); this.tell('change'); if (!n) end(); else fill(here); return Object.assign(all, { stop: job.stop, id: j });
   }
   hands(seats) { let n = 0; for (const s of seats.values()) n += s.cores; return n; }

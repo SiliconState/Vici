@@ -6,6 +6,7 @@ line.onclose = () => close(); // the program that started this browser is gone, 
 line.onmessage = ({ data }) => {
   const { e, what, x } = unpack(data), it = all.get(e);
   if (what === 'work') { if (it) it.load(x); else all.set(e, new Engine({ frameUrl: 'frame.html', boxed: true }, x)); }
+  if (what === 'share') it?.share(x);
   if (what === 'line') all.set(e, new End(x, (m) => say({ e, ...m }))); if (what === 'step') it?.run(x);
   if (what === 'do') it?.run(x.tasks).then((r) => say({ e, ...r, b: x.b }), (w) => say({ e, b: x.b, wrong: w.message }));
   if (what === 'idle') it?.idle(); if (what === 'stop') { it?.stop(); all.delete(e); }
