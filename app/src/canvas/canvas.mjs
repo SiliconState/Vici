@@ -9,7 +9,7 @@ import { guardPage } from './loops.mjs';
 import { b64, toBytes } from '../core/bytes.mjs';
 import { sha256 } from '../core/crypto.mjs';
 import { shortId } from '../core/space.mjs'; import { isNear } from '../core/near.mjs'; import { follow, news, noted } from '../core/notes.mjs';
-import { ownKind } from '../core/jobs.mjs';
+import { ownKind } from '../core/jobs.mjs'; import { TOO_DEEP, trim } from '../core/deep.mjs';
 import { weave } from '../core/text.mjs'; import { Together } from './crew.mjs'; import { Large } from './large.mjs';
 
 const SYSTEM = new Set(['_piece', '_theme', '_lib', '_canvas']), EDGES = new Set(['top', 'bottom', 'left', 'right']), DOCKS = new Set([...EDGES, 'back', 'over']), ENDS = new Set(['start', 'middle', 'end']);
@@ -544,7 +544,7 @@ export class Canvas {
   wrongWrite(v) {
     if (v === null || typeof v !== 'object' || Array.isArray(v)) return 'space.set needs fields.';
     for (const [id, fields] of Object.entries(v)) { if (!id || id.length > 200 || !/^[^\s:]{1,60}(:[^\n]*)?$/.test(id)) return `"${id.slice(0, 40)}" cannot be a record's id: use "kind:name".`; if (ownKind(kindOf(id))) return `"${kindOf(id)}" begins with _, as the canvas's own kinds do. Leave the _ out.`; if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) return 'A record needs fields.'; }
-    return JSON.stringify(v).length > 2_000_000 ? 'That is too much for one change (2 MB at most).' : null;
+    const text = JSON.stringify(v); return text.length > 2_000_000 ? 'That is too much for one change (2 MB at most).' : trim(v, text, true) ? TOO_DEEP : null;
   }
   /** Whether a piece may use something of this person's. Asked once; asked again when someone else changes the piece. It goes by the code that runs and asks: that may be an older version than the one that is there by now. */
   async allow(frame, power, ask) {

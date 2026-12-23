@@ -90,9 +90,9 @@ export class Holder {
     const tell = (m) => ws.send(JSON.stringify(m)), v = { ws, tell, me: null, sid: null }; let r = null, busy = false, nonce, tries, late, behind = null, once = false, forged = 0;
     v.again = () => { r = null; busy = false; tries = 0; nonce = randomBytes(18).toString('base64url'); clearTimeout(late); late = setTimeout(() => { if (!r) ws.close(1008); }, 15_000); late.unref(); tell({ hello: { nonce, name: this.name, id: this.id } }); };
     const open = async (m) => {
-      const o = m.open; if (!o || typeof o !== 'object' || ![o.room, o.me, o.door].every((x) => KEY.test(x ?? '')) || !text(o.sid, 40) || !o.sid || !text(m.door, 200) || !text(m.mine, 200) || ++tries > 8) return ws.close(1008);
+      const o = m.open; if (!o || typeof o !== 'object' || ![o.room, o.me, o.door].every((x) => text(x) && KEY.test(x)) || !text(o.sid, 40) || !o.sid || !text(m.door, 200) || !text(m.mine, 200) || ++tries > 8) return ws.close(1008);
       const said = `${nonce}|${o.room}|${o.door}|${o.me}|${o.sid}`; if (!(await signed(o.door, said, m.door)) || !(await signed(o.me, said, m.mine))) return ws.close(1008);
-      const began = Array.isArray(o.first) && o.first.length === 2 && o.first.every((x) => KEY.test(x ?? '')) && (await addressOf(...o.first)) === o.room ? o.first : null;
+      const began = Array.isArray(o.first) && o.first.length === 2 && o.first.every((x) => text(x) && KEY.test(x)) && (await addressOf(...o.first)) === o.room ? o.first : null;
       if (!this.has(o.room) && !(began && this.may(o.room, visitor))) { tell({ no: 'This machine does not keep this canvas.' }); return ws.close(1008); }
       if (!this.has(o.room) && !this.own(o.room) && this.crowded()) { tell({ no: 'This machine has no more room.' }); return ws.close(1008); }
       let room = await this.room(o.room, began); if (room.wait.length) { this.flush(room); room = await this.room(o.room, began); } await room.line; if (room.over) room = await this.room(o.room, began); // only what is on disk is told as being here

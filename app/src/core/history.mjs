@@ -2,6 +2,7 @@
 // day. A copy trusts nothing it is told; it checks each change by itself, so any copy can refill any other.
 import { b64, toBytes, toText, unb64 } from './bytes.mjs';
 import { box, boxKey, open, random, seal, sha256, sign, unbox, verify } from './crypto.mjs';
+import { TOO_DEEP, trim } from './deep.mjs';
 import { addressOf, cardHolds, doorOf, emptied, firstLock, headOf, kidOf, makeCard, makeDrop, makeOrder, nextLock, parts, tag } from './door.mjs';
 import { holdsInvite, inviteKey } from './invite.mjs';
 import { pause } from './packs.mjs';
@@ -59,7 +60,7 @@ export class History {
   async unwrap(s, what, checked = false) {
     if (!isText(s) || s.length > MOST) throw Error('too large'); await this.ready();
     const [kid, head] = s.split('.', 2), key = this.keys.get(kid); if (!key) throw Error('no key'); let body, sig, o;
-    try { [body, sig] = JSON.parse(toText(await open(key, unb64(head)))); o = JSON.parse(body); } catch { throw Error('cannot open'); }
+    try { [body, sig] = JSON.parse(toText(await open(key, unb64(head)))); o = JSON.parse(body); trim(o, body); } catch { throw Error('cannot open'); }
     if (!isThing(o) || !isText(o.by) || !isText(sig)) throw Error('malformed');
     const said = this.said(what, body); let good = checked;
     if (!good) try { good = await verify(unb64(o.by), unb64(sig), said); } catch { /* not even a key */ }
@@ -73,7 +74,7 @@ export class History {
       const e = { id, s: p.s, kid: p.kid, by: o.by, t: o.t, at: Number.isSafeInteger(o.at) ? o.at : 0, after: o.after, do: o.do, v: {}, why: '', bare: !p.body, card: p.card };
       if (e.bare) { if (o.do !== 'set') throw Error('empty'); return e; } // its content was erased; what it is and who signed it can still be checked
       const text = await open(this.keys.get(p.kid), unb64(p.body)).then(toText).catch(() => { throw Error('cannot open'); });
-      if (!checked && b64(await sha256(toBytes(text))) !== o.p) throw Error('altered'); const c = JSON.parse(text);
+      if (!checked && b64(await sha256(toBytes(text))) !== o.p) throw Error('altered'); const c = JSON.parse(text); trim(c, text);
       if (!isThing(c) || !contentFits(o.do, c.v)) throw Error('malformed'); e.v = c.v; if (isText(c.why)) e.why = c.why.slice(0, 300); return e;
     } catch (x) { this.refuse(x.message, p.s); return null; }
   }
@@ -84,7 +85,7 @@ export class History {
     for (const s of list) {
       const had = opened?.get(tag(s)); if (had) { had.s = s; out.push(had); continue; }
       const p = isText(s) && s.length <= MOST ? parts(s) : null; if (!p) { this.refuse(isText(s) && s.length > MOST ? 'too large' : 'malformed', s); continue; }
-      if (p.open) try { p.card = JSON.parse(toText(unb64(p.open))); } catch { /* not for us */ } left.push(p);
+      if (p.open) try { const text = toText(unb64(p.open)); p.card = JSON.parse(text); trim(p.card, text); } catch { /* not for us */ } left.push(p);
     }
     for (;;) {
       while (await this.older(left)); // what a newer key opens
@@ -186,7 +187,7 @@ export class History {
   /** Writes a change that follows everything here. `open`: the part that machines may read. */
   async write(me, what, v, why = '', open = null, kid = null) {
     await this.ready(); const after = this.heads, t = 1 + after.reduce((m, h) => Math.max(m, this.log.get(h).t), 0), shut = open ? b64(toBytes(JSON.stringify(open))) : '';
-    const text = JSON.stringify({ v, ...(why && { why }), x: b64(random(9)) }); // the grain of salt keeps anyone from guessing erased content by its hash
+    const text = JSON.stringify({ v, ...(why && { why }), x: b64(random(9)) }); if (trim(v, text, true)) throw Error(TOO_DEEP); // the grain of salt keeps anyone from guessing erased content by its hash
     const body = JSON.stringify({ by: me.pub, t, at: Date.now(), after, do: what, p: b64(await sha256(toBytes(text))), ...(shut && { c: b64(await sha256(toBytes(shut))) }) }), use = kid ?? this.kid;
     const s = `${await this.wrap(me.seed, 'change', body, use)}.${b64(await seal(this.keys.get(use), toBytes(text)))}${shut && '.' + shut}`;
     return this.take(await this.read([s], true));
@@ -230,7 +231,7 @@ export class History {
   /** What a machine that keeps this canvas has to know before it can tell who may come in: how it began, and the cards since. */
   get began() { const s = this.who.start; return s ? { root: s.by, door: s.v.door } : null; }
   /** Only of turns that count, and only if they hold: anybody may lay something beside a change of theirs that looks like a card, and a machine takes whoever brings it too many of those for a stranger. */
-  async cards() { const out = []; for (const t of [...this.who.valid].sort(later)) if (await cardHolds(this.address, t.card?.card)) out.push(t.card.card); return out; }
+  async cards() { const out = []; for (const t of [...this.who.valid].sort(later)) if (await cardHolds(this.address, t.card?.card)) { const { r, n, door, admins, by, sig } = t.card.card; out.push({ r, n, door, admins, by, sig }); } return out; } // and only what belongs to a card: whoever made it may have put more beside it
 
   /** What someone whose newest changes are `heads` does not have. The log keeps the order changes came in, so each one goes after those it follows. */
   missing(heads) {

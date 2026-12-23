@@ -158,7 +158,7 @@ sections.keys = async () => {
     await p.run(() => document.querySelector('#zoom button').focus()); await go(-2500, 3000); await sleep(100); await p.key('Tab', 8); await until('its handles are in sight', () => p.run(() => { const e = document.activeElement, r = e.getBoundingClientRect(); return !!e.closest('.tab') && r.left > 0 && r.right < innerWidth && r.top > 0 && r.bottom < innerHeight && app.canvas.inView('_piece:form'); }));
     await p.run(() => { app.canvas.remove('_piece:form'); app.canvas.fit(false); });
   }, 30_000);
-  await check('notices are said, too', async () => { await p.run(() => app.canvas.note('Removed Notes.')); assert.equal(await p.run(() => document.querySelector('.voice[role=status]').textContent), 'Removed Notes.'); });
+  await check('notices are said, too', async () => { assert.equal(await p.run(() => { app.canvas.note('Removed Notes.'); return document.querySelector('.voice[role=status]').textContent; }), 'Removed Notes.'); });
   await x.end();
 };
 sections.back = async () => {

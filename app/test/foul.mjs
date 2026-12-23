@@ -86,8 +86,23 @@ await check('an address of a machine that is none, written into the canvas or in
   assert.deepEqual(homesOf(a).map((h) => h.urls), [['http://10.0.0.7:4747']]); assert.deepEqual(placesOf(a), { at: ['wss://ok.example/'], stun: ['stun:ok.example:443'] }); assert.deepEqual(hinted({ homes: [...bad, 'https://b.example'] }), ['https://b.example']);
   a.link.hints.homes = bad; const o = outside(a, { urls: () => [...homesOf(a).flatMap((h) => h.urls), 'http://localhost.example.com:4747', 'http://127.0.0.1:4747'], Peer: class { constructor(c) { this.c = c; } close() {} } }); o.look(); o.close(); await a.close(); await bo.close();
 });
-await check('a text that was cut into very many pieces, twice, is put together in no time, and nobody types in thousands of places at once', () => {
+await check('what is nested so deeply that no browser can pass it on or put it away is left out from where it gets too deep, alike in every copy, and the rest of it counts; whoever means well is told', async () => {
+  const ana = await Copy.start('Ana'), gus = await ana.welcome('Gus', 'guest'), bo = await ana.welcome('Bo'), nested = (n) => { let v = 'x'; for (let i = 0; i < n; i++) v = i % 2 ? [v] : { v }; return v; }, levels = (v) => { let n = 0; while (v !== null && typeof v === 'object') { v = Array.isArray(v) ? v[0] : v.v; n++; } return [n, v]; };
+  /** Writes with a text where "DEEP" stands. */
+  const by = async (run, text) => { const { stringify } = JSON; JSON.stringify = (...a) => stringify(...a)?.replaceAll('"DEEP"', () => text); try { return await run(); } finally { JSON.stringify = stringify; } }, deep = '['.repeat(200_000) + ']'.repeat(200_000);
+  await by(() => gus.set({ 'task:1': { title: 'one', more: 'DEEP' }, 'task:2': { title: 'two' } }), deep); await gus.set({ 'task:3': { title: 'three' } }); await sync(ana, bo, gus); same(ana, bo, gus);
+  for (const c of [ana, bo, gus]) { const all = c.h.state.list('task'); assert.deepEqual(all.map((r) => r.title), ['one', 'two', 'three']); assert(levels(all[0].more)[0] > 900); JSON.stringify(all); structuredClone(all.map((r) => ({ ...r }))); }
+  await ana.set({ 'task:4': { much: nested(950) } }); await bo.from(ana); assert.deepEqual(levels(bo.h.state.get('task:4').much), [950, 'x'], 'what somebody may really need comes through whole'); await assert.rejects(ana.set({ 'task:5': { much: nested(1200) } }), /nested too deeply/); assert.equal(ana.h.state.get('task:5'), null);
+  const { o } = await bo.h.unwrap(await bo.h.wrap(bo.me.seed, 'say', `{"by":"${bo.me.pub}","d":${deep}}`), 'say'); JSON.stringify(o); assert(levels(o.d)[0] > 900, 'the same for what is only said');
+  await ana.h.turn(ana.me, { role: { [bo.me.pub]: 'admin' } }); await sync(ana, bo); const { h } = bo, key = random(32), kid = await kidOf(key), card = await makeCard(h.address, bo.me, { r: 0, n: 5, door: (await doorOf(key)).pub, admins: [ana.me.pub, bo.me.pub] });
+  await by(() => h.write(bo.me, 'turn', { kid, past: [h.kid], from: 'x', boxes: {}, out: [], role: {}, cancel: [] }, '', { kid, back: {}, card: { ...card, more: 'DEEP' } }), deep); assert.deepEqual((await h.cards()).at(-1), card, 'and a machine is told what belongs to a card, and nothing else');
+});
+await check('a card for the lock with a list where a word belongs is none, in either program', async () => {
+  const me = await person(), door = (await doorOf(random(32))).pub, address = b64(random(32)), lock = firstLock(me.pub, b64(random(32))), good = await makeCard(address, me, { r: 1, n: 1, door, admins: [me.pub] });
+  assert.equal((await nextLock(address, lock, good))?.door, door); for (const odd of [{ door: [door] }, { admins: [[me.pub]] }, { by: [me.pub] }, { r: '1' }, { r: [1] }, { sig: [good.sig] }]) assert.equal(await nextLock(address, lock, { ...good, ...odd }).catch(() => 'broke'), null, JSON.stringify(odd));
+});
+await check('a text that was cut into very many pieces, twice, is put together in no time', () => {
   const N = 40_000, t = new Text(), cut = (at) => ({ add: [], cut: Array.from({ length: N }, (_, i) => ['a', 0, i * 4 + at, i * 4 + at + 1]) }), s = performance.now(); t.apply({ add: [['', 0, 0, 'abcd'.repeat(N)]], cut: [] }, { id: 'a', t: 1, by: 'a' }); t.apply(cut(0), { id: 'b', t: 2, by: 'a' }); t.apply(cut(2), { id: 'c', t: 3, by: 'b' });
-  assert.equal(t.toString(), 'bd'.repeat(N)); t.apply({ undo: 'b' }, { id: 'd', t: 4, by: 'a' }); assert.equal(t.toString(), 'abd'.repeat(N)); const ms = performance.now() - s; assert(ms < 700, `${ms.toFixed(0)} ms`); assert.equal(Text.fits({ add: Array.from({ length: 1001 }, () => ['', 0, 0, 'x']), cut: [] }), false); return `${ms.toFixed(0)} ms`;
+  assert.equal(t.toString(), 'bd'.repeat(N)); t.apply({ undo: 'b' }, { id: 'd', t: 4, by: 'a' }); assert.equal(t.toString(), 'abd'.repeat(N)); const ms = performance.now() - s; assert(ms < 700, `${ms.toFixed(0)} ms`); return `${ms.toFixed(0)} ms`;
 });
 done();

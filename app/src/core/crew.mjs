@@ -5,7 +5,7 @@
 //   ask  -> someone who has not said yet whether they help     work -> the function, and what every item needs
 //   do   -> items                                              did  <- their answers
 //   end  -> it is over                                         no   <- not from me
-import { b64, unb64 } from './bytes.mjs';
+import { b64, unb64 } from './bytes.mjs'; import { TOO_DEEP, trim } from './deep.mjs';
 
 // --- values on their way: JSON, with room for what JSON leaves out, and for numbers in bulk
 const BULK = Object.fromEntries([Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array, DataView].map((T) => [T.name, T])), IS = '\u0000';
@@ -22,7 +22,7 @@ const full = (x) => {
   const { [IS]: is, d } = x, bytes = () => { const u = unb64(d); return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength); }; if (Object.hasOwn(BULK, is)) return new BULK[is](bytes());
   return { number: () => Number(d), bigint: () => BigInt(d), date: () => new Date(full(d)), object: () => Object.fromEntries(d.map(([k, v]) => [k, full(v)])), map: () => new Map(d.map(full)), set: () => new Set(d.map(full)), buffer: bytes }[is]?.();
 };
-export const pack = (x) => JSON.stringify(flat(x)), unpack = (s) => full(JSON.parse(s));
+export const pack = (x) => JSON.stringify(flat(x)), unpack = (s) => { const x = JSON.parse(s); if (trim(x, s, true)) throw Error(TOO_DEEP); return full(x); };
 
 /** Whether two answers are the same, as far as computers agree: the last digits may differ from one kind of browser to another. */
 export function alike(a, b) {

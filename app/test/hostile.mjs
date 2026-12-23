@@ -114,6 +114,15 @@ sections.screen = async () => {
   await a.end();
 };
 
+sections.deep = async () => { // whoever may write a note could have kept every tool that shows notes from ever starting again, for everybody
+  const a = await visit('deep', size), b = await joined('deep-b', a, 'guest', 'Gus'), shown = (x) => x.p.inside('Notes', () => [...document.querySelectorAll('li')].map((li) => li.textContent).join()); await a.p.run((l) => app.sheet.pair(l), a.home.line);
+  await check('a record that no browser could hand to a tool keeps none from starting, and takes nothing with it', async () => {
+    await plant(a, 'Notes', "<ul></ul><script>space.watch('note', (all) => { document.querySelector('ul').replaceChildren(...all.map((n) => Object.assign(document.createElement('li'), { textContent: n.text }))); });</script>"); await a.p.run(() => app.space.set({ 'note:1': { text: 'one' } })); await runs(a, 'Notes'); await until('Gus has it', async () => (await b.p.run(() => app.space.state.list('note').length)) === 1);
+    await b.p.run(async () => { const { stringify } = JSON; JSON.stringify = (...x) => stringify(...x)?.replaceAll('"DEEP"', () => '['.repeat(50_000) + ']'.repeat(50_000)); try { await app.space.set({ 'note:2': { text: 'two', more: 'DEEP' }, 'note:3': { text: 'three' } }); } finally { JSON.stringify = stringify; } }); await b.p.run(() => app.space.set({ 'note:4': { text: 'four' } }));
+    await until('Ana sees all of them', async () => (await shown(a)) === 'one,two,three,four'); await until('kept', () => a.p.run(() => [...app.net.homes.values()].some((h) => h.saved))); await a.p.afresh(); await until('it is back', () => a.p.run(() => !!globalThis.app?.canvas)); await runs(a, 'Notes'); await until('and still does', async () => (await shown(a).catch(() => '')) === 'one,two,three,four');
+  });
+  await Promise.all([a, b].map((x) => x.end()));
+};
 sections.keyboard = async () => {
   const a = await visit('keyboard', { ...size, flags: [MOUSE] }), { p } = a, id = '_piece:grab', word = 'a key for a model'; await plant(a, 'Grab', '<h2>Grab</h2><input id="trap">', { x: 900 }); await runs(a, 'Grab');
   await p.run(() => { const i = document.createElement('input'); i.id = 'mine'; i.style.cssText = 'position:fixed;left:300px;top:200px;z-index:999999;width:200px;height:40px'; document.body.append(i); });
