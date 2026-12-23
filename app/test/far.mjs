@@ -68,5 +68,12 @@ test('a line that fails with an error and never says that it is closed, as Node 
 });
 test('a canvas that was never shown to anybody goes nowhere', async () => { const net = lines(), me = await person('Ana'), a = await at(net, await newSpace(me, { name: 'x' }), 'Ana', { me }); await a.join(); await a.set({ 'task:1': { title: 'mine' } }); await sleep(100); assert.equal(a.far.places.size, 0); await a.end(); });
 test('the line breaks, and the place is gone: a third introduces them again', async () => { const place = await tracker(), net = lines(), { a, link } = await begin(net, place), b = await at(net, link, 'Bo'), c = await at(net, link, 'Cy'); await inside(b); await inside(c); await until('all lines', () => [a, b, c].every((s) => alone(s).length === 2)); await place.stop(); const line = [...b.links].find((l) => l.peer === c.sid); line.close(); await until('noticed', () => !alone(c).includes(b.sid)); await all(a, b, c); const [first] = [b, c].sort((x, y) => (x.sid < y.sid ? -1 : 1)); first.far.lines.again(); await until('a line again', () => alone(b).includes(c.sid) && alone(c).includes(b.sid), 5000); await Promise.all([a, b, c].map((s) => s.end())); });
+test('somebody was taken out while you were away: with the key you had you find back to the others, and whoever was taken out does not', async () => {
+  for (const [x, y] of ways) {
+    const place = await tracker(), net = lines(), { a, link, own, me: she } = await begin(net, place), store = a.store, me = await person('Bo'), his = memory(), eve = await person('Eve'), hers = memory(), b = await at(net, link, 'Bo', { me, store: his }), e = await at(net, link, 'Eve', { me: eve, store: hers }); await inside(b); await inside(e); await same(a, b, e);
+    await b.end(); await e.end(); await a.turn({ out: [eve.pub] }); await a.set({ 'task:9': { title: 'after that' } }); await a.end(); const ana = await at(net, own, 'Ana', { me: she, store, sid: x }), out = await at(net, link, 'Eve', { me: eve, store: hers }), bo = await at(net, link, 'Bo', { me, store: his, sid: y });
+    await bo.set({ 'task:8': { title: 'written with the old key' } }); await until('Bo is back', () => bo.state.get('task:9') && ana.state.get('task:8'), 8000); await all(ana, bo); await sleep(500); assert.equal(out.state.get('task:9'), null); assert(!hears(ana, out)); for (const s of [ana, bo, out]) await s.end(); await place.stop();
+  }
+});
 for (const [what, run, ms = 20_000] of jobs) if (!only.length || only.some((o) => what.includes(o))) await check(what, run, ms);
 done();

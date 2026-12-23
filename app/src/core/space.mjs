@@ -2,7 +2,7 @@
 // Links come and go (tabs, direct connections, machines that hold a copy). The space works with any of them, or none.
 import { Files, partsInMemory, partsOf } from './files.mjs';
 import { b64, toBytes, unb64 } from './bytes.mjs';
-import { boxKey, newKey, random, sha256 } from './crypto.mjs';
+import { boxKey, newKey, random, sha256, sign, verify } from './crypto.mjs';
 import { addressOf, doorOf } from './door.mjs';
 import { History } from './history.mjs';
 import { holdsInvite, letIn, linkOf, newInvite, proveInvite, readLink } from './invite.mjs';
@@ -15,12 +15,12 @@ export const memory = (saved = []) => { const at = new Map(); return { saved, pa
 /** A sealed change by its first characters, which are random. One whose content is gone is not the same as the whole one. */
 const tag = (s) => { const i = s.indexOf('.', 13); return s.slice(13, 29) + (i < 0 || s[i + 1] === undefined || s[i + 1] === '.' ? '-' : ''); };
 const NEWEST = new Set(['here', 'cursor', 'on', 'caret']); // of these only the last one counts
+const MANY = new Set(['cursor', 'caret']); // and these come by the dozen, so they go without the proof of whose they are: they mean something only to who has met that session
 const DOOR = new Set(['here', 'bye', 'knock', 'call', 'ended']); // all that somebody who is not in has to say
 export const shortId = (n = 9) => b64(random(n)).replace(/[-_]/g, 'x');
-/** The name of a session says whose it is, though only to those who are in: so nobody can speak under the name of somebody else's. A machine or a meeting place, which sees it too, learns nothing from it. */
-const sealOf = async (address, some, pub) => b64(await sha256(toBytes(`session\n${address}\n${some}\n${pub}`))).slice(0, 12);
-const session = async (address, pub) => { const some = shortId(); return `${some}-${await sealOf(address, some, pub)}`; };
-const belongs = async (address, sid, pub) => sid[12] !== '-' || (await sealOf(address, sid.slice(0, 12), pub)) === sid.slice(13); // before 0.0.7 a name said nothing
+/** Each session has a key of its own, made anew every time, and is named after it. So nobody can speak under the name of somebody else's: whose it is goes along with what is said, signed with that key, and sealed.
+ * To the machines this key is all that somebody is. Neither they, nor a meeting place, nor whoever was taken out and knows everybody's keys, can tell from it or from the name who that might be. */
+const nameFor = async (address, pub) => { const t = b64(await sha256(toBytes(`session\n${address}\n${pub}`))); return `${t.slice(0, 12)}-${t.slice(12, 24)}`; }, whose = (address, sid, by) => toBytes(`session\n${address}\n${sid}\n${by}`);
 /** Time as it passes here. The clock on the wall may be set, or may have gone on while the computer slept. */
 const clock = () => performance.now();
 const CHUNK = 200_000; // characters in one message between copies
@@ -31,10 +31,10 @@ const weight = (x) => toBytes(JSON.stringify(x)).length, ROOM = 4_300_000;
 export class Space {
   /** Opens the copy on this machine at once. Nothing waits for a network. `link` may be a list: the newest first, then others to the same canvas. */
   static async open({ link, me, store = memory(), offers = null, sid = null }) {
-    const links = [link].flat().map((x) => (typeof x === 'string' ? readLink(x) : x)), l = links[0], it = new Space(), history = new History({ address: l.address, key: l.key, me, invite: l.invite, older: links.slice(1) });
+    const links = [link].flat().map((x) => (typeof x === 'string' ? readLink(x) : x)), l = links[0], it = new Space(), mask = await newKey(), as = sid ?? (await nameFor(l.address, mask.pub)), history = new History({ address: l.address, key: l.key, me, invite: l.invite, older: links.slice(1) });
     Object.assign(it, { cursors: { ...(await store.cursors()) } }); // read before the changes are, so it never claims more than this copy knows
-    Object.assign(it, { link: l, me, store, offers, sid: sid ?? (await session(l.address, me.pub)), own: new Set(), stands: new Map(), address: l.address, history, starts: (await addressOf(me.pub, (await doorOf(l.key)).pub)) === l.address,
-      links: new Set(), sessions: new Map(), asked: new Set(), early: new Map(), calls: [], guests: new Map(), coming: new Set(), heard: new Map(), hearing: Promise.resolve(), said: Promise.resolve(), hears: new Map(), done: [], undone: [], shut: false, n: Date.now() * 1000, line: Promise.resolve(), seen: new Set(), pulling: null, unsaved: [] });
+    Object.assign(it, { link: l, me, store, offers, sid: as, mask, proof: [mask.pub, b64(await sign(unb64(mask.seed), whose(l.address, as, me.pub)))], own: new Set(), stands: new Map(), address: l.address, history, starts: (await addressOf(me.pub, (await doorOf(l.key)).pub)) === l.address,
+      links: new Set(), sessions: new Map(), asked: new Set(), early: new Map(), calls: [], guests: new Map(), late: new Map(), coming: new Set(), heard: new Map(), hearing: Promise.resolve(), said: Promise.resolve(), hears: new Map(), done: [], undone: [], shut: false, n: Date.now() * 1000, line: Promise.resolve(), seen: new Set(), pulling: null, unsaved: [] });
     const mine = await it.history.take(await it.history.read(await store.load(), true));
     for (const e of mine) it.seen.add(tag(e.s)); if (history.changed.length) await store.add(history.changed.splice(0)).catch(() => {}); // erased just before it was closed
     it.files = store.parts ? new Files(it, store.parts, store.limits) : null; const freed = history.freed.splice(0); if (freed.length) it.files?.forget(freed);
@@ -293,7 +293,7 @@ export class Space {
 
   // --- live messages: sealed and signed like changes, but never kept (who is here, pointers, words as they are thought)
   async say(topic, d = null, to = null) {
-    const n = ++this.n, sealing = this.history.wrap(this.me.seed, 'say', JSON.stringify({ by: this.me.pub, sid: this.sid, n, topic, ...(to && { to }), d }), this.guests.get(to)?.kid), before = this.said; // a guest knows the key of their link, which may be an older one
+    const n = ++this.n, sealing = this.history.wrap(this.me.seed, 'say', JSON.stringify({ by: this.me.pub, sid: this.sid, n, topic, ...(to && { to }), ...(!MANY.has(topic) && { as: this.proof }), d }), this.guests.get(to)?.kid ?? (DOOR.has(topic) ? this.late.get(to) : undefined)), before = this.said; // a guest knows the key of their link, which may be an older one; and who was away knows the one from before
     const mine = (async () => { await before; this.pass({ say: await sealing, sid: this.sid, n, ...(to && { to }) }, () => true, topic); })(); this.said = mine.catch(() => {}); return mine; // sealed side by side, sent in the order they were said
   }
   pass(m, may, topic) {
@@ -323,8 +323,10 @@ export class Space {
   /** Opened side by side, but heard in the order they came, and each only once: the same words may come over several links, and overtake each other. */
   hear(m, from) {
     if (typeof m.sid !== 'string' || !Number.isSafeInteger(m.n) || m.sid === this.sid || !this.unheard(m, this.sessions.get(m.sid)?.by)) return;
-    const opened = this.history.unwrap(m.say, 'say').then(async (r) => (r.o.sid === m.sid && (this.sessions.get(m.sid)?.by === r.o.by || (await belongs(this.address, m.sid, r.o.by))) ? r : null)).catch(() => null); this.hearing = this.hearing.then(async () => { const r = await opened; if (r) this.heed(r.o, m, from); });
+    const opened = this.history.unwrap(m.say, 'say').then(async (r) => (r.o.sid === m.sid && (await this.owns(r.o)) ? r : null)).catch(() => null); this.hearing = this.hearing.then(async () => { const r = await opened; if (r) this.heed(r.o, m, from); });
   }
+  /** Whether a session is really theirs who speaks there. Before 0.0.7 a name said nothing, and had no line in it. */
+  async owns({ sid, by, as }) { return sid[12] !== '-' || this.sessions.get(sid)?.by === by || (Array.isArray(as) && as.length === 2 && as.every((x) => typeof x === 'string') && (await nameFor(this.address, as[0])) === sid && verify(unb64(as[0]), unb64(as[1]), whose(this.address, sid, by))); }
   unheard({ sid, n }, by) { const h = this.heard.get(`${by}|${sid}`); return !h || (n > h.top - 500 && !h.seen.has(n)); }
   heed(o, m, from) {
     if (o.sid !== m.sid || o.n !== m.n || (o.to ?? null) !== (m.to ?? null) || !this.unheard(o, o.by) || (this.sessions.get(o.sid)?.by ?? o.by) !== o.by) return; // one session is one person's
@@ -339,7 +341,7 @@ export class Space {
       if (o.topic === 'call') { if (!this.member || this.guests.get(o.sid)?.by === o.by) this.tell('say:call', o.d, { by: o.by, sid: o.sid }); else if (this.calls.length < 200) this.calls.push(o); }
       if (o.topic === 'ended' && !this.member && this.history.passes.some((x) => x.pub === o.d?.p)) { this.shut = true; this.tell('links'); } return;
     }
-    if (o.topic === 'here') this.met(o, from);
+    if (o.topic === 'here') { const kid = m.say.split('.', 1)[0]; if (kid === this.history.kid) this.late.delete(o.sid); else this.late.set(o.sid, kid); this.met(o, from); } // who was away while the lock was changed is answered with the key they had, until they have the new one
     else if (o.topic === 'bye') this.gone(o.sid);
     else this.tell('say:' + o.topic, o.d, { by: o.by, sid: o.sid });
   }
@@ -380,7 +382,7 @@ export class Space {
     if (!this.sessions.has(sid) || this.asked.has(sid)) return; this.asked.add(sid); const later = (ms, run) => { setTimeout(run, ms).unref?.(); };
     later(300, () => { const at = clock(); this.say('here', { offers: this.offers, ...this.reach, ask: true }, sid).catch(() => {}); later(3500, () => { this.asked.delete(sid); if (this.sessions.get(sid)?.seen < at) this.gone(sid); }); }); // what it said before that may still be on its way
   }
-  gone(sid) { if (this.sessions.delete(sid)) { this.meshed = null; this.lost(); this.tell('left', sid); this.tell('people'); } }
+  gone(sid) { this.late.delete(sid); if (this.sessions.delete(sid)) { this.meshed = null; this.lost(); this.tell('left', sid); this.tell('people'); } }
 
   /** Everyone who is in: who they are, what they may do, and whether they are here now. */
   everyone() {

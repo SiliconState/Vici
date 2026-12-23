@@ -43,10 +43,10 @@ export function holder(space, urls, { Socket = globalThis.WebSocket, wait = 400,
   };
   async function hear(c, m) {
     const old = () => c !== now; // the connection was replaced while we were busy: what is still said on it counts for nothing
-    /** Shows that we have the key of the day, and who we are. */
+    /** Shows that we have the key of the day. Who we are is none of its business: it hears the key of this session, and no more. */
     const knock = async (door = space.door) => {
-      const text = toBytes(`${c.nonce}|${space.address}|${door.pub}|${space.me.pub}|${space.sid}`), began = final || space.outside ? null : space.history.began ?? space.link.hints.began, a = b64(await sign(door.seed, text)), mine = b64(await sign(unb64(space.me.seed), text));
-      if (!old()) out(c, { open: { room: space.address, me: space.me.pub, sid: space.sid, door: door.pub, ...(began && { first: [String(began.root), String(began.door)] }), had: space.cursors }, door: a, mine });
+      const text = toBytes(`${c.nonce}|${space.address}|${door.pub}|${space.mask.pub}|${space.sid}`), began = final || space.outside ? null : space.history.began ?? space.link.hints.began, a = b64(await sign(door.seed, text)), mine = b64(await sign(unb64(space.mask.seed), text));
+      if (!old()) out(c, { open: { room: space.address, me: space.mask.pub, sid: space.sid, door: door.pub, ...(began && { first: [String(began.root), String(began.door)] }), had: space.cursors }, door: a, mine });
     };
     // It sends a fresh number and we sign it, so nothing overheard can be used again. When the lock was changed it asks once more.
     if (m.hello) { space.files?.lost(link); link.name = m.hello.name ?? null; link.machine = typeof m.hello.id === 'string' ? m.hello.id : null; c.nonce = m.hello.nonce; c.taking = false; c.unsaved = 1; c.cards = 0; if (link.state === 'open') show('open'); await knock(); }
