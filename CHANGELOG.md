@@ -43,6 +43,7 @@ Two readers who had not written it went through all of Vici. One looked for hole
 **Sealed more tightly**
 - What you press and type counts, and nothing that a tool makes up. A yes holds for the code that asked for it, and a tool keeps the libraries it was tried with
 - Whoever was taken out, or may only look, stays so in every copy. A signature holds in all of them or in none, whichever browser looks at it
+- No record, however oddly it is made, keeps a tool from starting for the others
 - A machine without a key sees a new number at each visit, and not who comes
 - The desktop program and the sealed machine look more closely at who is asking. If a web server stands in front of yours, [it has to pass that on](docs/machines.md#a-web-server-in-front), which is one line
 - [Security](docs/security.md) says anew who can read what, and what nothing protects you from
