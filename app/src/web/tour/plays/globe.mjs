@@ -5,7 +5,7 @@ const earth = (...with_) => tool(GLOBE, 0, 0, { phone: 400, with_ }), list = too
 
 export const globe = {
   id: 'globe', canvas: 'Falling stars', shape: 'wide', head: 'Drop a file. Get a world.', people: [{ name: 'Vera', color: '#0a66d0' }, { name: 'Emil', color: '#c84a12' }], records: { '_theme:main': NIGHT },
-  text: 'A spreadsheet with a thousand rows, dropped onto the canvas. One sentence makes a globe of it, the next lets three centuries go by. The rows are real: every stone that fell while somebody was watching.',
+  text: 'A spreadsheet with a thousand rows, dropped onto the canvas. One sentence makes a globe of it, the next lets three centuries go by. The rows are real: each is a stone that fell while somebody was watching.',
   yours: 'Turn the globe, drag through the years, or press one of the ten. A spreadsheet of your own works as well.',
   ready: (from, s) => (from ? s.file(file(), SPOT) : null),
   steps: [

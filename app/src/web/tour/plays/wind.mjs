@@ -13,7 +13,7 @@ export const wind = {
   yours: 'Draw something of your own into the wind, or change another number in the code.',
   steps: [
     { say: 'A wind tunnel we can draw in', says: 'Draw a shape, and the air goes around it. Where it whirls, it turns blue or orange.', makes: [tunnel()], secs: 17, leaves: { 'shape:van': { points: VAN }, 'shape:drop': { points: DROP } }, async then(s) { await s.rest(700); await draw(s, 'Juno', 'van', VAN, 1900); s.to('Juno', 0.1, 0.9).then(() => s.gone('Juno'), () => {}); await draw(s, 'Pau', 'drop', DROP, 2100); s.to('Pau', 0.9, 1.1).then(() => s.gone('Pau'), () => {}); await s.rest(4200); } },
-    { say: 'Show how hard it pulls at each of them', about: 'Wind', says: 'The number is the drag. A drop has about half as much as a van.', makes: [tunnel('pull')], secs: 9, then: (s) => s.rest(4200) },
+    { say: 'Show how hard it pulls at each of them', about: 'Wind', says: 'The number is the drag. The drop is as tall as the van, and the wind has less hold on it.', makes: [tunnel('pull')], secs: 9, then: (s) => s.rest(4200) },
     { say: 'Open the code, and turn up the wind', secs: 15, leaves: { '_piece:wind': { code: tunnel('pull').code.replace(WAS, NOW) } }, async then(s) {
       await s.code('Wind'); await s.rest(900); await s.rewrite(WAS, NOW); await s.rest(2600); const at = s.whereIs('.code footer .primary'); if (at) { await s.to('Juno', ...at); await s.press('Juno'); } await s.save(); await s.rest(2200); s.gone('Juno'); } },
   ],
