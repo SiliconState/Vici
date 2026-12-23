@@ -23,6 +23,10 @@ await check('what somebody erased for good is in no piece any more, whoever eras
 await check('one that is erased while the pieces are being put away is not in them', async () => {
   const { a, store } = await long(400), e = [...a.history.log.values()].find((x) => x.v['task:5']); const { put: was } = store.packs; store.packs.put = async (...x) => { await was(...x); a.history.empty(e); }; await put(a); assert.equal(store.box.size, 0); await a.close();
 });
+await check('a canvas that is closed while the pieces are being put away: nothing is put there any more, so one that is deleted next leaves none behind', async () => {
+  const { a, me, link, store } = await long(1300); await a.close(); const { put: was } = store.packs; let puts = 0, free; const held = new Promise((ok) => { free = ok; }); store.packs.put = async (...x) => { puts++; await held; await was(...x); };
+  const b = await open(link, me, store); b.packed = pack(b.history, store.packs, new Set(), (e) => b.mark(e), () => b.over); await until('the first is on its way', () => puts === 1); let shut = false; const end = b.close().then(() => { shut = true; }); await sleep(50); assert.equal(shut, false, 'it is waited for'); free(); await end; assert.equal(puts, 1); assert.equal(store.box.size, 1); await store.packs.drop(); await sleep(150); assert.equal(store.box.size, 0);
+});
 await check('a piece that is broken, or from somewhere else, is thrown away, and all opens as before', async () => {
   const { a, me, link, store } = await long(400), was = look(a); await put(a); await a.close(); const other = await long(400); await put(other.a); await other.a.close(); const [k, good] = [...store.box][0];
   most = 0; for (const bad of [good.slice(0, -1), new Uint8Array(0), toBytes('{"not":"sealed"}'), [...other.store.box.values()][0]]) { store.box.set(k, bad); const b = await open(link, me, store); assert.equal(look(b), was); assert(opened > 400); assert.equal(store.box.size, 0); await b.close(); store.box.set(k, good); } assert(most <= 250, `${most} were opened in one go: a page would stand still for that long`);

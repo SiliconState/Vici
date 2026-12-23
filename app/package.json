@@ -1,6 +1,6 @@
 {
   "name": "space-canvas",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "private": true,
   "type": "module",
   "description": "A shared canvas that can change itself, on the computers of the people using it.",

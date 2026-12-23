@@ -37,7 +37,7 @@ export class Space {
     const { packs } = store, [saved, kept] = await Promise.all([store.load(), packs && unpacked(history, packs).catch(() => new Map())]), mine = await history.take(await history.read(saved, true, kept));
     for (const e of mine) it.seen.add(tag(e.s)); if (history.changed.length) await store.add(history.changed.splice(0)).catch(() => {}); // erased just before it was closed
     it.files = store.parts ? new Files(it, store.parts, store.limits) : null; const freed = history.freed.splice(0); if (freed.length) it.files?.forget(freed);
-    if (packs) { const all = [...kept.values()], had = new Set(kept.keys()); if (all.some((e) => e.s === null)) { had.clear(); await packs.drop().catch(() => {}); } it.packing = setTimeout(() => { if (!it.over) it.packed = pack(history, packs, had, (e) => it.mark(e)).catch(() => 0); }, 4000); it.packing.unref?.(); } // one that is not on the disk as it was: its content is gone for good
+    if (packs) { const all = [...kept.values()], had = new Set(kept.keys()); if (all.some((e) => e.s === null)) { had.clear(); await packs.drop().catch(() => {}); } it.packing = setTimeout(() => { if (!it.over) it.packed = pack(history, packs, had, (e) => it.mark(e), () => it.over).catch(() => 0); }, 4000); it.packing.unref?.(); } // one that is not on the disk as it was: its content is gone for good
     it.beat = setInterval(() => it.here(), 20_000); it.beat.unref?.(); it.tend();
     return it;
   }
@@ -400,7 +400,7 @@ export class Space {
   async mark(e) { return (e.mark ??= b64(await sha256(toBytes(e.s))).slice(0, 12)); }
 
   async close() {
-    this.over = true; this.files?.close(); clearInterval(this.beat); clearTimeout(this.tending); clearTimeout(this.packing); clearTimeout(this.telling); await Promise.allSettled([...this.coming]); await this.next(() => this.save()); clearTimeout(this.later);
+    this.over = true; this.files?.close(); clearInterval(this.beat); clearTimeout(this.tending); clearTimeout(this.packing); clearTimeout(this.telling); await Promise.allSettled([...this.coming, this.packed]); await this.next(() => this.save()); clearTimeout(this.later);
     if (this.links.size) await this.say('bye').catch(() => {});
     for (const l of [...this.links]) l.close();
   }

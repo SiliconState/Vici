@@ -14,12 +14,13 @@ export async function unpacked(history, shelf) {
   for (const bytes of await shelf.all()) try { if (++n % 3 === 0) await pause(); for (const [name, id, kid, by, t, at, after, what, v, why, mark] of JSON.parse(toText(await open(key, bytes)))) out.set(name, { id, s: null, kid, by, t, at, after, do: what, v, why, bare: false, card: undefined, mark }); } catch { await shelf.drop(); return new Map(); } // from another link to the same canvas, or half written
   return out;
 }
-/** Puts together what is not in a piece yet. `had`: the tags of what is. `mark` gives a change's short name for machines, which takes its time as well. */
-export async function pack(history, shelf, had, mark) {
+/** Puts together what is not in a piece yet. `had`: the tags of what is. `mark` gives a change's short name for machines, which takes its time as well. Once it is `over`, nothing more is put there:
+ * the canvas may be deleted next. */
+export async function pack(history, shelf, had, mark, over = () => false) {
   const rest = [...history.log.values()].filter((e) => !e.card && !e.bare && e.s.length < LONG && !had.has(tag(e.s))); if (rest.length < FEW) return 0; const key = await keyFor(history);
   for (let i = 0; i < rest.length; i += MANY) {
-    const some = rest.slice(i, i + MANY); let n = 0; for (const e of some) { await mark(e); if (++n % 250 === 0) await pause(); } const whole = some.filter((e) => !e.bare); if (!whole.length) continue;
-    await shelf.put(tag(whole[0].s), await seal(key, toBytes(JSON.stringify(whole.map((e) => [tag(e.s), e.id, e.kid, e.by, e.t, e.at, e.after, e.do, e.v, e.why, e.mark]))))); for (const e of whole) had.add(tag(e.s));
+    const some = rest.slice(i, i + MANY); let n = 0; for (const e of some) { await mark(e); if (++n % 250 === 0) await pause(); } if (over()) break; const whole = some.filter((e) => !e.bare); if (!whole.length) continue;
+    const sealed = await seal(key, toBytes(JSON.stringify(whole.map((e) => [tag(e.s), e.id, e.kid, e.by, e.t, e.at, e.after, e.do, e.v, e.why, e.mark])))); if (over()) break; await shelf.put(tag(whole[0].s), sealed); for (const e of whole) had.add(tag(e.s));
     if (whole.some((e) => e.bare)) await shelf.drop(); // erased just now, while it was being put away
   }
   return rest.length;

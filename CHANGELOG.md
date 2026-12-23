@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.0.7 (2026-12-23)
+
+Two readers who had not written it went through all of Vici. One looked for holes, the other for what is slow, confusing or missing. Each thing they found was tried out, and what held up is mended here.
+
+**Do this once:** if you have files from **Save a copy**, delete them and save new ones. Until now such a file held your key to all your canvases. A new one has a key of its own, which opens that canvas alone, and you can end it in the panel.
+
+**Quicker**
+- On a canvas with a hundred tools, those in front of you are there after half a second, where it took almost two. The others start behind them, a few at a time
+- A long history opens faster: 10,000 changes in 0.4 seconds instead of 0.6, and 30,000 in half a second instead of 1.4, once a browser has seen them. On a slow computer the page no longer stands still for seconds meanwhile
+- Typing writes far less into the history
+
+**Before you have a model**
+- The bar offers tools that are ready-made, and picks out the one that fits what you type
+- What you asked for waits for a model together with the tool it was meant for, and you can call that off
+- If a model cannot be reached, the bar says which one, and leads to another
+- The first screen shows something from the first moment, on a phone too
+
+**On the canvas**
+- **Find something** with the magnifying glass beside the name of the canvas, or `Ctrl+F`: tools, what is in them, and what was said in the chat
+- **A second one of the same kind:** another Board, Timer or vote can show the same as the first, or begin empty
+- **Timer,** a clock that everyone sees. In **Decide** you can vote again or ask a new question, and earlier decisions stay below. What is in **Board** and **Decide** can be copied as text
+- Tools that count something count everybody, also when two people press at the same moment
+- Canvases are called after you, such as *Ana's canvas*, and new ones no longer all have the same name
+
+**Together**
+- No letter is lost when several people type in tools that save a moment later, or that are drawn anew under your cursor
+- Somebody who was away while another person was taken out finds back to the others, also without a machine
+- Two quick presses on **Invite someone** make one link, not two
+
+**With the keyboard**
+- `Escape` leads to a question that a tool has asked. It is read out, and no key says yes to it by accident
+- The view comes along when `Tab` goes to something out of sight. Until now the browser moved the canvas by itself, and whatever was placed afterwards was off by as much
+
+**Agents, lent models, heavy work**
+- You see what an agent may do without asking, and can take that back. A job can be ended by whoever gave it, by the owner of the agent or by an admin, and by nobody else
+- A lent model answers its owner first, and nobody can fill the line for all. Somebody who only looks cannot use it
+- Heavy work for others takes half of your processor at most, in all your canvases together, and none of it goes on for ever
+- In the extension, each tool has a Linux folder of its own
+
+**Sealed more tightly**
+- What you press and type counts, and nothing that a tool makes up. A yes holds for the code that asked for it, and a tool keeps the libraries it was tried with
+- Whoever was taken out, or may only look, stays so in every copy
+- A machine without a key sees a new number at each visit, and not who comes
+- The desktop program and the sealed machine look more closely at who is asking. If a web server stands in front of yours, [it has to pass that on](docs/machines.md#a-web-server-in-front), which is one line
+- [Security](docs/security.md) says anew who can read what, and what nothing protects you from
+
 ## 0.0.6 (2026-12-23)
 
 The whole program was read again from beginning to end, twice, once by a reader who had not written any of it. This is what came of it.
