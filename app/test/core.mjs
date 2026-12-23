@@ -1,5 +1,5 @@
 // The history and everything it promises, in Node, with nothing around it.
-import assert from 'node:assert/strict';
+import assert from 'node:assert/strict'; import fs from 'node:fs';
 import { b64, toBytes } from '../src/core/bytes.mjs'; import * as C from '../src/core/crypto.mjs'; import plain, { agree } from '../src/core/crypto-plain.mjs'; import { sha256 } from '../src/core/crypto.mjs';
 import { History } from '../src/core/history.mjs'; import { findLink, linkOf, newInvite, newSpace, proveInvite, readLink } from '../src/core/invite.mjs'; import { check, done } from './check.mjs'; import { Copy, person, same, show, sync, trio } from './copies.mjs'; import { begin, give, welcome } from './crowd.mjs'; import { Space } from '../src/core/space.mjs'; import { both, follow, news, noted } from '../src/core/notes.mjs';
 
@@ -12,6 +12,11 @@ await check('one person’s notes, open in two tabs: each writes down what it ha
   delete one.mine.grants.a; one.mine.kept.bar = { draft: 'milk and bread' }; two.mine.grants.c = true; assert.deepEqual(save(one).parts, { grants: { a: null }, kept: { bar: { draft: 'milk and bread' } } }); save(two); assert.deepEqual(kept.grants, { b: true, c: true }, 'a permission that was taken back does not come back'); assert.deepEqual(two.mine.grants, { b: true, c: true }); assert.equal(two.mine.kept.bar.draft, 'milk and bread'); assert.equal(kept.other, 'left alone');
   two.mine.kept.bar = { draft: 'eggs' }; one.mine.kept.bar = { draft: 'salt' }; follow(one.mine, one.then, noted(kept, news(two.then, two.mine, parts)), parts); assert.equal(one.mine.kept.bar.draft, 'salt', 'what is being changed here is not taken away'); assert.deepEqual(noted(undefined, news(undefined, { cam: null, grants: { a: 1 } }, parts)), { grants: { a: 1 }, kept: {} });
   const ends = [news(kept, { ...kept, grants: { b: true } }, parts), news(kept, { ...kept, cam: { x: 9 }, kept: { bar: { draft: 'last' } } }, parts)], closed = noted(kept, both(both(null, ends[0]), ends[1])); assert.deepEqual([closed.cam, closed.grants, closed.kept], [{ x: 9 }, { b: true }, { bar: { draft: 'last' } }], 'a window with both tabs is closed: neither takes away what the other has laid aside');
+});
+await check('a signature holds in every copy or in none, however oddly it was made', async () => { // some of these hold in Chrome and Firefox and not in Safari, others only in the plain JavaScript; tiny/src/door.rs looks at the same ones
+  const hex = (h) => new Uint8Array(Buffer.from(h, 'hex')), all = JSON.parse(fs.readFileSync(new URL('./signatures.json', import.meta.url), 'utf8')); let odd = 0;
+  for (const { name, pub, sig, msg, ok } of all) { const [p, s, m] = [pub, sig, msg].map(hex); assert.equal(await C.verify(p, s, m), ok, name); assert.equal(C.regular(p, s) && (await plain.verify(p, s, m)), ok, `${name}, in plain JavaScript`); if (!ok) odd++; } assert(odd > 12);
+  for (let i = 0; i < 40; i++) { const seed = C.random(32), pub = await C.publicKey(seed), m = C.random(i * 9), sig = await C.sign(seed, m), wrong = sig.slice(); wrong[i] ^= 1; for (const f of [C.verify, plain.verify]) { assert.equal(await f(pub, sig, m), true); assert.equal(await f(pub, wrong, m).catch(() => false), false); } }
 });
 await check('browser and plain-JavaScript cryptography agree', async () => {
   const seed = C.random(32), msg = toBytes('hello'), pub = await C.publicKey(seed);

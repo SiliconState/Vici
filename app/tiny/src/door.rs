@@ -927,6 +927,32 @@ mod tests {
         (sk, pub_b64)
     }
 
+    /// The same signatures as in test/core.mjs. A machine that took one of these where the members do not, or the
+    /// other way round, would count another door than they do.
+    #[test]
+    fn odd_signatures_hold_here_when_they_hold_with_the_members() {
+        let all: serde_json::Value =
+            serde_json::from_str(include_str!("../../test/signatures.json")).unwrap();
+        let hex = |v: &serde_json::Value| -> Vec<u8> {
+            let s = v.as_str().unwrap();
+            (0..s.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+                .collect()
+        };
+        let mut seen = 0;
+        for x in all.as_array().unwrap() {
+            let holds = verify_ed25519(
+                &encode_url(&hex(&x["pub"])),
+                &encode_url(&hex(&x["sig"])),
+                &hex(&x["msg"]),
+            );
+            assert_eq!(holds, x["ok"].as_bool().unwrap(), "{}", x["name"]);
+            seen += 1;
+        }
+        assert!(seen > 14);
+    }
+
     fn sign_card(
         address: &str,
         sk: &SigningKey,

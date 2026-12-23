@@ -24,6 +24,15 @@ function native(S) {
   };
 }
 
+// Whether a signature holds has to come out the same everywhere, or a change would count in some copies and not in others. With what is made in the ordinary way it does. But there are a few points on this curve, of "small
+// order", out of which somebody can make a key or a signature that one browser takes and another refuses. So these are turned away before the browser is asked, like all that is not written in its one proper way.
+const LOW = ['', '01', 'c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a', '26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05'].map((h) => Uint8Array.from({ length: 32 }, (_, i) => parseInt(h.slice(2 * i, 2 * i + 2) || '0', 16)));
+const ORDER = Uint8Array.from([0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10]);
+/** The point at the beginning of `b`. The last byte also has its sign, which does not matter here. */
+const point = (b) => { const top = b[31] & 127; if (top === 127 && b[0] >= 0xec) { let i = 1; while (i < 31 && b[i] === 255) i++; if (i === 31) return false; } return !LOW.some((p) => p.every((x, i) => x === (i === 31 ? top : b[i]))); };
+const number = (b) => { for (let i = 31; i >= 0; i--) if (b[32 + i] !== ORDER[i]) return b[32 + i] < ORDER[i]; return false; };
+export const regular = (pub, sig) => pub?.length === 32 && sig?.length === 64 && point(pub) && point(sig) && number(sig);
+
 let chosen = null;
 const use = () => (chosen ??= (async () => {
   if (globalThis.crypto?.subtle && !globalThis.PLAIN_CRYPTO) {
@@ -36,7 +45,7 @@ const use = () => (chosen ??= (async () => {
 export const sha256 = async (bytes) => (await use()).sha256(bytes);
 export const publicKey = async (seed) => (await use()).publicKey(seed);
 export const sign = async (seed, bytes) => (await use()).sign(seed, bytes);
-export const verify = async (pub, sig, bytes) => { try { return await (await use()).verify(pub, sig, bytes); } catch { return false; } };
+export const verify = async (pub, sig, bytes) => { if (!regular(pub, sig)) return false; try { return await (await use()).verify(pub, sig, bytes); } catch { return false; } };
 export async function seal(key, bytes) { const iv = random(12); return concat(iv, await (await use()).encrypt(key, iv, bytes)); }
 export const open = async (key, sealed) => (await use()).decrypt(key, sealed.subarray(0, 12), sealed.subarray(12));
 export async function newKey() { const seed = random(32); return { seed: b64(seed), pub: b64(await publicKey(seed)) }; }

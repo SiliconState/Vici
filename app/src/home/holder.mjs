@@ -2,12 +2,12 @@
 // messages on, and tells members who else is connected. If it dies, the others carry on and refill a new one. What it can check is the
 // door: which one counts now, and that an order to erase something comes from an admin.
 import fs from 'node:fs'; import path from 'node:path';
-import { createHash, randomBytes, webcrypto as W } from 'node:crypto';
-import { addressOf, dropCounts, emptied, firstLock, follows, nextLock, orderCounts, parts } from '../core/door.mjs'; import { isPart } from '../core/files.mjs'; import { Shelf, replace, tight, write } from './shelf.mjs';
+import { createHash, randomBytes } from 'node:crypto';
+import { addressOf, dropCounts, emptied, firstLock, follows, nextLock, orderCounts, parts } from '../core/door.mjs'; import { verify } from '../core/crypto.mjs'; import { isPart } from '../core/files.mjs'; import { Shelf, replace, tight, write } from './shelf.mjs';
 
 const text = (x, most = 100) => typeof x === 'string' && x.length <= most, KEY = /^[\w-]{43}$/, MOST = 6_000_000, FORGED = 50; // so many forged cards, and a visit is over
 const hash = (s) => createHash('sha256').update(s).digest('base64url'), mark = (s) => hash(s).slice(0, 12), headOf = (p) => hash(`${p.kid}.${p.head}`).slice(0, 16);
-const signed = async (pub, said, sig) => { try { return await W.subtle.verify('Ed25519', await W.subtle.importKey('raw', Buffer.from(pub, 'base64url'), 'Ed25519', false, ['verify']), Buffer.from(sig, 'base64url'), Buffer.from(said)); } catch { return false; } };
+const signed = async (pub, said, sig) => { try { return await verify(Buffer.from(pub, 'base64url'), Buffer.from(sig, 'base64url'), Buffer.from(said)); } catch { return false; } };
 
 export class Holder {
   /** may(address, visitor) decides whether a canvas that is not here yet may be kept here. own(address) says which ones its owner gave it: those of others, whom it only lets in, get less room, and there are only so many of them.
