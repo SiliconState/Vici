@@ -4,7 +4,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
 (() => {
   'use strict';
   const up = parent, W = window, D = document, clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x))), late = setTimeout.bind(W), later_ = queueMicrotask.bind(W), picture_ = requestAnimationFrame.bind(W), clock = performance.now.bind(performance);
-  let send = null, seq = 0, info = null, notes = 0;
+  let post = null, bundle = null, seq = 0, info = null, notes = 0; const send = (m) => { if (bundle) parcel(); post(m); };
   // The tool runs in this same page, and is not ours: it may put something else in place of whatever a page has. So what tells us that a person did something is taken now, as the browser made it, and is
   // believed only where the browser says that it did not come from a script.
   const read = (K, name) => Function.prototype.call.bind(Object.getOwnPropertyDescriptor(K.prototype, name).get), dataOf = read(MessageEvent, 'data'), keyOf = read(KeyboardEvent, 'key'), ctrlOf = read(KeyboardEvent, 'ctrlKey'), metaOf = read(KeyboardEvent, 'metaKey'), shiftOf = read(KeyboardEvent, 'shiftKey');
@@ -32,8 +32,8 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   function lay(id, r) { const s = shelf(kindOf(id)), old = s.get(id); for (const f of new Set([...Object.keys(old ?? {}), ...Object.keys(r ?? {})])) if (typeof (old?.[f] ?? r?.[f]) === 'string' && old?.[f] !== r?.[f]) aged(id, f, old?.[f]); if (r) s.set(id, r); else s.delete(id); stir(id); }
   function change(v, made = false) {
     if (within) { if (loops || echoes > 6) { if (!loops) { loops = true; trouble(Error('It changes records inside space.watch, which runs it again, over and over. Change records only when a person does something.')); } return; } wrote = true; }
-    const n = ++seq, at = Date.now(), shared = new Map();
-    for (const [id, fields] of Object.entries(v)) for (const [f, x] of Object.entries(fields)) { const now = !made && typeof x === 'string' && f[0] !== '$' ? typed(id, f, x) : null; if (now !== null) shared.set(id + '.' + f, now); }
+    const n = ++seq, at = Date.now(), shared = new Map(), from = {};
+    for (const [id, fields] of Object.entries(v)) for (const [f, x] of Object.entries(fields)) { const now = !made && typeof x === 'string' && f[0] !== '$' ? typed(id, f, x, (was, text) => { (from[id] ??= {})[f] = was; fields[f] = text; }) : null; if (now !== null) shared.set(id + '.' + f, now); }
     for (const [id, fields] of Object.entries(v)) {
       const now = shelf(kindOf(id)).get(id), wait = pending.get(id) ?? new Map(); pending.set(id, wait);
       for (const f of Object.keys(fields)) if (!shared.has(id + '.' + f)) wait.set(f, n); if (!wait.size) pending.delete(id);
@@ -41,7 +41,16 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
       else { const next = { $by: info.me.name, $at: at, $n: 1e15 + n, ...now, id, $edited: at }; for (const [f, x] of Object.entries(fields)) if (f[0] !== '$') { if (x === null) delete next[f]; else next[f] = shared.get(id + '.' + f) ?? x; } lay(id, next); }
     }
     if (shared.size) { v = Object.fromEntries(Object.entries(v).map(([id, fields]) => [id, Object.fromEntries(Object.entries(fields).filter(([f]) => !shared.has(id + '.' + f)))]).filter(([, fields]) => Object.keys(fields).length)); if (!Object.keys(v).length) return; }
-    send({ do: 'set', id: n, args: [v] });
+    gather(n, v, from);
+  }
+  // What a piece writes in one go, in however many lines, goes to the canvas in one go. So it is one change there, and one step to take back.
+  const parcel = () => { if (!bundle) return; const { n, v, from } = bundle; bundle = null; post({ do: 'set', id: n, args: Object.keys(from).length ? [v, from] : [v] }); };
+  function gather(n, v, from) {
+    const size = JSON.stringify(v).length; if (bundle && bundle.size + size > 1e6) parcel(); if (!bundle) { bundle = { v: {}, from: {}, size: 0 }; later_(parcel); } bundle.n = n; bundle.size += size;
+    for (const [id, fields] of Object.entries(v)) {
+      const was = bundle.v[id]; for (const f of Object.keys(fields)) { const x = from[id]?.[f]; if (x === undefined) delete bundle.from[id]?.[f]; else if (!was || !(f in was)) (bundle.from[id] ??= {})[f] = x; }
+      bundle.v[id] = { ...was, ...fields, ...(was?.$gone === true && !('$gone' in fields) && { $gone: false }) }; // taken away and written again: it is there
+    }
   }
   const fieldsOf = (x) => { const o = {}; for (const [f, v] of Object.entries(clone(x) ?? {})) if (f !== 'id' && f[0] !== '$') o[f] = v; return o; };
 
@@ -78,18 +87,22 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   /** What a box had, and when: a piece that waits for a pause writes that, though what others typed may have come into the box since. */
   function keepWhat(b, value) { if (b.had.at(-1)?.value === value) return; b.had.push({ value, at: clock() }); while (b.had.length > 80 || (b.had.length > 3 && b.had.length * value.length > 2e6)) b.had.shift(); }
   const hadIt = (b, x) => b.had.findLastIndex((h) => h.value === x && clock() - h.at < 10_000);
-  /** Whether this write is what somebody is typing into a text field, or typed there a moment ago. Then it is sent as typing. Gives what the record has now, for the piece; null if it is any other write. */
-  function typed(id, f, x) {
+  /** Whether a piece writes by itself what somebody types in this box: while they type, or at a pause. It does not when a button, Enter or going away from the box makes it write, be it a moment later. */
+  let pressed = { at: -1e9, el: null }; const letters = new WeakMap(), byItself = (why, el) => (!why || /^(input|compositionend|message|load)$/.test(why)) && !(pressed.at > (letters.get(el) ?? -1e9) && pressed.el !== el);
+  /** Whether this write is what somebody is typing into a text field, or typed there a moment ago. Then it is sent as typing. Gives what the record has now, for the piece; null if it is any other write.
+   * What is saved by a button is one: it stays one change, together with whatever else is written then. `from` is told what the text in the box was made from, so that what others typed meanwhile stays. */
+  function typed(id, f, x, from) {
     const why = W.event?.type, calm = !why || /^(input|compositionend|change|blur|focusout|message|load)$/.test(why); // otherwise a button or a form writes it, not the typing
     for (const b of texts.values()) if (b.id === id && b.f === f) {
       const { value } = b.el, late_ = calm && value === b.local, short = late_ && value !== x && value.trim() === x; if (value !== x && !short && !(late_ && hadIt(b, x) >= 0)) continue;
+      if (!b.live && !byItself(why, b.el)) { const text = short ? x : value; from(b.base, text); Object.assign(b, { raw: text, base: fit(b.el, text), given: fit(b.el, text), local: value, waits: null }); drafts.delete(b.el); return null; }
       b.local = value; b.given = short ? x : value; b.live = true; soon(b, true); return short ? x : here(b); // many write it without the space that somebody has just typed at the end
     }
     if (!calm) return null; const gone = parted.get(key(id, f)), i = gone && clock() - gone.left < 5000 ? hadIt(gone, x) : -1; // the box is not there any more, and the piece saves what was in it last
     if (i >= 0) { if (i > hadIt(gone, gone.given)) { call('type', [id, f, x, gone.given, null]).catch(() => {}); gone.given = x; } return x; }
     if (why !== 'input' && !shelf(kindOf(id)).has(id)) return null; const here_ = why === 'input' ? W.event.target : D.activeElement, holds = (e) => box(e) && e.value === x && drafts.get(e)?.now === x, mine = (e) => { const d = drafts.get(e); return d.of ? d.of === key(id, f) : d.was === fit(e, valueAt(id, f, d.at)); };
-    const el = [here_, ...(why === 'input' ? [] : drafts.keys())].find((e) => holds(e) && mine(e)); if (el) { const d = drafts.get(el), old = texts.get(el); if (old) release(old); const b = bind(el, id, f, d.of ? d.raw : valueAt(id, f, d.at), d.was, true); b.local = b.given = x; keepWhat(b, x); soon(b, true); return x; }
-    if (holds(here_) && shelf(kindOf(id)).has(id) && !texts.has(here_)) { drafts.delete(here_); keepWhat(bind(here_, id, f, x, x, true), x); } return null; // it showed something else until now, and is written as a whole. From here on it shows this
+    const el = [here_, ...(why === 'input' ? [] : drafts.keys())].find((e) => holds(e) && mine(e)); if (el) { const d = drafts.get(el), old = texts.get(el), own = byItself(why, el); if (old) release(old); if (!own) { from(d.was, x); drafts.delete(el); keepWhat(bind(el, id, f, x), x); return null; } const b = bind(el, id, f, d.of ? d.raw : valueAt(id, f, d.at), d.was, true); b.local = b.given = x; keepWhat(b, x); soon(b, true); return x; }
+    if (holds(here_) && shelf(kindOf(id)).has(id) && !texts.has(here_)) { drafts.delete(here_); keepWhat(bind(here_, id, f, x, x, byItself(why, here_)), x); } return null; // it showed something else until now, and is written as a whole. From here on it shows this
   }
   /** `live`: the piece writes what is typed there, by itself. In others, with a button to save, it is nobody's business before that button is pressed. */
   const bind = (el, id, f, raw, base = fit(el, raw), live = false, said = false) => { const b = { el, id, f, raw, base, local: base, given: base, had: [], sent: null, live, said, timer: null, marks: [] }; texts.set(el, b); return b; };
@@ -152,7 +165,8 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
       if (!box(e)) return; if (drafts.get(e) && drafts.get(e).now !== e.value) drafts.delete(e); let b = texts.get(e); if (b && !b.said && b.local !== e.value) { release(b); b = null; } if (b) keepWhat(b, e.value);
       if (!drafts.has(e) && (b || before.get(e)?.value !== e.value || before.get(e).of)) before.set(e, b && b.local === e.value ? { value: b.base, raw: b.raw, of: key(b.id, b.f), at: clock() } : { value: e.value, at: clock() }); // from when it has shown this
     }, true);
-    D.addEventListener('input', ({ target: e }) => { const b = texts.get(e); if (!b) return; b.local = e.value; keepWhat(b, e.value); if (b.said) { const r = shelf(kindOf(b.id)).get(b.id); if (r) lay(b.id, { ...r, [b.f]: e.value }); soon(b, true); } paint(b); }, true);
+    for (const what of ['click', 'submit']) D.addEventListener(what, ({ target: el }) => { pressed = { at: clock(), el }; }, true); D.addEventListener('keydown', (e) => { if (keyOf(e) === 'Enter' || ctrlOf(e) || metaOf(e)) pressed = { at: clock(), el: null }; }, true);
+    D.addEventListener('input', ({ target: e }) => { letters.set(e, clock()); const b = texts.get(e); if (!b) return; b.local = e.value; keepWhat(b, e.value); if (b.said) { const r = shelf(kindOf(b.id)).get(b.id); if (r) lay(b.id, { ...r, [b.f]: e.value }); soon(b, true); } paint(b); }, true);
     D.addEventListener('focusin', ({ target: e }) => settle(e), true); D.addEventListener('compositionstart', ({ target: e }) => { composing = e; }, true);
     D.addEventListener('compositionend', ({ target: e }) => { composing = null; const b = texts.get(e); if (!b) return; b.local = e.value; keepWhat(b, e.value); if (b.waits !== null && b.waits !== undefined) { meet(b, b.base, b.waits); show(b); } if ((b.said ? b.local : b.given) !== b.base) soon(b); }, true);
     let told = null; const tell = () => { const b = texts.get(D.activeElement), now = b && D.hasFocus() ? [b.id, b.f, b.el.selectionStart, b.el.selectionEnd, b.el.value === b.raw ? null : b.el.value] : null; if (JSON.stringify(now) !== told) { told = JSON.stringify(now); send({ do: 'caret', args: now ?? [] }); } };
@@ -381,7 +395,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   // This line to the canvas must not fall into the hands of the tool: whoever has it can say that somebody pressed a button. So nothing here leads to it but `send`. While a message is coming in, `event` would. That
   // is why it is only put down then, without a word that a tool could have changed the meaning of, and taken up a moment later, when another bell rings that leads nowhere.
   let first = { m: null, next: null }, end = first; const bell = new MessageChannel(), ring = bell.port2.postMessage.bind(bell.port2); bell.port1.onmessage = () => { first = first.next; const { m } = first; first.m = null; hear(m); };
-  const start = (e) => { if (e.source !== up || !e.data?.piece || !e.ports[0]) return; W.removeEventListener('message', start); const line = e.ports[0]; send = line.postMessage.bind(line); line.onmessage = (e) => { end = end.next = { m: dataOf(e), next: null }; ring(0); }; send({ hello: { contained } }); };
+  const start = (e) => { if (e.source !== up || !e.data?.piece || !e.ports[0]) return; W.removeEventListener('message', start); const line = e.ports[0]; post = line.postMessage.bind(line); line.onmessage = (e) => { end = end.next = { m: dataOf(e), next: null }; ring(0); }; send({ hello: { contained } }); };
   W.addEventListener('message', start);
   up.postMessage({ sealed: true }, '*');
 })();

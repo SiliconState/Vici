@@ -1,5 +1,5 @@
 // One running piece, seen from outside: a sealed frame, a private line to it, and nothing else. What it asks for goes through the host.
-import { BASE } from './theme.mjs';
+import { BASE } from './theme.mjs'; import { weave } from '../core/text.mjs';
 const kindOf = (id) => { const i = id.indexOf(':'); return i < 0 ? id : id.slice(0, i); };
 
 /** Whether this browser can itself forbid a frame to take the keyboard from somebody who is typing elsewhere. The others have to rely on the manners in runtime.js. */
@@ -21,7 +21,7 @@ export class Frame {
    * One for `later` has its place already, and starts when go() says so.
    * `from`: who wrote the code that runs in here, in which change. What somebody has allowed holds for that, and not for whoever has changed the tool since. */
   constructor(host, piece, { trial = false, poke = false, quiet = false, later = false } = {}) {
-    Object.assign(this, { host, id: piece.id, name: piece.name, code: piece.code, libs: piece.libs ?? null, lent: null, pins: {}, from: trial ? { by: host.space?.me.pub ?? null, change: 'mine' } : piece.from ?? host.author?.(piece.id) ?? { by: null, change: null }, trial, poke, quiet, later, waits: trial || quiet ? [] : null, problems: [], held: [], feeds: new Set(), kinds: new Set(), doing: null, contained: null, dead: false, out: {}, timer: null, wrote: [], going: new Set(), lastInput: 0, busy: 0, pressed: 0, grabs: 0, looks: new Map(), n: 0, back: (n) => n });
+    Object.assign(this, { host, id: piece.id, name: piece.name, code: piece.code, libs: piece.libs ?? null, lent: null, pins: {}, from: trial ? { by: host.space?.me.pub ?? null, change: 'mine' } : piece.from ?? host.author?.(piece.id) ?? { by: null, change: null }, trial, poke, quiet, later, waits: trial || quiet ? [] : null, problems: [], held: [], feeds: new Set(), kinds: new Set(), doing: null, contained: null, dead: false, out: {}, based: new Map(), timer: null, wrote: [], going: new Set(), lastInput: 0, busy: 0, pressed: 0, grabs: 0, looks: new Map(), n: 0, back: (n) => n });
     this.made = Date.now(); this.shown = new Promise((ok) => { this.show = ok; });
     this.el = document.createElement('iframe');
     Object.assign(this.el, { title: piece.name, allow: 'autoplay *; gamepad *; clipboard-write *' + STAYS });
@@ -99,7 +99,7 @@ export class Frame {
   does(m) {
     if (this.trial && m.do === 'say') return; if (this.waits && (this.trial ? HOLDS : ACTS).has(m.do) && !(this.trial && reads(m))) return void (this.waits.length < 300 && this.waits.push(m)); const a = Array.isArray(m.args) ? m.args : [], { host } = this, answer = (run) => Promise.resolve().then(run).then((value) => this.post({ answer: m.id, value }), (e) => this.post({ answer: m.id, error: String(e?.message ?? e), name: e?.name }));
     switch (m.do) {
-      case 'set': return this.write(m.id, a[0]);
+      case 'set': return this.write(m.id, a[0], a[1]);
       case 'type': return void this.type(m.id, ...a);
       case 'caret': return this.trial ? null : host.caretFor(this, ...a);
       case 'untype': return this.trial ? null : host.untypeFor(this, String(a[0]), String(a[1]), a[2] === true);
@@ -133,22 +133,24 @@ export class Frame {
   need(kind) { if (typeof kind !== 'string' || this.kinds.has(kind)) return; this.kinds.add(kind); this.post({ kind: [kind, this.host.hidden(kind) ? [] : this.host.rows(kind)] }); }
   feed(what) { if (typeof what !== 'string') return; this.feeds.add(what); this.post({ feed: [what, this.host.feedOf(what)] }); }
 
-  /** The first write goes at once; a run of them goes together a few times a second, as one change. */
-  write(n, v) {
+  /** The first write goes at once; a run of them goes together a few times a second, as one change. `was`: what the texts in it were made from. */
+  write(n, v, was) {
     const { host } = this, bad = host.wrongWrite(v);
     if (bad) { this.trouble(bad); return this.post({ saved: n, records: Object.keys(Object(v)).map((id) => [id, host.row(id)]) }); }
     if (this.trial || this.quiet) return void this.held.push(v);
     if (host.looking) return this.post({ saved: n, records: Object.keys(v).map((id) => [id, host.row(id)]) });
-    for (const [id, fields] of Object.entries(v)) this.out[id] = { ...this.out[id], ...fields };
+    for (const [id, fields] of Object.entries(v)) { for (const f of Object.keys(fields)) { const k = `${id}|${f}`, x = was?.[id]?.[f]; if (typeof x !== 'string') this.based.delete(k); else if (!(f in (this.out[id] ?? {}))) this.based.set(k, x); } this.out[id] = { ...this.out[id], ...fields, ...(this.out[id]?.$gone === true && !('$gone' in fields) && { $gone: false }) }; }
     this.upto = n;
     if (!this.timer) { this.flush(); this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 300); }
   }
   async flush() {
-    const v = this.out, n = this.upto; if (!Object.keys(v).length) return; this.out = {};
+    const v = this.out, n = this.upto, was = this.based; if (!Object.keys(v).length) return; this.out = {}; this.based = new Map();
     if (!this.calm()) return;
     if (!this.timer) this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 300);
     const told = new Map(Object.keys(v).map((id) => [id, 0])); this.going.add(told); // until this is saved the tool goes by what it wrote. If somebody else changes the same meanwhile, it has to be told once more
-    const done = await this.host.space.set(v, this.name).catch((e) => { this.trouble('Not saved: ' + e.message); if (!this.host.space.may('set', v)) this.host.refused(e.message); return null; }); this.going.delete(told);
+    // What others typed in a text meanwhile, and the tool did not know of yet, stays: right before it is written, both are put together
+    const both = () => { for (const [k, x] of was) { const i = k.lastIndexOf('|'), id = k.slice(0, i), f = k.slice(i + 1), now = this.host.space.state.value(id, f); if (typeof now !== 'string' || typeof v[id]?.[f] !== 'string' || now === x) continue; const { text } = weave(x, v[id][f], now); if (text !== v[id][f]) { v[id][f] = text; told.set(id, 2); } } return true; };
+    const done = await this.host.space.set(v, this.name, true, both).catch((e) => { this.trouble('Not saved: ' + e.message); if (!this.host.space.may('set', v)) this.host.refused(e.message); return null; }); this.going.delete(told);
     const again = [...told].filter(([, times]) => done === null || times > 1); this.post({ saved: n, ...(again.length && { records: again.map(([id]) => [id, this.host.row(id)]) }) });
   }
   /** Whether it may go on writing. One that writes and writes while nobody touches it may not. */

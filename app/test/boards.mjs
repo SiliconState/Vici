@@ -114,16 +114,21 @@ await check('Vote again keeps the question and options but starts a fresh round'
   await until('ready for another vote', () => decide(() => !document.querySelector('#cast').hidden));
   assert.equal(await ballot(), undefined); assert.equal((await get('poll:main')).title, 'Lunch?'); assert.equal(await decide(() => document.querySelectorAll('.opt').length), 2);
   await click(a, 'Decide', '#cast'); await until('round two cast', async () => (await ballot())?.round === 2 && (await a.seen('Decide')).includes('Winner: Pie'));
-  assert.equal(await decide(() => space.list('vote').length), 2);
+  assert.deepEqual(await p.run(() => app.space.state.list('vote').map((v) => [v.id, v.round])), [['vote:Ana', 2]], 'in the one place where a version before 0.0.7 keeps her vote too');
+});
+await check('whoever votes with an older version as well has one ballot, and so has whoever has two for another reason: the last one counts', async () => {
+  const shows = () => decide(() => [document.querySelector('#resSub').textContent, document.querySelector('#resTtl').textContent, ...[...document.querySelectorAll('#bars .res-top span')].map((e) => e.textContent)]); await set({ 'vote:Ana': { order: ['opt:soup', 'opt:pie'], round: 2, by: 'Ana' } }); await until('hers', async () => (await shows())[1] === 'Winner: Soup'); assert.equal(await first(), 'Soup');
+  await sleep(20); await set({ 'vote:another': { order: ['opt:pie', 'opt:soup'], round: 2, by: 'Ana', person: await p.run(() => app.space.me.pub) } }); await until('the later one', async () => (await shows())[1] === 'Winner: Pie'); assert.deepEqual(await shows(), ['1 of 1 voted', 'Winner: Pie', '1 pt', '0 pts']); await set({ 'vote:another': { $gone: true }, 'vote:Ana': { order: ['opt:pie', 'opt:soup'] } }); await until('as before', async () => (await shows())[1] === 'Winner: Pie');
 });
 await check('copy the result, start a new question, read the old answer and undo in one step', async () => {
   await decide(() => navigator.clipboard.writeText = async (t) => { globalThis.message = t; }); await click(a, 'Decide', '#copy');
   assert.match(await decide(() => message), /Lunch\?\nWinner: Pie\n1. Pie — 1 pt\n2. Soup — 0 pts/);
-  await sleep(350); const was = await ballot(); await click(a, 'Decide', '#new'); await until('new question', async () => (await get('poll:main')).question);
+  await sleep(350); const was = await ballot(); await click(a, 'Decide', '#new'); await until('new question', async () => (await get('poll:main')).first === 3);
+  assert.deepEqual(await p.run(() => ['opt', 'vote'].map((k) => app.space.state.list(k).length)), [0, 0], 'versions before 0.0.7 show every option there is'); await set({ 'opt:bike': { text: 'Bike', round: 3 } }); await until('one from there is shown here', async () => (await first()) === 'Bike'); assert.equal(await decide(() => document.querySelector('#rd').textContent), 'Round 1'); await p.run(() => app.space.undo());
   await until('empty', () => decide(() => document.querySelector('#ttl').value === '' && !document.querySelector('.opt')));
   await click(a, 'Decide', '#history summary'); assert.match(await a.seen('Decide'), /decided earlier[\s\S]*Lunch\?[\s\S]*Winner: Pie/i);
   await p.run(() => app.space.undo()); await until('old question', () => decide(() => document.querySelector('#ttl').value === 'Lunch?' && document.querySelectorAll('.opt').length === 2));
-  assert.deepEqual(await ballot(), was); assert.equal(await decide(() => space.list('decision').length), 0);
+  assert.deepEqual(same(await ballot()), same(was)); assert.equal(await decide(() => space.list('decision').length), 0);
 });
 await add('Timer');
 const link = await p.run(() => app.space.invite({ role: 'member' })), b = await visit('clock', { url: here(link, a.home), who: 'Bo', ...size }), both = [a, b];

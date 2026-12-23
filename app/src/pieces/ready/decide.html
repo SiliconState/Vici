@@ -53,23 +53,25 @@
   const hide = (s, value) => { const e = $(s); if (e.hidden !== value) e.hidden = value; };
   const text = (e, t) => { if (e.textContent !== t) e.textContent = t; };
   const ttl = $('#ttl'), list = $('#list'), notice = $('#notice'), cards = new Map(), rows = new Map(), earlier = new Map();
-  let poll = {}, options = [], votes = [], people = [], history = [], frame = 0, held = null, draft = piece.kept.order || [], draftFor = piece.kept.question || '';
-  const round = () => +poll.round || 1, question = () => poll.question || '', here = (r) => (r.question || '') === question();
-  const current = () => votes.filter((v) => here(v) && v.round === round());
+  let poll = {}, options = [], votes = [], people = [], history = [], frame = 0, held = null, draft = piece.kept.order || [];
+  // Every option there is belongs to the question that is open: asking a new one clears the table. The first round of a question is counted as one.
+  const round = () => +poll.round || 1, first = () => Math.min(+poll.first || 1, round()), current = () => votes.filter((v) => v.round === round());
   const author = (v) => v.by || v.$by || v.id.slice(5);
-  const myVote = () => { const me = space.me; return current().find((v) => v.person ? v.person === me.id : author(v) === me.name); };
+  const whose = (v) => v.person || people.find((p) => p.name === author(v))?.id || author(v);
+  // One ballot a person counts in each round, whatever they voted with: of two, the one that was changed last.
+  function ballots() { const by = new Map(), newer = (a, b) => (a.$edited || a.$at) - (b.$edited || b.$at) || (a.id < b.id ? -1 : 1); for (const v of current().sort(newer)) by.set(whose(v), v); return by; }
+  const myVote = () => { const me = space.me; return ballots().get(me.id || me.name) ?? current().find((v) => !v.person && author(v) === me.name); };
+  // Under their name, where versions before 0.0.7 keep it and look for it. Where somebody else has one there, under a name of its own.
+  function mine() { const me = space.me, id = 'vote:' + me.name.replace(/:/g, '_'), there = space.get(id); return !there || (there.person ? there.person === me.id : author(there) === me.name) ? id : 'vote:' + me.id; }
   function order() {
-    const left = new Set(options.filter(here).map((o) => o.id)), voted = myVote();
-    const base = voted?.order || (draftFor === question() ? draft : []);
+    const left = new Set(options.map((o) => o.id)), base = myVote()?.order || draft;
     return [...base.filter((id) => left.delete(id)), ...left];
   }
   function arrange(ids, cast = false) {
-    draft = ids; draftFor = question(); piece.keep({ order: ids, question: draftFor });
+    draft = ids; piece.keep({ order: ids });
     const v = myVote();
     if (v || cast) {
-      // One ballot per person and round. Earlier ballots, including those from the original Decide, stay intact.
-      const me = space.me, id = v?.id ?? `vote:${me.id || me.name}:${question()}:${round()}`;
-      space.set(id, { order: ids, round: round(), question: question(), by: me.name, person: me.id });
+      const me = space.me; space.set(v?.id ?? mine(), { order: ids, round: round(), by: me.name, person: me.id });
     }
     schedule();
   }
@@ -78,7 +80,7 @@
     [ids[i], ids[j]] = [ids[j], ids[i]]; arrange(ids);
   }
   function lift(e, id, card) {
-    const box = card.getBoundingClientRect(), q = question(), r = round(); let ghost, ix;
+    const box = card.getBoundingClientRect(), q = first(), r = round(); let ghost, ix;
     const move = (x) => {
       if (x.pointerId !== e.pointerId) return;
       const dx = x.clientX - e.clientX, dy = x.clientY - e.clientY; if (!ghost && Math.hypot(dx, dy) < 5) return;
@@ -90,7 +92,7 @@
       if (x.pointerId !== e.pointerId) return;
       removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
       if (!ghost) return; ghost.remove(); card.classList.remove('held'); held = null; schedule();
-      const ids = order(); if (x.type === 'pointercancel' || q !== question() || r !== round() || !ids.includes(id)) return;
+      const ids = order(); if (x.type === 'pointercancel' || q !== first() || r !== round() || !ids.includes(id)) return;
       ids.splice(ids.indexOf(id), 1); ids.splice(ix, 0, id); arrange(ids);
     };
     addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
@@ -119,18 +121,16 @@
     return card;
   }
   function result() {
-    const opts = options.filter(here), ballots = current(), points = new Map(opts.map((o) => [o.id, 0]));
+    const opts = options, by = ballots(), points = new Map(opts.map((o) => [o.id, 0]));
     const all = new Map(people.filter((p) => !p.machine && p.here !== false && p.role !== 'viewer').map((p) => [p.id || p.name, p]));
-    const by = new Map();
-    for (const v of ballots) {
-      const name = author(v), key = v.person || people.find((p) => p.name === name)?.id || name;
-      if (!all.has(key)) all.set(key, { name }); by.set(key, v);
+    for (const [key, v] of by) {
+      if (!all.has(key)) all.set(key, { name: author(v) });
       const seen = new Set(); let k = opts.length;
       for (const id of v.order || []) if (points.has(id) && !seen.has(id)) { seen.add(id); points.set(id, points.get(id) + --k); }
     }
     const ranked = opts.map((o) => ({ id: o.id, text: o.text || '', points: points.get(o.id) })).sort((a, b) => b.points - a.points);
-    const top = ranked[0]?.points, winners = ranked.filter((o) => o.points === top), reveal = !!ballots.length && all.size === by.size;
-    const answer = !ballots.length ? 'Waiting for first vote' : !reveal ? 'Live combined result' : (winners.length > 1 ? 'Tie: ' : 'Winner: ') + winners.map((o) => o.text).join(' & ');
+    const top = ranked[0]?.points, winners = ranked.filter((o) => o.points === top), reveal = !!by.size && all.size === by.size;
+    const answer = !by.size ? 'Waiting for first vote' : !reveal ? 'Live combined result' : (winners.length > 1 ? 'Tie: ' : 'Winner: ') + winners.map((o) => o.text).join(' & ');
     return { ranked, top, answer, reveal, all, by };
   }
   const pts = (n) => `${n} pt${n === 1 ? '' : 's'}`;
@@ -181,7 +181,7 @@
     for (const animation of list.getAnimations({ subtree: true })) animation.cancel();
     if (changed) { ttl.value = poll.title || ''; $('#addI').value = ''; notice.hidden = true; changed = false; }
     if (active !== ttl && ttl.value !== (poll.title || '')) ttl.value = poll.title || '';
-    text($('#rd'), 'Round ' + round()); hide('#emp', !!n); hide('#hint', !n);
+    text($('#rd'), 'Round ' + (round() - first() + 1)); hide('#emp', !!n); hide('#hint', !n);
     text($('#mySt'), n ? voted ? 'Voted' : 'Not cast yet' : '');
     text($('#hint'), voted ? 'Moving an option updates your vote.' : 'Drag or use the arrows. Only you see your order until you cast it.');
     sync(list, cards, order().map((id) => map.get(id)), option, n);
@@ -204,16 +204,17 @@
     }
   }
 
-  $('#addF').onsubmit = (e) => { e.preventDefault(); const i = $('#addI'), value = i.value.trim(); if (!value) return; space.add('opt', { text: value, round: round(), question: question() }); i.value = ''; i.focus(); };
+  $('#addF').onsubmit = (e) => { e.preventDefault(); const i = $('#addI'), value = i.value.trim(); if (!value) return; space.add('opt', { text: value, round: round() }); i.value = ''; i.focus(); };
   let typing, changed = false;
   function saveTitle() { clearTimeout(typing); const title = ttl.value.trim(); if (title !== (poll.title || '')) space.set('poll:main', { title }); }
   ttl.oninput = () => { clearTimeout(typing); typing = setTimeout(saveTitle, 220); }; ttl.onblur = saveTitle;
   $('#cast').onclick = () => arrange(order(), true);
   $('#again').onclick = () => { space.set('poll:main', { round: round() + 1 }); $('#addI').focus(); };
   $('#new').onclick = () => {
-    const { answer, ranked } = result(), next = crypto.getRandomValues(new Uint32Array(3)).join('-');
-    // A new question selects a fresh set of records. Undo selects the old ones, with every vote still there.
-    space.set({ ['decision:' + next]: { title: ttl.value.trim(), question: question(), round: round(), answer, ranked }, 'poll:main': { question: next, round: 1, title: '' } });
+    const { answer, ranked } = result(), next = crypto.getRandomValues(new Uint32Array(3)).join('-'), r = round() + 1;
+    // What came of this one is kept, and the options and votes make room for the next. All of it is one change: undone, every vote is there again.
+    space.set({ ['decision:' + next]: { title: ttl.value.trim(), round: round() - first() + 1, answer, ranked }, 'poll:main': { round: r, first: r, title: '' } });
+    for (const x of [...options, ...votes]) space.remove(x.id);
     ttl.value = ''; $('#addI').value = ''; ttl.focus();
   };
   $('#copy').onclick = async () => {
@@ -223,8 +224,8 @@
   };
   space.people((l) => { people = l; schedule(); });
   space.watch('poll:main', (r) => {
-    const old = question(); poll = r || {};
-    if (question() !== old) { clearTimeout(typing); changed = true; }
+    const old = first(); poll = r || {};
+    if (first() !== old) { clearTimeout(typing); changed = true; }
     schedule();
   });
   space.watch('opt', (l) => { options = l; schedule(); }); space.watch('vote', (l) => { votes = l; schedule(); });
