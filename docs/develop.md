@@ -98,7 +98,7 @@ node publish.mjs --go    # puts it there, then compares every file and every hea
 node test/live.mjs       # tries it there as strangers would
 ```
 
-The page at `/get` leads to the newest release on GitHub. It expects the files in `dist/desktop/`, the three `dist/holder-linux-*`, `vici-extension.zip`, `licenses.txt` and `SHA256SUMS.txt`, under exactly these names. `node release.mjs` gathers them.
+The page at `/get` leads to the newest release on GitHub. It expects the files in `dist/desktop/`, the three `dist/holder-linux-*`, `vici-extension.zip`, `licenses.txt` and `SHA256SUMS.txt`, under exactly these names. `node release.mjs` gathers them, and refuses any that says on whose computer it was built.
 
 **The front page** stands under the first screen for whoever has no canvas yet, and at `/tour` for everybody. A link such as `/tour#race` leads to one of its canvases. To add one, write it down like the others in `src/web/tour/plays/` and name it in `plays.mjs`. `test/tour.mjs` then plays it through as well, and compares it with the same one opened at its end.
 

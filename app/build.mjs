@@ -83,9 +83,10 @@ async function extension() {
 fs.mkdirSync(out, { recursive: true }); await Promise.all([web(), extension()]);
 const TINY = [['x64', 'x86_64-unknown-linux-musl'], ['arm64', 'aarch64-unknown-linux-musl'], ['armv7', 'armv7-unknown-linux-musleabihf']];
 if (process.argv.some((x) => /^--tiny(=all)?$/.test(x))) {
-  const cargo = (more = [], env = {}) => execFileSync('cargo', ['build', '--release', '--quiet', ...more], { cwd: at('tiny'), stdio: 'inherit', env: { ...process.env, ...env } }); cargo(); fs.copyFileSync(at('tiny/target/release/holder'), path.join(out, 'holder'));
+  // The compiler writes into its messages where every source file was. On whose computer that is does not belong in what is handed out.
+  const cargo = (more = [], flags = []) => execFileSync('cargo', ['build', '--release', '--quiet', ...more], { cwd: at('tiny'), stdio: 'inherit', env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: [`--remap-path-prefix=${os.homedir()}=~`, ...flags].join('\x1f') } }); cargo(); fs.copyFileSync(at('tiny/target/release/holder'), path.join(out, 'holder'));
   if (process.argv.includes('--tiny=all')) for (const [name, target] of TINY) { // Rust's own linker does for all of them: no other compiler is needed
-    try { cargo(['--target', target], { RUSTFLAGS: '-C linker=rust-lld -C target-feature=+crt-static' }); } catch { throw Error(`Could not build for ${name}. Is it there? rustup target add ${target}`); }
+    try { cargo(['--target', target], ['-Clinker=rust-lld', '-Ctarget-feature=+crt-static']); } catch { throw Error(`Could not build for ${name}. Is it there? rustup target add ${target}`); }
     fs.copyFileSync(at(`tiny/target/${target}/release/holder`), path.join(out, 'holder-linux-' + name));
   }
 }

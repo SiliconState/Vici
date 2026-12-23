@@ -236,6 +236,10 @@ const test = (what, run) => jobs.push([what, run]);
 
 // --- 1..15: Ported from given/net-test.mjs (pure black-box) ---
 
+test('the program says nothing of the computer it was built on', async () => {
+  assert(!fs.readFileSync(CMD_BIN).includes(os.homedir()));
+});
+
 test('two people see each other\'s changes, and who is here', async () => {
   const m = await machine(), { a, link } = await begin(m);
   await until('a ready', () => a.home.saved);
