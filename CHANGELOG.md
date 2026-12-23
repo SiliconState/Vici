@@ -7,6 +7,7 @@
 - It is a window: move it, pull it to any size, or fold it into a small box that says only what is new
 - The model knows what was said before, so "the same for breakfast" is enough
 - What you asked for only for yourself is shown to you alone
+- Tools can show it in their own way, from the first day on, with `space.chat`
 
 **A tool as large as the screen**
 - One tap on a phone, one press on a computer, and a tool has the whole screen; one more, and it is back in its place

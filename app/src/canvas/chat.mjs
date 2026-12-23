@@ -9,7 +9,7 @@ const OURS = /^(Added|Removed|Copied|Edited|Renamed|Shared a version|Back to an 
 const phrase = (why) => { const [, back, what] = /^(Undo|Redo): ([\s\S]*)$/.exec(why) ?? []; return back ? `${back === 'Undo' ? 'took back' : 'did again'} “${what}”` : why.startsWith('Back to') ? `went b${why.slice(1)}` : why[0].toLowerCase() + why.slice(1); };
 /** Whether a change has something to say here. Where a tool stands, and what is in it, has not. */
 const speaks = (e) => e.do === 'join' || (e.do === 'set' && Object.entries(e.v).some(([id, f]) => { const kind = kindOf(id); return kind === '_said' || kind === '_theme' || (kind === '_piece' && ('code' in f || '$gone' in f || 'name' in f)) || (id === '_canvas:main' && 'name' in f); }));
-const STEP = 60, LAST = 6, NARROWEST = 92, ICON = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M1.65 2.15h10.7v7.7H6.2L3.6 12.3V9.85H1.65z"/></svg>';
+const STEP = 60, LAST = 6, TOLD = 1000, NARROWEST = 92, ICON = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M1.65 2.15h10.7v7.7H6.2L3.6 12.3V9.85H1.65z"/></svg>';
 const word = (x, most) => (typeof x === 'string' ? x.slice(0, most) : ''), clock = (at) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), dayOf = (at) => new Date(at).toDateString();
 const dayName = (at) => { const n = Math.round((new Date(dayOf(Date.now())) - new Date(dayOf(at))) / 86_400_000); return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : new Date(at).toLocaleDateString('en', { weekday: 'long', month: 'long', day: 'numeric' }); };
 const seconds = (ms) => (ms < 9950 ? (ms / 1000).toFixed(1) : ms < 100_000 ? Math.round(ms / 1000) : `${Math.round(ms / 60_000)} min`) + (ms < 100_000 ? ' s' : '');
@@ -94,6 +94,11 @@ export class Chat {
   before(just = false) {
     return this.items().filter((i) => i.text && !i.state && !i.to && (just || !i.just)).slice(-LAST).map((i) => ({ by: this.canvas.nameOf(i.by), text: i.text, talk: !!i.talk, agent: i.agent ?? null, says: i.says ?? '', failed: i.ok === false, made: i.made.map((m) => ({ name: this.space.state.value(m.id, 'name') ?? m.name, new: m.new === true, gone: !this.space.state.get(m.id) })) }));
   }
+  /** What tools are told of it, so that a bar or a list can show it in its own way: all that everybody can read here. What only this person has stays out, because a tool can write
+   * down what it is told where others see it. */
+  told(all = this.items()) {
+    return all.filter((i) => i.text && !i.own && !i.just).slice(-TOLD).map((i) => ({ id: i.key, by: this.canvas.nameOf(i.by), me: this.space.isMe(i.by), color: this.color(i.by), at: i.at, text: i.text, says: i.says ?? '', made: i.made.map((m) => ({ id: m.id, name: this.space.state.value(m.id, 'name') ?? m.name, new: m.new === true })), talk: !!i.talk, to: i.to ? this.canvas.nameOf(i.to) : i.agent ?? null, state: i.state ?? null }));
+  }
   /** What somebody else has said, and this person has not seen. `late`: it was said before they last looked, on a computer that was offline then. When they first came here, nothing was new. */
   news(all) {
     const unseen = (i) => (i.state ? i.at : i.end) > this.seen || this.late.has(i.key), theirs = all.filter((i) => i.text && !this.space.isMe(i.by));
@@ -109,7 +114,9 @@ export class Chat {
   live() { let known = true; for (const w of this.canvas.works) if (!w.job) { const r = this.rows.get(`_said:${w.id}`); if (w.on && r?.state) r.state.textContent = this.doing(w.state, w.words); else if (w.on || r?.state) known = false; } if (!known) this.soon(); }
   doing(state, words = 0) { return `${state || 'Working on it'}…${words ? ` ${words.toLocaleString()} characters` : ''}`; }
   draw() {
-    clearTimeout(this.clock); this.clock = null; const all = this.items(), { open, body } = this, news = this.news(all), looks = open && this.atEnd && !document.hidden; if (looks) this.saw(all); this.small(looks ? [] : news); if (!open) { this.rows.clear(); this.list.replaceChildren(); return; }
+    clearTimeout(this.clock); this.clock = null; const all = this.items(), { open, body } = this, news = this.news(all), looks = open && this.atEnd && !document.hidden; if (looks) this.saw(all); this.small(looks ? [] : news);
+    if (this.canvas.running().some((f) => f.feeds.has('chat'))) { const told = this.told(all), is = JSON.stringify(told); if (is !== this.heard) { this.heard = is; this.canvas.tellAll('chat', told); } }
+    if (!open) { this.rows.clear(); this.list.replaceChildren(); return; }
     const end = this.atEnd, shown = all.slice(-this.most), want = [], rows = new Map(), tools = new Map(this.canvas.pieces().map((p) => [p.id, p])), keep = (key, says, make) => { const was = this.rows.get(key), r = was?.says === says ? was : { says, ...make() }; rows.set(key, r); want.push(r.el); return r; }; let day = null;
     if (all.length > shown.length) keep('earlier', '', () => ({ el: el('button', { className: 'plain earlier', textContent: 'Show earlier', onclick: () => { const h = body.scrollHeight; this.most += STEP; this.draw(); body.scrollTop += body.scrollHeight - h; } }) }));
     for (const i of shown) {

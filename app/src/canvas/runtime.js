@@ -150,6 +150,8 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     remove(id) { change({ [String(id)]: { $gone: true } }); },
     /** Who is here: [{ name, color, me, here, machine }]. */
     people(run) { return feed('people', run); },
+    /** What was asked for and said here, from the first day on, and what came of it: [{ id, by, me, color, at, text, says, made, talk, to, state }]. */
+    chat(run) { return feed('chat', run); },
     say(topic, data) { send({ do: 'say', args: [String(topic), clone(data ?? null)] }); },
     hear(topic, run) { const t = String(topic); if (!ears.has(t)) ears.set(t, new Set()); ears.get(t).add(run); return () => ears.get(t).delete(run); },
     /** Asks the model this person chose. { json: true } gives back a value. onText gets the words as they come. */

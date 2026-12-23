@@ -23,6 +23,7 @@ What only this person sees (a filter, an open tab): piece.keep({ filter: 'mine' 
 
 LIVE AND MORE
 space.me.name; space.people(list => ...)   // [{ name, color, me, here, role }]
+space.chat(list => ...)                    // all that was asked for and said on this canvas, from its first day on, oldest first: [{ by, color, at, text, says, made: [{ id, name }] }]. The canvas has a window for it already: space.panel('chat') opens that
 space.say('ping', data); space.hear('ping', (data, from) => ...)  // reaches everyone now, not saved: games, pointers
 await space.ask('Summarise: ' + text)      // this person's own AI model; add { json: true } to get a value
 await space.fetch('https://...')           // the web, like fetch(); the person allows each site once

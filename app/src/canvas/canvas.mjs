@@ -537,11 +537,11 @@ export class Canvas {
     if (what === 'people') { const all = this.space.everyone(); return all.filter((p) => !p.device).map((p) => ({ id: p.pub, name: p.name, color: p.color, role: p.role, me: this.space.isMe(p.pub) && !p.machine, here: p.here || all.some((d) => d.here && (p.agent ? d.pub === p.by : d.device && d.owner === p.pub)), machine: p.machine, agent: !!p.agent, owner: p.machine && p.owner ? this.nameOf(p.owner) : null })); } // someone's laptop and phone are one person
     if (what === 'pieces') return this.pieces().map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, w: p.w, h: p.h, dock: p.dock, align: p.dock ? p.align : null, by: this.nameOf(p.$by), mine: p.mine, focused: p.id === (p.dock ? this.focused : this.aim), fails: this.stale.has(p.id) }));
     if (what === 'camera') return { ...this.cam, w: innerWidth, h: innerHeight };
-    if (what === 'theme') return this.theme;
+    if (what === 'theme') return this.theme; if (what === 'chat') return this.chat?.told() ?? [];
     if (what === 'work') return { model: this.models.label(), ready: this.models.ready(), chat: !!this.chat?.open, ...(this.models.ready() ? { could: null } : { could: this.loans?.could ?? null, lack: this.models.lacking(), ended: this.planEnded?.() ?? false }), list: this.works.slice(0, 12).map(({ id, text, piece, name, state, words, says, on, ok, took, model, made, away, just, typed, waits, why }) => ({ id, text, piece: piece ?? null, name, state, words, says, on, ok: ok ?? null, took: took ?? null, model, made: made ?? [], away: away ?? null, why: why ?? null, mine: !!just, lost: !!typed && !on && !ok && !made?.length, waits: !!waits })) }; // lost: nothing came of what they wrote
     return null;
   }
-  tellAll(what) { let v; for (const f of this.running()) if (f.feeds.has(what)) f.post({ feed: [what, (v ??= this.feedOf(what))] }); }
+  tellAll(what, v) { for (const f of this.running()) if (f.feeds.has(what)) f.post({ feed: [what, (v ??= this.feedOf(what))] }); }
   trouble(f, p) { if (!f.trial && !f.poke) { console.warn(`[${f.name}]`, p.text, p.line ?? ''); if (this.written.has(f.id)) this.onDraft?.(f.id, p); } }
 
   /** Puts a piece's libraries into it. They come from the shared history, so a piece works offline and long after the site it came from is gone. */

@@ -96,6 +96,7 @@ A record as you get it: `{ id, …your fields, $by: 'Ana', $at: 1760000000000 }`
 | :--- | :--- |
 | `space.me` | who uses the tool here: `{ name, color }` |
 | `space.people(run)` | everyone in the canvas, now and after every change: `[{ name, color, me, here, role }]` |
+| `space.chat(run)` | everything that was asked for and said here, from the first day on, and what came of it: `[{ by, color, at, text, says, made }]`. What is only for one person is not in it |
 | `space.say(topic, data)` | reaches everyone at once and is not kept. For pointers, games, a wave |
 | `space.hear(topic, run)` | hears it: `run(data, from)`, where `from` is `{ name, color }` |
 
@@ -207,6 +208,5 @@ The bar at the bottom, the people at the top and the background are tools too, a
 | `space.place(id, { x, y, w, h })`, `space.close(id)` | moves a tool, or takes it away |
 | `space.style({ accent: '#0a66d0' })` | changes the look of the whole canvas |
 | `space.panel('people')` | opens the canvas's own panel: `people`, `model`, `machines` or `back`. With `chat` it opens the chat |
-| `space.watch('_said', run)` | what was asked for and said in the chat. A tool can read that, and not write into it |
 
 If a new bar does not work, the panel is always there: hold `Escape`, or press the name at the top left. **Plain bar and background** puts the first ones back.

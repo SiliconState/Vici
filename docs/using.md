@@ -51,6 +51,7 @@ At the bottom left is a small box, **Chat**. Press it, and you see what everybod
 - **The model knows what was said before,** so "the same for breakfast" or "no, the other way round" is enough.
 - **Write to each other.** The line at the bottom of the chat goes to everyone, and no model answers it. In the bar, begin with `@everyone`, or with `@` and a name if it is meant for one person. The others can read that too.
 - **Use again** puts old words back into the bar, for the same tool. **×** takes out what you said, and leaves the tool as it is.
+- **Have it your way.** Ask for a history in the bar, or as a tool of its own. It can show all of this too, from the first day on.
 - **Fold it away** with the line at its top right. The small box then says who has asked or written something new.
 
 Like the panel, it is a window: drag it by its top, and pull any edge or corner.

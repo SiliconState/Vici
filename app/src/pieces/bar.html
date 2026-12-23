@@ -35,7 +35,7 @@
     const was = target, only = who.firstChild, guest = !['admin', 'member'].includes(space.me.role); target = list.find((p) => p.focused && !p.dock) ?? null;
     if (target?.id !== was?.id || target?.mine !== was?.mine) only.checked = !!target && (guest || target.mine || (meant?.piece === target.id && meant.mine)); only.disabled = guest; // whoever has a version of their own goes on with that one
     about.hidden = who.hidden = !target; if (target) about.querySelector('span').textContent = target.name; $('form').classList.toggle('aimed', !!target);
-    $('form > button').textContent = target ? 'Change' : 'Make';
+    $('form > .primary').textContent = target ? 'Change' : 'Make'; // that one, and not another button that somebody has put into the bar
     text.placeholder = target ? `What should ${target.name} do differently?` : 'What do you want here?';
     bare = !list.some((p) => !p.dock); ideas.hidden = !bare || text.value !== ''; tell();
   });
