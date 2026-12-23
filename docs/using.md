@@ -118,7 +118,7 @@ Add one in the panel, on a machine that lends a model. Then type `@`, its name a
 
 > @Scout collect the opening hours of these six museums and put them on the board
 
-You see every step it takes. It can read the canvas, write into it and make tools. A tool that one of you has changed it replaces only after looking at it as it is now. Before it reaches any website it asks you.
+You see every step it takes. It can read the canvas, write into it and make tools. If one of you has changed a tool, it looks at that tool as it is now before it replaces it. Before it reaches any website it asks you.
 
 ## Heavy work
 
