@@ -3,7 +3,7 @@
 export const PROVIDERS = [
   { name: 'Anthropic', base: 'https://api.anthropic.com/v1', keys: 'https://platform.claude.com/settings/keys' },
   { name: 'Cerebras', base: 'https://api.cerebras.ai/v1', keys: 'https://cloud.cerebras.ai' },
-  { name: 'DeepSeek', base: 'https://api.deepseek.com/v1', keys: 'https://platform.deepseek.com/api_keys' },
+  { name: 'DeepSeek', base: 'https://api.deepseek.com/v1', keys: 'https://platform.deepseek.com/api_keys', more: { max_tokens: 393_216 } }, // unless it is asked for all it may write, it stops at a sixth, and counts its thoughts along
   { name: 'Fireworks', base: 'https://api.fireworks.ai/inference/v1', keys: 'https://app.fireworks.ai/settings/users/api-keys' },
   { name: 'Google Gemini', base: 'https://generativelanguage.googleapis.com/v1beta/openai', keys: 'https://aistudio.google.com/apikey' },
   { name: 'Groq', base: 'https://api.groq.com/openai/v1', keys: 'https://console.groq.com/keys' },
@@ -16,6 +16,8 @@ export const PROVIDERS = [
   { name: 'xAI', base: 'https://api.x.ai/v1', keys: 'https://console.x.ai' },
 ];
 export const nameOf = (base) => PROVIDERS.find((p) => p.base === base)?.name ?? null;
+/** What a provider has to be told with every question. */
+export const asked = (base) => PROVIDERS.find((p) => p.base === base)?.more ?? {};
 
 /** How a server wants to be told the key. Anthropic has a way of its own, and answers a page only if that says it is one. */
 export const isClaude = (base) => /^https:\/\/api\.anthropic\.com(\/|$)/.test(base);

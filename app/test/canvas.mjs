@@ -93,6 +93,11 @@ sections.small = async () => {
   await check('where another try would not fit, it is not begun, and the person reads why', async () => { model.asked.length = 0; await nobody(); await say('A long one'); await idle(); const w = await last(); assert.deepEqual([w.ok, w.says], [false, 'It did not work. Error: too long. Small is as it was.']); assert.equal(model.asked.length, 1); assert((await seen('Board')).includes('Open a canvas of your own')); void p; });
   await end(); model.close();
 };
+sections.long = async () => {
+  const row = '  "................................",\n', game = html('Race | 640x480', `<h2 id="end"></h2><script>\nconst CAR = [\n${row.repeat(60)}];\n${Array.from({ length: 80 }, (_, i) => `const part${i} = (x) => x + ${i};`).join('\n')}\ndocument.querySelector('#end').textContent = 'Ready: ' + CAR.length + ' rows, ' + part79(1);\n</script>`), model = await fakeModel([[/racing game/i, game]], { most: 1300 }), { made, piece, seen, p, end } = await visit('long', { model });
+  await check('a game that is longer than the model may write in one answer arrives whole, in one change', async () => { const n = await p.run(() => app.space.history.log.size); await made('Build us a little racing game in pixel art'); assert.match(await seen('Race'), /Ready: 60 rows, 80/); assert(model.asked.length > 3, `${model.asked.length} answers`); assert.equal(await p.run(() => app.space.history.log.size), n + 1); assert.equal((await piece('Race')).code.trim(), /-->\n([\s\S]*?)\n```/.exec(game)[1].trim()); });
+  await end(); model.close();
+};
 sections.self = async () => {
   const { home, url, c, p, shot, seen, say, idle, last, made, nobody, piece, build, aim, still, end } = await visit('self', { model }); void [home, url, c, shot, seen, say, idle, last, made, nobody, piece, build, aim, still];
   await made('A shopping list'); await p.run(() => app.space.set({ 'item:a': { title: 'Milk' }, 'item:b': { title: 'Bread' }, 'item:c': { title: 'Cheese' } }));

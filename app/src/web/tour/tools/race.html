@@ -1,0 +1,447 @@
+<!-- piece: Race | 800x450 -->
+<style>
+  body { padding: 0; height: 100vh; overflow: hidden; background: #000; }
+  canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; touch-action: none; outline: 0; cursor: pointer; }
+</style>
+
+<canvas tabindex="0" aria-label="A racing game. Steer with the arrow keys."></canvas>
+
+<script>
+// All colours there are. The sky goes from the top to the horizon.
+const LOOK = {
+  /*[day*/
+  sky: ['#3d8edb', '#5aa3e6', '#86bff0', '#b8dcf6', '#e6f4fb'], sun: null, cloud: ['#ffffff', '#dcecf7'],
+  far: ['#9dbfd9', '#8db2d0'], near: ['#6f9f86', '#5f9179'], haze: '#c9e2f0', sea: null,
+  grass: ['#74b356', '#69a84d'], road: ['#73777f', '#6c7078'], curb: ['#f6f3ec', '#d9483b'], line: '#f6f3ec',
+  tree: ['#2f6a44', '#478a52', '#6bab5c', '#6a4b36'], shade: '#1f4468',
+  /*day]*/
+  /*[dusk*/
+  sky: ['#2b2453', '#513266', '#8a4470', '#cf5f69', '#f08a5f', '#f9ba74', '#fde0a2'], sun: '#fff4cf', cloud: ['#f6a06c', '#c65d6c'],
+  far: ['#a4577a', '#944d76'], near: ['#5f3767', '#52305e'], haze: '#ec9a72', sea: ['#f0a878', '#b8617a', '#6d4378', '#3f315f'],
+  grass: ['#5d6a4c', '#545f47'], road: ['#5c5470', '#554e69'], curb: ['#fbe3c4', '#cf4b4c'], line: '#fbe3c4',
+  tree: ['#2a3a42', '#3d5147', '#c9805a', '#4a3140'], shade: '#33214a',
+  /*dusk]*/
+  /*[night*/
+  sky: ['#060917', '#0a1024', '#101a38', '#1b294f', '#2b3c68'], sun: '#e8eef8', cloud: ['#1a2442', '#121a33'],
+  far: ['#1b2747', '#17213d'], near: ['#0f1831', '#0c1329'], haze: '#1c2949', sea: ['#2a3b66', '#17244a', '#0e1836', '#0a1129'],
+  grass: ['#15261f', '#12211b'], road: ['#1f2434', '#1b2030'], curb: ['#5e6579', '#59303a'], line: '#7f879b',
+  tree: ['#0c1a1c', '#13272a', '#1f3b3a', '#1a1a24'], shade: '#050813', lamps: { grass: '#48694a', road: '#6d7180', curb: '#f3e9d2', line: '#fff6dc' },
+  /*night]*/
+};
+
+// The road, part by part: how long it is, how much it bends, and how far it climbs.
+const PARTS = [[26, 0, 0], [44, 2.4, 9], [20, 0, 6], [52, -3.2, -12], [24, 0, 8], [38, 3.6, 7], [30, -2, -14], [34, 0, 11], [58, -2.8, 4], [28, 3.4, -10], [36, 1.6, -9], [40, 0, 0]];
+const PIECE = 5, HALF = 8.5, EYE = 5.4, PACE = 62, SEEN = 120;
+const road = [];
+for (const [long, bend, climb] of PARTS) {
+  for (let i = 0, from = road.at(-1)?.y ?? 0; i < long; i++) {
+    const k = i / long;
+    let y = 0;
+    /*[hills*/ y = from + climb * (1 - Math.cos(k * Math.PI)) / 2; /*hills]*/
+    road.push({ y, bend: bend * Math.sin(k * Math.PI) * 0.034 });
+  }
+}
+const LAP = road.length * PIECE;
+const at = (n) => road[((n % road.length) + road.length) % road.length];
+const heightAt = (s) => { const n = Math.floor(s / PIECE), k = s / PIECE - n; return at(n).y * (1 - k) + at(n + 1).y * k; };
+const chance = (n) => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
+
+// --- pixels
+const canvas = document.querySelector('canvas');
+const g = canvas.getContext('2d');
+let W = 0, H = 0, ROWS = 0, F = 0, horizon = 0, back = {};
+const paper = (w, h) => new OffscreenCanvas(w, h).getContext('2d');
+const fill = (c, color, x, y, w = 1, h = 1) => { c.fillStyle = color; c.fillRect(x, y, w, h); };
+const DOTS = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+const dot = (x, y) => (DOTS[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
+
+const parts = (color) => [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+const blends = new Map();
+/** One colour on its way to another, in eight steps. */
+function blend(a, b, k) {
+  const step = Math.round(Math.max(0, Math.min(1, k)) * 8), key = a + b + step;
+  if (!blends.has(key)) {
+    const p = parts(a), q = parts(b);
+    blends.set(key, '#' + p.map((v, i) => Math.round(v + (q[i] - v) * step / 8).toString(16).padStart(2, '0')).join(''));
+  }
+  return blends.get(key);
+}
+
+// Letters, five dots high. Each has five signs after it, one for every row: its dots, written as a number.
+const LETTERS = {};
+for (const [, letter, rows] of 'AciuiiBsisisCegggeDsiiisEugsguFugsggGegmieHiiuiiIs888sJ622icKikokiLgggguMhrlhhNiqmiiOciiicPsisggQciikaRsiskiSegc2sTs8888UiiiicVhhaa4WhhlrhXha4ahYha444Zu2cgu0ciiic18o88s2s2cgu3s2c2s4iiu225ugs2s6cgsic7u24888cicic9cie2c:0g0g0.0000g/2448g-00s00'.matchAll(/(.)(.{5})/g)) LETTERS[letter] = [...rows].map((row) => parseInt(row, 32));
+const long = (letter) => { const all = LETTERS[letter]?.reduce((a, b) => a | b) ?? 4; let n = 5; while (n && !(all & (1 << (5 - n)))) n--; return n + 1; };
+function write(text, x, y, size = 1, side = 0) {
+  const letters = [...String(text).normalize('NFD').toUpperCase().replace(/[\u0300-\u036f]/g, '')];
+  x = Math.round(x - (letters.reduce((sum, l) => sum + long(l), 0) - 1) * size * side);
+  for (const l of letters) {
+    for (const [color, d] of [[LOOK.shade, 1], ['#ffffff', 0]]) (LETTERS[l] ?? []).forEach((row, r) => { for (let c = 0; c < 5; c++) if (row & (16 >> c)) fill(g, color, x + c * size + (size > 1 ? d : 0), y + r * size + d, size, size); });
+    x += long(l) * size;
+  }
+}
+
+// --- pictures
+// A car from behind, its left half. The right half is the same.
+const CAR = [
+  '...............kkkkkkkkkkk',
+  '.............kkddddddddddd',
+  '............kdllllllllllll',
+  '...........kdkkkkkkkkkkkkk',
+  '..........kdkwwwwwwwwwwwww',
+  '.........kdkwwggwwwwwwwwww',
+  '........kbdkwggwwwwwwwwwww',
+  '.......kbbdkwgwwwwwwwwwwww',
+  '......kbbdkwwwwwwwwwwwwwww',
+  '..kkkkkbbdkkkkkkkkkkkkkkkk',
+  '.kllllllllllllllllllllllll',
+  'klbbbbbbbbbbbbbbbbbbbbbbbb',
+  'kbbbbbbbbbbbbbbbbbbbbbbbbb',
+  'kbkkkkkkkkkkkkkddddddddddd',
+  'kbkrrrrrrrrrrrkkkkkkkkkkkk',
+  'kbkrooorrooorrksssssssssss',
+  'kbkrrrrrrrrrrrkkkkkkkkkkkk',
+  'kbkkkkkkkkkkkkkdddddddkkkk',
+  'kdddddddddddddddddddddknnn',
+  'kdddddddddddddddddddddknnn',
+  '.kkkkkkkkkkkkkkkkkkkkkkkkk',
+  '.kttttttk..kck............',
+  '.kttttttk...k.............',
+  '.kttttttk.................',
+  '..kkkkkk..................',
+];
+const cars = new Map();
+function carOf(color) {
+  if (cars.has(color)) return cars.get(color);
+  const c = paper(52, CAR.length), paint = { k: '#14131a', b: color, d: blend(color, '#14131a', 0.38), l: blend(color, '#ffffff', 0.4), w: '#26304a', g: '#7f93bd', r: '#e4362f', o: '#ffb09a', s: '#3a3a46', n: '#f1eee4', t: '#23222b', c: '#a9adb8' };
+  CAR.forEach((row, y) => [...row].forEach((p, x) => { if (paint[p]) { fill(c, paint[p], x, y); fill(c, paint[p], 51 - x, y); } }));
+  cars.set(color, c.canvas);
+  return c.canvas;
+}
+
+const [dark, mid, light, wood] = LOOK.tree;
+/** A pine, tier by tier. The light comes from the left. */
+function pine() {
+  const c = paper(40, 64);
+  fill(c, wood, 18, 54, 4, 10);
+  for (let y = 0; y < 56; y++) {
+    const wide = 2 + y * 0.22 + (y % 9) * 0.95;
+    for (let x = Math.ceil(20 - wide); x < 20 + wide; x++) {
+      const k = (x - 20) / wide + (y % 9) * 0.05;
+      fill(c, k < -0.45 + dot(x, y) * 0.3 ? light : k < 0.1 + dot(x, y) * 0.5 ? mid : dark, x, y);
+    }
+  }
+  return c.canvas;
+}
+/** A palm, whose leaves hang down. */
+function palm() {
+  const c = paper(64, 72);
+  for (let y = 18; y < 72; y++) { const x = 32 + ((72 - y) / 54) ** 2 * 7 | 0; fill(c, y % 5 ? wood : dark, x - 1, y, 4); fill(c, light, x - 1, y, 1); }
+  for (const [a, long] of [[-2.9, 25], [-2.4, 24], [-1.9, 17], [-1.3, 16], [-0.75, 22], [-0.25, 24], [2.9, 20], [0.25, 20]]) {
+    for (let i = 0; i < long; i++) {
+      const x = 39 + Math.cos(a) * i | 0, y = 18 + Math.sin(a) * i * 0.8 + i * i * 0.032 | 0;
+      fill(c, i % 3 ? mid : light, x, y, 2, 2);
+      fill(c, i % 2 ? dark : mid, x, y + 2, 1, 2 + (long - i) / 7);
+    }
+  }
+  return c.canvas;
+}
+function bush() {
+  const c = paper(28, 14);
+  for (let y = 0; y < 14; y++) for (let x = 0; x < 28; x++) {
+    const d = Math.min(Math.hypot((x - 9) / 9, (y - 9) / 8), Math.hypot((x - 18) / 10, (y - 8) / 8)) + chance(x * 31 + y) * 0.12;
+    if (d < 1) fill(c, y - x / 6 + dot(x, y) * 5 < 3 ? light : y < 9 ? mid : dark, x, y);
+  }
+  return c.canvas;
+}
+/** An arrow at the outside of a bend. */
+function arrow(way) {
+  const c = paper(24, 26);
+  fill(c, '#3b3540', 4, 16, 2, 10); fill(c, '#3b3540', 18, 16, 2, 10);
+  fill(c, LOOK.curb[1], 0, 0, 24, 17);
+  for (let y = 0; y < 13; y++) { const x = 6 - Math.abs(y - 6); for (const n of [4, 12]) fill(c, LOOK.curb[0], way > 0 ? n + x : 21 - n - x, y + 2, 4); }
+  return c.canvas;
+}
+function post() { const c = paper(4, 14); fill(c, LOOK.curb[0], 0, 0, 4, 14); fill(c, LOOK.curb[1], 0, 3, 4, 3); return c.canvas; }
+function gate() {
+  const c = paper(132, 62);
+  fill(c, '#3b3540', 0, 0, 5, 62); fill(c, '#3b3540', 127, 0, 5, 62);
+  for (let y = 0; y < 15; y++) for (let x = 0; x < 132; x++) fill(c, ((x / 5 | 0) + (y / 5 | 0)) & 1 ? '#17161c' : '#f6f3ec', x, y);
+  return c.canvas;
+}
+function boat() {
+  const c = paper(15, 18), sail = LOOK.lamps ? '#3a4a75' : '#fff0d8';
+  for (let y = 0; y < 13; y++) { fill(c, sail, 8, y, 1 + y * 0.45 | 0); fill(c, blend(sail, '#8a4470', 0.3), 7 - y * 0.36 | 0, y + 1, (y * 0.36 | 0) + 1); }
+  fill(c, LOOK.shade, 1, 14, 13, 2); fill(c, LOOK.shade, 3, 16, 9);
+  if (LOOK.lamps) fill(c, '#ffd58a', 7, 0);
+  return c.canvas;
+}
+const boats = [[0.1, 1], [0.62, 0.6]], ship = boat();
+const thing = { pine: [pine(), 12], palm: [palm(), 13], bush: [bush(), 2.6], left: [arrow(-1), 4.4], right: [arrow(1), 4.4], post: [post(), 1.5], gate: [gate(), 9.4] };
+
+/** What stands beside this piece of the road: what it is, and how far from the middle. */
+function beside(n) {
+  const i = ((n % road.length) + road.length) % road.length, bend = road[i].bend, all = [];
+  if (i === 6) all.push(['gate', 0]);
+  if (Math.abs(bend) > 0.05 && i % 5 === 0) all.push([bend > 0 ? 'right' : 'left', bend > 0 ? -1.42 : 1.42]);
+  const r = chance(i);
+  if (LOOK.sea) {
+    if (i % 3 === 0) all.push(['post', -1.36]);
+    if (i % 4 === 0 && r < 0.72) all.push([r < 0.5 ? 'palm' : 'bush', 1.5 + r]);
+    if (i % 5 === 2) all.push(['pine', 2.7 + r * 3]);
+  } else {
+    if (i % 3 === 0) all.push([r < 0.72 ? 'pine' : 'bush', (i % 2 ? 1 : -1) * (1.5 + chance(i + 7) * 3.4)]);
+    if (i % 4 === 1) all.push(['pine', (i % 8 === 1 ? 1 : -1) * (2.6 + r * 5)]);
+  }
+  return all;
+}
+
+/** What is far away is painted once, and then only moves a little in the bends. */
+function paint() {
+  const wide = W + 160, sky = paper(wide, horizon + 1), last = LOOK.sky.length - 1;
+  for (let y = 0; y <= horizon; y++) {
+    for (let x = 0; x < wide; x++) {
+      const v = Math.min(last - 0.001, Math.max(0, (y - (horizon - 76)) / 76) * last), i = v | 0;
+      fill(sky, LOOK.sky[(v - i - 0.28) / 0.44 > dot(x, y) ? i + 1 : i], x, y);
+    }
+  }
+  /*[night*/ for (let i = 0; i < wide / 3; i++) fill(sky, chance(i) < 0.3 ? '#dfe7f7' : '#5d6c93', chance(i + 0.5) * wide | 0, chance(i + 0.7) * (horizon - 24) | 0); /*night]*/
+  const sun = { x: 80 + W * 0.3 | 0, y: horizon - 13, r: 17 };
+  /*[night*/ Object.assign(sun, { x: 80 + W * 0.36 | 0, y: horizon - 50, r: 9 }); /*night]*/
+  if (LOOK.sun) for (let y = -40; y <= 40; y++) for (let x = -40; x <= 40; x++) {
+    const d = Math.hypot(x, y);
+    if (sun.y + y <= horizon && (d < sun.r || (d < sun.r * 2.2 && 1 - (d - sun.r) / sun.r / 1.2 > dot(x, y) * 2.4))) fill(sky, d < sun.r ? LOOK.sun : LOOK.sky[last], sun.x + x, sun.y + y);
+  }
+  for (let i = 0; i < 9; i++) { // clouds, flat below
+    const x0 = chance(i + 40) * wide, y0 = horizon - 24 - chance(i + 50) * 46, long = 16 + chance(i + 60) * 40;
+    for (let n = 0; n < long; n++) {
+      const tall = Math.max(1, Math.sin(n / long * Math.PI) * (2 + (LOOK.sea ? 1 : 6) * chance(i * 9 + (n / 6 | 0))));
+      fill(sky, LOOK.cloud[0], x0 + n | 0, y0 - tall | 0, 1, tall);
+      fill(sky, LOOK.cloud[1], x0 + n | 0, y0 | 0, 1, LOOK.sea ? 1 : 2);
+    }
+  }
+  const hills = (colors, tall, seed) => {
+    const c = paper(wide * 2, 44);
+    for (let x = 0; x < wide * 2; x++) {
+      const a = (x / wide) * Math.PI * 2, y = 44 - Math.max(1, tall * (0.5 + 0.28 * Math.sin(a * 2 + seed) + 0.17 * Math.sin(a * 5 + seed * 2) + 0.09 * Math.sin(a * 13 + seed) + 0.05 * Math.sin(a * 29)) | 0);
+      fill(c, colors[1], x, y, 1, 44);
+      fill(c, colors[0], x, y, 1, 3 + (x & 1) + (x % 3));
+      /*[night*/ if (tall < 20 && chance(x % wide) < 0.16) fill(c, '#ffd58a', x, Math.min(42, y + 3 + chance(x % wide + 5) * 9) | 0); /*night]*/
+    }
+    return c.canvas;
+  };
+  back = { sky: sky.canvas, sun, far: hills(LOOK.far, 34, 1), near: hills(LOOK.near, 16, 4) };
+}
+function size() {
+  const wide = canvas.clientWidth, tall = canvas.clientHeight, k = Math.sqrt(wide * tall / (320 * 180));
+  if (!wide || !tall) return;
+  W = canvas.width = Math.round(wide / k);
+  H = canvas.height = Math.round(tall / k);
+  ROWS = Math.max(90, Math.min(150, Math.round(H * 0.57)));
+  F = ROWS * 1.86;
+  horizon = H - ROWS;
+  paint();
+}
+
+// --- the race
+let drivers = [], ahead = 0;
+const said = new Map(); // where those are who steer by themselves
+let own = null, turned = 0, bump = 0;
+const keys = new Set();
+
+// Everybody goes by the clock that is furthest ahead, so that all see the same.
+const now = () => (Date.now() + ahead) / 1000;
+space.hear('clock', (t) => { ahead = Math.max(ahead, t - Date.now()); });
+setInterval(() => space.say('clock', Date.now() + ahead), 2000);
+
+/** Who does not steer is driven by the clock. */
+function byClock(i, t) {
+  const s = PACE * t + 21 * Math.sin(t / 7.3 + i * 1.9) + 9 * Math.sin(t / 3.7 + i * 2.6);
+  const v = PACE + 21 / 7.3 * Math.cos(t / 7.3 + i * 1.9) + 9 / 3.7 * Math.cos(t / 3.7 + i * 2.6);
+  return { s, v, x: [-0.21, 0.6, 0.2, -0.62][i % 4] + 0.05 * Math.sin(t / 1.9 + i) - at(Math.floor(s / PIECE)).bend * 0.7 };
+}
+function whereIs(d, i, t) {
+  if (d.name === space.me.name && own) return own;
+  const m = said.get(d.name);
+  return m && performance.now() - m.got < 1500 ? { ...m, s: m.s + m.v * (performance.now() - m.got) / 1000 } : byClock(i, t);
+}
+space.hear('car', (m, who) => said.set(who.name, { ...m, got: performance.now() }));
+
+/** Whoever touches the wheel has it, until they let go for a while. */
+function take() {
+  let i = drivers.findIndex((d) => d.name === space.me.name);
+  if (i < 0) { space.add('driver', { name: space.me.name, color: space.me.color }); return; }
+  own ??= { ...byClock(i, now()), since: null };
+  own.touched = performance.now();
+}
+let told = 0;
+function drive(dt, t) {
+  if (!own) return;
+  if (performance.now() - own.touched > 12000) { own = null; return; }
+  const way = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0), here = at(Math.floor(own.s / PIECE)).bend, off = Math.abs(own.x) > 1.08;
+  let grip = 1;
+  /*[rain*/ grip = 0.62; /*rain]*/
+  own.v += ((keys.has('ArrowDown') ? 18 : off ? 24 : keys.has('ArrowUp') ? 72 : 66) - own.v) * dt * (off || keys.has('ArrowDown') ? 2.2 : 0.55);
+  own.slide = (own.slide ?? 0) + (way * 1.5 * grip - (own.slide ?? 0)) * dt * 7 * grip;
+  own.x = Math.max(-2, Math.min(2, own.x + (own.slide * Math.min(1, own.v / 30) - here * own.v * own.v * 0.0021) * dt));
+  drivers.forEach((d, i) => { // whoever drives into somebody loses speed
+    const c = whereIs(d, i, t);
+    if (c !== own && Math.abs(c.s - own.s - 2) < 4 && Math.abs(c.x - own.x) < 0.34) { own.v = Math.min(own.v, c.v * 0.72); own.x += Math.sign(own.x - c.x || 1) * dt * 1.6; bump = 6; }
+  });
+  const lap = Math.floor(own.s / LAP);
+  own.s += own.v * dt;
+  if (Math.floor(own.s / LAP) > lap) {
+    const time = t - own.since, d = drivers.find((d) => d.name === space.me.name);
+    if (own.since && d && !(d.best <= time)) space.set(d.id, { best: Math.round(time * 10) / 10 });
+    own.since = t;
+  }
+  if (performance.now() - told > 70) { told = performance.now(); space.say('car', { s: own.s, x: own.x, v: own.v }); }
+}
+
+// --- the picture
+const drops = Array.from({ length: 90 }, (_, i) => ({ x: chance(i), y: chance(i + 0.3), v: 0.7 + chance(i + 0.6) * 0.6 }));
+function put(picture, x, y, scale, clip, lean = 0) {
+  const w = picture.width * scale, h = picture.height * scale, top = y - h, seen = Math.min(h, clip - top);
+  if (seen <= 0 || w < 1 || x + w / 2 < 0 || x - w / 2 > W) return;
+  g.drawImage(picture, 0, 0, picture.width, picture.height * seen / h, Math.round(x - w / 2), Math.round(top), Math.max(1, Math.round(w)), Math.max(1, Math.round(seen)));
+  if (lean && seen === h) g.drawImage(picture, 6, 0, picture.width - 12, 9, Math.round(x - w / 2 + 6 * scale + lean), Math.round(top), Math.round(w - 12 * scale), Math.round(9 * scale));
+}
+
+let last = 0;
+function draw(ms) {
+  requestAnimationFrame(draw);
+  if (!W || !drivers.length) return;
+  const dt = Math.min(0.05, (ms - last) / 1000), t = now();
+  last = ms;
+  drive(dt, t);
+  const mine = Math.max(0, drivers.findIndex((d) => d.name === space.me.name)), me = whereIs(drivers[mine], mine, t);
+  const near = F * EYE / (ROWS - 11), from = me.s - near, first = Math.floor(from / PIECE), part = from / PIECE - first;
+  const eye = heightAt(from) * 0.5 + heightAt(me.s) * 0.5 + EYE, side = me.x * 0.78 * HALF;
+  turned += (at(first + 6).bend * 900 - turned) * dt * 0.9;
+
+  // Far away
+  const shift = Math.round(Math.max(-78, Math.min(78, turned)));
+  g.drawImage(back.sky, -80 - (shift * 0.35 | 0), 0);
+  const wrap = (v, w) => ((v % w) + w) % w, wide = W + 160;
+  g.drawImage(back.far, -wrap(from * 0.012 + turned * 0.8, wide), horizon - 43);
+  if (LOOK.sea) {
+    for (let y = horizon; y < H; y++) { // the sea, and the light on it
+      const v = Math.min(LOOK.sea.length - 1.001, (y - horizon) / ROWS * 5), i = v | 0;
+      fill(g, blend(LOOK.sea[i], LOOK.sea[i + 1], v - i), 0, y, W);
+      const deep = y - horizon, sunX = back.sun.x - 80 - (shift * 0.35 | 0);
+      for (let n = 0; n < 3; n++) {
+        const r = chance(y * 7 + n * 13 + (t * 5 + y * 0.37 | 0)), spread = 6 + deep * 0.5;
+        fill(g, LOOK.sun, sunX + (r - 0.5) * 2 * spread | 0, y, 2 + r * (4 + deep * 0.12) | 0);
+      }
+      if (deep % 3 === 0) { const r = chance(y + (t * 1.5 | 0) * 3); fill(g, blend(LOOK.sea[i], '#ffffff', 0.25), r * W | 0, y, 3 + r * 8 | 0); }
+    }
+  }
+  if (LOOK.sea) for (const [x, k] of boats) put(ship, wrap(x * wide - from * 0.02 - turned * 1.1, wide) - 40, horizon + 4 + k * 6, k, H);
+  const all = [{ x: W / 2, y: H * 3, w: 0, z: 0 }];
+  let drift = -at(first).bend * part * PIECE, across = 0;
+  for (let n = 1; n <= SEEN; n++) {
+    const z = (n - part) * PIECE, k = F / z;
+    drift += at(first + n - 1).bend * PIECE;
+    across += drift * (n === 1 ? 1 - part : 1);
+    all.push({ z, k, x: W / 2 + (across - side) * k, y: horizon + (eye - at(first + n).y) * k, w: HALF * k });
+  }
+  g.drawImage(back.near, -wrap(from * 0.03 + turned * 1.6, wide), horizon - 43);
+
+  // The road, row by row, from here to there. What lies behind a hill is not seen.
+  let clip = H, shore = 0;
+  const lamps = LOOK.lamps && { x: W / 2 + (me.x * HALF - side) * F / near, y: H - 11 };
+  for (let n = 0; n < SEEN; n++) {
+    const a = all[n], b = all[n + 1], id = first + n;
+    a.clip = clip;
+    for (let y = Math.min(clip, Math.ceil(a.y)) - 1; y >= b.y; y--) {
+      const k = n ? (a.y - y) / (a.y - b.y) : 0, w = n ? a.w + (b.w - a.w) * k : b.w * (y - horizon + 0.01) / (b.y - horizon || 1), x = n ? a.x + (b.x - a.x) * k : W / 2 + (b.x - W / 2) * w / b.w;
+      const fog = Math.max(0, (b.z - 110) / 460), odd = (id >> 2) & 1, left = LOOK.sea ? x - w * 1.55 : 0, tint = (c) => blend(c, LOOK.haze, fog);
+      const bar = (color, from, to) => { const p = Math.round(x + w * from); fill(g, color, p, y, Math.max(1, Math.round(x + w * to) - p)); };
+      shore = Math.round(left);
+      fill(g, tint(LOOK.grass[odd]), shore, y, W - shore);
+      if (LOOK.sea) fill(g, tint(LOOK.curb[0]), Math.round(left), y, w > 40 ? 2 : 1);
+      bar(tint(LOOK.curb[(id >> 1) & 1]), -1.1, 1.1);
+      bar(tint(LOOK.road[odd]), -1, 1);
+      if (w > 9) {
+        bar(tint(LOOK.line), -0.95, -0.92); bar(tint(LOOK.line), 0.92, 0.95);
+        if (id & 4) for (const m of [-0.43, 0, 0.43]) bar(tint(LOOK.line), m - 0.012, m + 0.012);
+      }
+      /*[night*/
+      const far = lamps.y - y, reach = 1.25 - far / 66; // the headlights: further away only every other dot is lit
+      if (far > 4 && reach > 0) {
+        const wide = 30 + far * 1.1, cx = lamps.x + (x - lamps.x) * Math.min(1, far / 60);
+        const glow = (color, from, to) => {
+          const l = Math.max(cx - wide, x + w * from) | 0, r = Math.min(cx + wide, x + w * to) | 0;
+          g.fillStyle = color;
+          for (let i = l; i < r; i++) if (reach * 1.5 - (Math.abs(i - cx) / wide) ** 2 * 1.5 > dot(i, y)) g.fillRect(i, y, 1, 1);
+        };
+        glow(LOOK.lamps.grass, 1.1, 9); glow(LOOK.lamps.grass, -1.5, -1.1); glow(blend(LOOK.lamps.road, LOOK.road[0], 1 - reach), -1, 1);
+        if (w > 9) { glow(LOOK.lamps.line, -0.95, -0.92); glow(LOOK.lamps.line, 0.92, 0.95); if (id & 4) for (const m of [-0.43, 0, 0.43]) glow(LOOK.lamps.line, m - 0.014, m + 0.014); }
+      }
+      /*night]*/
+    }
+    clip = Math.min(clip, Math.max(0, Math.ceil(b.y)));
+  }
+  if (clip > horizon) fill(g, blend(LOOK.grass[0], LOOK.haze, 0.9), shore, horizon, W - shore, clip - horizon);
+
+  // What stands beside it, and the cars, from there to here
+  const cars = drivers.map((d, i) => { const c = whereIs(d, i, t), z = c === me ? near : (((c.s - from) % LAP) + LAP) % LAP; return { d, c, z, n: Math.floor(z / PIECE + part), me: i === mine }; });
+  for (let n = SEEN - 1; n >= 1; n--) {
+    const p = all[n];
+    if (p.z > 3) for (const [name, off] of beside(first + n)) {
+      const [picture, tall] = thing[name], x = p.x + off * p.w;
+      if (name === 'gate' && p.z < 7) continue;
+      put(picture, x, p.y, p.k * tall / picture.height, p.clip);
+    }
+    for (const { d, c, z, me: isMe } of cars.filter((c) => c.n === n && c.z > 5)) {
+      const k = F / z, q = all[n + 1], u = Math.max(0, Math.min(1, (z - p.z) / PIECE)), scale = k * 3.2 / 52;
+      const x = p.x + (q.x - p.x) * u + c.x * HALF * k, y = isMe ? H - 11 : horizon + (eye - heightAt(from + z)) * k;
+      const hop = isMe ? (Math.floor(t * 14) % 5 === 0 ? 1 : 0) + (bump > 0 && bump-- % 2) : 0;
+      fill(g, '#00000055', Math.round(x - 25 * scale), Math.round(Math.min(y, p.clip)) - 1, Math.round(50 * scale), Math.max(1, Math.round(2.4 * scale)));
+      const lean = Math.round(Math.max(-2, Math.min(2, (isMe && own ? own.slide * 1.6 : 0) + at(Math.floor(c.s / PIECE)).bend * 16)) * scale);
+      put(carOf(d.color ?? '#d9541e'), x, y + 1 - hop, scale, p.clip, lean);
+      /*[night*/
+      for (const s of [-1, 1]) for (let i = 0, long = 22 * scale + 3; i < long; i++) { // tail lights on the wet road
+        const w = Math.max(1, 10 * scale * (1 - i / long)), lx = x + s * 18.5 * scale - w / 2, ly = y + 1 + i | 0;
+        if (ly < H && ly < p.clip + 30) for (let j = 0; j < w; j++) if ((1 - i / long) * 0.8 > dot(lx + j | 0, ly)) fill(g, '#d8322c', lx + j | 0, ly);
+      }
+      /*night]*/
+      /*[rain*/ for (let i = 0; i < 9 * scale; i++) fill(g, '#8c9cc4', x + (Math.random() < 0.5 ? -1 : 1) * (12 + Math.random() * 13) * scale | 0, y - Math.random() * 7 * scale | 0); /*rain]*/
+      if (!isMe && y - 26 * scale < p.clip && scale > 0.12) write(d.name, x, y - 26 * scale - 8 | 0, 1, 0.5);
+    }
+  }
+  /*[rain*/
+  for (const d of drops) { // the rain comes towards you
+    d.y += d.v * dt * 2.1; d.x += (d.x - 0.5) * dt * 1.5;
+    if (d.y > 1 || d.x < 0 || d.x > 1) { d.y = -0.05; d.x = Math.random(); }
+    const x = d.x * W, y = d.y * H, long = 4 + d.v * 7;
+    for (let i = 0; i < long; i++) fill(g, i > long - 3 ? '#a9bde6' : '#4c5f8c', x + (d.x - 0.5) * i * 0.7 | 0, y + i | 0);
+    if (d.y > 0.62 && (d.v * 100 | 0) % 3 === 0) { fill(g, '#8fa3cf', x - 1 | 0, y + long | 0, 1); fill(g, '#8fa3cf', x + 2 | 0, y + long - 1 | 0, 1); }
+  }
+  /*rain]*/
+
+  // Who is where
+  const order = [...cars].sort((a, b) => b.c.s - a.c.s), place = order.findIndex((c) => c.me) + 1;
+  write(place + (['ST', 'ND', 'RD'][place - 1] ?? 'TH'), 8, 8, 3);
+  order.forEach((c, i) => { fill(g, LOOK.shade, 8, 31 + i * 9, 5, 5); fill(g, c.d.color ?? '#ffffff', 8, 30 + i * 9, 5, 5); write(c.d.name, 17, 30 + i * 9); });
+  write(Math.round(me.v * 3), W - 8, 8, 3, 1);
+  write('KM/H', W - 8, 27, 1, 1);
+  const best = Math.min(...drivers.map((d) => d.best ?? Infinity)), who = drivers.find((d) => d.best === best);
+  if (who) write(`${who.name} ${best.toFixed(1)}`, W - 8, 48, 1, 1), write('BEST LAP', W - 8, 39, 1, 1);
+}
+
+// --- hands
+canvas.onkeydown = (e) => { if (!e.key.startsWith('Arrow')) return; e.preventDefault(); keys.add(e.key); take(); };
+canvas.onkeyup = (e) => keys.delete(e.key);
+canvas.onpointerdown = canvas.onpointermove = (e) => {
+  if (e.type === 'pointerdown') { canvas.focus(); take(); }
+  if (!e.buttons || e.pointerType === 'mouse') return;
+  own && (own.touched = performance.now());
+  keys.clear(); keys.add(e.offsetX < canvas.clientWidth / 2 ? 'ArrowLeft' : 'ArrowRight');
+};
+canvas.onpointerup = canvas.onpointercancel = canvas.onblur = () => keys.clear();
+
+space.watch('driver', (all) => { drivers = all.slice(0, 8); });
+if (!space.list('driver').length) space.add('driver', { name: space.me.name, color: space.me.color });
+new ResizeObserver(size).observe(canvas);
+requestAnimationFrame(draw);
+</script>

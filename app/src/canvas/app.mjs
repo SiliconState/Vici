@@ -32,9 +32,10 @@ async function whoAmI(front, invited, brings, as, coming) {
 }
 
 /** network: whether this page itself connects to others; in the extension a hidden page does that for it. here: a machine known to be nearest. guest: the page comes from
- * the web, and whoever opens it may know nothing about this yet. coming(): waits for what this browser may have at another address, before anybody new is written down. */
-export async function boot({ root = document.body, frameUrl, boxed = false, sources = () => [], web = null, linux = null, here = null, network = true, guest = false, site = SITE, coming = null, extras = {} }) {
-  settle(); const front = new Front(root, guest), brings = brought(), back = await signedIn(kv), joins = await given(kv); let want = await asked(); const me = await whoAmI(front, want.link && (want.link.hints.name || 'a canvas'), brings, want.link?.hints.as, coming); if (!front.el) front.leave();
+ * the web, and whoever opens it may know nothing about this yet. coming(): waits for what this browser may have at another address, before anybody new is written down.
+ * tour(front): puts under the first screen what shows a newcomer around. */
+export async function boot({ root = document.body, frameUrl, boxed = false, sources = () => [], web = null, linux = null, here = null, network = true, guest = false, site = SITE, coming = null, tour = null, extras = {} }) {
+  settle(); const front = new Front(root, guest, tour); let brings = brought(); const back = await signedIn(kv), joins = await given(kv); let want = await asked(); const me = await whoAmI(front, want.link && (want.link.hints.name || 'a canvas'), brings, want.link?.hints.as, coming); brings = front.brings ?? brings; if (!front.el) front.leave();
   if (document.prerendering) await new Promise((ok) => document.addEventListener('prerenderingchange', ok, { once: true })); // made ready in case somebody comes: until they do, no canvas is opened and nobody is called
   if (!want.link) want = await asked(); // meanwhile another tab may have changed or deleted some
   let address, text = want.text ?? want.have?.link, fresh = false;

@@ -2,7 +2,7 @@
 // can read. It answers whoever signed in and nobody else: no canvas hears that it is here, so it cannot be lent, not even by mistake.
 // How it goes, and what OpenAI asks for: https://developers.openai.com/siwc/token-sharing-open-source and https://openai.com/policies/sign-in-with-chatgpt-terms/
 import fs from 'node:fs'; import path from 'node:path';
-import { NAME } from '../name.mjs'; import { random } from '../core/crypto.mjs'; import { events } from '../models/models.mjs'; import { swap } from './shelf.mjs';
+import { NAME } from '../name.mjs'; import { random } from '../core/crypto.mjs'; import { events } from '../models/models.mjs'; import { whole } from '../models/whole.mjs'; import { swap } from './shelf.mjs';
 import { exchange, pkce, refreshed, revoke } from '../../vendor/wasm-spindle/signin.mjs';
 const OPENAI = { api: 'https://api.openai.com/v1', auth: 'https://auth.openai.com' }, NEW = 'dynamic_agent_client', SCOPE = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct';
 const WAIT = 10 * 60_000, FRESH = 60 * 60_000, PAUSE = 60_000, LIMIT = 'subscription_sharing_usage_limit_exceeded'; export const CALLBACK = '/auth/callback';
@@ -85,15 +85,16 @@ export class Plan {
   name(a, m) { return `chatgpt:${a.who.slice(0, 10)}|${m.id}`; }
   /** Each is only for the one who signed in: see `only` in lend.mjs. */
   routes() { return this.kept.accounts.filter((a) => this.on(a)).flatMap((a) => a.models.map((m) => ({ id: this.name(a, m), name: m.name, free: false, only: a.who, room: 200_000, think: (q) => this.think(a, m, q) }))); }
-  async think(a, m, { system, messages, signal, onText }) {
+  think(a, m, q) { return whole(m.name, (part) => this.once(a, m, part))(q); }
+  async once(a, m, { system, messages, signal, onText }) {
     if (Date.now() < (this.rests.get(a.who) ?? 0)) throw refusal(LIMIT); // at its limit a moment ago: OpenAI wants no more questions then
     try {
-      const res = await this.ask(a, '/responses', { method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: m.id, store: false, stream: true, ...(system && { instructions: system }), input: messages.map((x) => ({ role: x.role === 'assistant' ? 'assistant' : 'user', content: x.content })) }) }); let text = '', over = false;
+      const res = await this.ask(a, '/responses', { method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: m.id, store: false, stream: true, ...(system && { instructions: system }), input: messages.map((x) => ({ role: x.role === 'assistant' ? 'assistant' : 'user', content: x.content })) }) }); let text = '', over = false, more = false;
       for await (const e of events(res)) {
         if (e.type === 'response.output_text.delta') { text += e.delta; onText?.(e.delta); } else if (e.type === 'response.refusal.done') throw fault(`${m.name} will not do this. Say it in other words, or choose another model.`, 'no');
-        else if (e.type === 'response.failed' || e.type === 'error') { const no = e.response?.error ?? e.error ?? e; throw refusal(no.code, no.message); } else if (e.type === 'response.incomplete') throw fault(`${m.name} stopped before the end, so its answer is not whole.`, 'no'); else if (e.type === 'response.completed') over = true;
+        else if (e.type === 'response.failed' || e.type === 'error') { const no = e.response?.error ?? e.error ?? e; throw refusal(no.code, no.message); } else if (e.type === 'response.incomplete') { if (e.response?.incomplete_details?.reason === 'content_filter') throw fault(`${m.name} will not do this. Say it in other words, or choose another model.`, 'no'); over = more = true; } else if (e.type === 'response.completed') over = true;
       }
-      if (!over) throw fault(`${m.name} was cut off in the middle of its answer.`, 'no'); return { text };
+      if (!over) throw fault(`${m.name} was cut off in the middle of its answer.`, 'no'); return { text, more };
     } catch (e) { if (e.why === 'limit') this.rests.set(a.who, Date.now() + PAUSE); throw e.why || e.name === 'AbortError' ? e : fault(`${m.name} was cut off in the middle of its answer.`, 'no'); }
   }
 }

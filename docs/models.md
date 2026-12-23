@@ -18,6 +18,8 @@ A key stays on the device where you typed it, and goes to that provider only.
 
 **How large should a local model be?** One of 35 billion parameters makes a tool in about half a minute on a good graphics card. One of 0.6 billion took four minutes and made nothing useful.
 
+**What if a tool is too long for it?** Every model may write only so much at once, and a game can be longer than that. Vici then asks it to go on exactly where it stopped, and puts the parts together.
+
 ## What a model gets to see
 
 Your words, the tools and the records they are about, the names of the people in the canvas, and the last few things said in the chat.

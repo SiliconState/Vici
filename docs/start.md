@@ -1,5 +1,7 @@
 # Start
 
+Would you like to look first? On [one page](https://vici.stackhaus.xyz/tour) six canvases are at work, and you can reach into all of them.
+
 There are three ways in. They open the same canvases, so begin with whichever is closest.
 
 ## In a browser

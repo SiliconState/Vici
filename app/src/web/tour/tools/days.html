@@ -1,0 +1,26 @@
+<!-- piece: Days | 660x390 -->
+<style>
+  html, body { height: 100%; } body { padding: 0; } main { height: 100%; display: grid; grid-template-columns: repeat(3, 1fr); overflow: hidden; } section { min-width: 0; padding: 14px 12px 12px; display: flex; flex-direction: column; gap: 7px; } section + section { border-left: 1px solid var(--line); } section.over { background: var(--wash); }
+  h3 { display: flex; align-items: baseline; gap: 8px; margin: 0 2px 5px; font-size: 14.5px; } h3 small { font: 400 11px var(--mono); margin-left: auto; }
+  .stop { position: relative; display: grid; grid-template-columns: 42px 1fr; gap: 0 4px; padding: 9px 10px; border: 1px solid var(--line); border-radius: var(--round); background: var(--card); touch-action: pan-y; cursor: grab; user-select: none; } .stop time { font: 11.5px/1.75 var(--mono); color: var(--muted); letter-spacing: 0; } .stop b { font-size: 13.6px; font-weight: 550; line-height: 1.35; } .stop small { grid-column: 2; font-size: 12px; line-height: 1.4; } .stop::before { content: ''; position: absolute; left: -1px; top: 9px; bottom: 9px; width: 2px; background: var(--c); } .stop.held { z-index: 2; cursor: grabbing; border-color: var(--ink); box-shadow: 0 8px 24px var(--shade); }
+  form { margin-top: auto; } form input { width: 100%; border-color: transparent; background: none; padding: 5px 9px; font-size: 13px; } form input:hover, form input:focus { border-color: var(--line); }
+  @media (max-width: 480px) { main { display: block; height: auto; } section { padding: 10px 12px; } section + section { border: 0; border-top: 1px solid var(--line); } .stop small, form { display: none; } }
+</style>
+<main></main>
+<script>
+const DAYS = [['fri', 'Friday'], ['sat', 'Saturday'], ['sun', 'Sunday']], cols = {}; let color = {}, held = null;
+for (const [id, name] of DAYS) { const s = document.createElement('section'); s.dataset.day = id; s.innerHTML = `<h3>${name}<small></small></h3><form><input placeholder="Add, like 19:00 Dinner" aria-label="Add to ${name}"></form>`; s.querySelector('form').onsubmit = (e) => { e.preventDefault(); const i = e.target.firstChild, m = /^(\d{1,2}[:.]\d\d)?\s*(.+)$/.exec(i.value.trim()); if (m) { space.add('stop', { day: id, time: (m[1] ?? '12:00').replace('.', ':').padStart(5, '0'), title: m[2] }); i.value = ''; } }; document.querySelector('main').append(s); cols[id] = s; }
+const cards = new Map();
+function draw(list) {
+  const was = new Map([...cards].map(([id, e]) => [id, e.getBoundingClientRect()])); for (const [id, e] of cards) if (!list.some((s) => s.id === id)) { e.remove(); cards.delete(id); }
+  for (const [day, col] of Object.entries(cols)) { const mine = list.filter((s) => s.day === day).sort((a, b) => a.time.localeCompare(b.time)); col.querySelector('h3 small').textContent = mine.length || '';
+    for (const s of mine) { let e = cards.get(s.id); if (!e) { e = document.createElement('div'); e.className = 'stop'; e.dataset.record = s.id; e.innerHTML = '<time></time><b></b><small></small>'; e.onpointerdown = (x) => take(x, s.id, e); cards.set(s.id, e); } e.children[0].textContent = s.time; e.children[1].textContent = s.title; e.children[2].textContent = s.note ?? ''; e.children[2].hidden = !s.note; e.style.setProperty('--c', color[s.$by] ?? 'var(--line)'); col.insertBefore(e, col.querySelector('form')); } }
+  for (const [id, e] of cards) { const a = was.get(id), b = e.getBoundingClientRect(); if (a && held !== id && (Math.abs(a.left - b.left) > 1 || Math.abs(a.top - b.top) > 1)) e.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)` }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.22, 1, .36, 1)' }); }
+}
+function take(x, id, e) {
+  if (x.button) return; const from = [x.clientX, x.clientY], over = (m) => Object.values(cols).find((c) => { const r = c.getBoundingClientRect(); return m.clientX >= r.left && m.clientX < r.right && m.clientY >= r.top && m.clientY < r.bottom; }); e.setPointerCapture(x.pointerId);
+  const move = (m) => { if (!held && Math.hypot(m.clientX - from[0], m.clientY - from[1]) < 5) return; held = id; e.classList.add('held'); e.style.transform = `translate(${m.clientX - from[0]}px, ${m.clientY - from[1]}px)`; for (const c of Object.values(cols)) c.classList.toggle('over', c === over(m)); }, end = (m) => { e.removeEventListener('pointermove', move); e.classList.remove('held'); e.style.transform = ''; const c = held && over(m); held = null; for (const c of Object.values(cols)) c.classList.remove('over'); if (c && m.type === 'pointerup') space.set(id, { day: c.dataset.day }); };
+  e.addEventListener('pointermove', move); e.addEventListener('pointerup', end, { once: true }); e.addEventListener('pointercancel', end, { once: true });
+}
+space.people((l) => { color = Object.fromEntries(l.map((p) => [p.name, p.color])); draw(space.list('stop')); }); space.watch('stop', draw);
+</script>

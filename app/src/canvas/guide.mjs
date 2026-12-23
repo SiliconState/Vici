@@ -1,4 +1,5 @@
 // What a model is told. Short on purpose: a small model on someone's own computer has to be able to use all of it.
+import { TOKENS } from './theme.mjs';
 const GUIDE = `You build living tools on a shared canvas. Everything on the canvas is a "piece": one HTML document with its own CSS and JavaScript, in its own frame. People use pieces together, live, and change them by asking you. You make finished, working, good-looking pieces, not sketches.
 
 HOW TO ANSWER
@@ -26,7 +27,7 @@ space.me.name; space.people(list => ...)   // [{ name, color, me, here, role }]
 space.chat(list => ...)                    // all that was asked for and said on this canvas, from its first day on, oldest first: [{ by, color, at, text, says, made: [{ id, name }] }]. The canvas has a window for it already: space.panel('chat') opens that
 space.say('ping', data); space.hear('ping', (data, from) => ...)  // reaches everyone now, not saved: games, pointers
 await space.ask('Summarise: ' + text)      // this person's own AI model; add { json: true } to get a value
-await space.fetch('https://...')           // the web, like fetch(); the person allows each site once
+await space.fetch('https://...')           // the web, like fetch; the person allows each site once
 await space.run('python3 -c "print(1)"')   // Linux; gives { ok, output }
 const id = await space.hand('Scout', text) // give a job to an existing agent by name or id; asks permission first
 space.watch(id, job => draw(job))          // job.state, job.step and job.says.
@@ -42,6 +43,12 @@ space.list('file'); await space.openFile(id)   // all of them; one as a File, to
 
 LOOK
 Colours come from CSS variables, so the piece fits the canvas by day and by night: --card (background) --ink --muted --line --wash (quiet fill) --accent --on-accent --good --warn --bad, and --font --mono --round. Buttons, inputs, tables and headings are styled already; class "primary" is the main button, one at a time. The house style is calm and exact: white boxes, 1px lines in --line, corners of var(--round), plenty of room, colour only where it means something. No pills: tags, counts and buttons are small boxes or plain text. No gradients, no emoji as icons, no shadows on parts. If the person asks for another look, theirs wins. It must work from 320px wide and up, and scroll inside itself. People can open a piece on their whole screen, so it needs no button for that: a game, a drawing or a chart then uses the room. Take its size from innerWidth and innerHeight, keep all of the field in sight, and draw it again on resize.
+
+THE WHOLE CANVAS
+Only if the person wants the canvas itself to look different, its colours or its type, give its new look instead of a piece. Every piece follows it:
+\`\`\`look
+{ "scheme": "dark", "desk": "#10241c", "card": "#17332a", "wash": "#1f4236", "ink": "#eef5f0", "muted": "#a9c4b7", "line": "#2f5a4a", "accent": "#f2c14e", "on-accent": "#17332a" }
+\`\`\`
 
 RULES
 - Put data-record="\${id}" on the element that shows a record.
@@ -106,7 +113,7 @@ function about_(text, pieces) {
   const has = pieces.map((p) => `${p.name} ${p.code}`.toLowerCase()), score = new Map(pieces.map((p) => [p, 0])); for (const w of new Set((text.toLowerCase().match(/\p{L}{3,}/gu) ?? []).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w)))) { const at = pieces.filter((_, i) => has[i].includes(w)); for (const p of at) score.set(p, score.get(p) + (at.length < pieces.length ? 1 / at.length : 0)); } return score;
 }
 /** The request as a model gets it: what is on the canvas, what is in it, the code it may change, and what the person said. */
-export function brief({ text, pieces, kinds, people, target, recent = null, before = [], budget = 60_000 }) {
+export function brief({ text, pieces, kinds, people, target, recent = null, before = [], look = null, budget = 60_000 }) {
   const usable = pieces.filter((p) => p.code), named = usable.filter((p) => p.id === target?.id || new RegExp(`\\b${p.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text));
   // Without a name in the request it may still be about something here. So the tools go along that have most of its words in them, then the room around them, as far as is
   // cheap: a model that needs another one is shown it when it reaches for it.
@@ -115,7 +122,7 @@ export function brief({ text, pieces, kinds, people, target, recent = null, befo
   for (const p of named.length ? [...named.toSorted(first(target?.id)), ...last] : usable.toSorted((a, b) => first(recent?.id)(a, b) || !!a.dock - !!b.dock || like.get(b) - like.get(a) || a.code.length - b.code.length)) if (p.code.length <= left && (full.length < 12 || named.length)) { full.push(p); left -= p.code.length; }
   if (target && !full.some((p) => p.id === target.id)) throw Error(`${target.name} is too large for this model: it would not see all of it, and make something else instead. Choose a larger model.`);
   const where = (p) => (p.dock ? { back: 'behind everything, full screen, cannot be clicked', over: 'over everything, full screen, cannot be clicked' }[p.dock] ?? `fixed to the ${p.dock}${{ start: ' left', end: ' right' }[p.align] ?? ' edge'}, ${p.w}x${p.h}` : `${p.w}x${p.h}`);
-  const lines = ['THE CANVAS NOW', pieces.length ? 'Pieces:\n' + pieces.map((p) => `- ${p.name} (${where(p)})${p.id === recent?.id ? ', made or changed for this person just now, so they may mean this one' : ''}`).join('\n') : 'No pieces yet.', kinds.length ? 'Records in it:\n' + kinds.map((k) => `- ${k.kind} (${k.count}): ${shapeText(k.rows)}.${k.used?.length ? ` Used by ${k.used.join(', ')}.` : ''}`).join('\n') : 'No records yet.', `People: ${people.map((p) => p.name).join(', ')}`];
+  const lines = ['THE CANVAS NOW', pieces.length ? 'Pieces:\n' + pieces.map((p) => `- ${p.name} (${where(p)})${p.id === recent?.id ? ', made or changed for this person just now, so they may mean this one' : ''}`).join('\n') : 'No pieces yet.', kinds.length ? 'Records in it:\n' + kinds.map((k) => `- ${k.kind} (${k.count}): ${shapeText(k.rows)}.${k.used?.length ? ` Used by ${k.used.join(', ')}.` : ''}`).join('\n') : 'No records yet.', `People: ${people.map((p) => p.name).join(', ')}`, ...(look ? [`Its look: ${JSON.stringify(look)}`] : [])];
   const about = new Set(named.map((p) => p.name)), rows = rowsText(kinds, Math.min(isQuestion(text) ? 30_000 : 6000, budget / 3), (k) => Number(text.toLowerCase().includes(k.kind) || !!k.used?.some((n) => about.has(n))));
   if (rows) lines.push(`THE RECORDS (today is ${new Date().toISOString().slice(0, 10)})\n${rows}`);
   if (full.length) lines.push(`CODE NOW${full.length < usable.length ? ' (of the pieces that matter here)' : ''}`, ...full.map((p) => `Piece ${p.name}:\n\`\`\`html\n${p.code}\n\`\`\``));
@@ -129,15 +136,18 @@ function placeOf(text) {
   const said = text.toLowerCase().match(/\b(top|bottom|left|right|back|over|middle|cent(?:er|re))\b/g) ?? [], dock = said.find((w) => /^(top|bottom|back|over)$/.test(w)) ?? said.find((w) => w === 'left' || w === 'right') ?? null;
   const at = dock === 'top' || dock === 'bottom' ? said.find((w) => !/^(top|bottom|back|over)$/.test(w)) : null; return { dock, align: at ? { left: 'start', right: 'end' }[at] ?? 'middle' : null };
 }
-/** Reads an answer: the sentence, the pieces, the edits, a theme. Forgiving, because small models are not tidy. */
+/** The look of the canvas, as a model writes it down: colours by their names. Null when there are none in it. */
+function lookIn(text) { const out = {}; for (const [, k, v] of text.matchAll(/["']?([a-z-]+)["']?\s*:\s*(null|"[^"\n]*"|'[^'\n]*')/g)) if (TOKENS.includes(k)) out[k] = v === 'null' ? null : v.slice(1, -1).trim(); return Object.keys(out).some((k) => k !== 'line') ? out : null; }
+/** Reads an answer: the sentence, the pieces, the edits, a look for the canvas. Forgiving, because small models are not tidy. */
 export function readAnswer(answer, { open = false, again = false } = {}) {
-  const pieces = [], edits = [], text = String(answer).replace(/\r/g, '').replace(/<think>[\s\S]*?(<\/think>|$)/g, ''), says = [];
+  let look = null; const pieces = [], edits = [], text = String(answer).replace(/\r/g, '').replace(/<think>[\s\S]*?(<\/think>|$)/g, ''), says = [];
   const block = /^[ \t]*(`{3,})([\w-]*)[^\n]*\n([\s\S]*?)(?:^[ \t]*\1[ \t]*$|$(?![\s\S]))/gm; let at = 0, m;
   while ((m = block.exec(text))) {
     says.push(text.slice(at, m.index)); at = block.lastIndex;
-    const closed = /`{3,}[ \t]*$/.test(m[0].trimEnd()) && m[0].trimEnd().length > m[1].length + m[2].length + 2, kind = m[2].toLowerCase(); let code = m[3];
-    if (!closed && !open) code = code.replace(/`+\s*$/, '');
+    let closed = /`{3,}[ \t]*$/.test(m[0].trimEnd()) && m[0].trimEnd().length > m[1].length + m[2].length + 2, code = m[3]; const kind = m[2].toLowerCase();
+    if (!closed && !open) { code = code.replace(/`+\s*$/, ''); const end = /^([\s\S]*<\/[a-z][\w-]*>)[ \t]*\n[ \t]*\n([^<>{}]*)$/i.exec(code); if (end) { [, code] = end; says.push(end[2]); closed = true; } } // somebody forgot to close the block, and went on talking
     const head = /^\s*<!--\s*piece:\s*([^|\n]*?)\s*(?:\|([^\n]*?))?-->[ \t]*\n?/i.exec(code), name = head?.[1].trim().replace(/^["'“]|["'”]$/g, '').slice(0, 60) || null, size = /(\d{2,4})\s*[x×]\s*(\d{2,4})/.exec(head?.[2] ?? ''), { dock, align } = placeOf(head?.[2] ?? '');
+    const wears = kind === 'look' || (kind === 'json' && !code.includes('<')) ? lookIn(code) : null; if (wears) { look = { ...look, ...wears }; continue; } if (kind === 'look') continue;
     if (/^<{5,} ?OLD/m.test(code)) { for (const e of code.matchAll(/^<{5,} ?OLD[^\n]*\n([\s\S]*?)\n?={5,}[^\n]*\n([\s\S]*?)\n?>{5,} ?NEW[^\n]*$/gm)) if (!edits.some((x) => x.name === name && x.old === e[1] && x.now === e[2])) edits.push({ name, old: e[1], now: e[2], at: m.index }); continue; }
     if (['json', 'text', 'bash', 'sh', 'python', 'md', 'markdown'].includes(kind) || !/<[a-z!][^>]*>/i.test(code)) { says.push(kind === 'json' || (!closed && (kind === 'html' || kind === 'edit' || /^\s*</.test(code))) ? '' : code); continue; }
     const now = { name, w: size ? +size[1] : null, h: size ? +size[2] : null, dock, align, code: head ? code.slice(head[0].length) : code, whole: closed, at: m.index };
@@ -146,7 +156,7 @@ export function readAnswer(answer, { open = false, again = false } = {}) {
   }
   says.push(text.slice(at).replace(/(^|\n)[ \t]*(`{3,}[^\n]*|`{1,2}|<[^\n>]*)$/, '')); // not the start of a block that is still arriving
   if (!pieces.length && !edits.length && !again) { const bare = /(<!doctype html|<html[\s>]|<!--\s*piece:)[\s\S]*/i.exec(text); if (bare) return { ...readAnswer('```html\n' + bare[0] + '\n```', { open, again: true }), says: text.slice(0, bare.index).replace(/`{3,}[\w-]*\s*$/, '').trim() }; }
-  return { pieces, edits, says: says.join('\n').replace(/\n{2,}/g, '\n').trim().slice(0, 4000) };
+  return { pieces, edits, look, says: says.join('\n').replace(/\n{2,}/g, '\n').trim().slice(0, 4000) };
 }
 
 /** Puts edits in place. Null when one does not fit exactly one spot: then the whole piece is asked for. */

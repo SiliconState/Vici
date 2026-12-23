@@ -17,9 +17,9 @@ if (!fs.existsSync(lock)) throw Error('There is no Wasm Spindle here yet: run  n
 const pinned = JSON.parse(fs.readFileSync(lock)), wrong = files(vendor).filter((f) => pinned.files[f] !== hash(path.join(vendor, f))), gone = Object.keys(pinned.files).filter((f) => !fs.existsSync(path.join(vendor, f))); if (wrong.length || gone.length) throw Error(`Wasm Spindle is not the one written down: ${[...wrong, ...gone].slice(0, 5).join(', ')}`);
 
 // --- what goes where
-const small = { bundle: true, minify: !process.argv.includes('--plain'), target: 'es2022', charset: 'utf8', legalComments: 'none', loader: { '.html': 'text' }, logLevel: 'warning' };
-/** Lines are long here, so a comment put into the middle of one takes what follows out of the program without a word. That has happened twice. */
-const HIDDEN = /(?:^|[\s;{}()])\/\/ .*?\b(?:(?:const|let) [\w$[{].*?=|(?:if|for|while) \(|return [\w$!([{]).*[;})]\s*$/, sources = (dir) => fs.readdirSync(at(dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sources(`${dir}/${e.name}`) : /\.m?js$/.test(e.name) ? [`${dir}/${e.name}`] : [])), hidden = ['src', 'desktop'].flatMap(sources).flatMap((f) => fs.readFileSync(at(f), 'utf8').split('\n').flatMap((l, i) => (HIDDEN.test(l) ? [`${f}:${i + 1}`] : [])));
+const small = { bundle: true, minify: !process.argv.includes('--plain'), target: 'es2022', charset: 'utf8', legalComments: 'none', loader: { '.html': 'text', '.csv': 'text' }, logLevel: 'warning' };
+/** Lines are long here, so a comment put into the middle of one takes what follows out of the program without a word. That has happened three times. */
+const LOST = /(?:^|[\s;{}()])\/\/ .*?(?:[)}\]];(?:\s|$)|\s\/\/ )/, HIDDEN = /(?:^|[\s;{}()])\/\/ .*?\b(?:(?:const|let) [\w$[{].*?=|(?:if|for|while) \(|return [\w$!([{]).*[;})]\s*$/, sources = (dir) => fs.readdirSync(at(dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sources(`${dir}/${e.name}`) : /\.m?js$/.test(e.name) ? [`${dir}/${e.name}`] : [])), hidden = ['src', 'desktop'].flatMap(sources).flatMap((f) => fs.readFileSync(at(f), 'utf8').split('\n').flatMap((l, i) => (HIDDEN.test(l) || LOST.test(l) ? [`${f}:${i + 1}`] : [])));
 if (hidden.length) { console.error(`Not built: a comment hides code at ${hidden.join(', ')}.`); process.exit(1); }
 /** What the bundler only warns of, such as one name given twice, is a mistake here. */
 const bundle = async (o) => { const done = await esbuild.build(o); if (done.warnings.length) { console.error('Not built: see the warnings above.'); process.exit(1); } return done; };
@@ -31,6 +31,7 @@ const power = (await bundle({ ...small, entryPoints: [at('src/home/power-page.js
 const frameUrl = 'frame.html?' + createHash('sha256').update(frame + JSON.stringify(FRAME_HEADERS)).digest('hex').slice(0, 12); // named after what is in it, so a browser may keep it for good
 const given = (webFiles = []) => ({ name: 'given', setup(b) {
   b.onResolve({ filter: /^spindle\// }, (a) => ({ path: './' + a.path.slice(8), external: true })); // Wasm Spindle's own files stay files of their own
+  b.onResolve({ filter: /^demo\// }, (a) => ({ path: './' + a.path, external: true })); // and so does what only the front page on the web needs
   b.onResolve({ filter: /^(runtime-text|web-files|frame-url|kept-files|power-text|frame-text)$/ }, (a) => ({ path: a.path, namespace: 'given' })); b.onLoad({ filter: /.*/, namespace: 'given' }, (a) => ({ 'runtime-text': { contents: runtime, loader: 'text' }, 'power-text': { contents: power, loader: 'text' }, 'frame-text': { contents: frame, loader: 'text' }, 'frame-url': { contents: frameUrl, loader: 'text' }, 'kept-files': { contents: JSON.stringify(webFiles), loader: 'json' }, 'web-files': { contents: JSON.stringify(webFiles), loader: 'json' } })[a.path]);
 } });
 const fresh = (dir) => { fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true }); return dir; }, page = fs.readFileSync(at('src/canvas/page.html'), 'utf8').replaceAll('%NAME%', NAME).replaceAll('%HOUSE%', HOUSE.name), put = (dir, name, text) => fs.writeFileSync(path.join(dir, name), text);
@@ -51,8 +52,15 @@ async function web() {
   const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' }, list = files(dir).map((f) => [f.replaceAll(path.sep, '/'), type[path.extname(f)], fs.readFileSync(path.join(dir, f)).toString('base64')]);
   await bundle({ ...small, target: 'node22', platform: 'node', entryPoints: [at('src/home/home.mjs')], outfile: path.join(out, 'home.mjs'), format: 'esm', plugins: [given(list)] }); fs.chmodSync(path.join(out, 'home.mjs'), 0o755);
   put(dir, 'carry.html', fs.readFileSync(at('src/web/carry.html'), 'utf8').replace('%CSP%', CARRY_CSP).replace('%NAME%', NAME).replace(/%(DAY|NIGHT)(INK)?%/g, (_, when, ink) => dressOf(null, when === 'NIGHT')[ink ? 'soft' : 'desk'])); await bundle({ ...small, entryPoints: { carry: at('src/web/carry.mjs') }, outdir: dir, format: 'esm' });
-  put(dir, '_headers', HOST_FILE); put(dir, 'vercel.json', vercelFile(SITE)); fs.copyFileSync(at('src/web/card.jpg'), path.join(dir, 'card.jpg')); await downloads(path.join(dir, 'get')); // for whoever puts this folder on the web
+  await tour(dir); put(dir, '_headers', HOST_FILE); put(dir, 'vercel.json', vercelFile(SITE)); fs.copyFileSync(at('src/web/card.jpg'), path.join(dir, 'card.jpg')); await downloads(path.join(dir, 'get')); // for whoever puts this folder on the web
   if (process.argv.includes('--desktop')) { const whole = licenses([['In the page', inPage()], ['In the program', await node()]]); await (await import('./desktop/build.mjs')).desktop(out, { ...small, plugins: [given(list.map(([f, t, b]) => [f, t, f === 'licenses.txt' ? Buffer.from(whole).toString('base64') : b]))] }); }
+}
+/** What only somebody new to it on the web needs: the page under the first screen, and the frame its demos run in. No canvas waits for it, no machine at home serves it, and nothing of it is kept for later. */
+async function tour(dir) {
+  const to = path.join(dir, 'demo'); await bundle({ ...small, entryPoints: { tour: at('src/web/tour/tour.mjs'), show: at('src/web/tour/show.mjs') }, outdir: to, format: 'esm', splitting: true, chunkNames: 'part-[hash]' });
+  put(to, 'tour.css', esbuild.transformSync(fs.readFileSync(at('src/web/tour/tour.css'), 'utf8'), { loader: 'css', minify: true, target: ['chrome111', 'firefox113', 'safari16.4'] }).code); put(dir, 'show.html', fs.readFileSync(at('src/web/tour/show.html'), 'utf8').replace('%CSP%', PAGE_CSP.replace(" frame-ancestors 'none';", '')).replace('%NAME%', NAME));
+  // The same page at an address of its own, for whoever has a canvas already and would otherwise never see it. Its files are named from the top, because it is opened as /tour as well as /tour/.
+  put(fresh(path.join(dir, 'tour')), 'index.html', fs.readFileSync(path.join(dir, 'index.html'), 'utf8').replace('<html lang="en">', '<html lang="en" id="tour">').replace(/ (src|href)="(?!https?:|\/|#)/g, ' $1="/').replace(`content="${SITE}/"`, `content="${SITE}/tour"`).replace(`<title>${NAME}</title>`, `<title>${NAME} at work</title>`));
 }
 /** The Node that the one-file programs are made from. */
 const node = async () => inNode(nodeVersion, await nodeLicense(path.join(out, 'node')));

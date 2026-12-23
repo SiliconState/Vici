@@ -11,4 +11,4 @@ a.go { display: inline-flex; align-items: center; height: 50px; padding: 0 27px;
 .files p { margin: 0; padding: 15px 20px 17px; font-size: 13px; line-height: 1.6; color: var(--muted); } .files p a:hover { color: var(--ink); }
 .why { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; max-width: clamp(1600px, 94vw, 2400px); margin: auto auto 0; padding: 0 var(--edge) 48px; } .why div { padding: 20px 26px 0 0; border-top: 1px solid var(--line); } .why h2 { margin: 0 0 6px; font-size: 15px; font-weight: 600; letter-spacing: -.02em; } .why p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--muted); max-width: 26em; }
 @media (max-width: 1020px) { .why { grid-template-columns: 1fr 1fr; row-gap: 26px; } }
-@media (max-width: 640px) { .why { grid-template-columns: 1fr; } #welcome.get nav { gap: 18px; } #welcome.get nav a:not(.brand):first-of-type { display: none; } .get .hero { padding-top: 36px; } #welcome.get nav a[href*='github'] { display: none; } }
+@media (max-width: 640px) { .why { grid-template-columns: 1fr; } #welcome.get nav { gap: 18px; } #welcome.get nav a.wide { display: none; } .get .hero { padding-top: 36px; } }

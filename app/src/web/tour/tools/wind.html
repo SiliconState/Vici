@@ -1,0 +1,195 @@
+<!-- piece: Wind | 1000x560 -->
+<style>
+  body { padding: 0; height: 100vh; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+  header { position: absolute; top: 13px; left: 18px; right: 14px; display: flex; align-items: center; pointer-events: none; }
+  header p { flex: 1; margin: 0; color: var(--muted); }
+  header button { pointer-events: auto; }
+</style>
+
+<canvas aria-label="A wind tunnel. Draw a shape, and the air flows around it."></canvas>
+<header><p>Draw something into the wind</p><button>Clear</button></header>
+
+<script>
+const WIND = 0.1;    // how fast the air comes in from the left
+const THICK = 0.004; // how thick it is. Honey would be 0.1
+const CELL = 4;      // how large a cell of air is, in pixels
+const STEPS = 8;     // how far time goes on with every picture
+
+const canvas = document.querySelector('canvas');
+const g = canvas.getContext('2d');
+let W = 0, H = 0, air, next, goesX, goesY, solid;
+let shapes = [], broken = false;
+const lines = new Map(); // what somebody is drawing right now
+
+// In every cell the air flows nine ways: not at all, to the four sides, and to the four corners.
+const WAYS = [[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]];
+const SHARE = [4 / 9, 1 / 9, 1 / 9, 1 / 9, 1 / 9, 1 / 36, 1 / 36, 1 / 36, 1 / 36];
+const even = (way, x) => SHARE[way] * (1 + 3 * WAYS[way][0] * x + 4.5 * (WAYS[way][0] * x) ** 2 - 1.5 * x * x);
+const fresh = () => WAYS.map((_, way) => new Float32Array(W * H).fill(even(way, WIND)));
+
+/** All of the air moves on by one cell, and what meets there mixes. A wall sends it back where it came from. */
+function step() {
+  const [o, e, s, w, n, se, sw, nw, ne] = air, [O, E, S, Q, N, SE, SW, NW, NE] = next;
+  const row = W, wall = solid, vx = goesX, vy = goesY;
+  for (let y = 1; y < H - 1; y++) {
+    for (let i = y * row + 1; i < y * row + row - 1; i++) {
+      if (wall[i]) continue;
+      const wE = wall[i - 1], wS = wall[i - row], wW = wall[i + 1], wN = wall[i + row];
+      const wSE = wall[i - 1 - row], wSW = wall[i + 1 - row], wNW = wall[i + 1 + row], wNE = wall[i - 1 + row];
+      const f0 = o[i], f1 = wE ? w[i] : e[i - 1], f2 = wS ? n[i] : s[i - row], f3 = wW ? e[i] : w[i + 1], f4 = wN ? s[i] : n[i + row];
+      const f5 = wSE ? nw[i] : se[i - 1 - row], f6 = wSW ? ne[i] : sw[i + 1 - row], f7 = wNW ? se[i] : nw[i + 1 + row], f8 = wNE ? sw[i] : ne[i - 1 + row];
+      const touches = wE | wW | wSE | wSW | wNW | wNE; // and pushes at it
+      if (touches) shapes[(wE || wW || wSE || wSW || wNW || wNE) - 1].push += 2 * ((wW && f3) + (wSW && f6) + (wNW && f7) - (wE && f1) - (wSE && f5) - (wNE && f8));
+
+      const much = f0 + f1 + f2 + f3 + f4 + f5 + f6 + f7 + f8;
+      let x = (f1 + f5 + f8 - f3 - f6 - f7) / much, y = (f2 + f5 + f6 - f4 - f7 - f8) / much;
+      if (x * x + y * y > 0.1) { x *= 0.7; y *= 0.7; } // no faster than cells of this size can bear
+      if (!(much > 0)) broken = true;
+      const turns = Math.abs(vy[i + 1] - vy[i - 1]) + Math.abs(vx[i + row] - vx[i - row]), end = Math.max(0, i % row - row + 40) / 40;
+      const mix = 1 / (0.5 + 3 * (THICK + turns * 0.06 + end * 0.04)); // air is thicker where it whirls, and calms down at the end
+      vx[i] = x;
+      vy[i] = y;
+      const c = 1 - 1.5 * (x * x + y * y), a = much / 9, b = much / 36, X = 3 * x, Y = 3 * y, p = X + Y, q = Y - X;
+      O[i] = f0 + (4 * a * c - f0) * mix;
+      E[i] = f1 + (a * (c + X + X * X / 2) - f1) * mix;
+      S[i] = f2 + (a * (c + Y + Y * Y / 2) - f2) * mix;
+      Q[i] = f3 + (a * (c - X + X * X / 2) - f3) * mix;
+      N[i] = f4 + (a * (c - Y + Y * Y / 2) - f4) * mix;
+      SE[i] = f5 + (b * (c + p + p * p / 2) - f5) * mix;
+      SW[i] = f6 + (b * (c + q + q * q / 2) - f6) * mix;
+      NW[i] = f7 + (b * (c - p + p * p / 2) - f7) * mix;
+      NE[i] = f8 + (b * (c - q + q * q / 2) - f8) * mix;
+    }
+    const end = y * row + row - 1; // it leaves at the right
+    for (const way of next) way[end] = way[end - 1];
+  }
+  [air, next] = [next, air];
+}
+
+/** Which cells are solid, and whose they are. */
+function walls() {
+  const c = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true });
+  const was = solid;
+  solid = new Uint8Array(W * H);
+  shapes.forEach((s, n) => {
+    c.clearRect(0, 0, W, H);
+    c.beginPath();
+    for (const [x, y] of s.points) c.lineTo(x * W, y * W);
+    c.fill();
+    const { data } = c.getImageData(0, 0, W, H);
+    let top = H, low = 0;
+    for (let i = 0; i < W * H; i++) {
+      if (data[i * 4 + 3] < 128) continue;
+      solid[i] = n + 1;
+      top = Math.min(top, i / W | 0);
+      low = Math.max(low, i / W | 0);
+    }
+    s.tall = Math.max(1, low - top + 1);
+    s.push = 0;
+  });
+  if (was?.length !== solid.length) return;
+  was.forEach((s, i) => { if (s && !solid[i]) air.forEach((a, way) => { a[i] = even(way, WIND); }); });
+}
+
+function size() {
+  broken = false;
+  const k = devicePixelRatio || 1;
+  canvas.width = canvas.clientWidth * k;
+  canvas.height = canvas.clientHeight * k;
+  W = Math.round(canvas.clientWidth / CELL);
+  H = Math.round(canvas.clientHeight / CELL);
+  air = fresh();
+  next = fresh();
+  goesX = new Float32Array(W * H).fill(WIND);
+  goesY = new Float32Array(W * H);
+  solid = null;
+  walls();
+}
+
+// Dust that the wind takes along, so that one can see it. It turns blue or orange where the air turns.
+const COLORS = ['#0a66d0', '#6f9fd6', '#8b8f98', '#e09a72', '#e2622b'];
+const dust = Array.from({ length: 2000 }, () => ({ life: 0, trail: [] }));
+
+function blow(steps) {
+  const paths = COLORS.map(() => [new Path2D(), new Path2D()]);
+  const px = canvas.width / W;
+  for (const d of dust) {
+    if (d.life-- <= 0 || d.x >= W - 2 || d.y < 1 || d.y >= H - 2 || solid[(d.y | 0) * W + (d.x | 0)]) {
+      d.x = Math.random() * (W - 3) + 1;
+      d.y = Math.random() * (H - 3) + 1;
+      d.life = 40 + Math.random() * 110;
+      d.trail = [];
+      continue;
+    }
+    const at = (d.y | 0) * W + (d.x | 0);
+    d.trail.push(d.x * px, d.y * px);
+    if (d.trail.length > 26) d.trail.splice(0, 2);
+    d.x += goesX[at] * steps;
+    d.y += goesY[at] * steps;
+    const turns = (goesY[at + 1] - goesY[at - 1] - goesX[at + W] + goesX[at - W]) / WIND;
+    const color = 2 + Math.max(-2, Math.min(2, Math.round(turns * 5)));
+    const path = paths[color][d.life > 12 && d.trail.length > 12 ? 0 : 1];
+    for (let i = 0; i < d.trail.length; i += 2) path[i ? 'lineTo' : 'moveTo'](d.trail[i], d.trail[i + 1]);
+  }
+  paths.forEach(([bold, faint], i) => {
+    g.strokeStyle = COLORS[i];
+    g.globalAlpha = i === 2 ? 0.42 : 0.8;
+    g.stroke(bold);
+    g.globalAlpha /= 3;
+    g.stroke(faint);
+  });
+  g.globalAlpha = 1;
+}
+
+function draw() {
+  requestAnimationFrame(draw);
+  if (!W) return;
+  const began = performance.now();
+  for (const s of shapes) s.push = 0;
+  let n = 0;
+  while (n < STEPS && performance.now() - began < 12) { step(); n++; }
+  if (broken) return size(); // that was too much. It begins again
+  const k = canvas.width / canvas.clientWidth, wide = canvas.width;
+  const ink = getComputedStyle(document.documentElement).getPropertyValue('--ink');
+  g.clearRect(0, 0, wide, canvas.height);
+  g.lineWidth = 1.25 * k;
+  blow(n);
+  g.fillStyle = g.strokeStyle = ink;
+  g.lineWidth = 2.5 * k;
+  g.lineJoin = g.lineCap = 'round';
+  for (const { points, open } of [...shapes, ...lines.values()]) {
+    g.beginPath();
+    for (const [x, y] of points) g.lineTo(x * wide, y * wide);
+    if (open) g.stroke(); else g.fill();
+  }
+  /*[pull*/
+  for (const s of shapes) { // how hard the wind pulls at each of them
+    s.pull = (s.pull || 0) * 0.97 + s.push / n / (WIND * WIND * s.tall / 2) * 0.03;
+    const x = Math.min(...s.points.map((p) => p[0])) * wide, y = s.points.reduce((sum, p) => sum + p[1], 0) / s.points.length * wide;
+    g.textAlign = 'right';
+    g.font = `600 ${30 * k}px ${getComputedStyle(document.body).fontFamily}`;
+    g.fillText(s.pull.toFixed(1), x - 16 * k, y + 6 * k);
+    g.font = `${13 * k}px ${getComputedStyle(document.body).fontFamily}`;
+    g.fillText('drag', x - 17 * k, y + 24 * k);
+  }
+  /*pull]*/
+}
+
+// Drawing. The others see the line while it is being drawn, and the shape when it is finished.
+let mine = null;
+const place = (e) => [e.offsetX / canvas.clientWidth, e.offsetY / canvas.clientWidth];
+canvas.onpointerdown = (e) => { canvas.setPointerCapture(e.pointerId); mine = [place(e)]; };
+canvas.onpointermove = (e) => { if (mine) { mine.push(place(e)); lines.set('me', { points: mine, open: true }); space.say('line', mine); } };
+canvas.onpointerup = canvas.onpointercancel = () => {
+  if (mine?.length > 6) space.add('shape', { points: mine.map((p) => p.map((v) => Math.round(v * 1000) / 1000)) });
+  mine = null;
+  lines.delete('me');
+};
+space.hear('line', (points, who) => { lines.set(who.name, { points, open: true }); }); // the others, while they draw
+space.watch('shape', (all) => { shapes = all.map((s) => ({ ...s, pull: shapes.find((x) => x.id === s.id)?.pull })); lines.clear(); document.querySelector('p').textContent = shapes.length ? '' : 'Draw something into the wind'; if (W) walls(); });
+document.querySelector('button').onclick = () => { for (const s of shapes) space.remove(s.id); };
+
+new ResizeObserver(size).observe(canvas);
+draw();
+</script>

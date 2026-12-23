@@ -1,0 +1,12 @@
+<!-- piece: Heaviest | 330x532 -->
+<style>
+  body { padding: 18px 0 10px; } h2 { margin: 0 18px 2px; } body > small { display: block; margin: 0 18px 12px; } ol { margin: 0; padding: 0; list-style: none; } button { display: grid; grid-template-columns: 20px 1fr auto; gap: 0 8px; align-items: baseline; width: 100%; padding: 6px 18px 8px; border: 0; border-radius: 0; background: none; text-align: left; font-size: 14px; font-weight: 450; line-height: 1.35; } button:hover { background: var(--wash); } button[aria-pressed=true] { background: var(--wash); box-shadow: inset 2px 0 var(--ink); }
+  button > small:first-child { font: 11px var(--mono); } button b { font-weight: 550; } button b + small { margin-left: 6px; } button > span { font-variant-numeric: tabular-nums; } i { grid-column: 2 / -1; height: 4px; margin-top: 5px; background: var(--line); } i::before { content: ''; display: block; height: 100%; width: var(--w); min-width: 2px; background: rgb(255, 112, 58); }
+</style>
+<h2>The ten heaviest</h2><small>A bar is as long as the stone is wide.</small><ol></ol>
+<script>
+let look = null, rows = []; const weight = (kg) => (kg >= 1000 ? `${(kg / 1000).toLocaleString('en-US')} t` : `${kg.toLocaleString('en-US')} kg`);
+/** By weight itself, nine of them would hardly have a bar. */
+function draw() { const most = Math.cbrt(rows[0]?.kg ?? 1); document.querySelector('ol').replaceChildren(...rows.map((r, n) => { const li = document.createElement('li'); li.innerHTML = '<button><small></small><span><b></b><small></small></span><span></span><i></i></button>'; const b = li.firstChild; b.children[0].textContent = n + 1; b.querySelector('b').textContent = r.name; b.children[1].lastChild.textContent = r.year; b.children[2].textContent = weight(r.kg); b.children[3].style.setProperty('--w', `${(Math.cbrt(r.kg) / most) * 100}%`); b.ariaPressed = String(r.name === look); b.onclick = () => space.set('globe:main', { look: r.name }); return li; })); }
+space.watch('file', async (l) => { const f = l.filter((f) => /\.csv$/i.test(f.name)).at(-1); if (!f) return; const [top, ...all] = (await (await space.openFile(f.id)).text()).trim().split(/\r?\n/).map((l) => l.split(',')), c = Object.fromEntries(top.map((h, i) => [h.trim().toLowerCase(), i])); rows = all.map((r) => ({ name: r[c.name], year: r[c.year], kg: +r[c.kg] || 0 })).sort((a, b) => b.kg - a.kg).slice(0, 10); draw(); }); space.watch('globe:main', (m) => { look = m?.look ?? null; draw(); });
+</script>

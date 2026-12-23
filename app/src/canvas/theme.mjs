@@ -12,6 +12,18 @@ export function dressOf(theme, dark) {
   return out;
 }
 
+/** How bright a colour is, from 0 to 1; null for one that is not written in numbers. */
+export function bright(c) {
+  const hex = /^#([\da-f]{3}|[\da-f]{6})$/i.exec(c?.trim())?.[1], v = hex ? (hex.length === 3 ? [...hex].map((x) => x + x) : hex.match(/../g)).map((x) => parseInt(x, 16)) : /^rgb\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)\s*\)$/i.exec(c?.trim())?.slice(1).map(Number); if (!v) return null;
+  const [r, g, b] = v.map((x) => ((x /= 255) <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+/** What was asked for as the look of the canvas, made so that everything on it can be read: whoever thinks of a ground easily forgets what stands on it. `was`: the look so far. */
+export function readable(look, was, dark) {
+  const out = Object.fromEntries(Object.entries(look).filter(([k, v]) => TOKENS.includes(k) && (v === null || typeof v === 'string'))), ground = bright(out.card ?? out.desk); if (ground !== null && out.scheme !== 'dark' && out.scheme !== 'light') out.scheme = ground < 0.18 ? 'dark' : 'light';
+  const all = dressOf({ ...was, ...out }, dark); for (const [on, under, least, light, deep] of [['ink', 'card', 4.5, '#f4f4f5', '#171717'], ['muted', 'card', 3, '#c4c4cc', '#4a4a4a'], ['on-accent', 'accent', 3, '#ffffff', '#171717']]) { const a = bright(all[on]), b = bright(all[under]); if (a !== null && b !== null && (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) < least) out[on] = b < 0.18 ? light : deep; }
+  return out;
+}
+
 /** The same as rules, for a page to have its colours before anything runs. */
 export const varsOf = (theme, dark) => Object.entries(dressOf(theme, dark)).map(([k, v]) => (k === 'scheme' ? `color-scheme:${v}` : `--${k}:${v}`)).join(';');
 
@@ -28,8 +40,8 @@ export const BASE = `
 :where(button:hover){border-color:var(--ink)}:where(button:disabled){opacity:.45;cursor:default;border-color:var(--line)}
 :where(button.primary,button[type=submit]){color:var(--on-accent);background:var(--accent);border-color:var(--accent)}:where(button.primary:hover,button[type=submit]:hover){background:color-mix(in srgb,var(--accent) 80%,var(--card))}
 :where(input,textarea,select){font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:var(--round);padding:6px 10px;min-width:0}
-:where(input::placeholder,textarea::placeholder){color:var(--muted);opacity:.8}:where(input[type=checkbox],input[type=radio]){width:1.05em;height:1.05em;margin:0;vertical-align:-.15em}
-:where(input[type=range]){appearance:none;width:100%;height:22px;padding:0;border:0;background:none;cursor:pointer}:where(input[type=range])::-webkit-slider-runnable-track{height:2px;background:var(--line)}:where(input[type=range])::-moz-range-track{height:2px;background:var(--line)}:where(input[type=range])::-webkit-slider-thumb{appearance:none;width:10px;height:18px;margin-top:-8px;border-radius:3px;background:var(--accent)}:where(input[type=range])::-moz-range-thumb{width:10px;height:18px;border:0;border-radius:3px;background:var(--accent)}
+:where(input[type=checkbox],input[type=radio]){width:1.05em;height:1.05em;margin:0;vertical-align:-.15em}
+::placeholder{color:var(--muted);opacity:.8}:where(input[type=range]){appearance:none;width:100%;height:22px;padding:0;border:0;background:none;cursor:pointer}:where(input[type=range])::-webkit-slider-runnable-track{height:2px;background:var(--line)}:where(input[type=range])::-moz-range-track{height:2px;background:var(--line)}:where(input[type=range])::-webkit-slider-thumb{appearance:none;width:10px;height:18px;margin-top:-8px;border-radius:3px;background:var(--accent)}:where(input[type=range])::-moz-range-thumb{width:10px;height:18px;border:0;border-radius:3px;background:var(--accent)}
 :where(table){border-collapse:collapse;width:100%}:where(th,td){text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}:where(th){font-weight:600;color:var(--muted);font-size:.86em}
 :where(code,pre,kbd){font-family:var(--mono);font-size:.9em;letter-spacing:0}:where(pre){overflow:auto;background:var(--wash);padding:12px;border-radius:var(--round)}
 :where(ul,ol){margin:0 0 .8em;padding-left:1.3em}:where(:focus-visible){outline:2px solid var(--accent);outline-offset:1px}

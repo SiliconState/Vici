@@ -14,6 +14,7 @@
 
 <p align="center">
   <a href="https://vici.stackhaus.xyz"><strong>Open it in your browser</strong></a> ·
+  <a href="https://vici.stackhaus.xyz/tour">See it at work</a> ·
   <a href="https://vici.stackhaus.xyz/get">Download</a> ·
   <a href="docs/README.md">Documentation</a> ·
   <a href="SECURITY.md">Security</a>
@@ -32,6 +33,23 @@
 Most software is made for everybody, so it never quite fits. Vici starts as an empty sheet. Type *a packing list that shows who brings what*, and in less than a minute there is one, on a canvas that your friends are on too. If something about it bothers you, say so. It changes in front of you, and nothing that was in it is lost.
 
 A vote on where to go. A rota for the flat. A score sheet for game night. The one odd list at work that no app was ever made for. Small tools, made by the people who use them, for as long as they need them.
+
+## See it at work
+
+Each of these began as a sentence. They run on **[one page](https://vici.stackhaus.xyz/tour)**, and you can reach into all of them.
+
+<table>
+  <tr>
+    <td width="50%" valign="top"><a href="https://vici.stackhaus.xyz/tour#house"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-house-dark.webp"><img src="docs/images/demo-house-light.webp" alt="The plan of a house, the same house as a model in the sun, and a list of what it costs"></picture></a><br><sub><b>A house by the lake.</b> Pull a wall in the plan. The model, the shadows and the costs follow, for everybody who is there.</sub></td>
+    <td width="50%" valign="top"><a href="https://vici.stackhaus.xyz/tour#race"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-race-dark.webp"><img src="docs/images/demo-race-light.webp" alt="A racing game in pixel art on two screens, at sunset by the sea. Each screen follows its own car"></picture></a><br><sub><b>Friday night.</b> One road, two screens. “Take it to the sea” was all it took to move the race there.</sub></td>
+  </tr>
+  <tr>
+    <td valign="top"><a href="https://vici.stackhaus.xyz/tour#globe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-globe-dark.webp"><img src="docs/images/demo-globe-light.webp" alt="A dark globe with glowing points, the years as a row of bars, and a list of the ten heaviest meteorites"></picture></a><br><sub><b>Falling stars.</b> Somebody dropped a spreadsheet on the canvas: every meteorite that was seen to fall.</sub></td>
+    <td valign="top"><a href="https://vici.stackhaus.xyz/tour#wind"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-wind-dark.webp"><img src="docs/images/demo-wind-light.webp" alt="Two shapes in a wind tunnel. Behind the block the air swirls, and behind the drop it is almost calm"></picture></a><br><sub><b>A wind tunnel.</b> Draw something, and see what the air makes of it. Its code is open beside it.</sub></td>
+  </tr>
+</table>
+
+The people on that page are played by it, and the answers were written beforehand, so that nobody has to wait. The canvases and the tools are real.
 
 ## Try it
 
@@ -94,7 +112,7 @@ You never have to write one. If you like to, this is a complete one, shared and 
 
 ## Where it stands
 
-This is an early version, for everybody to try, and it does what this page says. More than 700 automatic checks run it in real browsers with several people at once, cut connections, kill machines in the middle of a change, and let hostile tools try to get out. The [changelog](CHANGELOG.md) says what is new.
+This is an early version, for everybody to try, and it does what this page says. More than 800 automatic checks run it in real browsers with several people at once, cut connections, kill machines in the middle of a change, and let hostile tools try to get out. The [changelog](CHANGELOG.md) says what is new.
 
 What has not happened yet:
 

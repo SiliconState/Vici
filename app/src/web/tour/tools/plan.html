@@ -1,0 +1,70 @@
+<!-- piece: Plan | 530x398 -->
+<style>
+  html, body { height: 100%; } body { padding: 0; overflow: hidden; } svg { display: block; width: 100%; height: 100%; user-select: none; }
+  .wall { fill: var(--ink); } .cut { fill: var(--card); } .thin { fill: none; stroke: var(--ink); stroke-width: 1; } .faint { fill: none; stroke: var(--ink); stroke-width: .8; opacity: .3; } .dim { stroke: var(--muted); stroke-width: .8; fill: none; } .tick { stroke: var(--ink); stroke-width: 1.2; }
+  text { fill: var(--ink); font: 500 12.5px var(--font); text-anchor: middle; } text.m { font: 10.5px var(--mono); fill: var(--muted); letter-spacing: 0; } text.on { fill: var(--c); font-weight: 600; }
+  .grab { fill: transparent; pointer-events: all; touch-action: none; } .v .grab { cursor: ew-resize; } .h .grab { cursor: ns-resize; } .hot .wall, g:hover > .wall { fill: var(--c); }
+</style>
+<svg role="img" aria-label="The plan of the house. Pull a wall to move it."></svg>
+<script>
+const svg = document.querySelector('svg'), clamp = (x, a, b) => Math.min(b, Math.max(a, x)), esc = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+let walls = [], openings = [], rooms = [], colors = {}, at = new Map(), held = null, hot = new Map(), going = false, before = 0;
+
+/** Each wall hangs between two others. Whoever moves one moves whatever hangs on it, and an opening keeps its distance from the wall beside it. */
+function house() {
+  const all = new Map(walls.map((w) => [w.id, { ...w, at: at.get(w.id) ?? w.at, t: w.outer ? .36 : .14, holes: [] }])), list = [...all.values()].filter((w) => all.has(w.from) && all.has(w.to));
+  for (const w of list) { const a = all.get(w.from), b = all.get(w.to); w.a = a.at; w.b = b.at; w.over = [a.t / 2, b.t / 2]; }
+  for (const o of openings) {
+    const w = all.get(o.wall), by = all.get(o.by); if (!w?.over || !by) continue;
+    const from = o.at < 0 ? by.at + o.at - o.w : by.at + o.at, mid = from + o.w / 2, ways = [all.get(w.from), all.get(w.to), ...list.filter((x) => x.dir !== w.dir && (x.from === w.id || x.to === w.id))].map((x) => [x.at, x.t / 2 + .12]).sort((x, y) => x[0] - y[0]);
+    const lo = ways.filter((x) => x[0] <= mid).at(-1), hi = ways.find((x) => x[0] > mid); if (!lo || !hi) continue; const p = Math.max(from, lo[0] + lo[1]), q = Math.min(from + o.w, hi[0] - hi[1]); if (q - p > .3) w.holes.push({ ...o, p, q });
+  }
+  return { list, rooms: rooms.map((r) => { const [w, e, n, s] = [r.w, r.e, r.n, r.s].map((id) => all.get(id)); return w && e && n && s ? { ...r, x0: w.at + w.t / 2, x1: e.at - e.t / 2, y0: n.at + n.t / 2, y1: s.at - s.t / 2 } : null; }).filter(Boolean) };
+}
+
+let now = null, S = 1, ox = 0, oy = 0;
+function draw() {
+  const W = innerWidth, H = innerHeight, { list, rooms } = (now = house()); if (!list.length) return; const v = list.filter((w) => w.dir === 'v'), h = list.filter((w) => w.dir === 'h'), lo = (l) => Math.min(...l.map((w) => w.at)), hi = (l) => Math.max(...l.map((w) => w.at));
+  const [x0, x1, y0, y1] = [Math.min(0, lo(v)), Math.max(14, hi(v)), Math.min(0, lo(h)), Math.max(9, hi(h))], deep = 2.6; S = Math.min((W - 88) / (x1 - x0), (H - 84) / (y1 - y0 + deep)); ox = 60 + (W - 88 - (x1 - x0) * S) / 2 - x0 * S; oy = 58 + (H - 84 - (y1 - y0 + deep) * S) / 2 - y0 * S;
+  const X = (x) => +(ox + x * S).toFixed(1), Y = (y) => +(oy + y * S).toFixed(1), box = (x, y, w, h, c) => `<rect class="${c}" x="${X(x)}" y="${Y(y)}" width="${(w * S).toFixed(1)}" height="${(h * S).toFixed(1)}"/>`, line = (a, b, c, d, k) => `<path class="${k}" d="M${X(a)} ${Y(b)}L${X(c)} ${Y(d)}"/>`; let out = '';
+  const [w0, w1, s1] = [lo(v) - .18, hi(v) + .18, hi(h) + .18]; for (let y = s1 + .3; y < s1 + deep - .1; y += .3) out += line(w0, y, w1, y, 'faint'); out += `<rect class="faint" style="opacity:.5" x="${X(w0)}" y="${Y(s1)}" width="${((w1 - w0) * S).toFixed(1)}" height="${(deep * S).toFixed(1)}"/>`;
+  for (const { kind, x0, x1, y0, y1 } of rooms) { const w = x1 - x0, d = y1 - y0, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, f = (x, y, a, b) => { out += box(x, y, a, b, 'faint'); }; // what stands in it, in thin lines
+    if (kind === 'sleep' && w > 2.5 && d > 2.4) { f(x0 + .1, cy - .85, 2.05, 1.7); f(x0 + .1, cy - .75, .45, .68); f(x0 + .1, cy + .08, .45, .68); if (w > 3.4) f(x1 - .62, y0 + .1, .55, Math.min(d - 1.4, 2.2)); }
+    if (kind === 'bath' && w > 1.5) { f(x0 + .08, y0 + .1, .76, Math.min(1.75, d - .3)); f(x1 - .5, y0 + .5, .44, 1.1); }
+    if (kind === 'work' && w > 2) { f(cx - .9, y0 + .12, 1.8, .72); f(cx - .26, y0 + 1, .52, .5); f(x1 - .42, y0 + 1.1, .36, Math.max(.6, d - 1.6)); }
+    if (kind === 'live' && w > 3) { f(cx - 1.9, y0 + .5, 3, .95); f(cx - 1.9, y0 + 1.45, .95, 1.1); f(cx - .55, y0 + 1.95, 1.3, .75); if (w > 6) { f(x0 + .7, y1 - 2.3, 1, 1.9); for (const b of [.25, 1.05]) { f(x0 + .22, y1 - 2.3 + b, .42, .5); f(x0 + 1.78, y1 - 2.3 + b, .42, .5); } } }
+    if (kind === 'cook' && w > 2.2) { f(x0 + 1.1, y0 + .06, Math.max(.6, w - 1.9), .62); f(cx - .85, y0 + 1.75, Math.min(2.1, w - 1.6), .95); } }
+  const lit = (id) => hot.get(id)?.c ?? (held?.id === id ? 'var(--mine)' : null);
+  for (const w of [...list].sort((a, b) => !!lit(a.id) - !!lit(b.id))) { const c = lit(w.id), across = w.dir === 'h', a = w.a - w.over[0], b = w.b + w.over[1], t = w.t, bar = (p, q, k) => (across ? box(p, w.at - t / 2, q - p, t, k) : box(w.at - t / 2, p, t, q - p, k)), g = Math.max(.16, 9 / S);
+    out += `<g class="${w.dir}${c ? ' hot' : ''}" data-wall="${esc(w.id.slice(5))}" style="--c:${c ?? 'var(--mine)'}">${bar(a, b, 'wall')}`;
+    for (const o of w.holes) { const seg = (p, u, q, r, k) => (across ? line(p, w.at + u, q, w.at + r, k) : line(w.at + u, p, w.at + r, q, k)), m = t / 2 + .02; out += across ? box(o.p, w.at - m, o.q - o.p, 2 * m, 'cut') : box(w.at - m, o.p, 2 * m, o.q - o.p, 'cut');
+      if (o.kind === 'door') { const L = o.q - o.p, up = across ? -1 : 1; out += seg(o.p, 0, o.p, up * L, 'thin') + (across ? `<path class="faint" d="M${X(o.p)} ${Y(w.at + up * L)}A${L * S} ${L * S} 0 0 1 ${X(o.q)} ${Y(w.at)}"/>` : `<path class="faint" d="M${X(w.at + up * L)} ${Y(o.p)}A${L * S} ${L * S} 0 0 1 ${X(w.at)} ${Y(o.q)}"/>`); }
+      else if (o.kind === 'gap') out += seg(o.p, -t / 2, o.q, -t / 2, 'faint') + seg(o.p, t / 2, o.q, t / 2, 'faint'); else for (const u of o.kind === 'glass' ? [-t / 2, 0, t / 2] : [-t / 2, -.05, .05, t / 2]) out += seg(o.p, u, o.q, u, 'thin'); }
+    out += `${across ? box(a, w.at - g, b - a, 2 * g, 'grab') : box(w.at - g, a, 2 * g, b - a, 'grab')}</g>`; }
+  // the measures, from wall to wall, and over all
+  const chain = (list, side) => { const p = [...new Map(list.map((w) => [w.at, w])).values()].sort((a, b) => a.at - b.at); for (const [row, pts] of [[0, p], [1, [p[0], p.at(-1)]]]) { const off = 17 + row * 19, y = Y(y0) - off - 6, x = X(x0) - off - 8; for (let i = 0; i + 1 < pts.length; i++) { const [a, b] = [pts[i], pts[i + 1]], c = lit(a.id) ?? lit(b.id), text = (b.at - a.at).toFixed(2), s = c ? ` on" style="--c:${c}` : '';
+    out += side ? `<path class="dim" d="M${x} ${Y(a.at)}V${Y(b.at)}"/><text class="m${s}" transform="translate(${x - 4} ${(Y(a.at) + Y(b.at)) / 2}) rotate(-90)">${text}</text>` : `<path class="dim" d="M${X(a.at)} ${y}H${X(b.at)}"/>${(b.at - a.at) * S > 28 ? `<text class="m${s}" x="${(X(a.at) + X(b.at)) / 2}" y="${y - 4}">${text}</text>` : ''}`; }
+    for (const w of pts) out += side ? `<path class="tick" d="M${x - 3} ${Y(w.at) + 3}l6 -6"/>` : `<path class="tick" d="M${X(w.at) - 3} ${y + 3}l6 -6"/>`; } };
+  chain(v.filter((w) => w.outer || h.find((x) => x.id === w.from)?.outer), false); chain(h, true);
+  for (const r of rooms) { const w = (r.x1 - r.x0) * S, x = X((r.x0 + r.x1) / 2), y = Y(r.kind === 'live' || r.kind === 'cook' ? r.y1 - 1.35 : r.y1 - (r.y1 - r.y0) * .2); if (w > 40) out += `<text x="${x}" y="${y}">${esc(r.name)}</text><text class="m" x="${x}" y="${y + 14}">${((r.x1 - r.x0) * (r.y1 - r.y0)).toFixed(1)} m²</text>`; }
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = out;
+}
+
+// nothing is drawn while nothing changes
+const soon = () => { if (!going) { going = true; before = 0; requestAnimationFrame(frame); } };
+function frame(t) {
+  const dt = Math.min(.05, before ? (t - before) / 1000 : .016), k = 1 - Math.exp(-dt * 13); before = t; let more = false;
+  for (const w of walls) { const is = at.get(w.id) ?? w.at, to = held?.id === w.id ? held.at : w.at, next = Math.abs(to - is) < .004 || held?.id === w.id ? to : is + (to - is) * k; if (next !== is || !at.has(w.id)) { at.set(w.id, next); if (next !== to) more = true; } }
+  for (const [id, x] of hot) if (t > x.until) hot.delete(id); else more = true; draw(); if (more) requestAnimationFrame(frame); else going = false;
+}
+space.people((l) => { colors = Object.fromEntries(l.map((p) => [p.name, p.color])); document.documentElement.style.setProperty('--mine', space.me.color || 'var(--accent)'); soon(); });
+space.watch('wall', (l) => { for (const w of l) { const was = walls.find((x) => x.id === w.id); if (was && was.at !== w.at && held?.id !== w.id) hot.set(w.id, { c: colors[w.$by] ?? 'var(--accent)', until: performance.now() + 900 }); } walls = l; soon(); }); space.watch('opening', (l) => { openings = l; soon(); }); space.watch('room', (l) => { rooms = l; soon(); });
+new ResizeObserver(soon).observe(document.documentElement);
+
+svg.addEventListener('pointerdown', (e) => {
+  const g = e.target.closest('[data-wall]'), w = g && now.list.find((x) => x.id === 'wall:' + g.dataset.wall); if (!w) return; e.preventDefault(); svg.setPointerCapture(e.pointerId); let lo = -5, hi = 23; for (const o of now.list) if (o.id !== w.id && o.dir === w.dir && o.a < w.b - .1 && w.a < o.b - .1) { if (o.at < w.at) lo = Math.max(lo, o.at + 1.7); else hi = Math.min(hi, o.at - 1.7); }
+  const p = (e) => (w.dir === 'v' ? (e.clientX - ox) / S : (e.clientY - oy) / S), off = p(e) - w.at, scale = S, mid = w.dir === 'v' ? ox : oy; held = { id: w.id, at: w.at };
+  const move = (e) => { held.at = clamp(Math.round((((w.dir === 'v' ? e.clientX : e.clientY) - mid) / scale - off) * 20) / 20, lo, hi); space.set(w.id, { at: held.at }); soon(); }, end = () => { svg.removeEventListener('pointermove', move); for (const x of ['pointerup', 'pointercancel']) svg.removeEventListener(x, end); const r = walls.find((x) => x.id === w.id); if (r) r.at = held.at; held = null; soon(); };
+  svg.addEventListener('pointermove', move); for (const x of ['pointerup', 'pointercancel']) svg.addEventListener(x, end); soon();
+});
+</script>

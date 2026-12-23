@@ -1,17 +1,17 @@
 // Not a check: takes the pictures in ../docs/images from the product itself, so that they show what is there. Take them anew when the look changes.
-//   node build.mjs && node test/pictures.mjs          or, for the one with the phones alone:  node test/pictures.mjs phones
+//   node build.mjs && node test/pictures.mjs          or, for the one with the phones or those of the front page alone:  node test/pictures.mjs phones|demos
 import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 import { MOUSE, sleep, until } from './chrome.mjs'; import { freePort } from './check.mjs'; import { fakeModel } from './fake-model.mjs'; import { here, start, tmp, visit } from './visit.mjs';
 const to = process.env.SHOTS ?? fileURLToPath(new URL('../../docs/images', import.meta.url)); fs.mkdirSync(to, { recursive: true });
 /** The packing list is the example in the guide, word for word: if it does not work there, it does not work here. */
 const guide = fs.readFileSync(new URL('../../docs/tools.md', import.meta.url), 'utf8'), PACKING = /```html\n([\s\S]*?)```/.exec(guide)[1];
-if (process.argv[2] === 'phones') { await phones(); process.exit(0); }
+if (process.argv[2] === 'phones') { await phones(); process.exit(0); } if (process.argv[2] === 'demos') { await demos(); process.exit(0); }
 const TASKS = [['idea', 'Swim at sunrise'], ['idea', 'Guitar or cards?'], ['next', 'Who brings the big tent?', 'Bo'], ['next', 'Rain jackets, just in case'], ['doing', 'Book the ferry', 'Ana'], ['done', 'Pick the weekend', 'Cy'], ['done', 'Ask the neighbours', 'Ana']];
 const VOTES = { 'poll:main': { title: 'Where do we go?', round: 1 }, 'opt:lake': { text: 'The lake', round: 1 }, 'opt:dunes': { text: 'The dunes', round: 1 }, 'opt:hut': { text: 'The old hut', round: 1 }, 'vote:Ana': { order: ['opt:lake', 'opt:hut', 'opt:dunes'], round: 1, by: 'Ana' }, 'vote:Bo': { order: ['opt:lake', 'opt:dunes', 'opt:hut'], round: 1, by: 'Bo' }, 'vote:Cy': { order: ['opt:hut', 'opt:lake', 'opt:dunes'], round: 1, by: 'Cy' } };
 const ring = (x, y, r, n = 26) => Array.from({ length: n + 1 }, (_, i) => [x + r * Math.cos((i / n) * 6.2832), y + r * Math.sin((i / n) * 6.2832)]).flat(), hill = Array.from({ length: 36 }, (_, i) => [8 + i * 11, 232 - 26 * Math.sin(i / 7.5)]).flat();
 const STROKES = [['good', 4, hill], ['bad', 4, [90, 214, 160, 96]], ['bad', 4, [160, 96, 232, 220]], ['bad', 4, [90, 214, 232, 220]], ['bad', 4, [138, 217, 160, 158]], ['bad', 4, [160, 158, 184, 219]], ['warn', 4, ring(312, 74, 25)], ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => { const a = i * 0.7854, at = (r) => [312 + r * Math.cos(a), 74 + r * Math.sin(a)]; return ['warn', 4, [...at(35), ...at(48)]]; }), ['ink', 2, [272, 208, 276, 178, 280, 208]], ['ink', 2, [262, 192, 290, 192]], ['ink', 2, ring(276, 168, 9, 14)]];
 const W = 1440, H = 1000, SHARP = ['--force-device-scale-factor=1.5', MOUSE], home = await start({ port: await freePort(), dir: path.join(tmp, 'pictures'), models: false, quiet: true, name: 'Den', heavy: false });
-const beside = Promise.all([chatting(), phones()]), model = await fakeModel(() => ''), a = await visit('ana', { home, model, width: W, height: H, size: [W, H + 90], flags: SHARP });
+const beside = Promise.all([chatting(), phones(), demos()]), model = await fakeModel(() => ''), a = await visit('ana', { home, model, width: W, height: H, size: [W, H + 90], flags: SHARP });
 for (const name of ['Whiteboard', 'Decide']) { await a.p.run(() => app.sheet.toggle(true)); await a.p.run((n) => [...document.querySelectorAll('#sheet [data-part=ready] button')].find((b) => b.textContent === n).click(), name); await until(name, () => a.p.run((n) => app.canvas.pieces().some((p) => p.name === n), name)); }
 await a.p.run((tasks, strokes, packing, votes) => {
   const { space, canvas } = app, all = Object.fromEntries(space.state.list('task').map((t) => [t.id, { $gone: true }])), at = (n) => canvas.pieces().find((p) => p.name === n).id; tasks.forEach(([state, title, who], i) => { all[`task:card-${i}`] = { state, title, rank: i, ...(who && { who }) }; }); strokes.forEach(([c, w, p], i) => { all[`stroke:line-${i}`] = { c, w, p }; });
@@ -91,4 +91,16 @@ async function phones(w = 390, h = 780) {
     await sleep(150); const { data } = await t.send('Page.captureScreenshot', { format: 'png' }), f = path.join(to, `large-${how}.png`); fs.writeFileSync(f, Buffer.from(data, 'base64')); console.log(f, Math.round(fs.statSync(f).size / 1000), 'KB');
   }
   await x.end();
+}
+
+/** Canvases at work on the front page, each at a moment that says what it is. */
+async function demos() {
+  const { flagsFor, host } = await import('./web-host.mjs'), web = await host({ kind: 'vercel' }), MOMENTS = { house: [4, 10_500], race: [2, 7500], globe: [3, 6500], wind: [2, 9000] };
+  const one = async (id, how) => {
+    const [step, ms] = MOMENTS[id], x = await visit(`demo-${id}-${how}`, { url: `${web.url}tour?theme=${how}`, who: null, quick: false, width: 1120, height: 830, size: [1140, 950], flags: [...flagsFor(), '--force-device-scale-factor=1.5'] }), { p } = x, stage = (run, ...a) => p.run(`(${run})(document.querySelector('#${id} iframe').contentWindow.stage, ...${JSON.stringify(a)})`); await until('the page', () => p.run(() => document.querySelectorAll('.demo').length > 0));
+    await p.run((id, n) => { const s = document.createElement('style'); s.textContent = '.steps, .yours, .faces ~ button { display: none !important } .box { border-radius: 0 !important; box-shadow: none !important } .box .top { padding-right: 10px !important }'; document.head.append(s); document.querySelector(`#${id} .box`).scrollIntoView({ block: 'center', behavior: 'instant' }); document.querySelectorAll(`#${id} .steps button`)[n - 1].click(); }, id, step);
+    await until('it is made', () => stage((s) => !!s?.canvas?.works[0]?.ok).catch(() => false), 20_000); await sleep(ms - 5000); await stage((s) => { s.say('Bar', { at: '#stop', press: true }); s.canvas.focus(null); }); await sleep(500); await p.run((id) => document.querySelector(`#${id} .halt`).click(), id); await sleep(300);
+    const clip = await p.run((id) => { const r = document.querySelector(`#${id} .box`).getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height), scale: 1 }; }, id), { data } = await p.send('Page.captureScreenshot', { format: 'webp', quality: 84, clip }), f = path.join(to, `demo-${id}-${how}.webp`); fs.writeFileSync(f, Buffer.from(data, 'base64')); console.log(f, Math.round(fs.statSync(f).size / 1000), 'KB'); await x.end();
+  };
+  for (const how of ['light', 'dark']) await Promise.all(Object.keys(MOMENTS).map((id) => one(id, how))); await web.stop();
 }

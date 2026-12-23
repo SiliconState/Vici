@@ -4,9 +4,10 @@ import { GET, HOUSE } from '../name.mjs'; import { el } from './canvas.mjs'; imp
 /** A way to the house, which then has the look one is in now. Where this is a program and not a page, it opens beside it. */
 export function houseLink(text, beside = false) { const a = el('a', { textContent: text, ...(beside && { target: '_blank', rel: 'noopener' }) }), aim = () => { a.href = `${HOUSE.site}/?theme=${isDark() ? 'dark' : 'light'}${HOUSE.at}`; }; aim(); onLook(aim); return a; }
 
+const HEAD = () => ['A canvas that becomes ', el('em', { textContent: 'what you need' }), '.'], LEDE = 'Say what you want and it appears. It lives on your computer, and on those of the people you invite.', facts = () => el('ul', { className: 'facts' }, ['No account', 'Works offline', 'Kept on your own computers'].map((t) => el('li', { textContent: t })));
 export class Front {
-  /** page: whether this is a page on the web, and not a program of one's own. */
-  constructor(root, page) { this.root = root; this.page = page; }
+  /** page: whether this is a page on the web, and not a program of one's own. tour: puts something under it, for those who come without an invitation. */
+  constructor(root, page, tour = null) { Object.assign(this, { root, page, tour }); }
   /** Puts something in front. What was there gives way, and the rest of the page stays as it is. */
   open(over, title, ...kids) {
     document.documentElement.classList.add('entering'); const copy = el('div', { className: 'copy' }, el('p', { className: 'eyebrow', textContent: over }), el('h1', {}, title), kids);
@@ -16,13 +17,15 @@ export class Front {
   ask(invited, brings) {
     return new Promise((ok) => {
       const i = el('input', { placeholder: 'Your name', maxLength: 40, ariaLabel: 'Your name', autocomplete: 'given-name' }), b = el('button', { type: 'submit', className: 'primary', textContent: invited ? 'Come in' : 'Start' }), said = brings && (brings.make ? `“${brings.make.length > 90 ? brings.make.slice(0, 88).trim() + '…' : brings.make}”` : `“${brings.tool.name}”`);
-      const go = (e) => { e.preventDefault(); const v = i.value.trim(); if (!v) return i.focus(); b.disabled = i.readOnly = true; ok(v); };
-      this.open(invited ? 'An invitation' : 'A shared canvas', invited ? ['You are invited to ', el('em', { textContent: invited }), '.'] : ['A canvas that becomes ', el('em', { textContent: 'what you need' }), '.'],
-        el('p', { className: 'lede', textContent: invited ? 'What you do here, everyone here sees. What should they call you?' : said ? `${said} is waiting for you on the canvas. What should others call you there?` : 'Say what you want and it appears. It lives on your computer, and on those of the people you invite. What should they call you?' }),
-        el('form', { onsubmit: go }, el('div', { className: 'row' }, i, b)), el('ul', { className: 'facts' }, ['No account', 'Works offline', 'Kept on your own computers'].map((t) => el('li', { textContent: t }))));
-      i.focus(); if (document.prerendering) document.addEventListener('prerenderingchange', () => i.focus(), { once: true });
+      const go = (e) => { e.preventDefault(); const v = i.value.trim(); if (!v) return i.focus(); b.disabled = i.readOnly = true; ok(v); }; this.take = (name, what) => { this.brings = what; b.disabled = i.readOnly = true; ok(name); }; // further down one can begin too, and with something: see tour.mjs
+      this.open(invited ? 'An invitation' : 'A shared canvas', invited ? ['You are invited to ', el('em', { textContent: invited }), '.'] : HEAD(),
+        el('p', { className: 'lede', textContent: invited ? 'What you do here, everyone here sees. What should they call you?' : said ? `${said} is waiting for you on the canvas. What should others call you there?` : `${LEDE} What should they call you?` }),
+        el('form', { onsubmit: go }, el('div', { className: 'row' }, i, b)), facts());
+      i.focus({ preventScroll: true }); if (!invited) this.tour?.(this); if (document.prerendering) document.addEventListener('prerenderingchange', () => i.focus(), { once: true });
     });
   }
+  /** The first screen for whoever only looks around. It asks for nothing. */
+  around(go) { this.open('A shared canvas', HEAD(), el('p', { className: 'lede', textContent: `${LEDE} Everything below is at work right now, so reach in.` }), el('div', { className: 'choice' }, el('button', { type: 'button', className: 'primary', textContent: 'Open your canvas', onclick: go })), facts()); this.tour(this); }
   /** The canvas is there: the page goes, and the name moves to its corner. */
   leave() { document.documentElement.classList.remove('entering'); try { localStorage.setItem('been', '1'); } catch { /* see look-first.mjs */ } const was = this.el; this.el = null; if (!was) return; was.classList.add('leaving'); setTimeout(() => was.remove(), 300); }
 }

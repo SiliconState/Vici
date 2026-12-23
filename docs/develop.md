@@ -43,12 +43,12 @@ node test/all.mjs quick    # what needs no browser
 node test/canvas.mjs ice   # one part of one suite
 ```
 
-More than 700 checks run the real thing: several people in real browsers, machines that are killed in the middle of a change, simulated home routers, hostile tools that try to get out. A bug that is fixed gets a check that fails without the fix.
+More than 800 checks run the real thing: several people in real browsers, machines that are killed in the middle of a change, simulated home routers, hostile tools that try to get out. A bug that is fixed gets a check that fails without the fix.
 
 - `SHOTS=folder` keeps pictures of what the browsers showed.
 - `node test/hunt.mjs 60` makes up random stories for a minute, of people who write, leave and come back, and reports any that ends differently for two of them.
 - `node test/live.mjs` tries the real web address over the internet, so it is not part of the others.
-- `node test/pictures.mjs` takes the pictures in these guides anew.
+- `node test/pictures.mjs` takes the pictures in these guides anew, and with `demos` only those of the front page.
 - Checks for the sealed machine and the downloads are left out if those have not been built.
 - On Windows, run one suite at a time. `nat`, `site` and `public` need Linux.
 
@@ -64,6 +64,7 @@ Everything is in `app/`.
 | `src/models/` | Finding models, choosing one, lending them to others |
 | `src/home/` | The desktop program: serving, lending, agents, its share of heavy work, installing itself |
 | `src/web/`, `src/extension/` | What only the page or only the extension needs |
+| `src/web/tour/` | The canvases at work on the front page. Each is written down in `plays/`: who is there, what they say, and what they do then. The tools they use are in `tools/` |
 | `desktop/` | Making the one-file programs out of the official Node |
 | `tiny/` | The sealed machine, in Rust. [More about it](../app/tiny/README.md) |
 | `test/` | The checks. Each suite is a program of its own |
@@ -98,6 +99,8 @@ node test/live.mjs       # tries it there as strangers would
 ```
 
 The page at `/get` leads to the newest release on GitHub. It expects the files in `dist/desktop/`, the three `dist/holder-linux-*`, `vici-extension.zip`, `licenses.txt` and `SHA256SUMS.txt`, under exactly these names. `node release.mjs` gathers them.
+
+**The front page** stands under the first screen for whoever has no canvas yet, and at `/tour` for everybody. A link such as `/tour#race` leads to one of its canvases. To add one, write it down like the others in `src/web/tour/plays/` and name it in `plays.mjs`. `test/tour.mjs` then plays it through as well, and compares it with the same one opened at its end.
 
 **Links into a canvas from another site.** `?theme=light` or `dark` sets the look, `#tool=board` brings a ready-made tool, and `#make=…` a wish in the visitor's own words. The tool or the wish waits until they press the button, and nothing after the `#` reaches a server. The names of the tools are in `src/canvas/ready.mjs`.
 

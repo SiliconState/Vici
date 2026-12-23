@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.0.4 (2026-12-22)
+
+**A front page that shows what this is**
+- Six canvases at work: a house in plan and in 3D, with the sun and the costs; a racing game from two seats; meteorites on a globe; a trip on two screens; music; and a wind tunnel with its code open
+- They are real canvases, so reach into any of them, whenever you like. The people on them are played by the page, and the answers were written beforehand
+- Whatever you like there can be yours: it waits for you on your own canvas
+- If you have a canvas already, it is at [vici.stackhaus.xyz/tour](https://vici.stackhaus.xyz/tour), and behind **Examples** at the foot of the panel
+- Each of them can be paused. If your device asks for little motion, they stand still from the start
+
+**Tools as long as they need to be**
+- When a model has written as much as it may at once, it is asked to go on exactly where it stopped, and the parts are put together. Until now that ended with "its answer is not whole"
+- DeepSeek may write its full length from the start
+
+**The look of a whole canvas**
+- Say it in the bar: "make everything look like a blueprint". Colours, letters and corners change for everyone, and **Plain colours** in the panel puts the first ones back
+
 ## 0.0.3 (2026-12-22)
 
 **Vicus is now called Vici**

@@ -1,6 +1,6 @@
 // Which model answers. Anything that can turn words into words will do, wherever it runs. The nearest that is ready goes first:
 // this device, then your own machines, then ones others lend you, then the internet. If one cannot be reached, the next takes over.
-import { isClaude, nameOf, pass, rowsOf, titleOf } from './providers.mjs';
+import { asked, isClaude, nameOf, pass, rowsOf, titleOf } from './providers.mjs'; import { whole } from './whole.mjs';
 const PLACE = ['this computer', 'your machine', 'lent to you', 'the internet'];
 
 /** A route: { id, name, where, near: 0 to 3, free, room (characters it can take), is (see `whose`), think({ system, messages, signal, onText, talk }) -> { text } }.
@@ -89,35 +89,36 @@ const WRITE = 8192;
  * what the model was made for. */
 export function ollama({ root, model, most = 32_768, key = null, call = (...a) => fetch(...a) }) {
   let size = Math.min(16_384, most);
-  return async ({ system, messages, signal, onText }) => {
+  return whole(model, async ({ system, messages, signal, onText }) => {
     const all = [...(system ? [{ role: 'system', content: system }] : []), ...messages], size_ = asks(system, messages), need = size_ + Math.min(WRITE, most / 2); if (size_ > most * 0.9) throw Error(`${model} cannot take in this much at once. A larger model can.`);
     while (size < need && size < most) size = Math.min(most, Math.log2(size) % 1 ? (size / 3) * 4 : size * 1.5); // 16, 24, 32, 48, 64 thousand
     const res = await call(`${root}/api/chat`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...(key && { authorization: `Bearer ${key}` }) }, body: JSON.stringify({ model, messages: all, stream: true, truncate: false, shift: false, options: { num_ctx: size } }) });
     if (!res.ok) throw Error(`${model} answered ${res.status}: ${await why_(res)}`);
     let text = '', over = null; for await (const e of answers(res)) { if (e.error) throw Error(String(e.error)); const t = e.message?.content; if (t) { text += t; onText?.(t); } if (e.done) over = e.done_reason || 'stop'; }
-    if (!over) throw Error(`${model} was cut off in the middle of its answer.`); if (over === 'length') throw Error(`${model} reached the most it may write at once, so its answer is not whole.`); return { text };
-  };
+    if (!over) throw Error(`${model} was cut off in the middle of its answer.`); return { text, more: over === 'length' };
+  });
 }
 
 /** Any server that speaks the common chat format: LM Studio, llama.cpp, vLLM, and most providers. */
 export function chat({ base, model, key = null, call = (...a) => fetch(...a), more = {} }) {
-  return async ({ system, messages, signal, onText }) => {
-    const res = await call(`${base.replace(/\/$/, '')}/chat/completions`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...(key && { authorization: `Bearer ${key}` }) }, body: JSON.stringify({ model, stream: true, messages: [...(system ? [{ role: 'system', content: system }] : []), ...messages], ...more }) });
+  return whole(model, async ({ system, messages, signal, onText }) => {
+    const ask = (more) => call(`${base.replace(/\/$/, '')}/chat/completions`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...(key && { authorization: `Bearer ${key}` }) }, body: JSON.stringify({ model, stream: true, messages: [...(system ? [{ role: 'system', content: system }] : []), ...messages], ...more }) });
+    let res = await ask(more); if (res.status === 400 && Object.keys(more).length) res = await ask({}); // what a provider wants today, it may refuse tomorrow
     const need = () => tokens(system + messages.map((m) => m.content).join('')) + WRITE;
     if (!res.ok) { const said = await why_(res); throw tight(model, said, need()) ?? Error(`${model} answered ${res.status}: ${said}`); }
     let text = '', over = null; for await (const e of events(res, () => { over ??= 'stop'; })) { if (e.error) { const said = e.error.message ?? (typeof e.error === 'string' ? e.error : 'The model stopped with an error.'); throw tight(model, said, need()) ?? Error(said); } const c = e.choices?.[0], t = c?.delta?.content; if (t) { text += t; onText?.(t); } if (c?.finish_reason) over = c.finish_reason; }
-    if (!over) throw Error(`${model} was cut off in the middle of its answer.`); if (over === 'length') throw Error(`${model} reached the most it may write at once, so its answer is not whole.`); return { text };
-  };
+    if (!over || ['insufficient_system_resource', 'aborted', 'error'].includes(over)) throw Error(`${model} was cut off in the middle of its answer.`); if (over === 'content_filter') throw Error(`${model} will not do this. Say it in other words, or choose another model.`); return { text, more: over === 'length' };
+  });
 }
 
 /** Anthropic, asked in its own way. The instructions are the same each time, so it is told to keep them: that is quicker, and costs a tenth. */
 export function claude({ base, model, key = null, most = null, call = (...a) => fetch(...a) }) {
-  return async ({ system, messages, signal, onText }) => {
+  return whole(model, async ({ system, messages, signal, onText }) => {
     const res = await call(`${base.replace(/\/$/, '')}/messages`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...pass(base, key) }, body: JSON.stringify({ model, max_tokens: Math.min(64_000, most ?? 64_000), stream: true, ...(system && { system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] }), messages }) });
     if (!res.ok) throw Error(`${model} answered ${res.status}: ${await why_(res)}`); let text = '', over = null;
     for await (const e of events(res)) { if (e.type === 'error') throw Error(e.error?.message ?? 'The model stopped with an error.'); if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') { text += e.delta.text; onText?.(e.delta.text); } if (e.type === 'message_delta' && e.delta?.stop_reason) over = e.delta.stop_reason; }
-    if (!over) throw Error(`${model} was cut off in the middle of its answer.`); if (over === 'refusal') throw Error(`${model} will not do this. Say it in other words, or choose another model.`); if (over !== 'end_turn' && over !== 'stop_sequence') throw Error(`${model} reached the most it may write at once, so its answer is not whole.`); return { text };
-  };
+    if (!over) throw Error(`${model} was cut off in the middle of its answer.`); if (over === 'refusal') throw Error(`${model} will not do this. Say it in other words, or choose another model.`); if (!['end_turn', 'stop_sequence', 'max_tokens'].includes(over)) throw Error(`${model} stopped before the end, so its answer is not whole.`); return { text, more: over === 'max_tokens' };
+  });
 }
 
 /** How long a program on this computer may take to say that it is there. One that is not there is refused at once, after two seconds on Windows; but one whose computer is busy with a model takes its time. */
@@ -129,7 +130,7 @@ export function servers({ saved = async () => [], call = (...a) => fetch(...a), 
   /** Of several on one server, the one that is likely to do best goes first: not a very small one, and rather one made for writing programs. Else as the server lists them. */
   const best = (id, size) => (billions(id, size) < 3 ? 2 : 0) + (/cod(e|er|ing)|devstral/i.test(id) ? 0 : 1);
   const short = (id) => id.split('/').pop().replace(/\.gguf$/i, '').slice(0, 40), fit = (most) => (most > 0 ? { room: Math.max(4000, Math.round(((most - Math.min(WRITE, most / 2)) * LETTERS - GUIDES) / MORE)) } : {});
-  const route = (base, model, name, key, call, { most = null, far = null, size = null, longest = null, title = null, think = isClaude(base) ? claude({ base, model, key, call, most: longest }) : chat({ base, model, key, call }) } = {}) => { const here = isHere(base) && !far, home = isHome(base) && !far; return { id: `url:${base}|${model}`, is: whose(base, model), name: title ?? short(model), where: here ? `${name}, this computer` : far ?? nameOf(base) ?? new URL(base).host, near: here ? 0 : home ? 1 : 3, free: here || (home && !key), tiny: billions(model, size) < 3, ...fit(most), think }; };
+  const route = (base, model, name, key, call, { most = null, far = null, size = null, longest = null, title = null, think = isClaude(base) ? claude({ base, model, key, call, most: longest }) : chat({ base, model, key, call, more: asked(base) }) } = {}) => { const here = isHere(base) && !far, home = isHome(base) && !far; return { id: `url:${base}|${model}`, is: whose(base, model), name: title ?? short(model), where: here ? `${name}, this computer` : far ?? nameOf(base) ?? new URL(base).host, near: here ? 0 : home ? 1 : 3, free: here || (home && !key), tiny: billions(model, size) < 3, ...fit(most), think }; };
   /** The models of a server, each as what `route` needs to know. Any server may be Ollama, wherever it is, and that one is asked in its own way. Both questions go out
    * at once, so that one that is switched off holds nobody up twice; what it turned out to be is remembered. */
   const own = new Map();

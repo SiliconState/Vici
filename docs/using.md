@@ -128,7 +128,7 @@ You see when your computer helps, and can stop it at any time.
 
 The name of the canvas at the top left opens the panel: people, models, machines, ready-made tools, history, copies. Drag it wherever you want it and make it as wide as you like. Where it is wide it shows two columns.
 
-**Light or dark** follows your device, or what you choose under **Look**. You can also describe a look, *like an old library*, and the whole canvas follows.
+**Light or dark** follows your device, or what you choose under **Look**. You can also say in the bar how it should look, *make everything look like a blueprint*, and the whole canvas follows, for everyone. **Plain colours**, under **Look**, puts the first ones back.
 
 | Key | |
 | :--- | :--- |
