@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{DirBuilder, File};
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr};
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -52,6 +52,9 @@ const MAX_UNAUTH_CONNS: usize = 512;
 const MAX_TABS_PER_CONN: usize = 500;
 const MAX_OPEN_TRIES: u16 = 8;
 const MAX_CARD_BATCHES: u16 = 199;
+/// Canvases it takes in from whoever is on its network, without `--open` or `--only`.
+const MAX_LOCAL_ROOMS: usize = 2000;
+const CROWDED_MSG: &[u8] = b"{\"no\":\"This machine has no more room.\"}";
 const BATCH_FLUSH_DELAY: Duration = Duration::from_millis(5);
 const BATCH_IMMEDIATE_BYTES: usize = 1_000_000;
 const AUTH_TIMEOUT: Duration = Duration::from_secs(15);
@@ -653,7 +656,10 @@ impl Server {
                             Some(c) => c.peer_ip,
                             None => return false,
                         };
-                        let is_local = !req.forwarded && is_local_ip(peer_ip);
+                        let is_local = !req.forwarded
+                            && is_local_ip(peer_ip)
+                            && http::trusted_page(req.origin.as_deref())
+                            && !self.asks_for_others(conn_id, peer_ip);
                         let now = Instant::now();
                         let hello_payload = encode_hello(&nonce, &self.config.name, &self.id);
                         let mut initial_out = resp;
@@ -708,7 +714,7 @@ impl Server {
         let is_head = req.method == Method::Head;
         if target_path(&req.target) == "/health" {
             let body = encode_health(&self.config.name, &self.id);
-            let mut resp = http::health_headers(body.len());
+            let mut resp = http::health_headers(body.len(), req.origin.as_deref());
             if !is_head {
                 resp.extend_from_slice(&body);
             }
@@ -753,7 +759,9 @@ impl Server {
 
         let file_len = meta.len();
         let ctype = content_type_for(&path);
-        let headers = file_response_headers(ctype, file_len, is_frame, req.target.contains('?'));
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let headers =
+            file_response_headers(ctype, file_len, is_frame, req.target.contains('?'), name);
 
         if is_head || file_len == 0 {
             self.finish_http_simple(conn_id, &headers);
@@ -1026,7 +1034,7 @@ impl Server {
                 _ => None,
             };
             if let Some(room_addr) = behind_room {
-                self.handle_cards(&room_addr, &cards);
+                self.handle_cards(conn_id, &room_addr, &cards);
                 return matches!(
                     self.conns.get(&conn_id).map(|c| &c.state),
                     Some(ConnState::Ws(_))
@@ -1097,6 +1105,15 @@ impl Server {
         if !self.has_room(&room_addr) && !(began.is_some() && self.may_create(&room_addr, is_local))
         {
             self.send_ws_text(conn_id, NO_KEEP_MSG);
+            self.initiate_ws_close(conn_id, 1008);
+            return false;
+        }
+
+        if matches!(self.config.policy, Policy::LocalOnly)
+            && !self.has_room(&room_addr)
+            && self.crowded()
+        {
+            self.send_ws_text(conn_id, CROWDED_MSG);
             self.initiate_ws_close(conn_id, 1008);
             return false;
         }
@@ -1238,7 +1255,7 @@ impl Server {
         self.conns.contains_key(&conn_id)
     }
 
-    fn handle_cards(&mut self, room_addr: &str, cards: &[Card]) {
+    fn handle_cards(&mut self, conn_id: usize, room_addr: &str, cards: &[Card]) {
         if self
             .rooms
             .get(room_addr)
@@ -1248,7 +1265,12 @@ impl Server {
         }
         let changed = match self.rooms.get_mut(room_addr) {
             Some(room) => room.apply_cards(cards),
-            None => false,
+            None => Some(false),
+        };
+        let Some(changed) = changed else {
+            // A signature that is not one: no member ever has such a card.
+            self.initiate_ws_close(conn_id, 1008);
+            return;
         };
         if changed {
             self.again_room(room_addr);
@@ -1357,6 +1379,38 @@ impl Server {
     fn has_room(&self, address: &str) -> bool {
         self.rooms.contains_key(address)
             || (is_valid_key(address) && room_file_path(&self.config.dir, address).exists())
+    }
+
+    /// Whether it keeps too many canvases that nobody has named to take another from whoever is on this network.
+    fn crowded(&self) -> bool {
+        std::fs::read_dir(&self.config.dir).is_ok_and(|all| {
+            all.flatten()
+                .filter(|f| f.path().extension().is_some_and(|e| e == "space"))
+                .count()
+                >= MAX_LOCAL_ROOMS
+        })
+    }
+
+    /// Whether a visitor from this very computer is a program that speaks for people elsewhere, such as a web server.
+    fn asks_for_others(&self, conn_id: usize, peer_ip: IpAddr) -> bool {
+        if !peer_ip.to_canonical().is_loopback() {
+            return false;
+        }
+        let Some(peer) = self
+            .conns
+            .get(&conn_id)
+            .and_then(|c| c.stream.peer_addr().ok())
+        else {
+            return false;
+        };
+        let uid = ["/proc/net/tcp", "/proc/net/tcp6"].iter().find_map(|f| {
+            http::account_in(&std::fs::read_to_string(f).ok()?, peer, self.local_port())
+        });
+        let own = std::fs::metadata("/proc/self").ok().map(|m| m.uid());
+        // Windows reaches what runs in its Linux by way of a program there that belongs to the system.
+        let windows_host = std::fs::read_to_string("/proc/sys/kernel/osrelease")
+            .is_ok_and(|r| r.to_ascii_lowercase().contains("microsoft"));
+        http::speaks_for_others(uid, own, windows_host)
     }
 
     fn may_create(&self, address: &str, is_local: bool) -> bool {

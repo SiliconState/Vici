@@ -1,6 +1,6 @@
 //! Strict HTTP/1.x request parser, access-control IP check, and safe static file resolver.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 
 pub const MAX_HEADER_BYTES: usize = 16_384;
@@ -14,8 +14,24 @@ pub const FRAME_HTML_HEADERS: &str = concat!(
     "document-isolation-policy: isolate-and-credentialless\r\n"
 );
 
+/// What a tunnel or a proxy adds, which speaks from here for others. The same list as in ../src/home/home.mjs.
+const FORWARDED: [&[u8]; 6] = [
+    b"x-forwarded-for",
+    b"forwarded",
+    b"cf-connecting-ip",
+    b"true-client-ip",
+    b"x-real-ip",
+    b"via",
+];
+
+/// Where the web version stands, and stood before. Names and addresses are kept in one place for all parts of the project.
+const NAMES: &str = include_str!("../../src/name.mjs");
+
 /// How the canvas itself is answered: only its own scripts, and never inside another page. The same as HOST_CSP in ../src/home/home.mjs.
 pub const PAGE_HEADERS: &str = "content-security-policy: default-src 'self'; script-src 'self' 'sha256-aaGEZs21QhtCxQkuoqiHEuHZ/ary1yMFX407NJLdPDc=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src * data: blob:; frame-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'\r\n";
+
+/// How the page is answered that hands over what somebody made at an earlier address. The same as CARRY_CSP in ../src/extension/sealed.mjs.
+pub const CARRY_HEADERS: &str = "content-security-policy: default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'\r\n";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Method {
@@ -31,6 +47,8 @@ pub struct HttpRequest {
     pub upgrade: Option<String>,
     pub sec_websocket_key: Option<String>,
     pub forwarded: bool,
+    /// The page that asks, as a browser writes it. Programs say nothing.
+    pub origin: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -158,6 +176,7 @@ pub fn parse_request(buf: &[u8]) -> ParseResult {
     let mut upgrade: Option<String> = None;
     let mut sec_websocket_key: Option<String> = None;
     let mut forwarded = false;
+    let mut origin: Option<String> = None;
     let mut count = 0usize;
 
     for line_res in lines {
@@ -218,10 +237,13 @@ pub fn parse_request(buf: &[u8]) -> ParseResult {
             } else {
                 return ParseResult::Invalid(400);
             }
-        } else if name.eq_ignore_ascii_case(b"x-forwarded-for")
-            || name.eq_ignore_ascii_case(b"forwarded")
-            || name.eq_ignore_ascii_case(b"cf-connecting-ip")
-        {
+        } else if name.eq_ignore_ascii_case(b"origin") {
+            // Two of them, or one that is no text, is a page nobody knows.
+            origin = match (origin, std::str::from_utf8(val)) {
+                (None, Ok(s)) => Some(s.to_owned()),
+                _ => Some(String::from("null")),
+            };
+        } else if FORWARDED.iter().any(|h| name.eq_ignore_ascii_case(h)) {
             forwarded = true;
         }
     }
@@ -233,6 +255,7 @@ pub fn parse_request(buf: &[u8]) -> ParseResult {
             upgrade,
             sec_websocket_key,
             forwarded,
+            origin,
         },
         end + 4,
     )
@@ -486,13 +509,20 @@ pub fn simple_response(status: u16, body: &[u8], content_type: &str) -> Vec<u8> 
 
 /// Formats HTTP response headers for serving a static file. `named`: the page of a piece was asked for by the name of what is in it
 /// (`frame.html?<hash>`), so a browser may keep it for good, and pieces still start when this machine is off.
-pub fn file_response_headers(content_type: &str, content_len: u64, is_frame_html: bool, named: bool) -> Vec<u8> {
+/// `page`: the name of the file.
+pub fn file_response_headers(content_type: &str, content_len: u64, is_frame_html: bool, named: bool, page: &str) -> Vec<u8> {
     let extra = if is_frame_html {
-        FRAME_HTML_HEADERS
+        FRAME_HTML_HEADERS.to_owned()
     } else if content_type.starts_with("text/html") {
-        PAGE_HEADERS
+        match page {
+            // The canvases on the front page stand in frames of that page.
+            "show.html" => PAGE_HEADERS.replace("frame-ancestors 'none'", "frame-ancestors 'self'"),
+            // Hands over what somebody made at an address the web version had before. Its own file says who may ask.
+            "carry.html" => CARRY_HEADERS.to_owned(),
+            _ => PAGE_HEADERS.to_owned(),
+        }
     } else {
-        ""
+        String::new()
     };
     let keep = if is_frame_html && named { "public, max-age=31536000, immutable" } else { "no-cache" };
     format!(
@@ -501,12 +531,111 @@ pub fn file_response_headers(content_type: &str, content_len: u64, is_frame_html
     .into_bytes()
 }
 
-/// Anyone may ask whether this machine is here, from any page.
-pub fn health_headers(content_len: usize) -> Vec<u8> {
+/// Whether this machine is here is told to anyone who asks, but only to the pages of the canvas: any other could learn from it whom it has before it.
+pub fn health_headers(content_len: usize, origin: Option<&str>) -> Vec<u8> {
+    let allow = match origin {
+        Some(o) if trusted_page(origin) => format!("Access-Control-Allow-Origin: {o}\r\n"),
+        _ => String::new(),
+    };
     format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {content_len}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {content_len}\r\n{allow}Vary: Origin\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
     )
     .into_bytes()
+}
+
+/// The pages that may bring something new: those of a machine at home, by whatever name people there have for it, the web version, and
+/// the extension. Any other page that is open in a browser on this network could reach this machine as well. The same as `trusts` in ../src/home/home.mjs.
+pub fn trusted_page(origin: Option<&str>) -> bool {
+    let Some(page) = origin else { return true };
+    if let Some(id) = page
+        .strip_prefix("chrome-extension://")
+        .or_else(|| page.strip_prefix("moz-extension://"))
+    {
+        return !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    }
+    if NAMES
+        .lines()
+        .filter(|l| l.starts_with("export const SITE = ") || l.starts_with("export const FORMER = "))
+        .flat_map(|l| l.split('\'').skip(1).step_by(2))
+        .any(|site| site == page)
+    {
+        return true;
+    }
+    let Some(rest) = page.strip_prefix("http://").or_else(|| page.strip_prefix("https://")) else {
+        return false;
+    };
+    let (host, port) = match rest.find(']') {
+        Some(end) if rest.starts_with('[') => rest.split_at(end + 1),
+        _ => rest.split_at(rest.find(':').unwrap_or(rest.len())),
+    };
+    let port_ok = port.is_empty()
+        || port
+            .strip_prefix(':')
+            .is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    port_ok && !host.is_empty() && is_near_host(host)
+}
+
+/// This computer, or something on the same network, by the name in an address. The same as `isNear` in ../src/core/near.mjs.
+fn is_near_host(host: &str) -> bool {
+    let h = host.trim_end_matches('.').to_ascii_lowercase();
+    if let Some(inner) = h.strip_prefix('[') {
+        return inner
+            .strip_suffix(']')
+            .and_then(|a| a.parse::<IpAddr>().ok())
+            .is_some_and(is_local_ip);
+    }
+    if h.split('.').count() == 4 && h.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        return match h.parse::<IpAddr>() {
+            Ok(IpAddr::V4(v4)) => {
+                let [a, b, ..] = v4.octets();
+                is_local_ip(IpAddr::V4(v4)) || (a == 100 && (64..128).contains(&b))
+            }
+            _ => false,
+        };
+    }
+    // Its letters first: an ending that is known says nothing about what stands before it.
+    if h.is_empty() || !h.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)) {
+        return false;
+    }
+    !h.contains('.')
+        || [
+            ".localhost", ".local", ".lan", ".home", ".internal", ".intranet", ".private", ".corp", ".home.arpa",
+        ]
+        .iter()
+        .any(|end| h.ends_with(end))
+}
+
+/// The number of the account that somebody on this computer asks from, as Linux knows it, out of the text of `/proc/net/tcp` or `/proc/net/tcp6`.
+pub fn account_in(table: &str, peer: SocketAddr, own_port: u16) -> Option<u32> {
+    let at = match peer.ip() {
+        IpAddr::V4(v4) => format!("{:08X}", u32::from_le_bytes(v4.octets())),
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => format!("{:08X}", u32::from_le_bytes(v4.octets())),
+            None => v6
+                .octets()
+                .chunks_exact(4)
+                .map(|c| format!("{:08X}", u32::from_le_bytes([c[0], c[1], c[2], c[3]])))
+                .collect(),
+        },
+    };
+    let from = format!("{at}:{:04X}", peer.port());
+    let to = format!(":{own_port:04X}");
+    table.lines().skip(1).find_map(|line| {
+        let mut words = line.split_whitespace().skip(1);
+        let (local, remote) = (words.next()?, words.next()?);
+        if !local.ends_with(&from) || !remote.ends_with(&to) {
+            return None;
+        }
+        words.nth(4)?.parse().ok()
+    })
+}
+
+/// A web server that stands in front without saying for whom it asks still has an account of the system's. Whoever sits here has another.
+pub fn speaks_for_others(uid: Option<u32>, own: Option<u32>, windows_host: bool) -> bool {
+    match uid {
+        None => false,
+        Some(u) => u < 1000 && Some(u) != own && !(u == 0 && windows_host),
+    }
 }
 
 /// Returns true iff `ip` is loopback or private/link-local (unwrapping IPv4-mapped IPv6).
@@ -535,6 +664,106 @@ pub fn is_local_ip(ip: IpAddr) -> bool {
 mod tests {
     use super::*;
     use std::net::{Ipv4Addr, Ipv6Addr};
+
+    #[test]
+    fn test_which_pages_may_bring_something_new() {
+        for page in [
+            "https://vici.stackhaus.xyz",
+            "https://vicus.stackhaus.xyz",
+            "https://canvas.stackhaus.xyz",
+            "http://localhost:4747",
+            "http://127.0.0.1:4747",
+            "http://[::1]:4747",
+            "http://192.168.1.7:4747",
+            "https://pi.local",
+            "http://den:4747",
+            "http://100.101.102.103:4747",
+            "http://[fd00::1]:4747",
+            "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
+        ] {
+            assert!(trusted_page(Some(page)), "{page}");
+        }
+        assert!(trusted_page(None), "a program, and no page");
+        for page in [
+            "null",
+            "",
+            "file://",
+            "https://evil.example",
+            "http://evil.example:4747",
+            "https://vici.stackhaus.xyz.evil.example",
+            "http://vici.stackhaus.xyz",
+            "http://evil.example.",
+            "http://192.168.1.7.evil.example",
+            "http://localhost@evil.example",
+            "http://evil.example/localhost",
+            "http://evil.example/x.localhost",
+            "http://a b.local",
+            "http://8.8.8.8:80",
+            "http://[2606:4700::1]:4747",
+            "http://[2002:c0a8:0101::1]",
+            "http://",
+            "http://:80",
+            "http://localhost:80x",
+            "chrome-extension://",
+            "chrome-extension://a/b",
+        ] {
+            assert!(!trusted_page(Some(page)), "{page}");
+        }
+        let told = |o| String::from_utf8(health_headers(2, o)).unwrap();
+        assert!(told(Some("https://vici.stackhaus.xyz")).contains("Access-Control-Allow-Origin: https://vici.stackhaus.xyz\r\n"));
+        for o in [None, Some("https://evil.example"), Some("null")] {
+            assert!(!told(o).contains("Access-Control"));
+        }
+        assert!(told(None).contains("Vary: Origin\r\n"));
+    }
+
+    #[test]
+    fn test_who_asks_from_this_computer() {
+        let v4 = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: 0100007F:128B 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1 1\n   1: 0100007F:C1A4 0100007F:128B 01 00000000:00000000 00:00000000 00000000    33        0 2 1\n   2: 0100007F:128B 0100007F:C1A4 01 00000000:00000000 00:00000000 00000000  1000        0 3 1\n";
+        let v6 = "  sl  local_address rem_address st\n   0: 00000000000000000000000001000000:C1A5 00000000000000000000000001000000:128B 01 00000000:00000000 00:00000000 00000000     0        0 4 1\n   1: 0000000000000000FFFF00000100007F:C1A6 0000000000000000FFFF00000100007F:128B 01 00000000:00000000 00:00000000 00000000  1001        0 5 1\n";
+        let at = |s: &str| s.parse::<SocketAddr>().unwrap();
+        assert_eq!(account_in(v4, at("127.0.0.1:49572"), 4747), Some(33));
+        assert_eq!(account_in(v4, at("[::ffff:127.0.0.1]:49572"), 4747), Some(33));
+        assert_eq!(account_in(v4, at("127.0.0.2:49572"), 4747), None);
+        assert_eq!(account_in(v4, at("127.0.0.1:49572"), 4748), None);
+        assert_eq!(account_in(v6, at("[::1]:49573"), 4747), Some(0));
+        assert_eq!(account_in(v6, at("127.0.0.1:49574"), 4747), Some(1001));
+        for junk in ["", "\n\n", "a\nb c d", "x\n0: 0100007F:C1A4 0100007F:128B"] {
+            assert_eq!(account_in(junk, at("127.0.0.1:49572"), 4747), None);
+        }
+        assert!(speaks_for_others(Some(33), Some(1000), false), "a web server");
+        assert!(speaks_for_others(Some(0), Some(1000), false));
+        assert!(!speaks_for_others(Some(0), Some(1000), true), "Windows, by way of its Linux");
+        assert!(!speaks_for_others(Some(33), Some(33), false), "this very account");
+        assert!(!speaks_for_others(Some(1001), Some(1000), false), "somebody else who sits here");
+        assert!(!speaks_for_others(None, Some(1000), false));
+    }
+
+    #[test]
+    fn test_headers_of_the_special_pages() {
+        let of = |page: &str| String::from_utf8(file_response_headers("text/html; charset=utf-8", 1, false, false, page)).unwrap();
+        assert!(of("index.html").contains("frame-ancestors 'none'"));
+        assert!(of("show.html").contains("frame-ancestors 'self'"));
+        assert!(of("carry.html").contains("default-src 'none'") && !of("carry.html").contains("frame-ancestors"));
+    }
+
+    #[test]
+    fn test_what_speaks_for_others_is_known_by_its_headers() {
+        for name in ["X-Forwarded-For", "forwarded", "CF-Connecting-IP", "True-Client-IP", "x-real-ip", "Via"] {
+            let req = format!("GET / HTTP/1.1\r\nHost: x\r\nOrigin: http://a.b\r\n{name}: 1.2.3.4\r\n\r\n");
+            match parse_request(req.as_bytes()) {
+                ParseResult::Complete(r, _) => {
+                    assert!(r.forwarded, "{name}");
+                    assert_eq!(r.origin.as_deref(), Some("http://a.b"));
+                }
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+        match parse_request(b"GET / HTTP/1.1\r\nOrigin: http://localhost\r\nOrigin: http://evil.example\r\n\r\n") {
+            ParseResult::Complete(r, _) => assert_eq!(r.origin.as_deref(), Some("null")),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
 
     #[test]
     fn test_parse_valid_requests() {

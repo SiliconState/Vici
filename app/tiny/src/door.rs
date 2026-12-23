@@ -242,9 +242,9 @@ fn verify_ed25519(pub_b64: &str, sig_b64: &str, msg: &[u8]) -> bool {
     vk.verify_strict(msg, &sig).is_ok()
 }
 
-/// What the lock is after this card, or `None` when the card does not count.
+/// Whether this card would come next, if whoever it names has signed it.
 /// Whoever started the canvas (`lock.root`) always beats other admins when `c.r > lock.r`.
-pub fn next_lock(address: &str, lock: &Lock, c: &Card) -> Option<Lock> {
+pub fn follows(lock: &Lock, c: &Card) -> bool {
     if c.r > MAX_SAFE_INT as u64
         || c.n > MAX_SAFE_INT as u64
         || !is_valid_key(&c.door)
@@ -252,19 +252,22 @@ pub fn next_lock(address: &str, lock: &Lock, c: &Card) -> Option<Lock> {
         || c.admins.len() > MAX_ADMINS
         || !c.admins.iter().all(|a| is_valid_key(a))
     {
-        return None;
+        return false;
     }
 
     if c.by == lock.root {
-        if c.r <= lock.r {
-            return None;
-        }
-    } else if c.r != lock.r
-        || !lock.admins.iter().any(|a| a == &c.by)
-        || c.n > lock.n.saturating_add(MAX_N_JUMP)
-        || !(c.n > lock.n || (c.n == lock.n && c.door > lock.door))
-    {
-        // Of two made at the same moment, every machine picks the higher door name.
+        return c.r > lock.r;
+    }
+    // Of two made at the same moment, every machine picks the higher door name.
+    c.r == lock.r
+        && lock.admins.iter().any(|a| a == &c.by)
+        && c.n <= lock.n.saturating_add(MAX_N_JUMP)
+        && (c.n > lock.n || (c.n == lock.n && c.door > lock.door))
+}
+
+/// What the lock is after this card, or `None` when the card does not count.
+pub fn next_lock(address: &str, lock: &Lock, c: &Card) -> Option<Lock> {
+    if !follows(lock, c) {
         return None;
     }
 

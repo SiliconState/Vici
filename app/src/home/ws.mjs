@@ -25,7 +25,7 @@ export function accept(req, socket, head, { most = 8_000_000, first = 20_000 } =
   function read() {
     while (!over && held.length >= want) {
       const fin = held[0] & 0x80, op = held[0] & 0x0f, masked = held[1] & 0x80; let n = held[1] & 0x7f, at = 2;
-      if (!masked || held[0] & 0x70) return ws.close(1002);
+      if (!masked || held[0] & 0x70 || (op > 7 && (n > 125 || !fin))) return ws.close(1002);
       if (n === 126) { if (held.length < (want = 4)) return; n = held.readUInt16BE(2); at = 4; }
       else if (n === 127) { if (held.length < (want = 10)) return; const big = held.readBigUInt64BE(2); if (big > BigInt(most)) return ws.close(1009); n = Number(big); at = 10; }
       if (size + n > limit) return ws.close(1009);
@@ -33,7 +33,7 @@ export function accept(req, socket, head, { most = 8_000_000, first = 20_000 } =
       const mask = held.subarray(at, at + 4), data = Buffer.from(held.subarray(at + 4, at + 4 + n)); for (let i = 0; i < n; i++) data[i] ^= mask[i & 3];
       held = held.subarray(at + 4 + n); want = 2;
       if (op === 8) return ws.close(1000);
-      if (op === PING) { frame(END, data); continue; }
+      if (op === PING) { if (socket.writableLength < 1_000_000) frame(END, data); continue; } // not for somebody who asks and asks and never reads
       if (op === END) { alive = true; continue; }
       if (op !== 0 && op !== 1) return ws.close(1003);
       if ((op === 0) !== parts.length > 0) return ws.close(1002);

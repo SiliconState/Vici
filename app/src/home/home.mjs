@@ -2,10 +2,10 @@
 // One computer that stays on: a PC at home, a cloud machine, a small device. It holds copies of your canvases so they can always
 // be reached, serves the canvas to any browser, introduces people to each other, and lends you the models it can run.
 import fs from 'node:fs'; import http from 'node:http'; import https from 'node:https'; import net from 'node:net'; import os from 'node:os'; import path from 'node:path'; import { createHash } from 'node:crypto'; import { fileURLToPath } from 'node:url';
-import { EARLIER, NAME, SITE, VERSION } from '../name.mjs';
+import { EARLIER, FORMER, NAME, SITE, VERSION } from '../name.mjs';
 import { box as box_, newKey, random } from '../core/crypto.mjs'; import { b64, unb64 } from '../core/bytes.mjs';
-import { readLink } from '../core/invite.mjs'; import { Space, memory } from '../core/space.mjs'; import { holder } from '../core/links.mjs'; import { homesOf, outside, wsOf } from '../core/connect.mjs'; import { box, pairLine, unbox } from '../core/pair.mjs';
-import { Holder } from './holder.mjs'; import { swap } from './shelf.mjs'; import { accept } from './ws.mjs'; import { stun } from './stun.mjs'; import { Lend } from './lend.mjs'; import { CALLBACK, Plan, page as plain } from './plan.mjs'; import { kindOf } from '../models/lend.mjs'; import { openWindow } from './window.mjs';
+import { readLink } from '../core/invite.mjs'; import { Space, memory } from '../core/space.mjs'; import { holder } from '../core/links.mjs'; import { homesOf, outside, wsOf } from '../core/connect.mjs'; import { isNear } from '../core/near.mjs'; import { box, pairLine, unbox } from '../core/pair.mjs';
+import { Holder } from './holder.mjs'; import { replace } from './shelf.mjs'; import { accept } from './ws.mjs'; import { stun } from './stun.mjs'; import { Lend } from './lend.mjs'; import { CALLBACK, Plan, page as plain } from './plan.mjs'; import { kindOf } from '../models/lend.mjs'; import { openWindow } from './window.mjs';
 import { FRAME_HEADERS as FRAME, FRAME_KEPT, PAGE_CSP } from '../extension/sealed.mjs';
 import { work } from './work.mjs'; import { Crew } from '../core/crew.mjs'; import { Power } from './power.mjs'; import { peers } from './lines.mjs';
 import FILES from 'web-files'; // the canvas itself: [path, type, base64], put in by build.mjs
@@ -50,10 +50,20 @@ export function options(argv) {
   while (a.length) { const x = a.shift(), v = () => { if (!a.length) throw Error(`${x} needs a value.`); return a.shift(); }; switch (x) { case '--port': o.port = +v(); if (!(o.port >= 0 && o.port < 65536)) throw Error('--port needs a number.'); break; case '--name': o.name = v(); break; case '--url': o.urls.push(new URL(v()).origin); break; case '--site': { const s = v(); o.site = s === 'none' ? null : new URL(s).href.replace(/[?#].*$/, '').replace(/\/$/, ''); if (o.site && !/^https:/.test(o.site)) throw Error('--site needs an address that begins with https, or none.'); break; } case '--dir': o.dir = v(); break; case '--lend': o.lend = true; break; case '--model': { const m = v(), d = /^dext(?::(.+))?$/i.exec(m); o.model.push(d ? (d[1] ? { dext: d[1] } : 'dext') : { base: new URL(m).href.replace(/\/$/, '') }); break; } case '--no-models': o.models = false; break; case '--no-heavy': o.heavy = false; break; case '--open': o.open = true; break; case '--local': o.local = true; break; case '--cert': o.cert = v(); break; case '--key': o.key = v(); break; case '--quiet': o.quiet = true; break; case '--window': o.window = true; break; case '--help': case '-h': o.help = true; break; case '--version': case '-v': o.version = true; break; default: throw Error(`There is no option ${x}. Try --help.`); } }
   return o;
 }
-/** From this computer, or from its own network: not through a tunnel or a proxy, which speak from here for others. */
-export function near(req) {
-  if (['x-forwarded-for', 'forwarded', 'cf-connecting-ip', 'x-real-ip', 'via'].some((h) => h in req.headers)) return null;
-  const ip = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''); if (/^127\.|^::1$/.test(ip)) return 'here'; return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|f[cd]|fe80:)/i.test(ip) ? 'network' : null;
+/** The number of the account that somebody on this computer asks from, as Linux knows it. Elsewhere, and where it cannot be found out, null. */
+export function account({ remoteAddress = '', remotePort, localPort }, read = (f) => fs.readFileSync(f, 'utf8')) {
+  if (process.platform !== 'linux') return null; const hex = (n) => n.toString(16).toUpperCase().padStart(4, '0'), four = remoteAddress.replace(/^::ffff:/i, ''), at = `${/^[\d.]+$/.test(four) ? four.split('.').reverse().map((n) => hex(+n).slice(2)).join('') : `${'0'.repeat(24)}01000000`}:${hex(remotePort)}`;
+  for (const f of ['/proc/net/tcp', '/proc/net/tcp6']) try { for (const l of read(f).split('\n')) { const [, a, b, , , , , uid] = l.trim().split(/\s+/); if (a?.endsWith(at) && b.endsWith(':' + hex(localPort)) && /^\d+$/.test(uid)) return +uid; } } catch { /* it does not say */ }
+  return null;
+}
+/** Windows reaches what runs in its Linux by way of a program there that belongs to the system. */
+const RELAY = process.platform === 'linux' && /microsoft/i.test(os.release());
+/** Whether that is the account this program runs in, as far as one can tell. */
+export const ours = (uid) => uid === null || uid === process.getuid?.() || (uid === 0 && RELAY);
+/** From this computer, or from its own network: not through a tunnel or a proxy, which speak from here for others. Most of them say so; a web server that does not still has an account of the system's. */
+export function near(req, uid = account) {
+  if (['x-forwarded-for', 'forwarded', 'cf-connecting-ip', 'true-client-ip', 'x-real-ip', 'via'].some((h) => h in req.headers)) return null;
+  const ip = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''); if (/^127\.|^::1$/.test(ip)) { const who = (req.socket.account ??= { uid: uid(req.socket) }).uid; return !ours(who) && who < 1000 ? null : 'here'; } return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|f[cd]|fe80:)/i.test(ip) ? 'network' : null;
 }
 
 /** A connection that never leaves this program: to the copies on its own disk. */
@@ -82,7 +92,7 @@ export async function start(o = {}) {
 }
 async function begin(o) {
   o = { ...options([]), any: false, ...o }; const say = o.quiet ? () => {} : o.say ?? ((...a) => console.log(...a)), { dir } = o, file = path.join(dir, 'home.json'); let me; try { me = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw Error(`${file} cannot be read: ${e.message}`); }
-  const save = () => { const t = file + '.new'; fs.writeFileSync(t, JSON.stringify(me, null, 1), { mode: 0o600 }); swap(t, file); };
+  const save = () => replace(file, JSON.stringify(me, null, 1));
   if (!me) { me = { ...(await newKey()), secret: b64(random(32)), canvases: [] }; save(); } if (o.name) me.name = o.name; me.name ??= os.hostname().split('.')[0] || 'Home';
   let list = []; try { list = JSON.parse(fs.readFileSync(path.join(dir, 'models.json'), 'utf8')); } catch (e) { if (e.code !== 'ENOENT') say(`models.json was not used: ${e.message}`); }
   let side = null; const plan = new Plan({ file: path.join(dir, 'chatgpt.json'), port: () => side?.address()?.port ?? port, at: o.chatgpt, told: (who) => { lend.put(); for (const s of spaces.values()) for (const x of s.sessions.values()) if (s.self(x.by) === who && !s.people.get(x.by)?.machine) tellPlan(s, x, who); } });
@@ -96,7 +106,14 @@ async function begin(o) {
   const was = running(dir); if (was && !was.only) try { const told = await fetch(`http://127.0.0.1:${was.port}/health`, { signal: AbortSignal.timeout(1500) }).then((r) => r.json()); if (told.id === me.pub.slice(0, 10)) throw Object.assign(Error(`${NAME} is already running with this folder, on port ${was.port}.`), { twice: true, at: was.port }); } catch (e) { if (e.twice) throw e; } // versions before 0.0.6 did not hold the folder: they have to be asked
 
   // --- what it keeps, and for whom
-  const hold = new Holder({ dir: path.join(dir, 'canvases'), name: me.name, id: me.pub.slice(0, 10), may: (address, who) => o.open || who.near !== null || me.canvases.some((c) => c.address === address) }); let port = o.port, up = false;
+  const kept = (address) => me.canvases.some((c) => c.address === address), origin = (u) => { try { return new URL(u).origin; } catch { return null; } };
+  /** The pages that may bring something new: its own, by whatever name people at home have for this computer, the web version and the extension. Any other page that is open in a browser here could reach this program as well. */
+  const trusts = (page) => page === undefined || [SITE, ...FORMER, o.site, ...o.urls].some((u) => u && origin(u) === page) || /^(chrome|moz)-extension:\/\/[\w-]+$/.test(page) || (/^https?:/.test(page) && !!origin(page) && isNear(new URL(page).hostname) && !/^https?:\/\/\[2/.test(page)); // an address in a new form can have one of the old ones inside, and be out in the world
+  /** With an address on the web, something may stand in front of this machine. So it goes there itself now and then, to see whether that says for whom it asks. If not, everybody would seem to sit at this very computer: then nobody is believed to. */
+  const probes = new Map(), seen = new Map(), blind = () => [...seen.values()].includes(true), where = (req) => { const w = near(req, o.account); return w === 'here' && blind() ? null : w; };
+  const look = (u) => { const key = b64(random(18)), r = (/^https:/.test(u) ? https : http).get(`${u}/health`, { headers: { 'x-probe': key }, agent: false, timeout: 8000 }, (a) => a.resume()); probes.set(key, { u, r }); r.on('error', () => {}).on('timeout', () => r.destroy()).on('close', () => probes.delete(key)); };
+  const arrived = (req) => { const p = probes.get(req.headers['x-probe']); if (!p) return; const was = blind(); seen.set(p.u, near(req, o.account) === 'here' && p.r.socket?.localPort !== req.socket.remotePort); if (blind() && !was) say(`What stands in front of this machine at ${p.u} does not say for whom it asks. Until it does, nobody counts as sitting at this computer.\nIn nginx that is one line:  proxy_set_header X-Forwarded-For $remote_addr;`); };
+  const hold = new Holder({ dir: path.join(dir, 'canvases'), name: me.name, id: me.pub.slice(0, 10), may: (address, who) => o.open || (who.near !== null && trusts(who.page)) || kept(address), own: kept, ...(o.open && { few: { most: 1e9, files: 5e10, rooms: Infinity } }) }); let port = o.port, up = false;
   hold.adopt = async (sealed, nonce) => { const m = await unbox(secret, sealed); if (m.nonce !== nonce) throw Error('old'); const c = await take(m.link); return box(secret, { name: me.name, urls: urls(), pub: me.pub, address: c }); };
   const urls = () => [...o.urls, ...Object.values(o.local ? {} : os.networkInterfaces()).flat().filter((i) => i && !i.internal && i.family === 'IPv4' && !i.address.startsWith('169.254.')).map((i) => `${o.cert ? 'https' : 'http'}://${i.address}:${port}`)].slice(0, 6);
   /** Every name it has on this very computer. */
@@ -165,21 +182,21 @@ async function begin(o) {
   // --- what it serves
   const pages = new Map(FILES.map(([p, type, data]) => ['/' + p, { type, body: Buffer.from(data, 'base64') }]));
   function serve(req, res) {
-    const url = req.url.split('?')[0], send = (code, body, head = {}) => { res.writeHead(code, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-opener-policy': 'same-origin', ...head }); res.end(req.method === 'HEAD' ? undefined : body); };
+    const url = req.url.split('?')[0], page = req.headers.origin, send = (code, body, head = {}) => { res.writeHead(code, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-opener-policy': 'same-origin', ...head }); res.end(req.method === 'HEAD' ? undefined : body); };
     if (!['GET', 'HEAD'].includes(req.method)) return send(405, '{}');
-    if (url === '/health') return send(200, JSON.stringify({ ok: true, holds: true, id: me.pub.slice(0, 10), name: me.name, version: VERSION, ...(o.site !== undefined && { site: o.site }) }), { 'access-control-allow-origin': '*' });
-    if (url === '/pair') return near(req) === 'here' && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? '') ? send(200, JSON.stringify({ line: pairLine(nearest(port, !!o.cert), me.secret), abroad: abroad() }), { 'cache-control': 'no-store' }) : send(403, '{}'); // only to this computer, and only by its own name
+    if (url === '/health') { arrived(req); return send(200, JSON.stringify({ ok: true, holds: true, id: me.pub.slice(0, 10), name: me.name, version: VERSION, ...(o.site !== undefined && { site: o.site }) }), { vary: 'origin', ...(page && trusts(page) && { 'access-control-allow-origin': page }) }); }
+    if (url === '/pair') return where(req) === 'here' && ours(req.socket.account.uid) && [undefined, 'none', 'same-origin'].includes(req.headers['sec-fetch-site']) && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? '') ? send(200, JSON.stringify({ line: pairLine(nearest(port, !!o.cert), me.secret), abroad: abroad() }), { 'cache-control': 'no-store' }) : send(403, '{}'); // only to whoever runs it, on this computer, and only by its own name
     if (url === CALLBACK) { // the browser of whoever signs in at OpenAI, on this very computer
       const show = (title, text, code = 200) => send(code, plain(title, text), { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" });
-      if (near(req) !== 'here' || !/^127\.0\.0\.1(:\d+)?$/.test(req.headers.host ?? '')) return send(403, '{}'); if (req.method === 'HEAD') return send(200, '');
+      if (where(req) !== 'here' || !/^127\.0\.0\.1(:\d+)?$/.test(req.headers.host ?? '')) return send(403, '{}'); if (req.method === 'HEAD') return send(200, '');
       return void plan.finish(new URL(req.url, 'http://here').searchParams).then((r) => (!r ? show('This sign-in did not begin here', 'If you began it for another machine: copy the address of this page, go back to your canvas, and paste it there.', 404) : r.back ? send(303, '', { location: r.back, 'cache-control': 'no-store' }) : r.wrong ? show('You are not signed in', r.wrong) : show('You are signed in', 'ChatGPT answers in your canvas now. You can close this tab.')), () => send(500, '{}'));
     }
-    const page = pages.get(url === '/' ? '/index.html' : url); if (!page) return send(404, '{}');
-    send(200, page.body, { 'content-type': page.type, 'cache-control': 'no-cache', ...(req.url === '/' + FRAME_URL && FRAME_KEPT), ...(url === '/frame.html' ? FRAME : page.type.startsWith('text/html') ? { 'content-security-policy': PAGE_CSP } : {}) });
+    const file = pages.get(url === '/' ? '/index.html' : url); if (!file) return send(404, '{}');
+    send(200, file.body, { 'content-type': file.type, 'cache-control': 'no-cache', ...(req.url === '/' + FRAME_URL && FRAME_KEPT), ...(url === '/frame.html' ? FRAME : file.type.startsWith('text/html') ? { 'content-security-policy': PAGE_CSP } : {}) });
   }
   const make = () => (o.cert ? https.createServer({ cert: fs.readFileSync(o.cert), key: fs.readFileSync(o.key ?? o.cert) }, serve) : http.createServer(serve)), server = make(); Object.assign(server, { headersTimeout: 10_000, requestTimeout: 15_000, keepAliveTimeout: 5000, maxHeadersCount: 60 }); server.maxConnections = 5000;
   const visiting = new Set(); // Node leaves upgraded sockets open, even visitors who have not yet asked for a canvas.
-  server.on('upgrade', (req, socket, head) => { const ws = accept(req, socket, head); if (ws) { visiting.add(ws); socket.once('close', () => visiting.delete(ws)); hold.visit(ws, { near: near(req) }); } }); server.on('clientError', (e, socket) => { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); else socket.destroy(); });
+  server.on('upgrade', (req, socket, head) => { const ws = accept(req, socket, head); if (ws) { visiting.add(ws); socket.once('close', () => visiting.delete(ws)); hold.visit(ws, { near: where(req), page: req.headers.origin }); } }); server.on('clientError', (e, socket) => { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); else socket.destroy(); });
   const listen = (p) => new Promise((ok, no) => { const wrong = (e) => no(e.code === 'EADDRINUSE' ? Object.assign(Error(`Port ${p} is in use. Is ${NAME} running already? Choose another with --port.`), { taken: true }) : e); server.once('error', wrong); server.listen(p, o.local ? '127.0.0.1' : undefined, () => { server.off('error', wrong); ok(); }); });
   /** Nobody said where. The very first time it goes one door on if somebody else is there, and stays at that one: a browser keeps what it knows for one address only. */
   const ports = !o.any ? [o.port] : me.port !== undefined ? [me.port] : me.canvases.length ? [o.port] : [o.port, o.port + 1, o.port + 2]; for (const p of ports) try { await listen(p); break; } catch (e) { if (!e.taken || p === ports.at(-1)) throw e; }
@@ -187,7 +204,7 @@ async function begin(o) {
   if (o.cert) { side = http.createServer((q, r) => { if (q.url.split('?')[0] === CALLBACK) return serve(q, r); r.writeHead(404); r.end(); }); await new Promise((ok, no) => { side.once('error', no); side.listen(0, '127.0.0.1', ok); }).catch(() => { side = null; }); }
   port = server.address().port; if (o.any && me.port !== port) { me.port = port; save(); } const udp = stun(port, { ...(o.local && { host: '::1' }), taken: () => o.local || say(`Another program uses UDP port ${port}, so this machine cannot help browsers find a direct way to each other. Everything else works.`) }); up = true; fs.writeFileSync(path.join(dir, 'running.json'), JSON.stringify({ port, secure: !!o.cert, only: true }));
   await lend.look(); for (const c of me.canvases) await join(c).catch((e) => say(`One canvas could not be opened: ${e.message}`));
-  const again = setInterval(async () => { await lend.look(); for (const a of spaces.keys()) renew(a); }, 30_000); again.unref();
+  let round = 0; const front = () => { for (const u of o.urls) if (!seen.has(u) || round % 20 === 0) look(u); round++; }, again = setInterval(async () => { front(); await lend.look(); for (const a of spaces.keys()) renew(a); }, 30_000); again.unref(); front();
   const line = abroad(), lent = (to, whose) => { const all = lend.offers().filter((m) => (o.lend && !m.own) === whose); return all.length ? `\n  Models it lends ${to}:  ${all.map((m) => m.name).join(', ')}\n` : ''; };
   say(`${NAME} ${VERSION} is running on ${me.name}.\n\n  On this computer:   ${own()[0]}\n  To add it elsewhere, paste this line under Machines:\n                      ${line}\n${lent('you', false)}${lent('to everyone', true)}`);
   return { port, own: own()[0], me, hold, spaces, lend, plan, power, browser, line, urls, get up() { return up; }, async close() { if (!up) return; up = false; clearInterval(again); await splitting; for (const s of spaces.values()) await s.stop(); await browser.close(); hold.close(); for (const ws of visiting) ws.close(1001); udp.close(); for (const s of [server, side]) if (s) { s.closeAllConnections?.(); await new Promise((ok) => s.close(ok)); } } };

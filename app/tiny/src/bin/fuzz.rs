@@ -5,6 +5,11 @@ use std::panic::catch_unwind;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+use holder::b64::{decode_url, encode_url};
+use holder::door::{
+    emptied_bytes, follows, next_lock, parse_change_parts, parse_open_part, Lock,
+};
+use holder::http::{account_in, trusted_page};
 use holder::http::{parse_request, parse_safe_rel_path, ParseResult, MAX_HEADER_BYTES, MAX_TARGET_LEN};
 use holder::protocol::parse_incoming;
 use holder::stun::{handle_binding_request, MAGIC_COOKIE};
@@ -284,6 +289,8 @@ fn fuzz_http(duration: Duration) -> Result<u64, String> {
         b"HEAD /frame.html?x=1 HTTP/1.1\r\nHost: a\r\n\r\n".to_vec(),
         b"GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\nEXTRA".to_vec(),
         b"GET / HTTP/1.1\r\nX-Forwarded-For: 1.2.3.4\r\nForwarded: for=1.2.3.4\r\nCF-Connecting-IP: 5.6.7.8\r\n\r\n".to_vec(),
+        b"GET /health HTTP/1.1\r\nOrigin: http://evil.example:4747\r\n\r\n".to_vec(),
+        b"GET /health HTTP/1.1\r\nOrigin: http://192.168.1.7:4747\r\nTrue-Client-IP: 1.2.3.4\r\n\r\n".to_vec(),
         b"GET /../etc/passwd HTTP/1.1\r\nHost: x\r\n\r\n".to_vec(),
         b"GET /%2e%2e/%2f%5c%00 HTTP/1.1\r\nHost: x\r\n\r\n".to_vec(),
         b"GET /%c0%af/frame.html HTTP/1.0\r\n\r\n".to_vec(),
@@ -321,6 +328,11 @@ fn fuzz_http(duration: Duration) -> Result<u64, String> {
                     assert!(!req.target.is_empty() && req.target.len() <= MAX_TARGET_LEN);
 
                     let _ = accept_upgrade(&req);
+                    if let (true, Some(page)) = (trusted_page(req.origin.as_deref()), &req.origin) {
+                        // Nothing hides behind a name that is trusted, and none of it could break a header.
+                        let (_, host) = page.split_once("://").expect("an address");
+                        assert!(!host.is_empty() && !host.contains(['/', '@', '?', '#', ' ', '\r', '\n']));
+                    }
                     if let Ok(safe) = parse_safe_rel_path(&req.target) {
                         assert!(!safe.segments.is_empty() && safe.segments.len() <= 33);
                         for seg in &safe.segments {
@@ -472,6 +484,69 @@ fn fuzz_stun(duration: Duration) -> Result<u64, String> {
     Ok(iters)
 }
 
+/// What members and strangers send to be kept, and the cards that say which lock counts.
+fn fuzz_door(duration: Duration) -> Result<u64, String> {
+    let mut rng = Rng::new(0x9999_aaaa_bbbb_cccc);
+    let (key, other) = ("A".repeat(43), "B".repeat(43));
+    let sig = "C".repeat(86);
+    let open = |json: String| encode_url(json.as_bytes());
+    let card = format!(r#"{{"card":{{"r":1,"n":2,"door":"{other}","admins":["{key}"],"by":"{key}","sig":"{sig}"}}}}"#);
+    let erase = format!(r#"{{"erase":{{"heads":["aaaaaaaaaaaaaaaa"],"by":"{key}","sig":"{sig}"}},"drop":{{"parts":["{other}"],"by":"{key}","sig":"{sig}"}}}}"#);
+    let head = "h".repeat(44);
+    let corpus: Vec<Vec<u8>> = vec![
+        format!("kkkkkkkkkkkk.{head}.body").into_bytes(),
+        format!("kkkkkkkkkkkk.{head}.").into_bytes(),
+        format!("kkkkkkkkkkkk.{head}.body.{}", open(card.clone())).into_bytes(),
+        format!("kkkkkkkkkkkk.{head}..{}", open(erase.clone())).into_bytes(),
+        open(card).into_bytes(),
+        open(erase).into_bytes(),
+        b"e30".to_vec(),
+        b"bnVsbA".to_vec(),
+    ];
+    let table = "  sl\n 0: 0100007F:C1A4 0100007F:128B 01 0:0 0:0 0 33 0 2 1\n 1: 00000000000000000000000001000000:C1A4 00000000000000000000000001000000:128B 01 0:0 0:0 0 0 0 2 1\n".as_bytes().to_vec();
+    let start = Instant::now();
+    let mut iters: u64 = 0;
+    while start.elapsed() < duration {
+        let input = mutate(&mut rng, &corpus, 4096, b"._-Aa0{}[]\":,\\");
+        let lines = mutate(&mut rng, std::slice::from_ref(&table), 1024, b" :0F\n");
+        let res = catch_unwind(|| {
+            if let Some(p) = parse_change_parts(&input) {
+                assert_eq!(p.kid.len(), 12);
+                assert!(p.head.len() >= 40);
+                let e = emptied_bytes(&input).expect("what is whole can be emptied");
+                let q = parse_change_parts(&e).expect("and is whole after that");
+                assert!(q.body.is_empty() && q.kid == p.kid && q.head == p.head && q.open == p.open);
+                assert_eq!(emptied_bytes(&e).as_deref(), Some(&e[..]));
+                let _ = parse_open_part(p.open);
+            }
+            if let Some(part) = parse_open_part(&input) {
+                if let Some(c) = part.card {
+                    let mut lock = Lock::first("A".repeat(43), "A".repeat(43));
+                    if !follows(&lock, &c) {
+                        assert!(next_lock("x", &lock, &c).is_none());
+                    }
+                    lock.n = u64::MAX;
+                    let _ = follows(&lock, &c);
+                }
+            }
+            if let Ok(s) = std::str::from_utf8(&input) {
+                if let Some(bytes) = decode_url(s) {
+                    assert_eq!(decode_url(&encode_url(&bytes)).as_deref(), Some(&bytes[..]));
+                }
+            }
+            let text = String::from_utf8_lossy(&lines);
+            for peer in ["127.0.0.1:49572", "[::1]:49572"] {
+                let _ = account_in(&text, peer.parse().expect("an address"), 4747);
+            }
+        });
+        if res.is_err() {
+            return Err(format!("panic on {:?} / {:?}", String::from_utf8_lossy(&input), String::from_utf8_lossy(&lines)));
+        }
+        iters += 1;
+    }
+    Ok(iters)
+}
+
 fn main() -> ExitCode {
     let secs: u64 = std::env::args()
         .nth(1)
@@ -479,14 +554,15 @@ fn main() -> ExitCode {
         .unwrap_or(62);
     let dur = Duration::from_secs(secs);
 
-    eprintln!("Fuzzing WS, HTTP, and STUN parsers in parallel for {secs}s each (overflow checks & debug assertions ON)...");
+    eprintln!("Fuzzing WS, HTTP, STUN, and change parsers in parallel for {secs}s each (overflow checks & debug assertions ON)...");
 
     let t_ws = std::thread::spawn(move || ("ws", fuzz_ws(dur)));
     let t_http = std::thread::spawn(move || ("http", fuzz_http(dur)));
     let t_stun = std::thread::spawn(move || ("stun", fuzz_stun(dur)));
+    let t_door = std::thread::spawn(move || ("changes", fuzz_door(dur)));
 
     let mut failed = false;
-    for handle in [t_ws, t_http, t_stun] {
+    for handle in [t_ws, t_http, t_stun, t_door] {
         match handle.join() {
             Ok((name, Ok(iters))) => {
                 println!("{name}: OK ({iters} iterations in {secs}s)");

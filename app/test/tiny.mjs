@@ -18,7 +18,8 @@ import { newSpace, readLink } from '../src/core/invite.mjs';
 import { holder, tabs } from '../src/core/links.mjs';
 import { greet } from '../src/core/pair.mjs';
 import { memory, Space } from '../src/core/space.mjs';
-import { FRAME_HEADERS, PAGE_CSP } from '../src/extension/sealed.mjs';
+import { CARRY_CSP, FRAME_HEADERS, PAGE_CSP } from '../src/extension/sealed.mjs';
+import { FORMER, SITE } from '../src/name.mjs';
 import { check, done, freePort, halfTaken } from './check.mjs';
 import { Holder as RefHolder } from '../src/home/holder.mjs';
 import { accept as refAccept } from '../src/home/ws.mjs';
@@ -606,6 +607,7 @@ test('HTTP /health, --web static files, /frame.html exact headers, no directory 
   fs.writeFileSync(path.join(webRoot, 'app.js'), 'console.log(1);');
   fs.writeFileSync(path.join(webRoot, 'style.css'), 'body{}');
   fs.writeFileSync(path.join(webRoot, 'frame.html'), '<p>sandboxed</p>');
+  for (const f of ['show.html', 'carry.html']) fs.writeFileSync(path.join(webRoot, f), '<p>in a frame</p>');
   fs.writeFileSync(path.join(webRoot, 'sub', 'inside.txt'), 'inside');
   fs.symlinkSync(outsideFile, path.join(webRoot, 'escape-link.txt'));
 
@@ -614,7 +616,8 @@ test('HTTP /health, --web static files, /frame.html exact headers, no directory 
   const health = await httpGet(m.port, '/health');
   assert.equal(health.status, 200);
   assert.deepEqual(Object.keys(JSON.parse(health.body)), ['ok', 'holds', 'id', 'name']);
-  assert.equal(health.headers['access-control-allow-origin'], '*');
+  assert.equal(health.headers['access-control-allow-origin'], undefined); assert.equal(health.headers.vary, 'Origin');
+  assert.equal((await httpGet(m.port, '/health', { origin: 'https://evil.example' })).headers['access-control-allow-origin'], undefined);
 
   const idx = await httpGet(m.port, '/');
   assert.equal(idx.status, 200);
@@ -636,6 +639,10 @@ test('HTTP /health, --web static files, /frame.html exact headers, no directory 
   assert.equal(frame.headers['cache-control'], 'no-cache'); assert.match(named.headers['cache-control'], /immutable/);
   const front = await httpGet(m.port, '/');
   assert.equal(front.headers['content-security-policy'], PAGE_CSP); assert.match(front.headers['cache-control'], /no-cache/);
+
+  // What stands in frames of the page itself may be there, and nowhere else
+  assert.equal((await httpGet(m.port, '/show.html')).headers['content-security-policy'], PAGE_CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'"));
+  assert.equal((await httpGet(m.port, '/carry.html')).headers['content-security-policy'], CARRY_CSP);
 
   // No directory listing
   const dirReq = await httpGet(m.port, '/sub');
@@ -734,7 +741,7 @@ test('UDP STUN binding requests answer XOR-MAPPED-ADDRESS (IPv4 and IPv6) and ig
   await m.stop();
 });
 
-test('default local-only policy rejects forwarding headers for new workspaces, allows local & existing', async () => {
+test('left as it is, it takes new canvases only from people on its network, and not from web pages that happen to be open there or from what speaks for others', async () => {
   const m = await machine({ open: false });
   const me = await person('Ana'), link = await newSpace(me), { address } = readLink(link), first = await startOf(link, me);
 
@@ -749,12 +756,27 @@ test('default local-only policy rejects forwarding headers for new workspaces, a
     'X-Forwarded-For: 203.0.113.9\r\n',
     'Forwarded: for=203.0.113.9\r\n',
     'CF-Connecting-IP: 203.0.113.9\r\n',
+    'True-Client-IP: 203.0.113.9\r\n',
+    'X-Real-IP: 203.0.113.9\r\n',
+    'Via: 1.1 proxy\r\n',
+    'Origin: https://evil.example\r\n',
+    `Origin: http://evil.example:${m.port}\r\n`,
+    'Origin: null\r\n',
+    `Origin: ${SITE}.evil.example\r\n`,
   ]) {
     const c = await tryOpen(hdr);
     const code = await c.gone();
     assert.equal(code, 1008, `expected 1008 with ${hdr.trim()}`);
     assert(c.msgs.some((x) => x.no && /does not keep/.test(x.no)));
     assert.equal(spacesIn(m.dir).length, 0);
+  }
+
+  // The canvas's own pages can, by whatever name people have for the machine
+  for (const page of [SITE, ...FORMER, `http://localhost:${m.port}`, 'http://192.168.1.7:4747', 'http://pi.local:4747', 'chrome-extension://abcdefghijklmnopabcdefghijklmnop']) {
+    const eve = await person('Eve'), own = await newSpace(eve), c = await tcpWsConnect(m.port, `Origin: ${page}\r\n`); await until('hello', () => c.msgs.length >= 1);
+    c.sendText(await openMsg(c.msgs[0].hello.nonce, own, eve, 's1', { first: await startOf(own, eve) })); await until(page, () => c.msgs.some((x) => x.end)); c.close();
+    const at = readLink(own).address; assert(spacesIn(m.dir).includes(at + '.space')); fs.rmSync(path.join(m.dir, at + '.space'));
+    assert.equal((await httpGet(m.port, '/health', { origin: page })).headers['access-control-allow-origin'], page);
   }
 
   // Local visitor without forwarding header CAN create the workspace

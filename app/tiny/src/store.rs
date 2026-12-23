@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 
 use crate::b64::encode_url;
 use crate::door::{
-    compute_head, drop_counts, emptied_bytes, is_valid_key, is_word_dash_byte, next_lock,
+    compute_head, drop_counts, emptied_bytes, follows, is_valid_key, is_word_dash_byte, next_lock,
     order_counts, parse_change_parts, parse_open_part, Card, Lock, PartName, MAX_CHANGE_LEN,
 };
 use crate::shelf::Shelf;
@@ -660,12 +660,20 @@ impl Room {
 
     /// Applies cards sent by a visitor whose door is not known here yet.
     /// Returns `true` if `self.lock.door` changed.
-    pub fn apply_cards(&mut self, cards: &[Card]) -> bool {
+    /// Whether they changed the lock, or `None` when one of them is a forgery.
+    pub fn apply_cards(&mut self, cards: &[Card]) -> Option<bool> {
         let old_door = self.lock.door.clone();
         for c in cards {
-            self.turn(next_lock(&self.address, &self.lock, c));
+            if !follows(&self.lock, c) {
+                continue;
+            }
+            let next = next_lock(&self.address, &self.lock, c);
+            if next.is_none() {
+                return if self.lock.door == old_door { None } else { Some(true) };
+            }
+            self.turn(next);
         }
-        self.lock.door != old_door
+        Some(self.lock.door != old_door)
     }
 
     /// Drops the content of erased changes on disk too, rewriting atomically with the
@@ -1086,6 +1094,58 @@ mod tests {
             r#"{{"drop":{{"parts":[{}],"by":"{by}","sig":"{sig}"}}}}"#,
             part_strs.join(",")
         )
+    }
+
+    /// What is on the disk is read a piece at a time, and what comes over the net as a whole. Both have to find the same in it.
+    #[test]
+    fn test_the_scanner_and_the_parser_agree() {
+        let mut seed = 0x1234_5678_9abc_def1u64;
+        let mut next = move |max: usize| {
+            seed ^= seed >> 12;
+            seed ^= seed << 25;
+            seed ^= seed >> 27;
+            (seed.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 33) as usize % max
+        };
+        let whole = format!("{}.{}.{}.{}", "k".repeat(12), "h".repeat(44), "b".repeat(20), "o".repeat(9)).into_bytes();
+        let (mut good, mut bad) = (0, 0);
+        for _ in 0..60_000 {
+            let mut line = whole.clone();
+            for _ in 0..next(4) {
+                if line.is_empty() {
+                    break;
+                }
+                let at = next(line.len());
+                match next(5) {
+                    0 => line[at] = b'.',
+                    1 => {
+                        line.remove(at);
+                    }
+                    2 => line.insert(at, b"._-aZ9 \r\xc3"[next(9)]),
+                    3 => line.truncate(at.max(1)),
+                    _ => line[at] = b'x',
+                }
+            }
+            if line.contains(&b'\n') {
+                continue;
+            }
+            let mut s = LineScanner::new();
+            let mut at = 0;
+            while at < line.len() {
+                let to = (at + 1 + next(30)).min(line.len());
+                s.feed(&line[at..to]);
+                at = to;
+            }
+            let (found, parsed) = (s.finish_and_reset(7), parse_change_parts(&line));
+            assert_eq!(found.is_some(), parsed.is_some(), "{}", String::from_utf8_lossy(&line));
+            if let (Some(e), Some(p)) = (found, parsed) {
+                good += 1;
+                assert_eq!((e.len as usize, e.has_body, e.has_open), (line.len(), !p.body.is_empty(), !p.open.is_empty()));
+                assert_eq!(e.head, compute_head(p.kid, p.head));
+            } else {
+                bad += 1;
+            }
+        }
+        assert!(good > 5_000 && bad > 5_000, "{good} {bad}");
     }
 
     #[test]

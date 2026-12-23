@@ -16,13 +16,16 @@ const said = (address, c) => toBytes(['lock', address, c.r, c.n, c.door, ...c.ad
 export async function makeCard(address, me, { r, n, door, admins }) { const c = { r, n, door, admins }; return { ...c, by: me.pub, sig: b64(await sign(unb64(me.seed), said(address, c))) }; }
 
 export const firstLock = (root, door) => ({ root, r: 0, n: 0, door, admins: [root] });
-/** What the lock is after this card, or null when the card does not count. Only an admin's counts. A card by whoever started the canvas
+/** Whether this card would come next, if whoever it names has signed it. Only an admin's counts. A card by whoever started the canvas
  * always beats the others, so an admin who turns against the rest can be put out for good. */
+export function follows(lock, c) {
+  if (c === null || typeof c !== 'object' || !whole(c.r) || !whole(c.n) || !KEY.test(c.door ?? '') || !KEY.test(c.by ?? '') || typeof c.sig !== 'string' || !Array.isArray(c.admins) || c.admins.length > 200 || !c.admins.every((a) => KEY.test(a ?? ''))) return false;
+  if (c.by === lock.root) return c.r > lock.r;
+  return c.r === lock.r && lock.admins.includes(c.by) && c.n <= lock.n + 1000 && (c.n > lock.n || (c.n === lock.n && c.door > lock.door)); // of two made at the same moment, every machine picks the same one
+}
+/** What the lock is after this card, or null when the card does not count. */
 export async function nextLock(address, lock, c) {
-  if (c === null || typeof c !== 'object' || !whole(c.r) || !whole(c.n) || !KEY.test(c.door ?? '') || !KEY.test(c.by ?? '') || typeof c.sig !== 'string' || !Array.isArray(c.admins) || c.admins.length > 200 || !c.admins.every((a) => KEY.test(a ?? ''))) return null;
-  if (c.by === lock.root) { if (c.r <= lock.r) return null; }
-  else if (c.r !== lock.r || !lock.admins.includes(c.by) || c.n > lock.n + 1000 || !(c.n > lock.n || (c.n === lock.n && c.door > lock.door))) return null; // of two made at the same moment, every machine picks the same one
-  return (await verify(unb64(c.by), unb64(c.sig), said(address, c))) ? { root: lock.root, r: c.r, n: c.n, door: c.door, admins: c.admins } : null;
+  return follows(lock, c) && (await verify(unb64(c.by), unb64(c.sig), said(address, c))) ? { root: lock.root, r: c.r, n: c.n, door: c.door, admins: c.admins } : null;
 }
 
 // --- erasing: the machine is told which changes to empty. It keeps the empty shell, so the history can still be checked.
