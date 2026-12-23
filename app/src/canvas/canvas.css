@@ -267,6 +267,8 @@ html[data-look=dark] #welcome { background-color: var(--desk); }
 .narrow .code { inset: auto 0 0; translate: none; width: 100%; height: 56dvh; border-width: 1px 0 0; border-radius: 10px 10px 0 0; } .narrow .code.full { height: 100dvh; border: 0; border-radius: 0; } .narrow .code header { padding-left: 10px; } .narrow :is(#sheet, .dialog) header { cursor: default; touch-action: auto; } .narrow #sheet header { padding-left: 18px; } .narrow #sheet .title { flex: 1; }
 .narrow.ready #home { left: 8px; top: 8px; max-width: calc(100vw - 214px); }
 .narrow #folded { left: 8px; } .narrow #folded span { max-width: 52vw; } .narrow #chat { left: 8px; right: 8px; top: 60px; width: auto; height: auto; max-height: none; } .narrow #chat header { cursor: default; touch-action: auto; padding-left: 16px; }
+/* A window is as wide as the tools there, and the frame around the one that is meant would look out from behind it on both sides. The bar says which one it is. */
+.narrow:has(:is(#chat, #sheet):not([hidden])) #stage iframe.aimed { box-shadow: 0 0 0 1px var(--line), 0 10px 30px -14px var(--shade); }
 .narrow #sheet { left: 8px; top: 60px; width: min(480px, calc(100vw - 16px)); max-height: calc(100dvh - 68px); }
 .narrow #cards { right: 8px; width: min(480px, calc(100vw - 16px)); bottom: var(--low, 84px); }
 .narrow #gone { left: 8px; right: 8px; translate: none; max-width: none; }

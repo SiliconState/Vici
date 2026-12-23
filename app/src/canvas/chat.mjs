@@ -41,6 +41,7 @@ export class Chat {
     this.foot = el('form', { hidden: true, onsubmit: (e) => { e.preventDefault(); this.send(); } }, this.field, el('button', { className: 'plain', textContent: 'Send' }));
     this.el = el('aside', { id: 'chat', hidden: true, ariaLabel: 'Chat', onkeydown: (e) => { if (e.key === 'Escape') { e.stopPropagation(); this.toggle(false); } } }, this.head, this.body, this.below, this.foot); canvas.root.append(this.box, this.el);
     this.float = new Floating(this.el, { head: this.head, sides: true, home: (h) => [canvas.rim, innerHeight - this.low - h], narrow: () => canvas.narrow, hold: (on) => canvas.grabbing(on), save: () => { this.keep(); canvas.layAll(); } });
+    new ResizeObserver(() => { if (this.open && this.end) this.toEnd(); this.tall = this.body.clientHeight; }).observe(this.body); // whoever is at the end stays there: it gets shorter when the bar beneath it grows
     this.el.addEventListener('pointerdown', () => this.front(true)); sheet.el.addEventListener('pointerdown', () => this.front(false));
     space.on('change', (ids) => { if ([...ids].some((id) => /^_(said|piece|job|step|theme|canvas:main)/.test(id))) this.soon(); }); space.on('people', () => this.soon()); document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (this.open) this.mark = this.news(this.items())[0]?.key ?? this.mark; this.soon(); } });
     this.draw(); canvas.layAll(); if (!was.first) this.keepMine(); kv.get('chat').then((v) => { if (v?.at) this.float.put(v.at); if (v?.open && !canvas.narrow && this.el.hidden) this.toggle(true, true); });
@@ -56,8 +57,9 @@ export class Chat {
   /** `still`: it is as it was left, so nothing moves for it. */
   toggle(on = !this.open, still = false) {
     if (on && !still) this.canvas.large.close(); if (on === this.open) { if (on) this.front(true); return; } const { canvas } = this, inside = this.el.contains(document.activeElement); if (on) this.mark = this.news(this.items())[0]?.key ?? null; this.el.hidden = !on; this.box.hidden = on; this.el.classList.toggle('still', still); this.front(on && !still);
-    if (on) { this.float.lay(); this.draw(); this.grow(); const m = this.list.querySelector('.new'); this.body.scrollTop = m ? m.offsetTop - this.body.offsetTop - 14 : this.body.scrollHeight; this.below.hidden = this.atEnd; this.scrolled(); } else { this.most = STEP; this.draw(); }
-    canvas.layAll(); if (!still) { canvas.giveWay(on); this.keep(); if (on) this.body.focus({ preventScroll: true }); else if (inside) this.box.focus({ preventScroll: true }); } canvas.tellAll('work');
+    if (on) { this.float.lay(); this.draw(); this.grow(); } else { this.most = STEP; this.draw(); } canvas.layAll(); // first its place, and with it how tall it is; only then where its end is
+    if (on) { const m = this.list.querySelector('.new'); this.body.scrollTop = m ? m.offsetTop - this.body.offsetTop - 14 : this.body.scrollHeight; this.below.hidden = this.end = this.atEnd; this.scrolled(); }
+    if (!still) { canvas.giveWay(on); this.keep(); if (on) this.body.focus({ preventScroll: true }); else if (inside) this.box.focus({ preventScroll: true }); } canvas.tellAll('work');
   }
   /** Its place at the bottom: beside what stands in the middle there, or above that where they do not fit side by side. `put` gives the row for something so wide and so tall. */
   stand(put, rim, starts) {
@@ -145,8 +147,9 @@ export class Chat {
     const label = last ? `Chat, ${news.length} new. ${name}: ${text}` : 'Chat: what was asked for here, and what came of it'; Object.assign(this.box, { title: label, ariaLabel: label, className: last ? 'news' : '' }); this.box.innerHTML = ICON; this.box.append(...(last ? [this.face(last.by), el('span', { textContent: text }), ...(news.length > 1 ? [el('small', { textContent: news.length })] : [])] : [el('span', { textContent: 'Chat' })]));
   }
   get atEnd() { const { body } = this; return body.scrollHeight - body.scrollTop - body.clientHeight < 40; }
-  toEnd(soft = false) { this.body.scrollTo({ top: this.body.scrollHeight, behavior: soft && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' }); this.below.hidden = true; }
-  scrolled() { if (this.open && this.atEnd && !document.hidden) { this.below.hidden = true; this.saw(); } }
+  toEnd(soft = false) { this.body.scrollTo({ top: this.body.scrollHeight, behavior: soft && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' }); this.below.hidden = this.end = true; }
+  /** While its size is changing, being further up is no sign of somebody having gone there. */
+  scrolled() { if (this.open && this.body.clientHeight === this.tall) this.end = this.atEnd; if (this.open && this.atEnd && !document.hidden) { this.below.hidden = true; this.saw(); } }
 
   // --- saying something to the people here: in the field below, or in the bar with “@everyone …” or “@Bo …”. No model reads it.
   grow() { const { field } = this, end = this.atEnd; this.foot.classList.toggle('some', !!field.value.trim()); field.style.height = ''; field.style.height = `${Math.min(field.scrollHeight, 128)}px`; if (end) this.toEnd(); }
