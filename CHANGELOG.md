@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.2 (2026-12-22)
+
+**A chat for the whole canvas**
+- Everything that anybody has asked for, the answers, the tools that came of it, and what you write to each other
+- It is a window: move it, pull it to any size, or fold it into a small box that says only what is new
+- The model knows what was said before, so "the same for breakfast" is enough
+- What you asked for only for yourself is shown to you alone
+
+**Smaller things**
+- While you write in the bar, its own *Change* button is out of the way
+- A new tool comes to stand in the free part of the canvas, beside the chat or the panel
+- Opening a newer desktop program takes the place of the older one that is still running
+- A model in Dext that reaches for a program instead of answering is asked once more
+
 ## 0.0.1 (2026-12-22)
 
 The first version for everybody to try.

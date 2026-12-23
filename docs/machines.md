@@ -31,6 +31,10 @@ It opens the canvas in a window of its own, made by the Chrome, Edge, Brave or C
 
 `vicus` stands for whatever the file is called on your computer. On Windows the program has no console, so it writes what it has to say into `.vicus\vicus.log` in your user folder.
 
+### A newer version
+
+Get the new file and open it. It takes the place of the one that is still running, with the same options, and your canvases stay where they are. If you have used `install`, do so again with the new file: that replaces the copy in the menu.
+
 ### Windows or macOS warns about it
 
 The programs have no certificate yet, so both systems warn before they run one.

@@ -16,6 +16,8 @@ What it adds to the browser: your canvases are files on your own disk, your Chat
 
 Get `vicus-extension.zip` from [the same page](https://vicus.stackhaus.xyz/get) and unpack it into a folder that can stay where it is. Open `chrome://extensions`, switch on **Developer mode**, choose **Load unpacked**, and pick that folder.
 
+A newer version goes into the same folder. Then press the round arrow on its card in `chrome://extensions`. Chrome knows an unpacked extension by its folder, and your canvases belong to that one.
+
 The extension has a small Linux inside, so your tools can run commands as well.
 
 ## Make a first tool

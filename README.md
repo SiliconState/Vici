@@ -24,7 +24,7 @@
     <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/images/canvas-dark.png">
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/canvas-light.png">
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/film-dark.webp">
-    <img src="docs/images/film-light.webp" alt="Bo's vote comes in and a place is chosen. Ana types “a packing list that shows who brings what”, and a packing list appears. Both put things in it. Ana types “add what each thing weighs, and a total”, and the list has weights." width="840">
+    <img src="docs/images/film-light.webp" alt="Bo's vote comes in and a place is chosen. Ana types “a packing list that shows who brings what”, and a packing list appears. Both put things in it. Ana types “add what each thing weighs, and a total”, and the list has weights. Then the chat opens: both requests stand there with their answers." width="840">
   </picture><br>
   <sub>Both answers came from a model on the same computer, in 34 and 17 seconds. The film shortens the wait.</sub>
 </p>
@@ -41,9 +41,9 @@ A vote on where to go. A rota for the flat. A score sheet for game night. The on
 
 ## What makes it different
 
-**You can talk back to it.** Click a tool and say what should be different. Tick *Only for me* and the change is yours alone, while you all go on sharing what is in it.
+**You can talk back to it.** Click a tool and say what should be different. It knows what was said before, so *the same for breakfast* will do. Tick *Only for me* and the change is yours alone, while you all go on sharing what is in it.
 
-**It is live, like a document.** You see each other's pointers, type in the same text and vote at the same time. Tools share what is in the canvas, so a calendar can show the tasks from the board.
+**It is live, like a document.** You see each other's pointers, type in the same text and vote at the same time. Tools share what is in the canvas, so a calendar can show the tasks from the board. A chat beside them keeps what everyone has asked for and what came of it.
 
 **It lives on your computers.** There is no server of ours in the middle, and no company that has your data, not even us. Everybody in a canvas has all of it, every change is signed, and any one computer can fail without the others losing anything. A machine of your own keeps it reachable day and night, and it can do that without being able to read it.
 
@@ -92,7 +92,7 @@ You never have to write one. If you like to, this is a complete one, shared and 
 
 ## Where it stands
 
-This is version 0.0.1, the first one for everybody to try. It does what this page says. More than 700 automatic checks run it in real browsers with several people at once, cut connections, kill machines in the middle of a change, and let hostile tools try to get out.
+This is an early version, for everybody to try, and it does what this page says. More than 700 automatic checks run it in real browsers with several people at once, cut connections, kill machines in the middle of a change, and let hostile tools try to get out. The [changelog](CHANGELOG.md) says what is new.
 
 What has not happened yet:
 
@@ -105,7 +105,7 @@ What has not happened yet:
 | Guide | What is in it |
 | :--- | :--- |
 | **[Start](docs/start.md)** | The three ways in, a first tool, a first guest |
-| **[Using it](docs/using.md)** | Versions of your own, code, history, people, files, agents, the keyboard |
+| **[Using it](docs/using.md)** | The chat, versions of your own, code, history, people, files, agents, the keyboard |
 | **[Models](docs/models.md)** | Which ones, how to connect them, what they get to see |
 | **[Machines](docs/machines.md)** | The desktop program, and a computer that stays on |
 | **[Writing tools](docs/tools.md)** | Everything a tool can do |

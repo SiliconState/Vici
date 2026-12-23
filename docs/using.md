@@ -1,6 +1,7 @@
 # Using it
 
 - [Making and changing tools](#making-and-changing-tools)
+- [The chat](#the-chat)
 - [Only for you](#only-for-you)
 - [The code behind a tool](#the-code-behind-a-tool)
 - [Going back](#going-back)
@@ -20,6 +21,23 @@ Tools share what is in the canvas. Ask for a calendar beside the board and it ca
 
 **Ready-made tools** are behind the name of the canvas at the top left: Board, Whiteboard, Notes, Files, Decide, Jam, Duel, Deep zoom and Studio. They are ordinary tools, so you can change them like any other.
 
+## The chat
+
+At the bottom left is a small box, **Chat**. Press it, and you see what everybody here has asked for, what the answer was, and which tools came of it. Press one of those tools to go to it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/chat-dark.png">
+  <img src="images/chat-light.png" alt="A canvas with the chat open beside the tools: what two people asked for, the answers, the tools that came of it, and what two people wrote to each other">
+</picture>
+
+- **Everybody has the same one.** Only you see what you asked for *only for yourself*, and what came to nothing.
+- **The model knows what was said before,** so "the same for breakfast" or "no, the other way round" is enough.
+- **Write to each other.** The line at the bottom of the chat goes to everyone, and no model answers it. In the bar, begin with `@everyone`, or with `@` and a name if it is meant for one person. The others can read that too.
+- **Use again** puts old words back into the bar, for the same tool. **×** takes out what you said, and leaves the tool as it is.
+- **Fold it away** with the line at its top right. The small box then says who has asked or written something new.
+
+Like the panel, it is a window: drag it by its top, and pull any edge or corner.
+
 ## Only for you
 
 Tick **Only for me** in the bar and the change is yours alone. Everyone else keeps their version, and you all go on sharing what is in it. Your tool says **Yours**; press that to give your version to everyone, or to return to theirs. Until then it stays on this device.
@@ -28,7 +46,10 @@ Tick **Only for me** in the bar and the change is yours alone. Everyone else kee
 
 Every tool is one page of HTML. Right-click it, or press ··· above it, and choose **See its code**.
 
-![A tool, and the window with its code beside it](images/code-light.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/code-dark.png">
+  <img src="images/code-light.png" alt="A tool, and the window with its code beside it">
+</picture>
 
 - **It runs as you write.** A moment after you stop typing, your version is on the canvas, and only you see it. **Save**, or `Ctrl+S`, gives it to everyone.
 - **Nothing breaks.** If something is wrong, the line is marked, the reason stands below, and the version that works stays in place.
@@ -96,7 +117,7 @@ The name of the canvas at the top left opens the panel: people, models, machines
 | `Ctrl+K` | go to the bar |
 | `Ctrl+Z` | take back your last change |
 | `Ctrl+Shift+Z` | and bring it back again |
-| `Escape` | close what was opened last |
+| `Escape` | close what was opened last, or fold the chat away while you are in it |
 | hold `Escape` | open the panel, whatever is in the way |
 
 **On a phone** the tools stand one under another, and a swipe scrolls through them.

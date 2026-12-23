@@ -59,7 +59,7 @@ Everything is in `app/`.
 | Folder | What is in it |
 | :--- | :--- |
 | `src/core/` | The signed history, keys, roles, links, files, shared text, jobs, shared work and connections. It needs no screen and no browser |
-| `src/canvas/` | The canvas: sealed frames, making and mending tools, the panel, the code window, the looks. `guide.mjs` is what a model reads about writing a tool |
+| `src/canvas/` | The canvas: sealed frames, making and mending tools, the chat, the panel, the code window, the looks. `guide.mjs` is what a model reads about writing a tool |
 | `src/pieces/` | The first tools: bar, board, people, pointers, background, and the ready-made ones |
 | `src/models/` | Finding models, choosing one, lending them to others |
 | `src/home/` | The desktop program: serving, lending, agents, its share of heavy work, installing itself |

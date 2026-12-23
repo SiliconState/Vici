@@ -1,6 +1,6 @@
 // What must not happen to what somebody has in hand, has made, or has begun to write: while others go on, a tool changes, or they think better of it.
 import assert from 'node:assert/strict';
-import { sleep, until } from './chrome.mjs'; import { fakeModel } from './fake-model.mjs'; import { check, done } from './check.mjs'; import { here, html, visit } from './visit.mjs';
+import { MOUSE, sleep, until } from './chrome.mjs'; import { fakeModel } from './fake-model.mjs'; import { check, done } from './check.mjs'; import { here, html, visit } from './visit.mjs';
 const sections = {}, only = process.argv.slice(2), size = { size: [1280, 800], width: 1280, height: 800 }, phone = { size: [390, 780], width: 390, height: 780 };
 const mouse = (p, type, x, y) => p.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 }), finger = (p, type, ...at) => p.send('Input.dispatchTouchEvent', { type, touchPoints: at.map(([x, y], id) => ({ x, y, id })) });
 const get = (p, id) => p.run((id) => app.space.state.get(id), id), set = (p, v, why) => p.run((v, why) => app.space.set(v, why).then(() => null), v, why);
@@ -211,13 +211,18 @@ sections.turn = async () => {
 };
 /** On most laptops a pixel of the page is one and a half of the screen, so a hairline is thinner than one. */
 sections.fine = async () => {
-  const a = await visit('fine', { ...size, flags: ['--force-device-scale-factor=1.5'] }), { p } = a; await p.send('Emulation.setDeviceMetricsOverride', { width: 1120, height: 700, deviceScaleFactor: 0, mobile: false }); await a.still();
+  const a = await visit('fine', { ...size, flags: ['--force-device-scale-factor=1.5', MOUSE] }), { p } = a; await p.send('Emulation.setDeviceMetricsOverride', { width: 1120, height: 700, deviceScaleFactor: 0, mobile: false }); await a.still();
   await check('at 150 %, as on many laptops, no box at the edge is cut off', async () => {
     assert.equal(await p.run(() => Math.round(devicePixelRatio * 100)), 150); const room = (name) => p.inside(name, () => { const r = [...document.body.children].filter((e) => !/^(STYLE|SCRIPT)$/.test(e.tagName) && e.offsetWidth).map((e) => e.getBoundingClientRect()); return [innerWidth - Math.max(...r.map((x) => x.right)), innerHeight - Math.max(...r.map((x) => x.bottom))]; });
     for (const name of ['Bar', 'People']) { let left; await until(`${name} is whole`, async () => { left = await room(name); return left.every((x) => x > -0.01); }, 4000).catch(() => assert.fail(`${name} is cut off by ${left}`)); }
   });
   await check('nor when it is an odd number of pixels wide: it gets whole dots of the screen, so that the line around it is there on every side', async () => {
     for (const w of [171, 172, 173, 174]) { const [W, H] = await p.run((w) => { const f = [...app.canvas.frames.values()].find((f) => f.name === 'People'); f.want = { w, h: 43 }; app.canvas.layAll(); const r = f.el.getBoundingClientRect(); return [r.width * devicePixelRatio, r.height * devicePixelRatio]; }, w); assert([W, H].every((x) => Math.abs(x - Math.round(x)) < 0.02) && W >= w * 1.5 - 0.02 && W < w * 1.5 + 1, `${w} wide: ${W} by ${H} dots`); }
+  });
+  await check('whoever types in the bar has one button called Change before them, not two: the handle of the bar itself goes at the first letter, and comes when one points at it', async () => {
+    const handle = () => p.run(() => !!document.querySelector('.tab')), gone = async () => !(await handle()), [x, y] = await p.find('Bar', 'textarea'); await a.nobody(); await p.move(x, y); await until('it is there', handle); await p.click(x, y); await p.type('later'); await until('it goes, with the pointer still there', gone, 1000);
+    assert.equal(await p.run(() => app.canvas.piece(app.canvas.focused).name), 'Bar'); await p.move(x + 2, y); await sleep(150); assert(await gone(), 'a hand that shakes brought it back'); await sleep(800); await p.move(x + 9, y); await until('and is back when one points at it', handle);
+    await p.type(' on'); await until('it goes again', gone, 1000); await p.move(560, 60); await sleep(200); assert(await gone(), 'it came although one points elsewhere'); assert.equal(await p.inside('Bar', () => document.querySelector('textarea').value), 'later on');
   });
   await a.end();
 };

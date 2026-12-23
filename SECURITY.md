@@ -1,6 +1,6 @@
 # Security policy
 
-Vicus is version 0.0.1. No outside expert has checked its cryptography yet. [What protects you, and what does not](docs/security.md) says where things stand.
+Vicus is young. No outside expert has checked its cryptography yet. [What protects you, and what does not](docs/security.md) says where things stand.
 
 ## Reporting a problem
 

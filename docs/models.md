@@ -18,6 +18,15 @@ A key stays on the device where you typed it, and goes to that provider only.
 
 **How large should a local model be?** One of 35 billion parameters makes a tool in about half a minute on a good graphics card. One of 0.6 billion took four minutes and made nothing useful.
 
+## What a model gets to see
+
+Your words, the tools and the records they are about, the names of the people in the canvas, and the last few things said in the chat.
+
+- **What you write to everyone** in the chat is part of that. What is meant for one person, with `@` and a name, is not.
+- **What you asked for *only for yourself*** goes along only with more requests of that kind, so it cannot end up in a tool that everyone sees.
+
+With a model on your own computer, none of this leaves it.
+
 ## Your ChatGPT plan
 
 Press **Continue with ChatGPT** and sign in at OpenAI. What you make then counts towards your plan.

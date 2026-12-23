@@ -87,6 +87,16 @@ function rowsText(kinds, room, near) {
   }
   return out.join('\n');
 }
+/** What was said last. A request often means something only after that: "the same for breakfast", "no, the other way round". It is kept short, because a small model would rather answer all of it again. */
+function saidText(before, room) {
+  const out = [], flat = (s, n) => cut(String(s).replace(/\s+/g, ' ').trim(), n), names = (made) => made.map((m) => m.name + (m.gone ? ' (no longer here)' : '')).join(' and ');
+  for (const s of [...before].reverse()) {
+    const did = s.made.length ? `${s.made.every((m) => m.new) ? 'made' : 'changed'} ${names(s.made)}` : '', by = s.agent ?? 'You';
+    const lines = [`${s.by}${s.talk ? ' to everyone' : s.agent ? ` to ${s.agent}, an agent` : ''}: ${flat(s.text, 300)}`, ...(s.talk ? [] : [s.failed ? `${by} could not do it: ${flat(s.says, 160)}` : did ? `${by} ${did}. ${flat(s.says, 160)}`.trim() : `${by}: ${flat(s.says, 300)}`])].join('\n');
+    if (lines.length + 1 > room) break; room -= lines.length + 1; out.unshift(lines);
+  }
+  return out.join('\n');
+}
 /** Whether the person asks something instead of asking for something. */
 export const isQuestion = (text) => /\?\s*$/.test(text) && !/^\s*(can|could|would|will) (you|we)\b/i.test(text);
 
@@ -95,7 +105,7 @@ function about_(text, pieces) {
   const has = pieces.map((p) => `${p.name} ${p.code}`.toLowerCase()), score = new Map(pieces.map((p) => [p, 0])); for (const w of new Set((text.toLowerCase().match(/\p{L}{3,}/gu) ?? []).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w)))) { const at = pieces.filter((_, i) => has[i].includes(w)); for (const p of at) score.set(p, score.get(p) + (at.length < pieces.length ? 1 / at.length : 0)); } return score;
 }
 /** The request as a model gets it: what is on the canvas, what is in it, the code it may change, and what the person said. */
-export function brief({ text, pieces, kinds, people, target, recent = null, budget = 60_000 }) {
+export function brief({ text, pieces, kinds, people, target, recent = null, before = [], budget = 60_000 }) {
   const usable = pieces.filter((p) => p.code), named = usable.filter((p) => p.id === target?.id || new RegExp(`\\b${p.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text));
   // Without a name in the request it may still be about something here. So the tools go along that have most of its words in them, then the room around them, as far as is
   // cheap: a model that needs another one is shown it when it reaches for it.
@@ -108,6 +118,7 @@ export function brief({ text, pieces, kinds, people, target, recent = null, budg
   const about = new Set(named.map((p) => p.name)), rows = rowsText(kinds, Math.min(isQuestion(text) ? 30_000 : 6000, budget / 3), (k) => Number(text.toLowerCase().includes(k.kind) || !!k.used?.some((n) => about.has(n))));
   if (rows) lines.push(`THE RECORDS (today is ${new Date().toISOString().slice(0, 10)})\n${rows}`);
   if (full.length) lines.push(`CODE NOW${full.length < usable.length ? ' (of the pieces that matter here)' : ''}`, ...full.map((p) => `Piece ${p.name}:\n\`\`\`html\n${p.code}\n\`\`\``));
+  const said = saidText(before, Math.min(2400, budget / 12)); if (said) lines.push(`SAID BEFORE (all of it is done; only for you to understand the request)\n${said}`);
   lines.push(target ? `THE REQUEST, about the piece ${target.name}. Change that piece, and keep everything else in it as it is. Only if they clearly ask for something else, make a new piece with a name of its own:\n${text}` : `THE REQUEST\n${text}`);
   return { system: GUIDE + (full.length ? EDITS : ''), messages: [{ role: 'user', content: lines.join('\n\n') }], shown: new Set(full.map((p) => p.id)) };
 }
@@ -134,7 +145,7 @@ export function readAnswer(answer, { open = false, again = false } = {}) {
   }
   says.push(text.slice(at).replace(/(^|\n)[ \t]*(`{3,}[^\n]*|`{1,2}|<[^\n>]*)$/, '')); // not the start of a block that is still arriving
   if (!pieces.length && !edits.length && !again) { const bare = /(<!doctype html|<html[\s>]|<!--\s*piece:)[\s\S]*/i.exec(text); if (bare) return { ...readAnswer('```html\n' + bare[0] + '\n```', { open, again: true }), says: text.slice(0, bare.index).replace(/`{3,}[\w-]*\s*$/, '').trim() }; }
-  return { pieces, edits, says: says.join('\n').replace(/\n{2,}/g, '\n').trim().slice(0, 1200) };
+  return { pieces, edits, says: says.join('\n').replace(/\n{2,}/g, '\n').trim().slice(0, 4000) };
 }
 
 /** Puts edits in place. Null when one does not fit exactly one spot: then the whole piece is asked for. */

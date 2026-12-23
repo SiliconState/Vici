@@ -9,20 +9,23 @@ const OURS = /^(Added|Removed|Copied|Edited|Renamed|Shared a version|Back to an 
 const phrase = (why) => { const [, back, what] = /^(Undo|Redo): ([\s\S]*)$/.exec(why) ?? []; return back ? `${back === 'Undo' ? 'took back' : 'did again'} “${what}”` : why.startsWith('Back to') ? `went b${why.slice(1)}` : why[0].toLowerCase() + why.slice(1); };
 /** Whether a change has something to say here. Where a tool stands, and what is in it, has not. */
 const speaks = (e) => e.do === 'join' || (e.do === 'set' && Object.entries(e.v).some(([id, f]) => { const kind = kindOf(id); return kind === '_said' || kind === '_theme' || (kind === '_piece' && ('code' in f || '$gone' in f || 'name' in f)) || (id === '_canvas:main' && 'name' in f); }));
-const STEP = 60, NARROWEST = 92, ICON = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M1.65 2.15h10.7v7.7H6.2L3.6 12.3V9.85H1.65z"/></svg>';
+const STEP = 60, LAST = 6, NARROWEST = 92, ICON = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M1.65 2.15h10.7v7.7H6.2L3.6 12.3V9.85H1.65z"/></svg>';
 const word = (x, most) => (typeof x === 'string' ? x.slice(0, most) : ''), clock = (at) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), dayOf = (at) => new Date(at).toDateString();
 const dayName = (at) => { const n = Math.round((new Date(dayOf(Date.now())) - new Date(dayOf(at))) / 86_400_000); return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : new Date(at).toLocaleDateString('en', { weekday: 'long', month: 'long', day: 'numeric' }); };
 const seconds = (ms) => (ms < 9950 ? (ms / 1000).toFixed(1) : ms < 100_000 ? Math.round(ms / 1000) : `${Math.round(ms / 60_000)} min`) + (ms < 100_000 ? ' s' : '');
 
-/** An address in what somebody wrote can be pressed. It is shown as it is, so that everyone sees where it leads. */
-const linked = (s) => s.split(/(https?:\/\/[^\s<>"'`]*[^\s<>"'`.,;:!?)\]}*…])/).map((x, n) => (n % 2 ? el('a', { href: x, target: '_blank', rel: 'noopener noreferrer', textContent: x }) : x)).filter((x) => x !== '');
+/** An address in what somebody wrote can be pressed. It is shown as it is, so that everyone sees where it leads. What ends the sentence is no part of it, nor is a bracket that was opened before it. */
+const linked = (s) => s.split(/(https?:\/\/[^\s<>"'`“”‘’]+)/).flatMap((x, n) => {
+  if (!(n % 2)) return x ? [x] : []; let end = x.length; for (; end > 8; end--) { const c = x[end - 1], open = { ')': '(', ']': '[' }[c]; if (open ? x.slice(0, end).split(c).length <= x.slice(0, end).split(open).length : !/[.,;:!?*…}]/.test(c)) break; }
+  return [end > 8 ? el('a', { href: x.slice(0, end), target: '_blank', rel: 'noopener noreferrer', textContent: x.slice(0, end) }) : x.slice(0, end), ...(end < x.length ? [x.slice(end)] : [])];
+});
 /** The few marks that models like to write with, as what they stand for. Everything else stays the words it is. */
 const inline = (s) => s.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/).flatMap((x, n) => (n % 2 ? [x[0] === '*' ? el('b', {}, linked(x.slice(2, -2))) : el('code', { textContent: x.slice(1, -1) })] : linked(x)));
 export function written(text) {
   const out = []; let list = null;
   for (const line of text.split('\n')) {
-    const [, mark, rest] = /^\s*([-*•]|\d{1,3}[.)])\s+(.*)$/.exec(line) ?? []; if (!mark) { list = null; if (line.trim()) out.push(el('p', {}, inline(line.replace(/^\s*#{1,5}\s+/, '')))); continue; }
-    const tag = /\d/.test(mark) ? 'OL' : 'UL'; if (list?.tagName !== tag) out.push((list = el(tag, tag === 'OL' ? { start: parseInt(mark, 10) } : {}))); list.append(el('li', {}, inline(rest)));
+    const [, mark, rest] = /^\s*([-*•]|\d{1,3}[.)])\s+(.*)$/.exec(line) ?? []; if (!mark) { list = null; if (line.trim()) out.push(el('p', { dir: 'auto' }, inline(line.replace(/^\s*#{1,5}\s+/, '')))); continue; }
+    const tag = /\d/.test(mark) ? 'OL' : 'UL'; if (list?.tagName !== tag) out.push((list = el(tag, tag === 'OL' ? { start: parseInt(mark, 10) } : {}))); list.append(el('li', { dir: 'auto' }, inline(rest)));
   }
   return out;
 }
@@ -33,10 +36,10 @@ export class Chat {
     Object.assign(this, { first: was.first ?? now, seen: was.at ?? now, late: new Set(was.late ?? []), known: null }); // see news()
     this.box = el('button', { id: 'folded', onclick: () => this.toggle(true) });
     this.fold = Object.assign(sheet.button('', () => this.toggle(false), 'plain less'), { title: 'Fold it away', ariaLabel: 'Fold it away' }); this.head = el('header', { title: 'Drag it where you want it' }, el('i', { className: 'dots' }), el('b', { className: 'grow', textContent: 'Chat' }), this.fold);
-    this.list = el('div', { className: 'turns' }); this.body = el('div', { className: 'body', tabIndex: 0, ariaLabel: 'What was asked for here', onscroll: () => this.scrolled() }, this.list); this.below = el('button', { className: 'below', hidden: true, textContent: 'New below', onclick: () => this.toEnd(true) });
-    this.field = el('textarea', { rows: 1, maxLength: 4000, value: was.draft ?? '', placeholder: 'Write to everyone', ariaLabel: 'Write to everyone', oninput: () => { this.grow(); this.keepMine(); }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); this.send(); } } });
+    this.list = el('div', { className: 'turns', role: 'log' }); this.body = el('div', { className: 'body', tabIndex: 0, ariaLabel: 'What was asked for here', onscroll: () => this.scrolled() }, this.list); this.below = el('button', { className: 'below', hidden: true, textContent: 'New below', onclick: () => this.toEnd(true) });
+    this.field = el('textarea', { rows: 1, maxLength: 4000, value: was.draft ?? '', placeholder: 'Write to everyone', ariaLabel: 'Write to everyone', oninput: () => { this.grow(); this.keepMine(); }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.send(); } } }); // one that only ends a letter made of several keys does not get this far: see listen() in canvas.mjs
     this.foot = el('form', { hidden: true, onsubmit: (e) => { e.preventDefault(); this.send(); } }, this.field, el('button', { className: 'plain', textContent: 'Send' }));
-    this.el = el('aside', { id: 'chat', hidden: true, ariaLabel: 'Chat', onkeydown: (e) => { if (e.key === 'Escape' && !e.isComposing) { e.stopPropagation(); this.toggle(false); } } }, this.head, this.body, this.below, this.foot); canvas.root.append(this.box, this.el);
+    this.el = el('aside', { id: 'chat', hidden: true, ariaLabel: 'Chat', onkeydown: (e) => { if (e.key === 'Escape') { e.stopPropagation(); this.toggle(false); } } }, this.head, this.body, this.below, this.foot); canvas.root.append(this.box, this.el);
     this.float = new Floating(this.el, { head: this.head, sides: true, home: (h) => [canvas.rim, innerHeight - this.low - h], narrow: () => canvas.narrow, hold: (on) => canvas.grabbing(on), save: () => { this.keep(); canvas.layAll(); } });
     this.el.addEventListener('pointerdown', () => this.front(true)); sheet.el.addEventListener('pointerdown', () => this.front(false));
     space.on('change', (ids) => { if ([...ids].some((id) => /^_(said|piece|job|step|theme|canvas:main)/.test(id))) this.soon(); }); space.on('people', () => this.soon()); document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (this.open) this.mark = this.news(this.items())[0]?.key ?? this.mark; this.soon(); } });
@@ -86,9 +89,14 @@ export class Chat {
     for (const [id, x] of Object.entries(canvas.mine.asked ?? {})) more(id, { ...x, by: me, end: x.at + (x.took ?? 0), own: id });
     return out.sort((a, b) => a.at - b.at);
   }
+  /** What a model is told of it with the next request, so that "and the same for breakfast" means something: the last things that were said to it, or to all. What somebody asked only for
+   * themselves goes along only with more of that kind. Otherwise some of it could come to stand in a tool that everybody sees. */
+  before(just = false) {
+    return this.items().filter((i) => i.text && !i.state && !i.to && (just || !i.just)).slice(-LAST).map((i) => ({ by: this.canvas.nameOf(i.by), text: i.text, talk: !!i.talk, agent: i.agent ?? null, says: i.says ?? '', failed: i.ok === false, made: i.made.map((m) => ({ name: this.space.state.value(m.id, 'name') ?? m.name, new: m.new === true, gone: !this.space.state.get(m.id) })) }));
+  }
   /** What somebody else has said, and this person has not seen. `late`: it was said before they last looked, on a computer that was offline then. When they first came here, nothing was new. */
   news(all) {
-    const unseen = (i) => i.end > this.seen || this.late.has(i.key), theirs = all.filter((i) => i.text && !this.space.isMe(i.by));
+    const unseen = (i) => (i.state ? i.at : i.end) > this.seen || this.late.has(i.key), theirs = all.filter((i) => i.text && !this.space.isMe(i.by));
     if (this.known) for (const i of theirs) if (!i.state && !this.known.has(i.key) && !unseen(i) && i.end > this.first) this.late.add(i.key); this.known = new Set(all.filter((i) => !i.state).map((i) => i.key));
     return theirs.filter(unseen);
   }
@@ -121,8 +129,8 @@ export class Chat {
     const acts = [!i.state && !i.talk && !i.job && quiet('Use again', 'Puts these words into the bar', again), i.job && quiet('Steps', 'What the agent did', () => canvas.work.steps(i.job)), !i.state && (i.own || (me && i.change)) && quiet('×', i.own ? 'Forget it' : 'Take it out of the chat. The history of the canvas still has it.', () => this.drop(i))];
     const state = i.state ? el('span', { textContent: this.doing(i.state, i.live ? canvas.works.find((w) => w.id === i.live)?.words : 0) }) : null, line = [i.just && 'Only for you', i.agent && !i.state && i.agent, i.model, i.took > 0 && i.says && seconds(i.took)].filter(Boolean).join(' · ');
     const stop = i.live ? () => canvas.stopWork(i.live) : i.job && i.state && (me || space.role === 'admin') ? () => canvas.work.stop(i.job) : null, things = i.made.map((m) => { const p = tools.get(m.id); return el('button', { type: 'button', disabled: !p, title: p ? `Go to ${p.name}` : '', onclick: () => canvas.show(m.id) }, el('b', { textContent: p?.name ?? m.name }), el('small', { textContent: !p ? 'no longer here' : m.new === null ? '' : m.new ? 'new' : 'changed' })); });
-    const answer = i.state || i.says || things.length ? el('div', { className: 'answer' }, state && el('p', { className: 'doing' }, el('i', { className: 'beat' }), state, stop && quiet('Stop', 'Stop it', stop)), i.says && el('div', { className: bad ? 'says bad' : 'says' }, written(i.says)), things.length > 0 && el('div', { className: 'things' }, things), (line || (bad && me && !i.job)) && el('p', { className: 'by' }, el('span', { textContent: line }), bad && me && !i.job && quiet('Try again', 'Puts these words into the bar', again))) : null;
-    return { state, el: el('article', { className: 'turn' }, this.face(i.by), el('div', {}, el('p', { className: 'from' }, el('b', { textContent: this.name(i.by) }), i.planned && el('small', { textContent: 'as planned' }), el('span', { className: 'acts' }, acts), el('time', { textContent: clock(i.at), title: new Date(i.at).toLocaleString() })), el('p', { className: 'words' }, (i.to || i.agent) && el('b', { textContent: `@${i.to ? canvas.nameOf(i.to) : i.agent} ` }), linked(i.text)), answer)) };
+    const answer = i.state || i.says || things.length ? el('div', { className: 'answer' }, state && el('p', { className: 'doing', ariaLive: 'off' }, el('i', { className: 'beat' }), state, stop && quiet('Stop', 'Stop it', stop)), i.says && el('div', { className: bad ? 'says bad' : 'says' }, written(i.says)), things.length > 0 && el('div', { className: 'things' }, things), (line || (bad && me && !i.job)) && el('p', { className: 'by' }, el('span', { textContent: line }), bad && me && !i.job && quiet('Try again', 'Puts these words into the bar', again))) : null;
+    return { state, el: el('article', { className: 'turn' }, this.face(i.by), el('div', {}, el('p', { className: 'from' }, el('b', { textContent: this.name(i.by) }), i.planned && el('small', { textContent: 'as planned' }), el('span', { className: 'acts' }, acts), el('time', { textContent: clock(i.at), title: new Date(i.at).toLocaleString() })), el('p', { className: 'words', dir: 'auto' }, (i.to || i.agent) && el('b', { textContent: `@${i.to ? canvas.nameOf(i.to) : i.agent} ` }), linked(i.text)), answer)) };
   }
   /** What it says while it is folded away: the last thing that somebody else has said since one last looked, and how many there are. */
   small(news) {
@@ -130,7 +138,7 @@ export class Chat {
     const label = last ? `Chat, ${news.length} new. ${name}: ${text}` : 'Chat: what was asked for here, and what came of it'; Object.assign(this.box, { title: label, ariaLabel: label, className: last ? 'news' : '' }); this.box.innerHTML = ICON; this.box.append(...(last ? [this.face(last.by), el('span', { textContent: text }), ...(news.length > 1 ? [el('small', { textContent: news.length })] : [])] : [el('span', { textContent: 'Chat' })]));
   }
   get atEnd() { const { body } = this; return body.scrollHeight - body.scrollTop - body.clientHeight < 40; }
-  toEnd(soft = false) { this.body.scrollTo({ top: this.body.scrollHeight, behavior: soft ? 'smooth' : 'instant' }); this.below.hidden = true; }
+  toEnd(soft = false) { this.body.scrollTo({ top: this.body.scrollHeight, behavior: soft && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' }); this.below.hidden = true; }
   scrolled() { if (this.open && this.atEnd && !document.hidden) { this.below.hidden = true; this.saw(); } }
 
   // --- saying something to the people here: in the field below, or in the bar with “@everyone …” or “@Bo …”. No model reads it.

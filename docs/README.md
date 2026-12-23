@@ -5,7 +5,7 @@ Vicus is a shared canvas that becomes the tools you ask for. New here? [Start](s
 | Guide | What is in it |
 | :--- | :--- |
 | **[Start](start.md)** | Open it in a browser, on your computer or in Chrome. Make a first tool and invite somebody |
-| **[Using it](using.md)** | Tools, versions of your own, the code behind them, history, people, files, agents, the keyboard |
+| **[Using it](using.md)** | Tools, the chat, versions of your own, the code behind them, history, people, files, agents, the keyboard |
 | **[Models](models.md)** | Your ChatGPT plan, a key, a model on your own computer, or one that somebody lends you |
 | **[Machines](machines.md)** | The desktop program, and a computer that keeps your canvases reachable day and night |
 | **[Writing tools](tools.md)** | One page of HTML and two objects, `space` and `piece`: everything a tool can do |

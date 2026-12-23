@@ -223,7 +223,7 @@ async function linuxTests(download) {
       await until('a window', () => called('windows').length === 3);
       const before = await json('health'); assert.equal(before.name, '--window');
       assert((await (await fetch(web)).text()).includes(NAME));
-      await run(download); await until('second start', () => called('windows').length === 4);
+      await run(old); await until('second start', () => called('windows').length === 4);
       assert.equal(active().pid, p.pid); assert.equal(called('windows').at(-1), `--app=${url} --window-size=1280,860`);
       // Ana has this canvas open all the while, and goes on working in it.
       const { a: ana } = await begin(); await handOver((await json('pair')).line, await ana.invite({ kind: 'machine', hints: { name: 'Test' } }), { limit: 2500 }); ana.home = holder(ana, `ws://127.0.0.1:${port}`, { wait: 60 });
@@ -258,6 +258,15 @@ async function linuxTests(download) {
       const page = await until('a page that says so', () => fs.existsSync(path.join(other, 'pages')) && read(path.join(other, 'pages')).trim(), 2000); assert.match(page, /^file:\/\/.*-problem\.html$/, 'the browser there cannot be run'); fs.chmodSync(at('bin', 'chromium'), 0o755); await assert.rejects(promisify(execFile)(download, [], { env: { ...env, HOME: other }, cwd: home, timeout: 4000 }), /cannot be read/);
       await until('a window that says so', () => fs.existsSync(path.join(other, 'windows')), 2000); const said = decodeURIComponent(read(path.join(other, 'windows')).split('utf-8,')[1]); assert.match(said, /could not start/); assert.match(said, /home\.json cannot be read/); await assert.rejects(promisify(execFile)(download, ['--quiet'], { env: { ...env, HOME: other }, cwd: home, timeout: 4000 }), /cannot be read/); assert.equal(read(path.join(other, 'windows')).trim().split('\n').length, 1, 'at a console, words are enough');
     });
+    await check('a newer file that is opened takes the place of the older one that still runs, with the same options, and never the other way round', async () => {
+      const given = ['--port', String(port), '--no-models', '--quiet'], windows = called('windows').length, p = launch(old, ...given); await until('the older one', () => active()?.pid === p.pid, 3000);
+      const was = await json('health'), exit = once(p, 'exit'); assert.equal(was.version, previous); await run(download); await exit;
+      const now = active(); assert.deepEqual(now.args, given); assert.deepEqual(await json('health'), { ...was, version: VERSION }); await until('its window', () => called('windows').length === windows + 1);
+      await run(old); assert.equal(active().pid, now.pid); await until('a window of the newer one', () => called('windows').length === windows + 2); await run(old, ...given); assert.equal(active().pid, now.pid);
+      await run(download, 'stop'); const q = launch(old, ...given); await until('the older one again', () => active()?.pid === q.pid, 3000);
+      const gone = once(q, 'exit'), r = launch(download, '--port', String(port), '--no-models', '--quiet', '--local'); await gone; await until('the newer one, in the terminal it was started in', () => active()?.pid === r.pid, 3000);
+      assert.deepEqual(active().args.at(-1), '--local'); assert.equal((await json('health')).version, VERSION); assert.equal(called('windows').length, windows + 2); const end = once(r, 'exit'); await run(download, 'stop'); await end;
+    }, 10_000);
     await check('a second data folder has its own status and stop, without taking unrelated files', async () => {
       const other = at('other'); fs.mkdirSync(other); fs.writeFileSync(path.join(other, 'stop'), 'keep');
       const p = launch(download, '--dir', other, '--port', String(port), '--no-models', '--quiet');

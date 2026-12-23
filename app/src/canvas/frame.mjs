@@ -59,7 +59,7 @@ export class Frame {
     if (this.poke) return this.pretend(m);
     if (m.at) return host.pointer(this, m.at);
     if (m.down) { this.lastInput = Date.now(); if (this.quiet) this.free(); host.suspect = this.id; return host.focus(this.id); }
-    if (m.typing) { this.lastInput = Date.now(); if (this.quiet) this.free(); return; }
+    if (m.typing) { this.lastInput = Date.now(); if (this.quiet) this.free(); return host.typing(this); }
     if (m.wheel) return host.wheel(this, m.wheel);
     if (m.key) return host.key(m.key, this);
     if (m.grab || m.drag || m.drop) return host.grab(this, m);

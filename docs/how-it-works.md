@@ -21,7 +21,7 @@ Everything that happens is a change: a new tool, a task that moves, somebody who
 
 The canvas you see is the sum of these changes. Two copies that have the same ones show the same canvas, in whatever order they arrived. So there is no version in the middle that is the true one, and nobody has to be online for you to work.
 
-It also means that nothing is lost by accident. Undo, looking back and earlier versions of a tool are not extra features. They are the history, read in another way.
+It also means that nothing is lost by accident. Undo, looking back and earlier versions of a tool are not extra features. They are the history, read in another way. So is the chat: a request, its answer and the tool that came of it are one change, signed by whoever asked.
 
 **When two people change the same thing,** changes to different fields are both kept. Of two changes to one field, every copy picks the same one, and the other stays in the history. Text that several people type at once is joined letter by letter.
 
@@ -49,7 +49,7 @@ A tool is one HTML page in a sealed frame. It talks to the canvas through one ch
 
 When a model makes or changes a tool:
 
-1. It gets your words, a short guide, what is on the canvas, and what the records look like.
+1. It gets your words, the last few things said in the chat, a short guide, what is on the canvas, and what the records look like.
 2. Its answer is tried out first in a frame that you do not see, with your real data and with nothing being saved.
 3. If something fails there, the model reads what went wrong, with the line, and mends it.
 4. Only then does it take the place of the old version, and what you had typed into that one moves along.

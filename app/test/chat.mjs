@@ -15,7 +15,7 @@ const press = (x, words, name) => x.p.run((words, name) => { const t = [...docum
 const back = async (x) => { await x.p.send('Page.reload'); await until('back', () => x.p.run(() => globalThis.app?.canvas.frames.size >= 5 && !!app.canvas.chat).catch(() => false), 15_000); await x.still(); }, rect = (x, s) => x.p.run((s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r?.width ? [r.left, r.top, r.width, r.height].map(Math.round) : null; }, s);
 
 sections.thread = async () => {
-  let go = () => {}, wait = null; const model = await fakeModel([[/make it blue/i, says('It is blue now.', 'Dinner', '<h2 style="color:blue">Dinner</h2>')], [/dinner/i, async () => { await wait; return says('A list for dinner. It has two parts:\n\n- What we **eat**\n- Who cooks', 'Dinner | 300x300', '<h2>Dinner</h2>'); }], [/ferry/i, 'About 50 minutes, see https://example.org/ferry?a=1.']]);
+  let go = () => {}, wait = null; const model = await fakeModel([[/make it blue/i, says('It is blue now.', 'Dinner', '<h2 style="color:blue">Dinner</h2>')], [/dinner/i, async () => { await wait; return says('A list for dinner. It has two parts:\n\n- What we **eat**\n- Who cooks', 'Dinner | 300x300', '<h2>Dinner</h2>'); }], [/ferry/i, 'About 50 minutes, see https://example.org/ferry?a=1.'], [/long story/i, `Once upon a time. ${'And then it went on. '.repeat(120)}The end.`]]);
   const a = await visit('thread', { ...size, model }), b = await joined('thread-bo', a); let id;
   await check('what somebody asks for can be read by everyone at once, and who is at it', async () => {
     wait = new Promise((ok) => { go = ok; }); const asked = a.p.run(() => { void app.canvas.build('a list for dinner', null, null, false, true); }); await until('Bo hears of it', async () => (await folded(b)).join() === 'A,a list for dinner,', 5000); await open(b); await open(a);
@@ -30,9 +30,16 @@ sections.thread = async () => {
   await check('an answer in words stands there too, and an address in it can be pressed', async () => {
     await a.build('how long does the ferry take?', null, null, false, true); await until('Bo has it', async () => (await turn(b, 'how long does the ferry take?'))?.says); assert.deepEqual(await b.p.run(() => [...document.querySelectorAll('#chat .says a')].map((l) => [l.href, l.textContent, l.target, l.rel])), [['https://example.org/ferry?a=1', 'https://example.org/ferry?a=1', '_blank', 'noopener noreferrer']]);
   });
+  await check('a long answer is there to its end, though the bar has room only for the beginning', async () => {
+    await a.build('tell me a long story?', null, null, false, true); const t = await until('Bo has it', async () => { const t = await turn(b, 'tell me a long story?'); return t?.says && t; }); assert.match(t.says, /^Once upon a time\.[\s\S]*The end\.$/); const { says } = await a.last(); assert(says.length < 1300 && says.endsWith('…'), `${says.length} in the bar`);
+  });
+  await check('an address ends where a reader would end it', async () => {
+    const links = await a.p.run(async () => { const all = [['(see https://en.wikipedia.org/wiki/Foo_(bar))', 'https://en.wikipedia.org/wiki/Foo_(bar)'], ['[here](https://x.example/z), or not', 'https://x.example/z'], ['“https://a.example/ü”!', 'https://a.example/%C3%BC'], ['**https://x.example/**', 'https://x.example/'], ['https:// and javascript:alert(1)', null]], out = []; for (const [text, want] of all) { await app.canvas.chat.tell(text); app.canvas.chat.draw(); const t = [...document.querySelectorAll('#chat .turn')].at(-1), l = t.querySelector('.words a'); out.push([t.querySelector('.words').textContent === text, (l?.href ?? null) === want, l?.href ?? null]); } return out; });
+    assert(links.every((l) => l[0] && l[1]), JSON.stringify(links)); await a.p.run(async () => { for (const s of app.space.state.list('_said').filter((s) => s.talk)) await app.canvas.chat.drop({ key: s.id }); });
+  });
   await check('an undo takes back the tool, and not what was said about it', async () => {
     await a.build('make it blue', id, null, false, true); await until('it stands there', async () => (await turn(a, 'make it blue'))?.made.join() === 'Dinner,changed'); await a.p.run(() => app.space.undo()); await until('it is not blue', async () => !(await a.piece('Dinner')).code.includes('blue')); await until('that is said', async () => (await thread(b)).some((t) => t.event === 'Ana took back “make it blue”')); assert(await turn(b, 'make it blue'));
-    await a.p.run(() => app.space.undo()); await until('it is gone', async () => !(await b.piece('Dinner'))); await until('and that is said', async () => (await turn(b, 'a list for dinner'))?.made[0][1] === 'no longer here'); assert.equal((await turn(b, 'how long does the ferry take?')).who, 'Ana'); assert.deepEqual(await b.p.run(() => app.space.state.list('_said').length), 3);
+    await a.p.run(() => app.space.undo()); await until('it is gone', async () => !(await b.piece('Dinner'))); await until('and that is said', async () => (await turn(b, 'a list for dinner'))?.made[0][1] === 'no longer here'); assert.equal((await turn(b, 'how long does the ferry take?')).who, 'Ana'); assert.deepEqual(await b.p.run(() => app.space.state.list('_said').length), 4);
   });
   await check('folded away it says what is new to this person, how much, and by whom; open, a line shows where that begins', async () => {
     await open(b, false); assert.deepEqual(await folded(b), [null, 'Chat', null]); for (const t of ['The first', 'The second']) await a.p.run((t) => app.canvas.chat.tell(t), t); await until('both', async () => (await folded(b)).join() === 'A,The second,2'); assert.equal(await folded(a), null, 'Ana’s is open');
@@ -62,6 +69,22 @@ sections.own = async () => {
   for (const x of [b, a]) await x.end(); model.close();
 };
 
+/** The same request can mean something else after other words, so a model hears the last of them. */
+sections.told = async () => {
+  const model = await fakeModel([[/broken/i, says('Here.', 'Bad | 200x200', '<script>throw Error("no good")</script>')], [/present/i, says('A list of presents for Bo, for you alone.', 'Dinner', '<h2>Presents</h2>')], [/dinner/i, says('A list for dinner.', 'Dinner | 300x300', '<h2>Dinner</h2>')], [/ferry/i, 'About 50 minutes.']]), a = await visit('told', { ...size, model }), ask = async (text, target = null, just = false) => { await a.p.run((...x) => app.canvas.build(x[0], x[1], null, x[2], true).then(() => null), text, target, just); const got = model.asked.map((m) => m.messages.find((x) => x.role === 'user').content).find((t) => t.endsWith(`:\n${text}`) || t.endsWith(`\nTHE REQUEST\n${text}`)); assert(got, 'it was asked'); return /SAID BEFORE [^\n]*\n([\s\S]*?)\n\nTHE REQUEST/.exec(got)?.[1] ?? null; };
+  await check('a model hears what was said before, and what came of it', async () => {
+    assert.equal(await ask('a list for dinner'), null, 'nothing was'); await a.p.run(() => app.canvas.chat.tell('Cem eats no nuts')); assert.equal(await ask('how long does the ferry take?'), 'Ana: a list for dinner\nYou made Dinner. A list for dinner.\nAna to everyone: Cem eats no nuts');
+    await ask('something broken'); assert.match(await ask('and the ferry back?'), /\nAna: how long does the ferry take\?\nYou: About 50 minutes\.\nAna: something broken\nYou could not do it: [^\n]+$/);
+  });
+  await check('what somebody wants only for themselves is told with more of that kind, and never with what is for everyone', async () => {
+    const { id } = await a.piece('Dinner'); await ask('make it a list of presents for Bo', id, true); const open = await ask('is there a ferry on Sunday?'); assert(open && !/present/i.test(open), open); assert.match(await ask('and the ferry only for me?', null, true), /\nAna: make it a list of presents for Bo\nYou changed Dinner\. /);
+  });
+  await check('neither is what was written to one person, or was taken out of the chat', async () => {
+    const bo = await a.p.run(() => app.space.me.pub); await a.p.run((bo) => app.canvas.chat.tell('Do not tell Cem', bo), bo); await a.p.run(() => app.canvas.chat.tell('My code is 1234')); const before = () => a.p.run(() => JSON.stringify(app.canvas.chat.before())); assert.match(await before(), /1234/); assert(!(await before()).includes('Do not tell')); await a.p.run(() => app.canvas.chat.drop({ key: app.space.state.list('_said').find((s) => s.text.includes('1234')).id })); assert(!(await before()).includes('1234'));
+  });
+  await a.end(); model.close();
+};
+
 sections.talk = async () => {
   const a = await visit('talk', size), field = async (x, text) => { const [l, t, w, h] = await rect(x, '#chat textarea'); await x.p.click(l + w / 2, t + h / 2); await x.p.type(text); }; await open(a);
   await check('alone, there is nobody to write to', async () => { assert.equal(await rect(a, '#chat textarea'), null); assert.match(await a.p.run(() => document.querySelector('#chat .turns').innerText), /You started this canvas[\s\S]*is kept here/); });
@@ -88,6 +111,9 @@ sections.window = async () => {
   await check('one press opens it in its corner, and the tools make room; folded away again, they are back where they were', async () => {
     await a.fit(); const was = await cam(), [x, y, w, h] = await rect(a, '#folded'); near([x, y + h], [14, 886], 'the small box'); await p.click(x + w / 2, y + h / 2); await until('it is open', () => rect(a, '#chat')); await a.still(); await until('it has come to rest', () => p.run(() => !document.querySelector('#chat').getAnimations().length)); const [l, t, W, H] = await rect(a, '#chat'); near([l, t + H], [14, 886], 'the chat'); assert.equal(await rect(a, '#folded'), null);
     const board = await rect(a, '.piece[data-dock=""], .frame:not([data-dock=bottom]):not([data-dock=top])').catch(() => null), left = await p.run(() => { const p = app.canvas.pieces().find((p) => p.name === 'Board'); return app.canvas.cam.x + p.x * app.canvas.cam.k; }); assert(left >= l + W, `the board begins at ${left}, under the chat (${board})`); await p.click(l + W - 30, t + 24); await until('folded', () => rect(a, '#folded')); await a.still(); assert.deepEqual(await cam(), was);
+  });
+  await check('a tool that has only just come, and stands somewhere else, does not keep them from making room', async () => {
+    const where = await p.run(async () => { const c = app.canvas, all = c.pieces(), was = c.frames; await app.space.set({ '_piece:far': { name: 'Far', code: '<p>far</p>', x: -3000, y: 0, w: 300, h: 200 } }, 'x'); c.frames = new Map([...was].filter(([id]) => id !== '_piece:far')); const before = c.inView('_piece:far'); c.chat.toggle(true); const side = c.side, left = c.cam.x + all.find((p) => p.name === 'Board').x * c.cam.k; c.frames = was; return { before, side, left }; }); assert.equal(where.before, false); assert(where.left >= where.side, JSON.stringify(where)); await open(a, false); await p.run(() => app.space.undo()); await a.still(); await a.fit();
   });
   await check('whoever has moved the view meanwhile is left where they are', async () => { await open(a); await a.still(); await p.run(() => app.canvas.move({ ...app.canvas.cam, y: app.canvas.cam.y + 40 })); const now = await cam(); await open(a, false); await a.still(); assert.deepEqual(await cam(), now); await a.fit(); });
   await check('taken by its top it goes where one wants it, can be made larger, and all of that is there next time', async () => {

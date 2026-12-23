@@ -8,6 +8,8 @@ const QUIET = ['--no-default-browser-check', '--disable-sync', '--disable-backgr
 /** Where a browser under test may go: this computer and the networks a test makes up, and nowhere else. The usual doors of model servers are shut as well: one that really runs here is none of a test's business.
  * The first MAP that fits counts, and an EXCLUDE before any of them. */
 export const NOBODY = HERE.map(([, port]) => `MAP *:${port} ~NOTFOUND`), NOWHERE = [...NOBODY, 'MAP localhost localhost', 'MAP 127.0.0.1 127.0.0.1', 'MAP * ~NOTFOUND', ...['*.local', '192.168.*', '203.0.113.*', '172.*', '10.*'].map((h) => `EXCLUDE ${h}`)].join(' , ');
+/** Without a screen, Chrome behaves as if it had no mouse either. With this it has one that can rest on something. */
+export const MOUSE = '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4';
 export async function chrome({ flags = [], extension = null, size = [1360, 860] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-chrome-')), wait = new Map(), hears = new Map(); let id = 0, buf = '';
   const c = spawn(process.env.CHROME || browsers()[0], ['--headless=new', '--no-first-run', ...QUIET, '--no-sandbox', `--host-resolver-rules=${NOWHERE}`, '--disable-gpu', '--remote-debugging-pipe', `--window-size=${size}`, ...(extension ? ['--enable-unsafe-extension-debugging'] : []), ...flags, `--user-data-dir=${dir}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true, env: { ...process.env, TMPDIR: dir } });

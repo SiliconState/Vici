@@ -14,7 +14,7 @@ const brief_ = (says, most = 240) => { const l = says.split('\n')[0]; if (l.leng
  * that go into the same change, so that the two come, and are erased, together. It has room for the whole answer; `says` is what the bar shows of it. */
 export async function make(host, { text, words = text, target = null, recent = null, near = null, just = false, anyone = false, signal, show, tells = () => null }) {
   const state = host.space.state, pieces = host.pieces(state), kinds = [...state.kinds()].filter(([k]) => !host.hidden(k) && !k.startsWith('_')).map(([kind, count]) => ({ kind, count, rows: state.list(kind).slice(-300).map((r) => { const { key, parts, step, ...plain } = r; return { ...(kind === 'file' ? plain : r), $by: host.nameOf(r.$by) }; }), used: usedBy(pieces, kind) }));
-  const room = host.models.room?.() ?? 60_000; let { system, messages, shown } = brief({ text, pieces, kinds, people: host.space.everyone().filter((p) => !p.machine), target, recent, budget: room });
+  const room = host.models.room?.() ?? 60_000; let { system, messages, shown } = brief({ text, pieces, kinds, people: host.space.everyone().filter((p) => !p.machine), target, recent, before: host.chat?.before(just) ?? [], budget: room });
   const box = spotFor(host, near ?? (target && !target.dock ? [target.x + target.w + 24, target.y] : null)); let live = [], asked = false, told = ''; const drop = () => { for (const t of live.splice(0)) { t.frame?.close(); t.poke?.close(); if (t.frame && host.coming.get(t.id) === t.frame) host.coming.delete(t.id); } };
   // The view goes to where something new will stand once the model begins to write it. Until then nobody knows: it may change what is here, or only say something.
   // Whoever has gone somewhere else meanwhile is left there: the bar tells them when it is finished, and takes them to it.
@@ -30,7 +30,7 @@ export async function make(host, { text, words = text, target = null, recent = n
       const look = (p) => { if (pieces.reduce((n, x) => n + (shown.has(x.id) ? x.code.length : 0), p.code.length) > room || !next(LOOK(p), ROUNDS, p.code.length * 1.3)) return false; shown.add(p.id); return true; };
       const plan = read.pieces.length || read.edits.length ? plan_(host, read, { target, pieces, box, text, shown, look }) : null;
       if (plan === null) { // words only: right for a question, and otherwise asked about once, because small models forget
-        if (round > 1 && !asked && !isQuestion(text)) throw Error('The model stopped answering with a piece.'); if (asked || isQuestion(text) || !again(NO_PIECE)) return { ok: true, says: read.says || 'The model gave no answer.', pieces: [] };
+        if (round > 1 && !asked && !isQuestion(text)) throw Error('The model stopped answering with a piece.'); if (asked || isQuestion(text) || !again(NO_PIECE)) { const whole = read.says || 'The model gave no answer.'; return { ok: true, says: whole.length > 1200 ? `${whole.slice(0, 1200)}…` : whole, whole, pieces: [] }; }
         asked = true; continue;
       }
       told ||= read.says; // what it is for is said with the first version; later ones speak of what was mended

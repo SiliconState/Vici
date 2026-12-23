@@ -21,7 +21,7 @@ Every change to a canvas is signed by its author (Ed25519) and sealed with the k
 | **A sealed machine** | That a canvas exists, how much is written in it and when, and the network addresses that connect to it. It has no key |
 | **Whoever serves the web page** | That somebody opens it. The part of a link that names the canvas and holds its key comes after the `#`, which browsers never send |
 | **The public servers that help two homes meet** | Network addresses, and a number that means nothing to them. They are only used after you tick **It works in other places too** |
-| **A model provider** | What you ask, together with the tools and records it is about and the names of the people in the canvas. With a model on your own computer, none of that leaves it |
+| **A model provider** | What you ask, together with the tools and records it is about, the last few things said in the chat, and the names of the people in the canvas. With a model on your own computer, none of that leaves it |
 
 **Links.** An invite can be ended at any time, and says what its holder may do. Until it is ended, whoever has it can come in.
 

@@ -18,7 +18,7 @@ export const at = (file) => `${RELEASE}/download/${file}`;
 export function steps(id, file) {
   const opens = `${NAME} opens in a window of its own.`; if (id === 'windows') return ['Open the file.', 'Windows does not know it yet: choose “More info”, then “Run anyway”. If there is no such button, yours runs signed programs only: use the browser or the extension.', opens];
   if (id.startsWith('mac')) return ['Unpack it, and open the app in it.', 'macOS does not know it yet: in System Settings, under Privacy & Security, press “Open Anyway”.', opens];
-  if (id === 'chrome') return ['Unpack it into a folder that can stay where it is.', ['Open ', 'chrome://extensions', ' and switch on Developer mode.'], 'Choose “Load unpacked” and pick that folder.'];
+  if (id === 'chrome') return ['Unpack it into a folder that can stay. A newer version goes into the same folder, because your canvases belong to it.', ['Open ', 'chrome://extensions', ' and switch on Developer mode.'], 'Choose “Load unpacked” and pick that folder. If you have it already, press the round arrow on its card.']; // Chrome makes out who an unpacked extension is by where it lies
   return [['Let it run: ', `chmod +x ${file}`], ['Start it: ', `./${file}`], `${opens} From WSL, that is one of Windows.`];
 }
 /** What this computer is, as far as its browser says. A phone or a tablet runs none of these. */

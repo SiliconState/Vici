@@ -204,6 +204,7 @@ The bar at the bottom, the people at the top and the background are tools too, a
 | `space.show(id)`, `space.aim(id)` | goes to a tool, and makes it the one that is meant |
 | `space.place(id, { x, y, w, h })`, `space.close(id)` | moves a tool, or takes it away |
 | `space.style({ accent: '#0a66d0' })` | changes the look of the whole canvas |
-| `space.panel('people')` | opens the canvas's own panel: `people`, `model`, `machines` or `back` |
+| `space.panel('people')` | opens the canvas's own panel: `people`, `model`, `machines` or `back`. With `chat` it opens the chat |
+| `space.watch('_said', run)` | what was asked for and said in the chat. A tool can read that, and not write into it |
 
 If a new bar does not work, the panel is always there: hold `Escape`, or press the name at the top left. **Plain bar and background** puts the first ones back.

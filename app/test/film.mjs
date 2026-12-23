@@ -1,13 +1,13 @@
-// Not a check: films the product into ../docs/images/film-light.webp and film-dark.webp. A vote comes in, a wish becomes a tool, a friend uses it, and a second wish changes it.
+// Not a check: films the product into ../docs/images/film-light.webp and film-dark.webp. A vote comes in, a wish becomes a tool, a friend uses it, a second wish changes it, and the chat has kept it all.
 // The two answers in film-take.json are what a model on the computer of the one who filmed gave to these words, with the time it took. Here it gives them again, letter for letter and as slowly, and only the waiting is shortened.
 //   node build.mjs && node test/film.mjs          # both looks at once, about two minutes; SHOTS=folder puts them elsewhere and keeps every picture
 import fs from 'node:fs'; import path from 'node:path'; import { spawn } from 'node:child_process'; import { fileURLToPath } from 'node:url';
-import { sleep, until } from './chrome.mjs'; import { freePort } from './check.mjs'; import { fakeModel } from './fake-model.mjs'; import { here, start, tmp, visit } from './visit.mjs';
+import { MOUSE, sleep, until } from './chrome.mjs'; import { freePort } from './check.mjs'; import { fakeModel } from './fake-model.mjs'; import { here, start, tmp, visit } from './visit.mjs';
 const me = fileURLToPath(import.meta.url), look = process.argv[2]; if (!look) { const codes = await Promise.all(['light', 'dark'].map((x) => new Promise((ok) => spawn(process.execPath, [me, x], { stdio: 'inherit' }).on('exit', ok)))); process.exit(codes.some(Boolean) ? 1 : 0); }
 const to = process.env.SHOTS ?? fileURLToPath(new URL('../../docs/images', import.meta.url)), keep = process.env.SHOTS && path.join(to, 'film-' + look); fs.mkdirSync(keep || to, { recursive: true });
 const { by, answers: [one, two] } = JSON.parse(fs.readFileSync(new URL('film-take.json', import.meta.url), 'utf8')), said = (t) => `${t.says}\n\`\`\`html\n<!-- piece: ${t.name} | ${t.w}x${t.h} -->\n${t.code}\n\`\`\``;
 const model = await fakeModel([[/packing list/, said(one)], [/weighs/, said(two)]], { bit: 40, slow: (text, bit) => ((text === said(one) ? one : two).took - 600) / (text.length / bit) - 1 });
-const W = 960, H = 720, SCALE = 1.5, SHARP = ['--force-device-scale-factor=' + SCALE], home = await start({ port: await freePort(), dir: path.join(tmp, 'film'), models: true, any: false, model: [{ name: by, base: model.url, model: by }], quiet: true, name: 'Den', heavy: false }), a = await visit('film', { home, width: W, height: H, size: [W, H + 90], flags: SHARP }), { p } = a;
+const W = 960, H = 720, SCALE = 1.5, SHARP = ['--force-device-scale-factor=' + SCALE, MOUSE], home = await start({ port: await freePort(), dir: path.join(tmp, 'film'), models: true, any: false, model: [{ name: by, base: model.url, model: by }], quiet: true, name: 'Den', heavy: false }), a = await visit('film', { home, width: W, height: H, size: [W, H + 90], flags: SHARP }), { p } = a;
 
 // --- the canvas, as it is when the film begins
 await until('its model', () => p.run(() => app.models.ready()), 15_000); await p.run(() => app.sheet.toggle(true)); await p.run(() => [...document.querySelectorAll('#sheet [data-part=ready] button')].find((b) => b.textContent === 'Decide').click()); await until('Decide', () => p.run(() => app.canvas.pieces().some((x) => x.name === 'Decide')));
@@ -39,7 +39,8 @@ const wish = async (t, turns) => { const on = () => p.run(() => app.canvas.works
 await b.p.move(...his); await sleep(150); await snap(700); const [lake, top] = [await b.p.find('Decide', '[data-record="opt:lake"] b'), await b.p.find('Decide', '[data-record="opt:dunes"] b')]; await hisGlide(lake); his = [top[0], top[1] - 14]; await Promise.all([b.p.drag(lake, his, 12), watch(500)]); await until('it is decided', () => p.inside('Decide', () => document.body.innerText.includes('Winner'))); await watch(400); hold(700);
 await wish(one, 1); await b.p.run((id) => app.canvas.show(id), (await a.piece(LIST)).id); await b.still(); await b.fit();
 await add('Stove and gas'); await claim('Stove and gas'); await add('The big tent', true); await claim('The big tent', true); await add('Rain jackets', true); await claim('Rain jackets', true); hold(300);
-await wish(two, 0.5); await weigh('The big tent', '4.2', true); await weigh('Stove and gas', '1.8'); await weigh('Rain jackets', '1.1', true); await glide([at[0] + 170, at[1] + 120], 7); hold(2800);
+await wish(two, 0.5); await weigh('The big tent', '4.2', true); await weigh('Stove and gas', '1.8'); await weigh('Rain jackets', '1.1', true); await glide([at[0] + 60, at[1] + 90], 6); hold(1100);
+const box = await p.run(() => { const r = document.querySelector('#folded').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }); await glide(box, 12); await p.click(...box); await watch(700); hold(3800);
 
 // --- the pictures become one file. Each holds only what has changed since the one before
 const lab = await a.c.open('about:blank'); await lab.run((W, H) => {

@@ -5,17 +5,17 @@ import { servers } from '../models/models.mjs'; import { Lending } from '../mode
 /** A command as a model: the words go in on its standard input, the answer comes out. For one that prints a JSON object per line, `answer` says
  * where in it the words are, such as "data.text": the last such line is the answer. With `when`, such as { event: "text_delta" }, each line like
  * that is the next bit of the answer, which can then be watched as it is written; and at a line like `end` the answer
- * is complete, whatever the program wants to do next. At a line like `never` it is stopped, and nothing it said is used. */
+ * is complete, whatever the program wants to do next. At a line like `never` it is stopped, and nothing it said is used. If it had said nothing yet, it is asked once more, and told why. */
 export function command({ command: line, name = path.basename(line[0]), env = {}, cwd = null, limit = 20 * 60_000, answer = null, when = null, end = null, never = null }) {
   const like = (x, want) => Object.entries(want).every(([k, v]) => (typeof v === 'string' && v.endsWith('*') ? String(x?.[k]).startsWith(v.slice(0, -1)) : x?.[k] === v)), json = (l) => { try { return JSON.parse(l); } catch { return null; } };
-  return ({ system, messages, signal, onText }) => new Promise((ok, no) => {
+  const ask = ({ system, messages, signal, onText }, again = false) => new Promise((ok, no) => {
     const p = spawn(line[0], line.slice(1), { cwd: cwd ?? bare(), env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'], signal, timeout: limit }); let all = '', held = '', over = false, why = ''; const text = new TextDecoder(); // one decoder, so a letter cut in two still comes out whole
-    const add = (t) => { all += t; onText?.(t); }, read = (l) => { const x = json(l); if (over || !x) return; if (never && like(x, never)) { stop(); return no(Error(`${name} wanted to do more than answer, so it was stopped.`)); } if (end && all.trim() && like(x, end)) { stop(); return ok({ text: all }); }
+    const add = (t) => { all += t; onText?.(t); }, read = (l) => { const x = json(l); if (over || !x) return; if (never && like(x, never)) { stop(); return !again && !all.trim() && !signal?.aborted ? ok(ask({ system, messages, signal, onText }, true)) : no(Error(`${name} wanted to do more than answer, so it was stopped.`)); } if (end && all.trim() && like(x, end)) { stop(); return ok({ text: all }); }
       const t = like(x, when ?? {}) ? answer.split('.').reduce((o, k) => o?.[k], x) : null; if (typeof t !== 'string') return; if (!when) all = t; else add(t); }, stop = () => { over = true; p.kill(); };
     p.stdout.on('data', (d) => { const t = text.decode(d, { stream: true }); if (!answer) return add(t); const lines = (held + t).split('\n'); held = lines.pop(); lines.forEach(read); }); p.stderr.on('data', (d) => { why = (why + d).slice(-2000); });
     p.on('error', (e) => over || no(e.name === 'AbortError' ? Error('Stopped.') : Error(`${name} could not be started: ${e.code ?? e.message}`))); p.on('close', (code) => { if (held) read(held); if (over) return; if (code === 0 && all.trim()) ok({ text: all }); else no(Error(`${name} gave no answer.${why.trim() ? ' ' + why.trim().split('\n').at(-1).slice(0, 200) : ''}`)); });
-    p.stdin.on('error', () => {}); p.stdin.end([system, 'Answer in your message itself. Use no tools and write no files.', ...messages.map((m) => (messages.length > 1 && m.role === 'assistant' ? 'YOU ANSWERED:\n' : '') + m.content)].filter(Boolean).join('\n\n'));
-  });
+    p.stdin.on('error', () => {}); p.stdin.end([system, 'Answer in your message itself. Use no tools and write no files.', again && 'Just now you reached for a tool, and were stopped. There are none here, not even to remember something. Write the answer.', ...messages.map((m) => (messages.length > 1 && m.role === 'assistant' ? 'YOU ANSWERED:\n' : '') + m.content)].filter(Boolean).join('\n\n'));
+  }); return (o) => ask(o);
 }
 
 /** An empty folder of its own for programs to run in, so that they find nobody's instructions lying around. */

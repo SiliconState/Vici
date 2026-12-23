@@ -22,6 +22,12 @@ function lock(file, timeout) {
 }
 const url = (port, secure) => `http${secure ? 's' : ''}://localhost:${port}/`;
 const remove = (file) => fs.rmSync(file, { force: true });
+/** Whether version a came out before b. What does not look like a version did not. */
+function before(a, b) {
+  const [x, y] = [a, b].map((v) => /^\d+\.\d+\.\d+$/.test(v) ? v.split('.').map(Number) : null);
+  const i = x && y ? x.findIndex((n, k) => n !== y[k]) : -1;
+  return i >= 0 && x[i] < y[i];
+}
 /** The line that lets another computer use this one, as the running copy gives it to whoever sits here. */
 const lineOf = async (at) => { try { const { abroad } = await (await fetch(at + 'pair', { signal: AbortSignal.timeout(2000) })).json(); return abroad ? `\n\nTo use it from another computer, choose “Add a machine” there and paste this line. Treat it like a password:\n  ${abroad}` : ''; } catch { return ''; } };
 /** Whoever opens it with a double-click sees no console: so what went wrong comes in a window as well. */
@@ -59,7 +65,7 @@ async function main(args) {
   const child = !!process.send, change = child ? null : lock(at('change.lock'), 20_000);
   if (!child && !change) throw Error(`Another change to ${NAME} is taking too long.`);
   try {
-    const mine = lock(staying, 0);
+    let mine = lock(staying, 0);
     const stopping = command === 'stop' || command === 'uninstall';
     const running = !mine && (stopping || JSON.parse(fs.readFileSync(record, 'utf8')));
     const stop = () => {
@@ -83,9 +89,19 @@ async function main(args) {
     }
     if (running) {
       if (!/^https?:\/\/localhost:\d{1,5}\/$/.test(running.url)) throw Error('Cannot read the address of the running copy.');
-      if (o.window) return void openWindow(running.url);
-      if (!o.quiet) console.log(`${NAME} is already running at ${running.url}`);
-      return;
+      // Closing the window leaves the program running, so whoever opens a newer file would get to see the old one.
+      // The newer one takes its place, with the options the old one had, unless it was given some. Never the other way round.
+      if (!before(running.version, VERSION)) {
+        if (o.window) return void openWindow(running.url);
+        if (!o.quiet) console.log(`${NAME} is already running at ${running.url}`);
+        return;
+      }
+      if (!args.length) {
+        options(running.args); stop();
+        return void openWindow((await restart(process.execPath, running)).url);
+      }
+      stop(); mine = lock(staying, 2000);
+      if (!mine) throw Error(`Another ${NAME} has started with this folder.`);
     }
     // Finder reopens an already running .app by sending it an event, not by running it again. Let the
     // copy it launched go away, leaving an ordinary background process to serve the canvas.
