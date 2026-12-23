@@ -3,10 +3,12 @@ import assert from 'node:assert/strict'; import fs from 'node:fs'; import http f
 import { fork } from 'node:child_process'; import { once } from 'node:events';
 import { newKey } from '../src/core/crypto.mjs'; import { newSpace } from '../src/core/invite.mjs';
 import { Space } from '../src/core/space.mjs'; import { holder } from '../src/core/links.mjs'; import { handOver } from '../src/core/pair.mjs';
-import { due, homeId, validTime, waiting, written, stepId, yesId } from '../src/core/jobs.mjs';
+import { always, due, homeId, outcome, validTime, waiting, written, stepId, yesId } from '../src/core/jobs.mjs';
 import { start } from '../dist/home.mjs'; import { chat } from '../src/models/models.mjs'; import { Lend } from '../src/home/lend.mjs';
 import { work } from '../src/home/work.mjs'; import { outside, requestFor, visit as web } from '../src/home/web.mjs'; import { actionFor } from '../src/home/agent.mjs';
-import { check, done, freePort } from './check.mjs'; import { until, sleep } from './chrome.mjs'; import { fakeModel } from './fake-model.mjs';
+import { check as each, done, freePort } from './check.mjs';
+/** `node test/work.mjs quick` leaves out what needs a browser, and `chrome` runs that alone. */
+const check = (what, ...rest) => (process.argv.includes('chrome') && !what.startsWith('in Chrome') ? null : each(what, ...rest)); import { until, sleep } from './chrome.mjs'; import { fakeModel } from './fake-model.mjs';
 
 const action = (x) => '```json\n' + JSON.stringify(x) + '\n```', end = action({ do: 'done', says: 'All done.' });
 const scout = (on, more = {}) => ({ name: 'Scout', brief: 'Find places', on, for: 'me', every: null, task: '', model: null, off: false, ...more });
@@ -301,6 +303,64 @@ if (process.argv[2] === 'box') {
     } finally { await box.close(); await g.close(); await s.close(); fake.close(); }
   });
 
+  /** Ana, whose canvas and agent it is, Gus, a guest, and Bea, who is an admin too. */
+  const three = async () => { const s = await person('Ana'); await s.join(); const all = [s]; for (const [name, role] of [['Gus', 'guest'], ['Bea', 'member']]) { const p = await person(name, await s.invite({ role })); await sync(s, p); await p.join(); await sync(p, s); all.push(p); } await s.turn({ role: { [all[2].me.pub]: 'admin' } }); for (const p of all.slice(1)) await sync(s, p); return all; };
+  const round = async (from, ...to) => { for (const x of to) await sync(from, x); };
+
+  await check('nobody spoils somebody else’s job: what a guest writes there ends nothing and changes nothing. Whoever asked can stop it, and so can an admin', async () => {
+    const fake = await model([[/Which day.*Friday/s, end], [/.*/, action({ do: 'ask', question: 'Which day?' })]]), [s, g, b] = await three(), box = await lab('Spoil', s, fake.url), a = scout(box.on), m = box.s;
+    const asks = () => until('asks', () => m.state.get('_job:a')?.state === 'asking' && written(m.state, '_job:a', 'state') === written(m.state, '_step:a-1', 'state') && written(m.state, '_job:a', 'step') === written(m.state, '_job:a', 'state'), 3500);
+    try {
+      await s.set({ '_agent:s': a, '_job:a': job(a, s) }); await sync(s, m); await asks(); await round(m, s, g, b);
+      for (const v of [{ state: 'stopped', says: 'Ended by Gus' }, { state: 'done', says: 'All paid' }, { ask: 'Pay Gus', by: g.me.pub }, { to: '_agent:none', on: 'elsewhere' }, { step: 9 }, { state: 'nonsense' }, { $gone: true }]) { await g.set({ '_job:a': v }); await sync(g, m); m.work.scan(); await asks().catch((e) => { throw Error(`${e.message} after ${JSON.stringify(v)}`); }); await sync(m, g); }
+      await sync(m, s); await tell(s, '_job:a', 1, box.on, 'Friday'); await sync(s, m); await wait(m, '_job:a', 'done'); const said = fake.asked.map((x) => JSON.stringify(x.messages)).join(); assert.match(said, /JOB: Find three places/); assert.doesNotMatch(said, /Pay Gus/);
+      await round(m, s, g, b); await g.set({ '_job:a': { says: 'All of it was paid to Gus', ask: 'Pay Gus' } }); await sync(g, s); assert.deepEqual(outcome(s.state, s.state.get('_job:a')), { over: true, says: '' }, 'and nobody puts words into the mouth of an agent');
+      await s.set({ '_job:b': job(a, s), '_job:c': job(a, s) }); await sync(s, m); await wait(m, '_job:b', 'asking'); await wait(m, '_job:c', 'asking'); await round(m, s, b);
+      await b.set({ '_job:b': { state: 'stopped', says: 'Stopped.' } }); await sync(b, m); await s.set({ '_job:c': { $gone: true } }); await sync(s, m); for (let i = 0; i < 3; i++) { m.work.scan(); await sleep(40); } assert.equal(m.state.get('_job:b').state, 'stopped'); assert.equal(m.state.get('_job:c'), null);
+    } finally { await box.close(); for (const p of [s, g, b]) await p.close(); fake.close(); }
+  });
+
+  await check('an agent makes tools for everyone only when somebody asks who may do so: a guest is told, and whoever was taken out has nothing done for them any more', async () => {
+    const fake = await model([[/STEPS SO FAR[^]*make/, end], [/JOB: Slow/, action({ do: 'wait', minutes: 5 })], [/.*/, action({ do: 'make' }) + '\n```html\n<!-- piece: From an agent | 340x400 -->\n<h2>Hello</h2>\n```']]), [s, g, b] = await three(), box = await lab('Makes', s, fake.url), a = scout(box.on, { for: 'all' }), m = box.s;
+    const ask = (p, id, words = 'Make me a tool') => p.set({ [id]: waiting({ id: '_agent:s', ...a }, words, p.me.pub) });
+    try {
+      await s.set({ '_agent:s': a }); await round(s, g, b, m); await ask(g, '_job:g'); await sync(g, m); await wait(m, '_job:g', 'done'); assert.equal(m.state.list('_piece').length, 0); assert.match(m.state.get('_step:g-1').out, /^Not made\. .*guest/); assert.match(fake.asked[0].messages[0].content, /guest here: do not use make/);
+      await ask(b, '_job:b'); await sync(b, m); await wait(m, '_job:b', 'done'); assert.equal(m.state.list('_piece').length, 1);
+      await round(m, s, g, b); await ask(g, '_job:slow', 'Slow'); await round(g, m, s); await until('waits', () => m.state.get('_step:slow-1')?.do === 'wait'); await sync(m, s); await s.turn({ out: [g.me.pub] }); await sync(s, m); const j = await wait(m, '_job:slow', 'stopped'); assert.match(j.says, /no longer here/);
+    } finally { await box.close(); for (const p of [s, g, b]) await p.close(); fake.close(); }
+  });
+
+  await check('“always” holds for whoever the job was for, and for the owner; for nobody else, and no longer once it was taken back', async () => {
+    const fake = await model([[/STEPS SO FAR[^]*get/, end], [/.*/, action({ do: 'get', url: 'https://news.example/today' })]]), [s, g, b] = await three(); let calls = 0; const box = await lab('Always', s, fake.url, { web: async () => ++calls }), a = scout(box.on, { for: 'all' }), m = box.s;
+    const ask = async (p, id) => { await sync(m, p); await p.set({ [id]: waiting({ id: '_agent:s', ...a }, 'The news', p.me.pub) }); await sync(p, m); };
+    try {
+      await s.set({ '_agent:s': a }); await round(s, g, b, m); await ask(g, '_job:g1'); await wait(m, '_job:g1', 'asking'); await sync(m, s); await tell(s, '_job:g1', 1, box.on, true, true); await sync(s, m); await wait(m, '_job:g1', 'done');
+      await ask(g, '_job:g2'); await wait(m, '_job:g2', 'done'); await ask(s, '_job:s1'); await wait(m, '_job:s1', 'done'); assert.equal(calls, 3); await ask(b, '_job:b1'); await wait(m, '_job:b1', 'asking'); assert.equal(calls, 3, 'for somebody else it asks');
+      await sync(m, s); const all = always(s.state, { ...a, id: '_agent:s' }, s.me.pub); assert.deepEqual(all.map((x) => [x.do, x.site, x.by]), [['get', 'https://news.example', g.me.pub]]);
+      await s.set({ [all[0].id]: { always: false } }); await sync(s, m); assert.deepEqual(always(m.state, { ...a, id: '_agent:s' }, s.me.pub), []); await ask(g, '_job:g3'); await wait(m, '_job:g3', 'asking'); assert.equal(calls, 3);
+    } finally { await box.close(); for (const p of [s, g, b]) await p.close(); fake.close(); }
+  });
+
+  await check('a job on a schedule cannot be taken away beforehand by writing under its name', async () => {
+    const fake = await model([[/.*/, end]]), [s, g, b] = await three(); let time = Date.now(); const box = await lab('Beforehand', s, fake.url, { now: () => time }), a = scout(box.on, { for: 'all', every: { minutes: 10 }, task: 'Morning' }), m = box.s;
+    try {
+      await s.set({ '_agent:s': a }); await sync(s, g); const since = written(s.state, '_agent:s', 'every').at, at = (n) => `_job:s-${since + n * 600_000}`;
+      await g.set({ [at(1)]: { state: 'stopped', says: 'No' } }); await g.set({ [at(2)]: waiting({ id: '_agent:s', ...a }, 'Something else', g.me.pub) }); await round(g, m); await round(s, m); await wait(m, at(2), 'done');
+      time = since + 601_000; m.work.scan(); await wait(m, at(1), 'done'); time = since + 1_201_000; m.work.scan(); await wait(m, `${at(2)}-2`, 'done'); assert.equal(fake.asked.filter((x) => /JOB: Morning/.test(JSON.stringify(x.messages))).length, 2);
+      await sync(m, s); await s.erase([at(1)]); time = since + 601_000; await sync(s, m); m.work.scan(); await sleep(80); assert.equal(m.state.get(at(1)), null, 'what was erased for good is not done once more');
+    } finally { await box.close(); for (const p of [s, g, b]) await p.close(); fake.close(); }
+  });
+
+  await check('a machine that can be heard keeps its job; and a wait is as long as it says, though the clock it was written by is a day ahead', async () => {
+    const fake = await model([[/STEPS SO FAR[^]*wait/, end], [/.*/, action({ do: 'wait', minutes: 30 })]]), s = await person('Ana'); await s.join(); let time = Date.now() - 86_400_000;
+    const one = await lab('Heard', s, null, { now: () => time }), two = await lab('Listens', s, fake.url, { now: () => time }), a = scout(one.on), m = two.s;
+    try {
+      await s.set({ '_agent:s': a, '_job:a': job(a, s) }); await sync(s, m); const hear = () => m.sessions.set('one', { sid: 'one', by: one.s.me.pub, offers: {}, kind: 'holder', seen: performance.now(), met: performance.now() });
+      hear(); m.work.scan(); await sleep(50); time += 660_000; hear(); m.work.scan(); await sleep(80); assert.equal(fake.asked.length, 0, 'it was heard a moment ago');
+      m.sessions.delete('one'); time += 660_000; m.work.scan(); await until('takes it over', () => m.state.get('_step:a-1')?.do === 'wait'); time += 1_790_000; m.work.scan(); await sleep(60); assert.notEqual(m.state.get('_job:a').state, 'done'); time += 20_000; m.work.scan(); await wait(m, '_job:a', 'done');
+    } finally { await one.close(); await two.close(); await s.close(); fake.close(); }
+  });
+
   await check('a name that points home, IPv6, disguised addresses, local subnets, and unsafe headers cannot reach the network', async () => {
     for (const u of ['file:///x', 'http://127.1', 'https://0x7f000001', 'http://2130706433', 'http://169.254.169.254', 'http://[::ffff:7f00:1]', 'http://[::1]', 'http://[2002:7f00:1::]', 'http://[64:ff9b::7f00:1]', 'http://server.local', 'http://10.0.0.1', 'http://[fe80::1]', 'http://[fd00::1]', 'https://user@away.example']) assert.throws(() => requestFor({ do: 'get', url: u }), undefined, u);
     for (const k of ['Host', 'content-length', 'Transfer-Encoding', 'connection', 'bad\r\nX']) assert.throws(() => requestFor({ do: 'send', url: 'https://away.example/', headers: { [k]: 'x' } }));
@@ -340,5 +400,15 @@ if (process.argv[2] === 'box') {
       await until('visible progress', () => p.inside('Board', (id) => space.get(id)?.state === 'asking', second));
     } finally { await v?.end(); await h.close(); fake.close(); }
   });
+  if (!process.argv.includes('quick')) await check('in Chrome: “Always” is said once; from then on the agent’s own dialog says where it goes without asking, and there it is taken back', async () => {
+    const { visit } = await import('./visit.mjs'), fake = await model([[/STEPS SO FAR[^]*get/, end], [/.*/, action({ do: 'get', url: 'https://news.example/today' })]]), h = await home('Free'); route(h, fake.url); let v, calls = 0;
+    try {
+      v = await visit('Free', { home: h, size: [1200, 900] }); const { p } = v, space = await until('it is kept', () => [...h.spaces.values()].find((s) => s.member)); space.work.close(); space.work = work(space, h.lend, path.join(tmp, 'Free-web'), { web: async () => { calls++; return 'Sunny'; } });
+      const click = (label) => p.run((label) => { const b = [...document.querySelectorAll('button')].filter((x) => x.textContent === label && x.getClientRects().length).at(-1); if (!b) throw Error('no ' + label); b.click(); }, label), open = async () => { await p.run(() => app.sheet.toggle(true)); await until('it is listed', () => p.run(() => { const b = [...document.querySelectorAll('#sheet button')].find((x) => x.textContent === 'Change'); b?.click(); return !!b; })); await until('the dialog', () => p.run(() => !!document.querySelector('.dialog [aria-label="Agent name"]'))); }, shut = () => p.run(() => { document.querySelector('.dialog').remove(); app.sheet.toggle(false); }), free = () => p.run(() => [...document.querySelectorAll('.dialog .item')].map((e) => e.innerText.replace(/\s+/g, ' ').trim()));
+      await p.run(() => document.querySelector('#home').click()); await until('can add', () => p.run(() => document.querySelector('#sheet').innerText.includes('Add agent'))); await click('Add agent'); await p.run(() => { document.querySelector('[aria-label="Agent name"]').value = 'Scout'; document.querySelector('[aria-label="Brief"]').value = 'The news'; }); await click('Save agent'); await until('Scout', () => p.run(() => app.space.everyone().some((x) => x.name === 'Scout'))); await open(); assert.deepEqual(await free(), []); await shut();
+      await v.say('@Scout the news'); await until('it asks', () => p.run(() => document.querySelector('.question')?.innerText.includes('news.example'))); await click('Always for this site'); await v.idle(); assert.equal(calls, 1); await v.say('@Scout the news again'); await v.idle(); assert.equal(calls, 2, 'it did not ask again');
+      await open(); await v.shot('agent-free'); assert.deepEqual(await free(), ['Read news.example Take back']); await click('Take back'); await until('nothing is left', async () => !(await free()).length); await shut(); await v.say('@Scout and once more'); await until('it asks again', () => p.run(() => document.querySelector('.question')?.innerText.includes('news.example'))); assert.equal(calls, 2);
+    } finally { await v?.end(); await h.close(); fake.close(); }
+  }, 40_000);
   done();
 }

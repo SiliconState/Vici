@@ -362,6 +362,8 @@ export class Space {
   }
   /** Whoever was heard only by way of somebody who has gone is asked whether they can still be heard. */
   lost() { for (const s of this.sessions.values()) if (s.kind !== 'tab' && s.kind !== 'meet' && !this.way(s.sid)) this.dropped(s.sid); }
+  /** How long nothing was heard of a session, in milliseconds. */
+  silent(s) { return clock() - s.seen; }
   /** Everyone who is here now and can be reached. Of some we only know from a meeting place that they are there. */
   get present() { return [...this.sessions.values()].filter((s) => s.kind !== 'meet' || this.way(s.sid)); }
   /** A machine says that this session's line to it has ended. It may still be here in another way, or be back in a moment. So it is asked, and has gone if it says nothing. */

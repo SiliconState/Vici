@@ -1,7 +1,7 @@
 // These controls live outside the pieces. The person who sees a question answers for exactly the step they saw.
 import { el } from './canvas.mjs';
 import { shortId } from '../core/space.mjs';
-import { answer, finished, homeId, isHome, machine, proposal, requested, signer, trouble, validTime, waiting, written, yesId } from '../core/jobs.mjs';
+import { always, answer, homeId, isHome, machine, outcome, proposal, requested, signer, trouble, validTime, waiting, written, yesId } from '../core/jobs.mjs';
 
 const words = (v) => typeof v === 'string' ? v : '';
 const small = (textContent) => el('p', { className: 'small', textContent });
@@ -17,7 +17,7 @@ const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 /** What an agent did, in words. */
 const DID = {
   think: () => 'Thinks about the next step', look: (w, out) => `Looked at “${w.kind}”${w.find ? ` for “${w.find}”` : ''}${Array.isArray(out) ? `: ${count(out.length, 'record')}` : ''}`, write: (w) => `Wrote ${count(Object.keys(w.records ?? {}).length, 'record')}`,
-  make: (w) => `Made “${w.name}”`, get: (w, out, ok) => `${ok ? 'Read' : 'Wants to read'} a page on ${site(w.url)}`, send: (w, out, ok) => `${ok ? 'Sent' : 'Wants to send'} something to ${site(w.url)}`, ask: (w) => `Asked: ${w.question}`, wait: (w) => `Waited ${count(w.minutes, 'minute')}`, done: () => 'Finished',
+  make: (w, out) => `${typeof out === 'string' ? 'Did not make' : 'Made'} “${w.name}”`, get: (w, out, ok) => `${ok ? 'Read' : 'Wants to read'} a page on ${site(w.url)}`, send: (w, out, ok) => `${ok ? 'Sent' : 'Wants to send'} something to ${site(w.url)}`, ask: (w) => `Asked: ${w.question}`, wait: (w) => `Waited ${count(w.minutes, 'minute')}`, done: () => 'Finished',
 };
 const NOT = { unknown: 'nobody knows whether it went through', failed: 'did not work' };
 const did = (r) => { let s; try { s = DID[r.do](r.what ?? {}, r.out, r.state === 'done'); } catch { s = words(r.do) || 'A step'; } return `${r.n}. ${s}${r.do !== 'think' && NOT[r.state] ? ` (${NOT[r.state]})` : ''}`; };
@@ -27,8 +27,8 @@ export class Work {
     const { space, canvas } = sheet; Object.assign(this, { sheet, canvas, space });
     const update = () => {
       for (const w of canvas.works) if (w.job) {
-        const j = space.state.get(w.id);
-        Object.assign(w, { on: !!j && !finished(j), state: words(j?.says) || words(j?.state), says: words(j?.says), ok: j?.state === 'done' });
+        const j = space.state.get(w.id), { over, says } = j ? outcome(space.state, j) : { over: true, says: '' };
+        Object.assign(w, { on: !over, state: says || words(j?.state), says, ok: j?.state === 'done' });
       }
       canvas.tellAll('work'); this.questions();
     };
@@ -74,20 +74,20 @@ export class Work {
   homes() { return [...this.space.people.values()].filter((p) => isHome(p) && p.role !== 'out' && p.owner === this.me && this.space.state.get(homeId(p.pub))); }
   part() {
     const { sheet: s, space, canvas } = this, { state } = canvas, homes = this.homes(), agents = state.list('_agent').map((a) => ({ ...a, name: words(a.name) || '' }));
-    const acts = !canvas.looking && space.may('set', { '_job:x': 1 }), edit = acts && space.may('set', { '_agent:x': 1 }), jobs = state.list('_job').reverse(), list = el('div', { className: 'list' });
+    const acts = !canvas.looking && space.may('set', { '_job:x': 1 }), edit = acts && space.may('set', { '_agent:x': 1 }), jobs = state.list('_job').reverse(), list = el('div', { className: 'list' }), ends = new Map(jobs.map((j) => [j.id, outcome(state, j)])), over = (j) => ends.get(j.id).over;
     if (!edit && !agents.length && !jobs.length) return null;
     for (const a of agents) {
-      const home = machine(state, a.on), mine = edit && home?.owner === this.me, problem = trouble(state, a, home?.owner);
-      list.append(el('div', { className: 'item' }, el('div', { className: 'grow' }, el('b', { textContent: a.name ? '@' + a.name : 'Unnamed agent' }), small(problem || `On ${home?.name}, for ${a.for === 'all' ? 'everyone' : home?.owner === this.me ? 'you' : canvas.nameOf(home?.owner)}.${a.every ? ' Has a schedule.' : ''}`), mine && s.row(
+      const home = machine(state, a.on), mine = edit && home?.owner === this.me, problem = trouble(state, a, home?.owner), free = home?.owner === this.me ? new Set(always(state, a, this.me).map((x) => x.site)).size : 0;
+      list.append(el('div', { className: 'item' }, el('div', { className: 'grow' }, el('b', { textContent: a.name ? '@' + a.name : 'Unnamed agent' }), small(problem || `On ${home?.name}, for ${a.for === 'all' ? 'everyone' : home?.owner === this.me ? 'you' : canvas.nameOf(home?.owner)}.${a.every ? ' Has a schedule.' : ''}${free ? ` Goes to ${count(free, 'site')} without asking you.` : ''}`), mine && s.row(
         s.button('Change', () => this.edit(a)), s.button(a.off ? 'Resume' : 'Pause', () => canvas.put({ [a.id]: { off: !a.off } }, `${a.off ? 'Resumed' : 'Paused'} ${a.name}`)),
         s.button('Remove', () => canvas.put({ [a.id]: { $gone: true } }, `Removed ${a.name}`))))));
     }
-    const recent = jobs.filter(finished).slice(0, 6), rows = [...jobs.filter((j) => !finished(j)), ...recent].map((j) => {
-      const a = agents.find((v) => v.id === j.to), mine = j.by === this.me || machine(state, a?.on)?.owner === this.me;
-      const home = machine(state, j.on), owner = machine(state, a?.on)?.owner, says = words(j.says);
+    const recent = jobs.filter(over).slice(0, 6), rows = [...jobs.filter((j) => !over(j)), ...recent].map((j) => {
+      const a = agents.find((v) => v.id === j.to), mine = j.by === this.me || machine(state, a?.on)?.owner === this.me || (this.me === space.me.pub && space.role === 'admin');
+      const home = machine(state, j.on), owner = machine(state, a?.on)?.owner, { says } = ends.get(j.id);
       const status = { waiting: says || `Waiting for ${home?.name ?? 'its machine'}.`, working: `Step ${j.step} on ${home?.name ?? 'its machine'}`, asking: owner === this.me ? 'Needs your answer.' : `Needs an answer from ${canvas.nameOf(owner)}.`, failed: `It did not work out. ${says}` }[j.state] ?? says;
       return el('div', { className: 'item' }, el('div', { className: 'grow', style: 'overflow-wrap:anywhere' }, el('b', { textContent: `${a?.name || 'Job'} · ${words(j.ask).slice(0, 150)}` }),
-        small(status), s.row(s.button('Steps', () => this.steps(j.id)), mine && acts && !finished(j) && s.button('Stop', () => this.stop(j.id)))));
+        small(status), s.row(s.button('Steps', () => this.steps(j.id)), mine && acts && !over(j) && s.button('Stop', () => this.stop(j.id)))));
     });
     return s.part('agents', 'Agents & jobs', list, edit && (homes.length ? s.row(s.button('Add agent', () => this.edit())) : small('Add a machine below to keep working after you leave.')),
       acts && agents.length > 0 && small(`In the bar, try “@${agents[0].name} list three ideas”.`), ...rows);
@@ -96,7 +96,7 @@ export class Work {
     const { state } = this.canvas, j = state.get(id); if (!j) return;
     const steps = state.list('_step').filter((r) => r.job === id && Number.isInteger(r.n)).sort((a, b) => a.n - b.n);
     this.sheet.dialog(words(j.ask), !steps.length && small('Nothing has happened yet.'), ...steps.map((r) => el('details', {}, el('summary', { textContent: did(r) }),
-      el('pre', { textContent: bare(JSON.stringify({ asked: r.what, came: r.out }, null, 2)) }))), finished(j) && el('p', { textContent: words(j.says) }));
+      el('pre', { textContent: bare(JSON.stringify({ asked: r.what, came: r.out }, null, 2)) }))), outcome(state, j).over && el('p', { textContent: outcome(state, j).says }));
   }
   edit(a = {}) {
     const { sheet: s, space } = this, id = a.id ?? '_agent:' + shortId(), homes = this.homes();
@@ -121,6 +121,11 @@ export class Work {
     const task = el('textarea', { rows: 2, value: words(a.task), placeholder: 'What job each time?', ariaLabel: 'Scheduled task', style: 'width:100%', maxLength: 12000 });
     const schedule = el('div'); every.value = a.every?.at ? 'at' : a.every?.minutes ? 'minutes' : '';
     every.onchange = () => { schedule.replaceChildren(); if (every.value) schedule.append(every.value === 'minutes' ? label('Minutes', minutes) : el('div', {}, el('div', { className: 'pick' }, el('span', { className: 'grow', textContent: 'Time' }), at, zone), el('div', { className: 'days' }, days.map((box) => el('label', {}, box, el('span', { textContent: box.ariaLabel }))))), task); }; every.onchange();
+    /** Where it goes without asking. Each can be taken back: then it asks again. */
+    const free = el('div'), freely = () => {
+      const all = new Map(); for (const x of a.id ? always(space.state, a, this.me) : []) { const k = `${x.do}|${x.site}|${x.by}`; all.set(k, { ...x, ids: [...(all.get(k)?.ids ?? []), x.id] }); }
+      free.replaceChildren(...(all.size ? [small('Without asking you, it may:'), el('div', { className: 'list' }, [...all.values()].map((x) => el('div', { className: 'item' }, el('div', { className: 'grow', style: 'overflow-wrap:anywhere', textContent: `${x.do === 'send' ? 'Send to' : 'Read'} ${site(x.site)}${x.by === this.me ? '' : `, when ${this.canvas.nameOf(x.by)} asks`}` }), s.button('Take back', async () => { await this.canvas.put(Object.fromEntries(x.ids.map((id) => [id, { always: false }])), `${a.name} asks again about ${site(x.site)}`); freely(); }))))] : []));
+    }; freely();
     const why = el('p', { className: 'small bad' });
     const save = s.button('Save agent', async () => {
       const time = every.value === 'minutes' ? { minutes: +minutes.value } : every.value === 'at' ? { at: at.value, zone: zone.value, days: days.flatMap((box, i) => box.checked ? [i + 1] : []) } : null;
@@ -131,14 +136,14 @@ export class Work {
         card.remove(); s.draw();
       } catch (e) { why.textContent = note(e); save.disabled = false; }
     }, 'primary');
-    const card = s.dialog(a.id ? 'Change agent' : 'Add agent', label('Name', name), brief, label('Machine', home), label('Model', model), own, label('Takes jobs from', who), label('Schedule', every), schedule,
+    const card = s.dialog(a.id ? 'Change agent' : 'Add agent', label('Name', name), brief, label('Machine', home), label('Model', model), own, label('Takes jobs from', who), label('Schedule', every), schedule, free,
       small('Everyone sees the brief, jobs, requests and answers. Keep private details out.'), why, s.row(save)); name.focus();
   }
 
   /** Only show a card backed by the agent's signature. While it is open other work can arrive without losing an answer in progress. */
   question(j) {
     const { state } = this.space, { me } = this, a = state.get(j.to);
-    if (!a || j.state !== 'asking' || !requested(state, j, a, me) || machine(state, a.on)?.owner !== me || trouble(state, a, me) || !Number.isInteger(j.step)) return null;
+    if (!a || j.state !== 'asking' || machine(state, a.on)?.owner !== me || trouble(state, a, me) || !Number.isInteger(j.step) || !(j = requested(state, j, a, me))) return null; // as it was asked, whatever was written over it since
     const step = proposal(state, a, j, j.step, me);
     if (!step || !['get', 'send', 'ask'].includes(step.row.do) || signer(state, step.last, a.id, me) !== j.on || written(state, j.id, 'state') !== step.last || written(state, j.id, 'on') !== step.last || answer(state, step, me, j.on)) return null;
     return { j, a, step };
@@ -157,7 +162,7 @@ export class Work {
       const v = { ok, always, on: j.on, $question: step.last.id, $gone: false };
       await space.set({ [yesId(j.id, j.step)]: v }, `Answered ${a.name}`).catch((e) => canvas.note(note(e)));
     };
-    const actions = s.row(s.button('Stop job', () => this.stop(j.id)), s.button('No', () => give(false)), free ? s.button('Answer', () => give(reply.value.trim()), 'primary') : unknown ? s.button('Yes, it went through', () => give(true), 'primary') : [s.button('Allow once', () => give(true), 'primary'), s.button('Always for this site', () => give(true, true))]);
+    const actions = s.row(s.button('Stop job', () => this.stop(j.id)), s.button('No', () => give(false)), free ? s.button('Answer', () => give(reply.value.trim()), 'primary') : unknown ? s.button('Yes, it went through', () => give(true), 'primary') : [s.button('Allow once', () => give(true), 'primary'), s.button(j.by === this.me ? 'Always for this site' : `Always, when ${canvas.nameOf(j.by)} asks`, () => give(true, true))]);
     const home = machine(space.state, j.on);
     this.shown = step.last;
     this.card = el('div', { className: 'card question', style: 'max-height:70vh;overflow:auto;overflow-wrap:anywhere' },

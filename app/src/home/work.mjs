@@ -2,7 +2,8 @@
 import fs from 'node:fs'; import path from 'node:path';
 import { b64 } from '../core/bytes.mjs'; import { boxKey, newKey } from '../core/crypto.mjs';
 import { inviteKey, proveInvite, readLink } from '../core/invite.mjs';
-import { answer, due, finished, homeId, isHome, machine, proposal, requested, signer, stepId, trouble, waiting, written, yesId } from '../core/jobs.mjs';
+import { always, answer, asking, due, finished, homeId, isHome, machine, mayEnd, proposal, requested, signer, stepId, trouble, trusted, waiting, written, yesId } from '../core/jobs.mjs';
+import { later } from '../core/state.mjs'; import { LEVEL } from '../core/who.mjs';
 import { local, repeated, story, think } from './agent.mjs';
 import { visit } from './web.mjs';
 
@@ -38,24 +39,16 @@ function write(space, who, fields, why, signal, kind = 'set') {
   });
 }
 
-/** A site grant belongs to one agent on one computer. Permission to read is never permission to send. */
-function allowed(state, a, row, owner, on) {
-  const site = new URL(row.what.url).origin;
-  for (const yes of state.list('_yes')) {
-    if (yes.ok !== true || yes.always !== true || yes.on !== on) continue;
-    const old = state.get('_step:' + yes.id.slice(5)), j = old && state.get(old.job);
-    if (!j || !Number.isInteger(old.n) || j.to !== a.id || old.do !== row.do || old.state !== 'done' || old.id !== stepId(j.id, old.n)) continue;
-    const step = proposal(state, a, j, old.n, owner);
-    if (step && signer(state, step.made, a.id, owner) === on && answer(state, step, owner, on, step.made) && new URL(old.what.url).origin === site) return true;
-  }
-  return false;
+/** What was allowed for good belongs to one agent on one computer, and to whoever its job was for. */
+function allowed(state, a, j, row, owner, on) {
+  const site = new URL(row.what.url).origin; return always(state, a, owner).some((x) => x.on === on && x.do === row.do && x.site === site && (x.by === j.by || j.by === owner));
 }
 
 /** A live machine says hello every twenty seconds. After ten minutes of silence another may do the thinking. Silence alone can
  * never prove it didn't send something: only the original machine can give up the right to send, once, in its signed history. */
 export function work(space, lend, dir, { now = Date.now, web = visit } = {}) {
   const here = homeId(space.me.pub), seen = new Map(), members = new Map(), busy = new Map();
-  const giving = new Map(), passes = new Map(), sent = new Map(), over = new Map(), tickets = new Map();
+  const giving = new Map(), passes = new Map(), sent = new Map(), ends = new Map(), still = new Map(), tickets = new Map(), heard = new Map();
   let closed = false, wake = null, owner = null, state = space.state; // the owner is whoever let this machine in, known as soon as it is in
   // The inner holder clears saved on every new change. It sets it again only on the last receipt, after fdatasync.
   const safe = () => !closed && !space.closed && space.home?.saved && !space.home.no && !space.unsaved.length && space.member;
@@ -68,27 +61,28 @@ export function work(space, lend, dir, { now = Date.now, web = visit } = {}) {
   };
   const theirs = (p) => isHome(p) && p.owner === owner;
   function remember(entries) {
-    // Undo, a later edit or a losing branch cannot erase a send, a stop or a promise to stand down.
+    // Undo, a later edit or a losing branch cannot erase a send, a stop or a promise to stand down. Whether an end counts is looked at in scan().
     for (const e of entries) if (e.do === 'set') for (const [id, fields] of Object.entries(e.v)) {
       if (id.startsWith('_job:')) {
         if (theirs(state.people.get(e.by))) {
           if (fields.$giving && !giving.has(id)) giving.set(id, { from: homeId(e.by), to: fields.$giving });
           if (fields.$passed && !passes.has(id)) passes.set(id, { from: homeId(e.by), to: fields.$passed });
         }
-        if (fields.state === 'stopped' || (['done', 'failed'].includes(fields.state) && signer(state, e, state.get(id)?.to, owner))) if (!over.has(id)) over.set(id, { state: fields.state, says: fields.says ?? '', ended: fields.ended ?? e.at });
+        if (finished(fields) || fields.$gone === true) { if (!ends.has(id)) ends.set(id, []); ends.get(id).push(e); }
       }
       if (id.startsWith('_step:') && fields.out?.sending && fields.state === 'begun' && theirs(state.people.get(state.people.get(e.by)?.by))) sent.set(id, e);
     }
   }
   const changed = (ids, entries) => {
     state = space.state; if (owner) remember(entries); // before that everything is gone through at once
-    for (const [id, b] of busy) if (ids.has(id) || ids.has(b.agent) || ids.has(b.step) || ids.has(b.yes) || ids.has(b.on)) b.stop.abort();
+    const says = (e, b) => trusted(state, owner, e.by) || !!signer(state, e, b.agent, owner) || mayEnd(state, e, b.by, owner); // whoever has no say in it cannot make a model begin again and again
+    for (const [id, b] of busy) if (entries.some((e) => e.do === 'set' && [id, b.agent, b.step, b.yes, b.on].some((x) => x in e.v) && says(e, b))) b.stop.abort();
     soon();
   };
   const offs = [space.on('change', changed), space.on('links', soon), space.on('people', soon), space.on('ready', soon)];
   const clock = setInterval(soon, 1000); clock.unref(); soon();
-  function run(id, a, n, task) {
-    const stop = new AbortController(); busy.set(id, { agent: a.id, on: a.on, step: stepId(id, n), yes: yesId(id, n), stop });
+  function run(id, a, n, task, by = null) {
+    const stop = new AbortController(); busy.set(id, { agent: a.id, by, on: a.on, step: stepId(id, n), yes: yesId(id, n), stop });
     let again = true;
     task(stop.signal).catch((e) => { if (!stop.signal.aborted) { again = false; space.tell('trouble', e.message); } }).finally(() => { busy.delete(id); if (again) soon(); });
   }
@@ -99,10 +93,14 @@ export function work(space, lend, dir, { now = Date.now, web = visit } = {}) {
       catch (e) { members.delete(a.id); refused.set(a.id, { why: e.message, until: Date.now() + 60_000 }); }
     });
   }
+  /** How a job ended, if it has: its agent said so, or somebody stopped it, or took it away, who may. Anybody else writes there in vain. */
+  const end = (j, a) => ends.get(j.id)?.find((e) => signer(state, e, a.id, owner) || mayEnd(state, e, j.by, owner));
+  /** A wait begins when it was written down. A clock elsewhere may be ahead: then it begins when it was heard of here. */
+  const begun = (e) => { if (!heard.has(e.id)) heard.set(e.id, now()); return Math.min(e.at, heard.get(e.id)); };
   function scan() {
     if (!safe()) return; state = space.state;
     if (!owner) { owner = space.people.get(space.me.pub).owner; if (!owner) return; remember(space.history.log.values()); }
-    for (const s of space.sessions.values()) if (theirs(space.people.get(s.by))) seen.set(homeId(s.by), s.seen);
+    for (const s of space.sessions.values()) if (theirs(space.people.get(s.by))) seen.set(homeId(s.by), now() - space.silent(s));
     const agents = new Map();
     for (const a of state.list('_agent')) {
       if (machine(state, a.on)?.owner !== owner || !state.get(a.on)) continue;
@@ -112,19 +110,29 @@ export function work(space, lend, dir, { now = Date.now, web = visit } = {}) {
       agents.set(a.id, { a, route, reason, mine });
       if (!mine || (reason && !refused.has(a.id))) continue;
       introduce(a); if (reason) continue;
-      const at = due(a.every, written(state, a.id, 'every').at, now()), id = `_job:${a.id.slice(7)}-${at}`;
-      if (at !== null && !state.records.has(id) && !busy.has(id)) run(id, a, 0, (signal) => write(space, space.me, { [id]: waiting(a, a.task, owner) }, `Time for ${a.name}`, signal));
+      const at = due(a.every, written(state, a.id, 'every').at, now()); if (at === null) continue;
+      // Every machine finds the same name for it. Where somebody else has a job of their own under that name already, the next one is free.
+      let id = `_job:${a.id.slice(7)}-${at}`, asked; for (let n = 2; n < 20 && (asked = asking(state, id, a, owner)) && asked.v[id].by !== owner; n++) id = `_job:${a.id.slice(7)}-${at}-${n}`;
+      const away = state.records.get(id)?.fields.get('$gone')?.[0]; if (away?.v === true && mayEnd(state, away.e, owner, owner)) continue; // taken away, or erased for good
+      if (!asked && !busy.has(id)) run(id, a, 0, (signal) => write(space, space.me, { [id]: waiting(a, a.task, owner) }, `Time for ${a.name}`, signal));
     }
-    for (const j of state.list('_job')) {
-      if (busy.has(j.id) || finished(j)) continue;
-      const item = agents.get(j.to); if (!item) continue;
-      // It ended, but another machine wrote something else at the same moment and that came out on top. The end is the end.
-      if (over.has(j.id)) { run(j.id, item.a, 0, (signal) => write(space, space.me, { [j.id]: over.get(j.id) }, over.get(j.id).says, signal)); continue; }
-      const { a, reason, mine } = item, route = j.by === owner ? item.route : lend.pick(a.model, true);
-      if (!['waiting', 'working', 'asking'].includes(j.state) || !requested(state, j, a, owner)) continue;
+    const jobs = []; for (const r of state.records.values()) if (r.id.startsWith('_job:') && !busy.has(r.id) && still.get(r.id) !== r.last) jobs.push(r);
+    for (const r of jobs.sort((x, y) => later(x.born, y.born) || x.nth - y.nth)) {
+      const row = state.plain(r), gone = r.fields.get('$gone')?.[0].v === true; let j = null, item = null; for (const x of agents.values()) if ((j = requested(state, row, x.a, owner))) { item = x; break; } if (!j) continue;
+      const { a, reason, mine } = item, route = j.by === owner ? item.route : lend.pick(a.model, true), ending = end(j, a);
+      if (ending) { // It ended. When another machine wrote something else at the same moment and that came out on top, or somebody wrote over it, it is said again: the end is the end.
+        if (gone || finished(j)) { still.set(j.id, r.last); continue; } const v = ending.v[j.id], says = v.says ?? '';
+        run(j.id, a, 0, (signal) => write(space, space.me, { [j.id]: { state: finished(v) ? v.state : 'stopped', says, ended: v.ended ?? ending.at } }, says, signal)); continue;
+      }
       const pass = passes.get(j.id), holder = pass?.from === a.on ? pass.to : a.on;
       const claim = signer(state, written(state, j.id, 'on'), a.id, owner), taken = !!claim && claim === j.on && claim !== a.on;
       if (holder !== a.on && holder !== here) continue;
+      const fair = (e) => !e || !!signer(state, e, a.id, owner) || mayEnd(state, e, j.by, owner), put = (v) => run(j.id, a, 0, (signal) => write(space, space.me, { [j.id]: v }, v.says, signal));
+      if (j.by !== owner && !space.inside(j.by)) { if (mine) put({ state: 'stopped', says: 'Whoever asked for this is no longer here.', ended: now() }); continue; }
+      if (gone || !['state', 'step', 'on', 'says', 'ended'].every((f) => fair(written(state, j.id, f)))) { // somebody ended it who may not, or wrote over it
+        let step = 0; while (step < 60 && state.records.has(stepId(j.id, step + 1))) step++; if (mine) put({ state: 'waiting', says: `Goes on. Only whoever asked for it, ${a.name}’s owner or an admin can stop it.`, ended: null, step, on: a.on }); continue;
+      }
+      if (!['waiting', 'working', 'asking'].includes(j.state)) continue;
       const promise = giving.get(j.id);
       if ((taken || promise) && here === a.on) {
         // Other links can hear a change before our own disk has it. Give up the job first, then, on a later turn
@@ -156,10 +164,10 @@ export function work(space, lend, dir, { now = Date.now, web = visit } = {}) {
         continue;
       }
       if (!route && step?.row.do === 'think') continue;
-      if (step?.row.do === 'wait' && step.made.at + step.row.what.minutes * 60000 > now() && j.state === 'working') continue;
+      if (step?.row.do === 'wait' && begun(step.made) + step.row.what.minutes * 60000 > now() && j.state === 'working') continue;
       if (j.state === 'asking' && j.on === here && step && written(state, j.id, 'state') === step.last && !answer(state, step, owner, here)) continue;
       if (step?.row.do === 'send' && j.on === here && holder !== here && j.says === handoff && answer(state, step, owner, here)?.ok === true) continue;
-      run(j.id, a, n, (signal) => turn({ a, key, route, j, past, n, id, step, holder, signal }));
+      run(j.id, a, n, (signal) => turn({ a, key, route, j, past, n, id, step, holder, signal }), j.by);
     }
   }
 
@@ -178,11 +186,11 @@ export function work(space, lend, dir, { now = Date.now, web = visit } = {}) {
     const job = { job: j.id, n, state: 'begun', out: null };
     if (n > 60) return fail('Reached 60 steps.');
     if (!step) return save({ state: 'working', says: 'Thinking' }, { ...job, do: 'think', what: {} });
-    const { row } = step, act = row.do;
+    const { row } = step, act = row.do, guest = j.by !== owner && !(LEVEL[state.people.get(j.by)?.role] >= LEVEL.member);
     if (row.state === 'failed') return fail('This step failed.');
     if (act === 'think') {
       let next;
-      try { next = await think(lend, route, a, { ...j, step: n }, past, AbortSignal.any([signal, AbortSignal.timeout(20 * 60000)])); }
+      try { next = await think(lend, route, a, { ...j, step: n, guest }, past, AbortSignal.any([signal, AbortSignal.timeout(20 * 60000)])); }
       catch (e) { return fail(e.message.slice(0, 500)); }
       return save({ state: 'working', says: next.do }, { ...job, ...next, ...(next.do === 'send' && { out: { proposed: true } }) });
     }
@@ -207,10 +215,10 @@ export function work(space, lend, dir, { now = Date.now, web = visit } = {}) {
         const ticket = tickets.get(id); tickets.delete(id);
         if (ticket !== step.last.id || holder !== here || row.out?.sending !== here) return unknown();
         const approved = answer(state, step, owner, here, step.made)?.ok;
-        if (approved === false || (approved !== true && (a.on !== here || !allowed(state, a, row, owner, here)))) return fail('Permission was withdrawn before sending.');
+        if (approved === false || (approved !== true && (a.on !== here || !allowed(state, a, j, row, owner, here)))) return fail('Permission was withdrawn before sending.');
       } else {
         if (yes?.ok === false) return fail('The owner said no.');
-        const needs = a.on !== here || !allowed(state, a, row, owner, here);
+        const needs = a.on !== here || !allowed(state, a, j, row, owner, here);
         if (needs && yes?.ok !== true) return ask(send ? 'May I send this?' : 'May I read this page?');
         if (send) {
           if (holder !== here) return save({ state: 'waiting', says: handoff });
@@ -223,7 +231,8 @@ export function work(space, lend, dir, { now = Date.now, web = visit } = {}) {
       try { const out = await web(action, signal); return finish({ out }); }
       catch (e) { return send ? unknown() : fail('Could not read that page. ' + e.message); }
     }
-    if (act === 'wait' && step.made.at + row.what.minutes * 60000 > now()) return save({ state: 'working', says: 'Waiting' });
+    if (act === 'wait' && begun(step.made) + row.what.minutes * 60000 > now()) return save({ state: 'working', says: 'Waiting' });
+    if (act === 'make' && guest) return finish({ out: 'Not made. Whoever asked is a guest here, and guests cannot have tools made or changed for everyone. Give them an answer instead.' });
     try { return finish(local(state, row, { past, ...story(route, a, j, past), own: (e) => !!signer(state, e, a.id, owner) })); } catch (e) { return fail(e.message); }
   }
   return { scan: soon, close() { closed = true; clearInterval(clock); clearImmediate(wake); for (const off of offs) off(); for (const b of busy.values()) b.stop.abort(); } };

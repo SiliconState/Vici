@@ -1,5 +1,7 @@
 // A job and its answers travel like other records. The name on a field is not a signature. The change that wrote it is.
 // What the canvas writes for itself is of a kind that begins with _, so that a tool may keep jobs, steps and agents of its own.
+import { later } from './state.mjs'; import { LEVEL } from './who.mjs';
+
 export const homeId = (pub) => '_canvas:home-' + pub.slice(0, 10), homeOf = (id) => id.slice('_canvas:home-'.length);
 export const stepId = (job, n) => `_step:${job.slice(5)}-${n}`;
 export const yesId = (job, n) => `_yes:${job.slice(5)}-${n}`;
@@ -56,15 +58,31 @@ export function trouble(state, a, owner) {
   return a.off ? 'Paused.' : null;
 }
 
-/** Don't let a later request borrow the steps or permissions of an earlier job. Two copies can independently write the same scheduled request. */
+/** Every change that wrote a request for a job, by the job's name. The whole history is gone through only once, and only when the first to write there had no business to. */
+const asks = new WeakMap();
+function askedFor({ log }, id) {
+  let k = asks.get(log); if (!k || k.n > log.size) asks.set(log, k = { n: 0, all: new Map() });
+  if (k.n < log.size) { let i = 0; for (const e of log.values()) if (i++ >= k.n && e.do === 'set' && !e.bare) for (const [x, v] of Object.entries(e.v)) if (x.startsWith('_job:') && 'ask' in v) { if (!k.all.has(x)) k.all.set(x, []); k.all.get(x).push(e); } k.n = log.size; }
+  return k.all.get(id) ?? [];
+}
+/** The change that asked for a job: the first by somebody who may. What anybody else writes there, before or after, is no request. So no later one borrows the steps or permissions of
+ * an earlier job, and nobody spoils a job by writing into it. Two copies can independently write the same scheduled request. */
+export function asking(state, id, a, owner) {
+  const good = (e) => { const v = e.void || e.bare ? null : e.v[id]; return !!v && v.to === a.id && typeof v.ask === 'string' && !!v.ask.trim() && v.ask.length <= 12000 && (v.by === owner ? trusted(state, owner, e.by) : a.for === 'all' && person(state, e.by) === v.by); };
+  const first = state.records.get(id)?.born; return !first || good(first) ? first ?? null : askedFor(state, id).filter(good).sort(later)[0] ?? null;
+}
+/** The job as it was asked for, or null when nobody who may has. */
 export function requested(state, j, a, owner) {
-  const e = written(state, j.id, 'ask'), first = state.records.get(j.id)?.born;
-  if (!/^_job:[\w-]{1,150}$/.test(j.id) || typeof j.ask !== 'string' || !j.ask.trim() || j.ask.length > 12000 || !e || written(state, j.id, 'to') !== e || written(state, j.id, 'by') !== e) return false;
-  if (first.v[j.id].on !== a.on || !['to', 'ask', 'by'].every((k) => first.v[j.id][k] === j[k])) return false;
-  const back = written(state, j.id, '$gone');
-  const who = (x) => person(state, x.by);
-  if (back && who(back) !== who(first) && who(back) !== owner) return false;
-  return j.by === owner ? trusted(state, owner, e.by) && trusted(state, owner, first.by) : a.for === 'all' && who(e) === j.by && who(first) === j.by;
+  const v = /^_job:[\w-]{1,150}$/.test(j.id) && asking(state, j.id, a, owner)?.v[j.id];
+  return v && v.on === a.on ? { ...j, to: v.to, ask: v.ask, by: v.by } : null;
+}
+/** Who may end a job: whoever asked for it (`by`), the agent's owner with their machines, and an admin. */
+export const mayEnd = (state, e, by, owner) => trusted(state, owner, e.by) || person(state, e.by) === by || state.who?.level(e.by, e) === LEVEL.admin;
+/** What came of a job, for people to see: only what its agent said, or somebody who may end it. */
+export function outcome(state, j) {
+  const first = state.records.get(j.id).born, { on, to } = first.v?.[j.id] ?? {}, owner = [...state.people.values()].find((p) => isHome(p) && homeId(p.pub) === on)?.owner;
+  const fair = (f) => { const e = written(state, j.id, f); return !!e && (!owner || !!signer(state, e, to, owner) || mayEnd(state, e, person(state, first.by), owner)); };
+  return { over: finished(j) && fair('state'), says: typeof j.says === 'string' && fair('says') ? j.says : '' };
 }
 
 /** The machine invites each agent, and writes in that invitation which one it is. Nobody can say so of themselves. */
@@ -93,4 +111,17 @@ export function answer(state, step, owner, on, after = step.last) {
   if (gone?.some((w) => person(state, w.e.by) !== owner) || ['ok', 'on', 'always'].some((f) => fields.get(f)?.length !== 1)) return null;
   if ((fields.has('$question') && change.v[id].$question !== after.id) || !state.follows(change, after)) return null;
   return yes;
+}
+
+/** What the owner has allowed an agent for good, on the computer it was asked on: to read from a site, or to send there. Each holds for jobs of the person whose job it was then, and for the
+ * owner's own. Permission to read is never permission to send. */
+export function always(state, a, owner) {
+  const out = [];
+  for (const yes of state.list('_yes')) {
+    if (yes.ok !== true || yes.always !== true) continue; const old = state.get('_step:' + yes.id.slice(5));
+    if (!old || typeof old.job !== 'string' || !Number.isInteger(old.n) || !['get', 'send'].includes(old.do) || old.state !== 'done' || old.id !== stepId(old.job, old.n)) continue;
+    const j = requested(state, { id: old.job }, a, owner), step = j && proposal(state, a, j, old.n, owner); if (!step || signer(state, step.made, a.id, owner) !== yes.on || !answer(state, step, owner, yes.on, step.made)) continue;
+    try { out.push({ id: yes.id, do: old.do, site: new URL(old.what.url).origin, by: j.by, on: yes.on }); } catch { /* no address */ }
+  }
+  return out;
 }
