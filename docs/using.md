@@ -14,9 +14,11 @@
 
 ## Making and changing tools
 
-**Make one:** type what you want into the bar. **Change one:** click it and say what should be different. If you click nothing, the model works out from your words which tool you mean.
+**Make one:** type what you want into the bar. **Change one:** click it and say what should be different. If you click nothing, the model works out from your words which tool you mean. **Rename one:** double-click its name, or choose **Rename** under ··· above it.
 
 You can go on using everything while a tool is being made. If the new version fails, the one that works stays, and what went wrong goes back to the model so that it can mend it. If nothing comes of it, the bar says why, and your words are in it again.
+
+**If somebody else changes the same tool meanwhile,** both changes are put together. Where they touch the same lines, the model begins again with the other one's version. Nobody's work is written over unseen.
 
 Tools share what is in the canvas. Ask for a calendar beside the board and it can show the same tasks, and when you move a task in one it moves in the other.
 
@@ -58,7 +60,7 @@ Like the panel, it is a window: drag it by its top, and pull any edge or corner.
 
 ## Only for you
 
-Tick **Only for me** in the bar and the change is yours alone. Everyone else keeps their version, and you all go on sharing what is in it. Your tool says **Yours**; press that to give your version to everyone, or to return to theirs. Until then it stays on this device.
+Tick **Only for me** in the bar and the change is yours alone. Everyone else keeps their version, and you all go on sharing what is in it. Your tool says **Yours**; press that to give your version to everyone, or to return to theirs. Until then it stays on this device, and nobody else is told what is in it. If you then ask for a change for everyone, it starts from everyone's version, not from yours.
 
 ## The code behind a tool
 
@@ -116,7 +118,7 @@ Add one in the panel, on a machine that lends a model. Then type `@`, its name a
 
 > @Scout collect the opening hours of these six museums and put them on the board
 
-You see every step it takes. It can read the canvas, write into it and make tools. Before it reaches any website it asks you.
+You see every step it takes. It can read the canvas, write into it and make tools. A tool that one of you has changed it replaces only after looking at it as it is now. Before it reaches any website it asks you.
 
 ## Heavy work
 

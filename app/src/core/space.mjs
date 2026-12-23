@@ -107,9 +107,10 @@ export class Space {
     const h = this.history, needed = () => (this.role === 'admin' && (h.loose() || this.devices().length) ? 'turn' : this.member && !h.behind && Object.keys(h.lacking()).length ? 'give' : null); if (this.tending || this.over || !needed()) return;
     this.tending = setTimeout(() => this.next(async () => { this.tending = null; const what = needed(); if (!what || this.over) return; this.tended = Math.min((this.tended ?? 0) + 1, 8); const own = this.devices(); await this.came(what === 'turn' ? await h.turn(this.me, { role: Object.fromEntries(own.map((pub) => [pub, 'admin'])) }, own.length ? 'Added a device' : 'Changed the lock') : await h.give(this.me), null); }).catch(() => {}).then(() => this.tend()), (100 + Math.random() * 900) * 2 ** (this.tended ?? 0)); this.tending.unref?.();
   }
-  /** Changes records: { 'task:1': { title: 'x' }, ... }. One call is one change, whole or not at all. */
-  set(v, why = '', undoable = true) {
+  /** Changes records: { 'task:1': { title: 'x' }, ... }. One call is one change, whole or not at all. `only`: asked in line, right before it is written; if it says no, nothing is, and the answer is null. */
+  set(v, why = '', undoable = true, only = null) {
     return this.next(async () => {
+      if (only && !only()) return null;
       v = this.state.shape(this.revive(v)); this.check(v); const back = this.now(v), before = this.origins(back), [e] = await this.put('set', v, why);
       if (!e) throw Error(this.history.refused.at(-1) === 'too large' ? 'That is too much for one change.' : 'This canvas has not let you in yet.');
       if (undoable) this.remember(v, back, before, e, why); return e.id;

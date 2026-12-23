@@ -8,7 +8,7 @@
 const $ = (s) => document.querySelector(s), euro = (n) => '€' + n.toFixed(2), calm = matchMedia('(prefers-reduced-motion: reduce)').matches; let people = [], paid = [], shown = 0, goal = 0, going = false, last = 0;
 /** Who gives how much to whom, in as few payments as possible. */
 function even() {
-  const all = people.filter((p) => p.name), sum = new Map(all.map((p) => [p.name, 0])); for (const p of paid) if (Number.isFinite(p.amount)) { const share = p.amount / all.length; for (const n of sum.keys()) sum.set(n, sum.get(n) - share); if (sum.has(p.who)) sum.set(p.who, sum.get(p.who) + p.amount); }
+  const all = people.filter((p) => p.name), sum = new Map(all.map((p) => [p.name, 0])); for (const p of paid) { const share = p.amount / all.length; for (const n of sum.keys()) sum.set(n, sum.get(n) - share); if (sum.has(p.who)) sum.set(p.who, sum.get(p.who) + p.amount); }
   const out = []; for (;;) { // each payment makes somebody even
     const s = [...sum].sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1)), [low, high] = [s[0], s.at(-1)]; if (!s.length || high[1] < .01 || low[1] > -.01) return out; const n = Math.min(-low[1], high[1]); out.push({ from: low[0], to: high[0], n }); sum.set(low[0], low[1] + n); sum.set(high[0], high[1] - n); }
 }
@@ -19,5 +19,5 @@ function draw() {
 /** It counts up to what it is, equally fast on every screen. For whoever wants little motion it simply stands there. */
 function count(t) { shown += (goal - shown) * (calm ? 1 : 1 - Math.exp(-Math.max(0, Math.min(.2, (t - last) / 1000)) * 10)); last = t; if (Math.abs(goal - shown) < .02) shown = goal; $('b').textContent = euro(shown); if (shown === goal) going = false; else requestAnimationFrame(count); }
 $('form').onsubmit = (e) => { e.preventDefault(); const what = $('#what').value.trim(), amount = parseFloat($('#much').value.replace(',', '.')); if (!what) return $('#what').focus(); if (!(amount > 0 && amount < 1e9)) return $('#much').focus(); space.add('paid', { what, amount, who: space.me.name }); e.target.reset(); };
-space.people((l) => { people = l.filter((p) => !p.machine); draw(); }); space.watch('paid', (l) => { paid = l; draw(); });
+space.people((l) => { people = l.filter((p) => !p.machine); draw(); }); space.watch('paid', (l) => { paid = l.map((p) => ({ ...p, amount: Number.isFinite(+p.amount) ? +p.amount : 0 })); draw(); });
 </script>

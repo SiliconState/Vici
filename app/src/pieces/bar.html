@@ -74,7 +74,7 @@
   /** Nothing came of it. What they wrote stands here again, for the same tool, unless they have written something else meanwhile. */
   const again = (x) => { if (text.value) return; text.value = x.text; piece.keep({ draft: x.text }); ideas.hidden = true; aim(x); whole = true; mark(); fit(); };
   /** From the chat: words that were used before, for the same tool as then. Whatever stood here comes back with Ctrl+Z. */
-  const take = ({ text: v, piece: id }) => { text.focus(); text.select(); if (!document.execCommand('insertText', false, v)) text.value = v; piece.keep({ draft: text.value }); aim({ piece: id }); fit(); };
+  const take = ({ text: v, piece: id, mine }) => { text.focus(); text.select(); if (!document.execCommand('insertText', false, v)) text.value = v; piece.keep({ draft: text.value }); aim({ piece: id, mine }); fit(); };
   /** Until they are touched they are taken as a whole, as in an address bar: typing goes over them, and a second click goes into them. */
   const mark = () => { if (whole && document.activeElement === text && text.selectionStart === text.selectionEnd) text.select(); };
   text.onclick = () => setTimeout(() => { mark(); whole = false; }); // not at once: a browser puts the cursor into marked words only after this

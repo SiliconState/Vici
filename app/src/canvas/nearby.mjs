@@ -8,7 +8,7 @@ const PORTS = [4747, 4748, 4749], LONG = 900_000;
 
 /** Where it answers on this computer, or null. */
 async function program() {
-  for (const port of PORTS) { const at = `http://localhost:${port}`, r = await fetch(`${at}/health`, { targetAddressSpace: 'loopback', cache: 'no-store', signal: AbortSignal.timeout(3000) }).then((r) => r.json(), () => null); if (r?.holds === true && typeof r.id === 'string') return at; } return null;
+  for (const port of PORTS) { const at = `http://localhost:${port}`, r = await fetch(`${at}/health`, { targetAddressSpace: 'loopback', cache: 'no-store', signal: AbortSignal.timeout(3000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null); if (r?.holds === true && typeof r.id === 'string') return at; } return null;
 }
 
 /** On the page from the web: goes there. `then` is what they were about to do, and is taken up again when they are back. */

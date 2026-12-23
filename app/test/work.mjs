@@ -94,6 +94,18 @@ if (process.argv[2] === 'box') {
     } finally { child?.kill('SIGKILL'); await h.close(); await s.close(); server.closeAllConnections(); server.close(); fake.close(); }
   }, 10000);
 
+  await check('a tool that somebody else made or has changed is not written over unseen: the agent is told, looks at it as it is now, and goes on with its job', async () => {
+    const make = (h, name = 'Places') => action({ do: 'make' }) + `\n\x60\x60\x60html\n<!-- piece: ${name} | 340x400 -->\n<h2>${h}</h2>\n\x60\x60\x60`, look = action({ do: 'look', kind: '_piece', find: 'Places' }), run = async (name, steps, code, more = {}, meanwhile = null) => {
+      const fake = await model([[/.*/, async (last) => { const n = +last.match(/Step (\d+) of/)[1]; if (n === 3) await meanwhile?.(); return steps[n - 1]; }]]), s = await person('Ana'); await s.join(); await s.set({ '_piece:places': { name: 'Places', code, x: 0, y: 0, w: 300, h: 300 }, '_piece:other': { name: 'Other', code: '<p>Leads to Places</p>', x: 0, y: 0, w: 300, h: 300 } }); const box = await lab(name, s, null);
+      box.lend.routes.set('model', { name: 'Stand-in', think: chat({ base: fake.url, model: 'stand-in' }), ...more }); meanwhile = meanwhile && ((change) => async () => { await s.set({ '_piece:places': { code: change } }); await sync(s, box.s); })(meanwhile);
+      try { await s.set({ '_agent:s': scout(box.on), '_job:a': job(scout(box.on), s) }); await sync(s, box.s); box.s.work.scan(); await wait(box.s, '_job:a', 'done'); return { out: (n) => box.s.state.get(stepId('_job:a', n)).out, code: box.s.state.get('_piece:places').code, all: box.s.state.list('_piece').map((p) => p.name) }; } finally { await box.close(); await s.close(); fake.close(); }
+    };
+    const a = await run('Careful', [make('Blind'), look, make('Late'), look, make('Whole'), end], '<h2>Ana</h2>', {}, '<h2>Ana, later</h2>');
+    assert.match(a.out(1), /^Not made\. .*have not seen all of it/); assert.equal(a.out(2)[0].name, 'Places', 'first the one that is called so'); assert.match(a.out(3), /^Not made\. Ana has changed Places meanwhile/); assert.equal(a.code.trim(), '<h2>Whole</h2>');
+    const long = `<h2>Ana</h2><p>${'word '.repeat(700)}</p>`, b = await run('Narrow', [look, make('Half seen'), make('Its own', 'Places by Scout'), end], long, { room: 4000 }); // of so much code this model gets to see no more than half
+    assert.match(b.out(2), /too large for you to see all of it/); assert.equal(b.code, long); assert(b.all.includes('Places by Scout'));
+  });
+
   await check('a stranger cannot change the brief, order a private job, answer, or turn a record into a new power', async () => {
     const fake = await model([[/Step 1 of/, action({ do: 'look', kind: 'note' })], [/Step 2 of/, action({ do: 'send', url: 'https://away.example/post', body: 'Hello' })], [/.*/, end]]);
     const s = await person('Ana'); await s.join(); const other = await person('Bo', await invite(s)); await sync(s, other); await other.join(); await sync(other, s);

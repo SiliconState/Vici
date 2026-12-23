@@ -1,11 +1,17 @@
 // The history and everything it promises, in Node, with nothing around it.
 import assert from 'node:assert/strict';
 import { b64, toBytes } from '../src/core/bytes.mjs'; import * as C from '../src/core/crypto.mjs'; import plain, { agree } from '../src/core/crypto-plain.mjs'; import { sha256 } from '../src/core/crypto.mjs';
-import { History } from '../src/core/history.mjs'; import { findLink, linkOf, newInvite, newSpace, proveInvite, readLink } from '../src/core/invite.mjs'; import { check, done } from './check.mjs'; import { Copy, person, same, show, sync, trio } from './copies.mjs'; import { begin, give, welcome } from './crowd.mjs'; import { Space } from '../src/core/space.mjs';
+import { History } from '../src/core/history.mjs'; import { findLink, linkOf, newInvite, newSpace, proveInvite, readLink } from '../src/core/invite.mjs'; import { check, done } from './check.mjs'; import { Copy, person, same, show, sync, trio } from './copies.mjs'; import { begin, give, welcome } from './crowd.mjs'; import { Space } from '../src/core/space.mjs'; import { follow, news, noted } from '../src/core/notes.mjs';
 
 /** A change made by hand, as somebody might who does not use this program: the signed part as it is given, and any content. */
 const forge = async (h, seed, o, { v = Object(o).hasOwnProperty('v') ? o.v : {}, what = 'change', kid = h.kid, swap = null } = {}) => { const text = JSON.stringify({ v, x: 'salt' }), body = JSON.stringify(o === null || typeof o !== 'object' || Array.isArray(o) ? o : { p: b64(await sha256(toBytes(text))), ...o, v: undefined }); return `${await h.wrap(seed, what, body, kid)}.${b64(await C.seal(h.keys.get(kid), toBytes(swap ?? text)))}`; };
 
+await check('one person’s notes, open in two tabs: each writes down what it has changed and nothing else, and what one gives up the other one gives up too', () => {
+  const parts = ['grants', 'kept'], copy = structuredClone, tab = (x) => ({ mine: copy(x), then: copy(x) }); let kept = { cam: { x: 0 }, grants: { a: true, b: true }, kept: { bar: { draft: 'milk' } }, other: 'left alone' };
+  const [one, two] = [tab(kept), tab(kept)], save = (t) => { const d = news(t.then, t.mine, parts); kept = noted(kept, copy(d)); t.then = copy(t.mine); follow(t.mine, t.then, kept, parts); t.then = copy(t.mine); return d; };
+  delete one.mine.grants.a; one.mine.kept.bar = { draft: 'milk and bread' }; two.mine.grants.c = true; assert.deepEqual(save(one).parts, { grants: { a: null }, kept: { bar: { draft: 'milk and bread' } } }); save(two); assert.deepEqual(kept.grants, { b: true, c: true }, 'a permission that was taken back does not come back'); assert.deepEqual(two.mine.grants, { b: true, c: true }); assert.equal(two.mine.kept.bar.draft, 'milk and bread'); assert.equal(kept.other, 'left alone');
+  two.mine.kept.bar = { draft: 'eggs' }; one.mine.kept.bar = { draft: 'salt' }; follow(one.mine, one.then, noted(kept, news(two.then, two.mine, parts)), parts); assert.equal(one.mine.kept.bar.draft, 'salt', 'what is being changed here is not taken away'); assert.deepEqual(noted(undefined, news(undefined, { cam: null, grants: { a: 1 } }, parts)), { grants: { a: 1 }, kept: {} });
+});
 await check('browser and plain-JavaScript cryptography agree', async () => {
   const seed = C.random(32), msg = toBytes('hello'), pub = await C.publicKey(seed);
   assert.equal(b64(pub), b64(await plain.publicKey(seed)));

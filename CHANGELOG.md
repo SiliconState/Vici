@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.0.6 (2026-12-23)
+
+The whole program was read again from beginning to end, twice, once by a reader who had not written any of it. This is what came of it.
+
+**What is yours stays yours**
+- A version of a tool that you have for yourself, and code that you have not saved yet, no longer go to a model along with a wish for everyone, nor to the others with its answer
+- **Only for me** is remembered with a draft in the code window, and with a request that you use again from the chat
+- **Use this**, **Keep this one** and **Give everyone my version** mean the tool and the version you have before you, in full screen too
+
+**Nobody's work is written over**
+- Somebody changes a tool while a model is still writing: both changes are put together, or the model begins again with theirs. A tool that was removed meanwhile stays removed
+- An agent replaces a tool that one of you has changed only after it has seen all of it as it is now
+- Two people save the same line in the code window at the same moment: one of them is asked, and nothing is lost
+- **Undo** in the note about a removed tool brings back that tool, whatever you did since
+
+**Nothing gets lost**
+- What you typed just before you closed the page or loaded it anew is kept, in the code window and in the chat
+- What you give up in one tab, such as a draft, a permission or your own version of a tool, no longer comes back from another
+- A canvas that you deleted stays deleted when something else comes along from an old address. One that you made there later is yours here too
+
+**On the canvas**
+- **Change** and **···** over a tool can be pressed while a model is writing. Until now most presses came to nothing
+- Double-click the name of a tool to rename it, or choose **Rename** under ···
+- A click on the corner of a tool no longer counts as resizing it
+- The wheel over the chat moves the chat, and not the canvas behind it
+- Tools are known by their names in every language, such as Übersicht, タイマー or 购物清单
+- When two agents have a question at once, the one you are answering stays until you have answered it
+- On older iPhones a card that you hold is picked up, and its text no longer marked
+- Somebody who gives their canvas a name while Vici is still connecting keeps the letters they have typed
+
+**The examples on the front page**
+- The music and a whiteboard can be on one canvas. Until now each took the other's notes for its own
+- They bear with what other tools wrote under the same words, such as an amount in words
+- Two fingers on the floor plan move one wall, and not two at once
+
+**The desktop program**
+- Two programs never work with one folder at the same time, however they were started
+- With a certificate of its own (`--cert`), its window, the line for your other computers and the ChatGPT sign-in work as well
+- When one browser cannot be started, the next one is tried
+- The page from the web finds it when another program is at its usual place, and a second tab no longer takes the ChatGPT sign-in away from the first
+
 ## 0.0.5 (2026-12-23)
 
 **The front page, if your device asks for little motion**

@@ -49,7 +49,7 @@ export class Large {
     const { canvas, id, first } = this; if (!id) return; canvas.naming?.i.blur(); const f = canvas.frames.get(id), was = f && this.seen(f, this.thing); this.id = this.how = this.thing = null; this.turn++; clearTimeout(this.later); canvas.shut?.(); canvas.box?.close();
     this.pass(); this.left = Date.now(); canvas.root.classList.remove('large'); this.line.hidden = true; if (f) { f.el.classList.remove('large', 'sizing'); f.post({ column: canvas.narrow }); }
     canvas.bars(); canvas.layAll(); if (canvas.narrow) { canvas.stage.scrollTop = this.top; if (f && !canvas.inView(id)) f.el.scrollIntoView({ block: 'center' }); } // held another way meanwhile, the column is no longer where it was
-    if (f) { const { offsetWidth: w, offsetHeight: h } = f.el; if (quiet) this.halt(); else this.glide(f, was, was.m && (first?.w === w && first.h === h ? first.m : guess(was, w, h))); f.el.focus({ preventScroll: true }); if (!quiet && !canvas.narrow) canvas.lookAt(id); } canvas.drawHands(); if (step) this.unstep();
+    if (f) { const { offsetWidth: w, offsetHeight: h } = f.el; if (quiet) this.halt(); else this.glide(f, was, was.m && (first?.w === w && first.h === h ? first.m : guess(was, w, h))); f.el.focus({ preventScroll: true }); if (!quiet && !canvas.narrow) canvas.lookAt(id); } canvas.drawHands(); canvas.chat?.back(); if (step) this.unstep();
   }
 
   /** What was pressed gives way to something else in the same place: under the way back is the button to invite somebody. The second half of a double tap must not land there. */
@@ -124,7 +124,7 @@ export class Large {
   draw() {
     const { canvas, id } = this, p = canvas.piece(id), f = canvas.frames.get(id), w = this.work; if (!p || !f) return this.close(); const put = (e, k, v) => { if (e[k] !== v) e[k] = v; };
     const people = canvas.withIt(id), busy = people.find((o) => o.busy); if (canvas.naming?.id !== id) put(this.name, 'textContent', p.name); put(this.says, 'textContent', w?.state ?? (busy ? `${busy.name} is changing this` : '')); put(this.change, 'textContent', w ? 'Stop' : 'Change'); put(this.change, 'title', w ? 'Leave it as it is' : `Say what ${p.name} should do differently`);
-    const marks = canvas.marks(p, f), key = JSON.stringify([canvas.narrow, people.map((o) => [o.name, o.color]), marks.map((m) => [m.textContent, m.title])]); if (key === this.key) return; this.key = key;
+    const marks = canvas.marks(p, f), key = JSON.stringify([id, canvas.narrow, people.map((o) => [o.name, o.color]), marks.map((m) => [m.textContent, m.title])]); if (key === this.key) return; this.key = key;
     this.who.replaceChildren(...people.map((o) => { const c = el('span', { textContent: canvas.narrow ? [...o.name][0]?.toUpperCase() : o.name, title: o.name }); c.style.setProperty('--c', o.color); return c; })); this.marks.replaceChildren(...marks);
   }
   /** On a phone a small box stands over every tool, at the right, in the gap that is there anyway. It lies in the column itself, and so goes along with it. */

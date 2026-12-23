@@ -8,6 +8,8 @@ export function logo() {
 }
 
 const isPlan = (r) => !!r?.is?.startsWith('chatgpt|'), WAYS = { limit: 'Manage usage', ended: 'Sign in again' }; // the bar has the same words
+/** What was begun in this tab, which goes to OpenAI and comes back by itself: no other tab has anything to do with it. With a value it is written down; without one it is given back, once. */
+const away = (v) => { try { if (v) return void sessionStorage.setItem('planning', JSON.stringify(v)); const was = JSON.parse(sessionStorage.getItem('planning')); sessionStorage.removeItem('planning'); return was; } catch { return null; } };
 /** Signing in with ChatGPT, as a person sees it: one button, what to do in the other tab, who is signed in, and where to see what was used. `plans` knows how it stands. */
 export class ChatGPT {
   constructor(sheet) { Object.assign(this, { sheet, began: null, told: null }); sheet.plans.on(() => this.came()); sheet.canvas.onRefused = (e) => this.refused(e); const { models, plans } = sheet, lack = models.lack, ended = (sheet.canvas.planEnded = () => plans.all.some((x) => x.how?.ended)); models.lack = () => (ended() ? 'Your ChatGPT sign-in has ended. Sign in again, or choose another model.' : lack?.()); }
@@ -25,12 +27,12 @@ export class ChatGPT {
   }
 
   async go(other = false) {
-    const { sheet } = this, { plans, canvas, kv, beside, choice } = sheet, own = (y) => !!beside && y.by.startsWith(beside.id), x = plans.all.find(own) ?? plans.all.find((y) => y.how?.known) ?? plans.all[0]; choice.show(null);
+    const { sheet } = this, { plans, canvas, beside, choice } = sheet, own = (y) => !!beside && y.by.startsWith(beside.id), x = plans.all.find(own) ?? plans.all.find((y) => y.how?.known) ?? plans.all[0]; choice.show(null);
     if (plans.own) return plans.own.signIn(other).then(() => { this.began = { by: 'here' }; return this.came(); }, (e) => { if (!e) return; choice.say(e.message); canvas.panel('model'); }); // the extension does all of it by itself; whoever closed that tab again knows why nothing happened
     if (!x) return choice.show(this.elsewhere());
     const same = own(x) && location.protocol.startsWith('http'), tab = same ? null : window.open('', '_blank'); if (tab) tab.opener = null; // on the very computer that runs the program, the browser comes back to this page by itself
     try {
-      const { url, back } = await plans.ask(x.sid, 'begin', { other, ...(same && { back: `${location.origin}${location.pathname}${location.hash}` }) }); if (back) { await canvas.saveNow(); await kv.set('planning', { by: x.by, at: Date.now() }); location.href = url; return; }
+      const { url, back } = await plans.ask(x.sid, 'begin', { other, ...(same && { back: `${location.origin}${location.pathname}${location.hash}` }) }); if (back) { await canvas.saveNow(); away({ on: sheet.address, by: x.by, at: Date.now() }); location.href = url; return; }
       this.began = { by: x.by }; tab?.location.replace(url); choice.show(this.waits(x, url));
     } catch (e) { tab?.close(); choice.say(e.message); }
   }
@@ -46,8 +48,8 @@ export class ChatGPT {
   /** The program has just been connected because they wanted to sign in: on with that, as soon as it says that it can. */
   soon() { this.wants = Date.now(); this.came(); }
 
-  /** Back from there in the same tab: which machine it was, and when. */
-  back(went) { if (went && Date.now() - went.at < 900_000) this.began = { by: went.by, back: true }; this.came(); }
+  /** Back from there in the same tab, and in the same canvas. */
+  back() { const went = away(); if (went?.on === this.sheet.address && Date.now() - went.at < 900_000) this.began = { by: went.by, back: true }; this.came(); }
   /** A machine has told how it stands. If a sign-in began here, that may be the end of it. */
   async came() {
     if (this.wants && this.sheet.plans.all.some((y) => y.how)) { const late = Date.now() - this.wants > 60_000; this.wants = null; if (!late && !this.sheet.plans.in) return this.go(); }

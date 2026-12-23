@@ -27,10 +27,8 @@ export class Together {
     const { space } = canvas, here = near && /^\w+:\/\/(localhost|127\.|\[::1\])/.test(near.url ?? '') ? near.id : null; this.canvas = canvas; this.cards = new Map(); this.cores = cores;
     this.crew = new Crew(space, { cores, engine: (work) => new Engine(canvas, work), helps: (by) => !this.tired && (this.crew.own(by) || canvas.mine.helps === true), near: (by) => !!here && by.startsWith(here) });
     this.crew.on('ask', (x) => this.asked(x)); this.crew.on('change', (x) => this.changed(x)); this.offer();
-    this.battery = new AbortController(); const { signal } = this.battery;
-    navigator.getBattery?.().then((b) => { if (signal.aborted) return; const look = () => { const was = this.tired; this.tired = !b.charging && b.level < 0.3; if (was !== this.tired) this.offer(); }; for (const e of ['levelchange', 'chargingchange']) b.addEventListener(e, look, { signal }); look(); }).catch(() => {});
+    navigator.getBattery?.().then((b) => { const look = () => { const was = this.tired; this.tired = !b.charging && b.level < 0.3; if (was !== this.tired) this.offer(); }; for (const e of ['levelchange', 'chargingchange']) b.addEventListener(e, look); look(); }).catch(() => {});
   }
-  close() { this.battery.abort(); this.crew.close(); clearTimeout(this.telling); }
   /** Says to the others what this computer would do for them. */
   offer() { const { space } = this.canvas, { crew, all, ...rest } = space.offers ?? {}; space.offers = { ...rest, ...(!this.tired && { crew: this.cores(false) }), ...(this.canvas.mine.helps === true && { all: true }) }; space.here(); }
   helps(yes) { this.canvas.mine.helps = yes; this.canvas.saveMine(); this.offer(); if (!yes) for (const h of [...this.crew.helping.values()]) if (!h.own) this.crew.drop(h, true); }

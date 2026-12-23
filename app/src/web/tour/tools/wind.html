@@ -201,7 +201,7 @@ canvas.onpointerup = canvas.onpointercancel = (e) => {
   lines.delete('me');
 };
 space.hear('line', (points, who) => { if (points.length) lines.set(who.name, { points, open: true }); else lines.delete(who.name); }); // the others, while they draw
-space.watch('shape', (all) => { shapes = all.map((s) => ({ ...s, pull: shapes.find((x) => x.id === s.id)?.pull })); lines.clear(); document.querySelector('p').textContent = shapes.length ? '' : 'Draw something into the wind'; walls(); });
+space.watch('shape', (all) => { shapes = all.filter((s) => Array.isArray(s.points?.[0])).map((s) => ({ ...s, pull: shapes.find((x) => x.id === s.id)?.pull })); lines.clear(); document.querySelector('p').textContent = shapes.length ? '' : 'Draw something into the wind'; walls(); });
 document.querySelector('button').onclick = () => { for (const s of shapes) space.remove(s.id); };
 
 new ResizeObserver(size).observe(canvas);

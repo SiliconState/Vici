@@ -6,7 +6,7 @@
   .col { display: flex; flex-direction: column; min-height: 0; transition: background .12s; } .col + .col { border-left: 1px solid var(--line); } .col.over { background: var(--wash); }
   .col h2 { display: flex; justify-content: space-between; margin: 0; padding: 14px 18px 10px; font: 500 10.5px var(--mono); text-transform: uppercase; letter-spacing: .15em; color: var(--muted); }
   .list { flex: 1; overflow: auto; padding: 0 10px 4px; min-height: 30px; scrollbar-color: transparent transparent; } .list:hover { scrollbar-color: var(--line) transparent; }
-  .task { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; margin-bottom: 8px; padding: 9px 9px 9px 11px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; font-size: 14px; cursor: grab; touch-action: manipulation; user-select: none; -webkit-touch-callout: none; }
+  .task { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; margin-bottom: 8px; padding: 9px 9px 9px 11px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; font-size: 14px; cursor: grab; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .task:hover { border-color: var(--muted); } .task.held { opacity: .35; }
   .task b { font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; } .task[data-done] b { color: var(--muted); font-weight: 400; }
   .task small { grid-column: 1; font-size: 12.5px; line-height: 1.4; } .task small:empty { display: none; }

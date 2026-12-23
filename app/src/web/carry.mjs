@@ -2,7 +2,7 @@
 // The page of today opens it at the old address, out of sight, and asks it for what this browser keeps there. It answers nobody else.
 // Some browsers, Safari among them, keep a page's things apart when it is opened inside another. There it stands in front, at the one address and at the other in turn, and each time takes a piece along behind the #.
 // No server is told what stands there, and it is sealed for the one that asked: what a browser remembers of the way opens nothing.
-import { b64, concat, toBytes, toText, unb64 } from '../core/bytes.mjs'; import { box, unbox } from '../core/crypto.mjs'; import { kv, shelves } from '../core/store-web.mjs'; import { FORMER, SITE } from '../name.mjs'; import { add, gave, goods } from './goods.mjs';
+import { b64, concat, toBytes, toText, unb64 } from '../core/bytes.mjs'; import { box, unbox } from '../core/crypto.mjs'; import { dropped, kv, shelves } from '../core/store-web.mjs'; import { FORMER, SITE } from '../name.mjs'; import { about, add, gave, goods } from './goods.mjs';
 /** So much of files goes along at once, for somebody is waiting. The rest of them comes when they say so. */
 const FILES = 40_000_000, LONG = 900_000, was = FORMER.includes(location.origin), go = (at, hash) => location.replace(`${at}/carry.html#${hash}`);
 
@@ -29,8 +29,8 @@ async function take(from, sealed, item, at) {
   const got = await unbox(c.seed, from, sealed), more = async (item, at) => { if (++c.n > 40_000) throw Error('It does not come to an end.'); await kv.set('carrying', c); go(c.was, `ask=${c.key}.${item}.${at}.${c.size}`); };
   try {
     if (!got && c.size > 5000) { c.size = Math.round(c.size / 5); return await more(c.item ?? 0, c.offset ?? 0); } // it did not arrive whole: less at a time, then
-    const all = concat(c.rest, got), end = all.lastIndexOf(10) + 1, came = { parts: [], changes: [], kv: [], spaces: [] }; c.rest = all.slice(end);
-    for (const line of toText(all.subarray(0, end)).split('\n')) if (line) { const [store, k, v] = JSON.parse(line, read); if (store === 'look') { c.look = v; continue; } if (store === 'kv' && k === 'me') c.old = v; if (store === 'spaces') c.list.push(v); else came[store].push([k, v]); }
+    const all = concat(c.rest, got), end = all.lastIndexOf(10) + 1, came = { parts: [], changes: [], kv: [], spaces: [] }, gone = await dropped.all(); c.rest = all.slice(end);
+    for (const line of toText(all.subarray(0, end)).split('\n')) if (line) { const [store, k, v] = JSON.parse(line, read); if (store === 'look') { c.look = v; continue; } if (gone.has(about([store, k]))) continue; if (store === 'kv' && k === 'me') c.old = v; if (store === 'spaces') c.list.push(v); else came[store].push([k, v]); }
     for (const [store, list] of Object.entries(came)) if (list.length) await add(store, list.map((x) => x[0]), list.map((x) => x[1]));
     if (item !== 'end') { c.item = item; c.offset = at; return await more(item, at); }
     await kv.set('carried', { was: c.was, old: c.old, list: c.list, look: c.look, left: at, back: c.back }); await kv.set('carrying', undefined); go(c.was, 'done');

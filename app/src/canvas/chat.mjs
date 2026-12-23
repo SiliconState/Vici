@@ -37,30 +37,37 @@ export class Chat {
     this.box = el('button', { id: 'folded', onclick: () => this.toggle(true) });
     this.fold = Object.assign(sheet.button('', () => this.toggle(false), 'plain less'), { title: 'Fold it away', ariaLabel: 'Fold it away' }); this.head = el('header', { title: 'Drag it where you want it' }, el('i', { className: 'dots' }), el('b', { className: 'grow', textContent: 'Chat' }), this.fold);
     this.list = el('div', { className: 'turns', role: 'log' }); this.body = el('div', { className: 'body', tabIndex: 0, ariaLabel: 'What was asked for here', onscroll: () => this.scrolled() }, this.list); this.below = el('button', { className: 'below', hidden: true, textContent: 'New below', onclick: () => this.toEnd(true) });
-    this.field = el('textarea', { rows: 1, maxLength: 4000, value: was.draft ?? '', placeholder: 'Write to everyone', ariaLabel: 'Write to everyone', oninput: () => { this.grow(); this.keepMine(); }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.send(); } } }); // one that only ends a letter made of several keys does not get this far: see listen() in canvas.mjs
+    this.field = el('textarea', { rows: 1, maxLength: 4000, value: canvas.keptFor('_chat-draft').text ?? was.draft ?? '', placeholder: 'Write to everyone', ariaLabel: 'Write to everyone', oninput: () => { this.grow(); this.keepDraft(); }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.send(); } } }); // one that only ends a letter made of several keys does not get this far: see listen() in canvas.mjs
     this.foot = el('form', { hidden: true, onsubmit: (e) => { e.preventDefault(); this.send(); } }, this.field, el('button', { className: 'plain', textContent: 'Send' }));
     this.el = el('aside', { id: 'chat', hidden: true, ariaLabel: 'Chat', onkeydown: (e) => { if (e.key === 'Escape') { e.stopPropagation(); this.toggle(false); } } }, this.head, this.body, this.below, this.foot); canvas.root.append(this.box, this.el);
     this.float = new Floating(this.el, { head: this.head, sides: true, home: (h) => [canvas.rim, innerHeight - this.low - h], narrow: () => canvas.narrow, hold: (on) => canvas.grabbing(on), save: () => { this.keep(); canvas.layAll(); } });
     new ResizeObserver(() => { if (this.open && this.end) this.toEnd(); this.tall = this.body.clientHeight; }).observe(this.body); // whoever is at the end stays there: it gets shorter when the bar beneath it grows
     this.el.addEventListener('pointerdown', () => this.front(true)); sheet.el.addEventListener('pointerdown', () => this.front(false));
-    space.on('change', (ids) => { if ([...ids].some((id) => /^_(said|piece|job|step|theme|canvas:main)/.test(id))) this.soon(); }); space.on('people', () => this.soon()); document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (this.open) this.mark = this.news(this.items())[0]?.key ?? this.mark; this.soon(); } });
-    this.draw(); canvas.layAll(); if (!was.first) this.keepMine(); kv.get('chat').then((v) => { if (v?.at) this.float.put(v.at); if (v?.open && !canvas.narrow && this.el.hidden) this.toggle(true, true); });
+    space.on('change', (ids) => { if ([...ids].some((id) => /^_(said|piece|job|step|theme|canvas:main)/.test(id))) this.soon(); }); space.on('people', () => this.soon()); document.addEventListener('visibilitychange', () => { if (!document.hidden) this.back(); });
+    this.draw(); canvas.layAll(); if (!was.first) this.keepMine(); if (was.draft) this.keepDraft(); kv.get('chat').then((v) => { if (v?.at) this.float.put(v.at); if (v?.open && !canvas.narrow && this.el.hidden) this.toggle(true, true); });
   }
   get open() { return !this.el.hidden; }
   /** How much of the canvas it takes at the left. Taken from its corner, or where there would be little left beside it, it lies over the tools like any window. */
   get takes() { const w = this.canvas.rim + this.el.offsetWidth; return this.open && !this.float.moved && innerWidth - w >= 620 ? w : 0; }
-  /** Where it stands is the same for every canvas in this browser. What was seen of it, and what stands half written in it, belongs to this one. */
+  /** Whether somebody can see it: not in a tab that is out of sight, nor behind a tool that is as large as the screen. */
+  get inView() { return this.open && !document.hidden && !this.canvas.large.id; }
+  /** Where it stands is the same for every canvas in this browser. What was seen of it, and what stands half written in it, belongs to this one. The two are kept apart: another tab that only looks at it has nothing half written, and must not take that along. */
   keep() { this.kv.set('chat', { at: this.float.at, open: this.open }); }
-  keepMine() { this.canvas.keepFor('_chat', { first: this.first, at: this.seen, late: [...this.late].slice(-200), ...(this.field.value && { draft: this.field.value }) }); }
+  keepMine() { this.canvas.keepFor('_chat', { first: this.first, at: this.seen, late: [...this.late].slice(-200) }); }
+  keepDraft() { this.canvas.keepFor('_chat-draft', { text: this.field.value }); }
   front(on) { this.el.classList.toggle('front', on); }
 
   /** `still`: it is as it was left, so nothing moves for it. */
   toggle(on = !this.open, still = false) {
     if (on && !still) this.canvas.large.close(); if (on === this.open) { if (on) this.front(true); return; } const { canvas } = this, inside = this.el.contains(document.activeElement); if (on) this.mark = this.news(this.items())[0]?.key ?? null; this.el.hidden = !on; this.box.hidden = on; this.el.classList.toggle('still', still); this.front(on && !still);
     if (on) { this.float.lay(); this.draw(); this.grow(); } else { this.most = STEP; this.draw(); } canvas.layAll(); // first its place, and with it how tall it is; only then where its end is
-    if (on) { const m = this.list.querySelector('.new'); this.body.scrollTop = m ? m.offsetTop - this.body.offsetTop - 14 : this.body.scrollHeight; this.below.hidden = this.end = this.atEnd; this.scrolled(); }
+    if (on) this.place();
     if (!still) { canvas.giveWay(on); this.keep(); if (on) this.body.focus({ preventScroll: true }); else if (inside) this.box.focus({ preventScroll: true }); } canvas.tellAll('work');
   }
+  /** Where one goes on reading: at the first that is new, or at the end. */
+  place() { const m = this.list.querySelector('.new'); this.body.scrollTop = m ? m.offsetTop - this.body.offsetTop - 14 : this.body.scrollHeight; this.below.hidden = this.end = this.atEnd; this.scrolled(); }
+  /** In sight again: what has come meanwhile is marked, and whoever was at the end goes on at its beginning. */
+  back() { const n = this.open && this.news(this.items())[0]; if (!n) return this.soon(); const { end } = this; this.mark = n.key; this.draw(); if (end) this.place(); }
   /** Its place at the bottom: beside what stands in the middle there, or above that where they do not fit side by side. `put` gives the row for something so wide and so tall. */
   stand(put, rim, starts) {
     if (this.open) { this.low = put(this.canvas.narrow ? innerWidth - 2 * rim : this.el.offsetWidth, 0); this.el.style.setProperty('--low', `${this.low}px`); return; }
@@ -116,7 +123,7 @@ export class Chat {
   live() { let known = true; for (const w of this.canvas.works) if (!w.job) { const r = this.rows.get(`_said:${w.id}`); if (w.on && r?.state) r.state.textContent = this.doing(w.state, w.words); else if (w.on || r?.state) known = false; } if (!known) this.soon(); }
   doing(state, words = 0) { return `${state || 'Working on it'}…${words ? ` ${words.toLocaleString()} characters` : ''}`; }
   draw() {
-    clearTimeout(this.clock); this.clock = null; const all = this.items(), { open, body } = this, news = this.news(all), looks = open && this.atEnd && !document.hidden; if (looks) this.saw(all); this.small(looks ? [] : news);
+    clearTimeout(this.clock); this.clock = null; const all = this.items(), { open, body } = this, news = this.news(all), looks = this.inView && this.atEnd; if (looks) this.saw(all); this.small(looks ? [] : news);
     if (this.canvas.running().some((f) => f.feeds.has('chat'))) { const told = this.told(all), is = JSON.stringify(told); if (is !== this.heard) { this.heard = is; this.canvas.tellAll('chat', told); } }
     if (!open) { this.rows.clear(); this.list.replaceChildren(); return; }
     const end = this.atEnd, shown = all.slice(-this.most), want = [], rows = new Map(), tools = new Map(this.canvas.pieces().map((p) => [p.id, p])), keep = (key, says, make) => { const was = this.rows.get(key), r = was?.says === says ? was : { says, ...make() }; rows.set(key, r); want.push(r.el); return r; }; let day = null;
@@ -134,7 +141,7 @@ export class Chat {
   event(i) { const dot = el('i', { className: 'dot' }); dot.style.setProperty('--c', this.color(i.by)); return { el: el('p', { className: 'event' }, dot, el('span', {}, el('b', { textContent: this.name(i.by) }), ` ${i.event}`), el('time', { textContent: clock(i.at), title: new Date(i.at).toLocaleString() })) }; }
   /** One thing that was said: who, their words, and what came of it. */
   turn(i, tools) {
-    const { canvas, space } = this, me = space.isMe(i.by), quiet = (text, title, run) => el('button', { type: 'button', className: 'quiet', textContent: text, title, onclick: run }), again = () => canvas.begin(i.text, i.piece ?? (i.made.length === 1 && i.made[0].new === false ? i.made[0].id : null)), bad = i.ok === false && !i.state;
+    const { canvas, space } = this, me = space.isMe(i.by), quiet = (text, title, run) => el('button', { type: 'button', className: 'quiet', textContent: text, title, onclick: run }), again = () => canvas.begin(i.text, i.piece ?? (i.made.length === 1 && i.made[0].new === false ? i.made[0].id : null), !!i.just), bad = i.ok === false && !i.state;
     const acts = [!i.state && !i.talk && !i.job && quiet('Use again', 'Puts these words into the bar', again), i.job && quiet('Steps', 'What the agent did', () => canvas.work.steps(i.job)), !i.state && (i.own || (me && i.change)) && quiet('×', i.own ? 'Forget it' : 'Take it out of the chat. The history of the canvas still has it.', () => this.drop(i))];
     const state = i.state ? el('span', { textContent: this.doing(i.state, i.live ? canvas.works.find((w) => w.id === i.live)?.words : 0) }) : null, line = [i.just && 'Only for you', i.agent && !i.state && i.agent, i.model, i.took > 0 && i.says && seconds(i.took)].filter(Boolean).join(' · ');
     const stop = i.live ? () => canvas.stopWork(i.live) : i.job && i.state && (me || space.role === 'admin') ? () => canvas.work.stop(i.job) : null, things = i.made.map((m) => { const p = tools.get(m.id); return el('button', { type: 'button', disabled: !p, title: p ? `Go to ${p.name}` : '', onclick: () => canvas.show(m.id) }, el('b', { textContent: p?.name ?? m.name }), el('small', { textContent: !p ? 'no longer here' : m.new === null ? '' : m.new ? 'new' : 'changed' })); });
@@ -149,12 +156,12 @@ export class Chat {
   get atEnd() { const { body } = this; return body.scrollHeight - body.scrollTop - body.clientHeight < 40; }
   toEnd(soft = false) { this.body.scrollTo({ top: this.body.scrollHeight, behavior: soft && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' }); this.below.hidden = this.end = true; }
   /** While its size is changing, being further up is no sign of somebody having gone there. */
-  scrolled() { if (this.open && this.body.clientHeight === this.tall) this.end = this.atEnd; if (this.open && this.atEnd && !document.hidden) { this.below.hidden = true; this.saw(); } }
+  scrolled() { if (this.open && this.body.clientHeight === this.tall) this.end = this.atEnd; if (this.inView && this.atEnd) { this.below.hidden = true; this.saw(); } }
 
   // --- saying something to the people here: in the field below, or in the bar with “@everyone …” or “@Bo …”. No model reads it.
   grow() { const { field } = this, end = this.atEnd; this.foot.classList.toggle('some', !!field.value.trim()); field.style.height = ''; field.style.height = `${Math.min(field.scrollHeight, 128)}px`; if (end) this.toEnd(); }
   send() {
-    const { field } = this, text = field.value.trim(), back = (e) => { this.canvas.note(e.message); if (!field.value) { field.value = text; this.grow(); this.keepMine(); } }; if (!text) return; field.value = ''; this.grow(); this.keepMine();
+    const { field } = this, text = field.value.trim(), back = (e) => { this.canvas.note(e.message); if (!field.value) { field.value = text; this.grow(); this.keepDraft(); } }; if (!text) return; field.value = ''; this.grow(); this.keepDraft();
     const at = text[0] === '@' ? this.meant(text) : null, job = text[0] === '@' && !at ? this.canvas.work.meant(text) : null; (job ? this.canvas.work.hand(this.canvas.bar, job.name, job.text, true) : this.tell(at?.words ?? text, at?.to)).then(() => this.toEnd(), back);
   }
   tell(words, to = null) { return this.space.set({ [`_said:${shortId()}`]: { text: words.slice(0, 4000), talk: true, ...(to && { to }) } }, `Wrote: ${words}`, false); }

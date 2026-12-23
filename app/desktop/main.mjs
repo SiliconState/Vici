@@ -112,7 +112,7 @@ async function main(args) {
     let h;
     try { h = await start(o); }
     catch (e) {
-      if (e.twice && o.window) { mine.close(); openWindow(url(e.at, false)); return; }
+      if (e.twice && e.at && o.window) { mine.close(); openWindow(url(e.at, e.secure)); return; }
       throw e;
     }
     const here = url(h.port, !!o.cert);

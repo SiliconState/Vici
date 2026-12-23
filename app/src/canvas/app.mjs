@@ -4,7 +4,7 @@ import { newKey } from '../core/crypto.mjs';
 import { newSpace, readLink } from '../core/invite.mjs';
 import { Space } from '../core/space.mjs';
 import { connect } from '../core/connect.mjs';
-import { kv, notesFor, spaces, storeFor } from '../core/store-web.mjs';
+import { dropped, kv, notesFor, spaces, storeFor } from '../core/store-web.mjs';
 import { Models, machines, servers } from '../models/models.mjs'; import { Plans } from '../models/plan.mjs';
 import { Canvas, el } from './canvas.mjs';
 import { Sheet } from './sheet.mjs';
@@ -41,7 +41,7 @@ export async function boot({ root = document.body, frameUrl, boxed = false, sour
   let address, text = want.text ?? want.have?.link, fresh = false;
   if (!text) { text = await newSpace(me, { name: 'First canvas' }); fresh = true; }
   address = readLink(text).address; let links = [text];
-  let had = null; const first = !(await spaces.all()).length; await spaces.update(address, (r) => { had = r ?? null; links = [...new Set([text, ...(r ? [r.link, ...(r.older ?? [])] : [])])].slice(0, 8); return { cursors: {}, name: readLink(text).hints.name ?? 'Canvas', ...r, link: links[0], older: links.slice(1), address, at: Date.now() }; }); // whoever was taken out and is let in again comes with a new link
+  let had = null; const first = !(await spaces.all()).length; await spaces.update(address, (r) => { had = r ?? null; links = [...new Set([text, ...(r ? [r.link, ...(r.older ?? [])] : [])])].slice(0, 8); return { cursors: {}, name: readLink(text).hints.name ?? 'Canvas', ...r, link: links[0], older: links.slice(1), address, at: Date.now() }; }); await dropped.back(address); // whoever was taken out and is let in again comes with a new link
   const bar = new URL(location.href); bar.searchParams.delete('theme'); bar.hash = address.slice(0, 12); history.replaceState(history.state?.large ? { large: history.state.large } : null, '', bar); // the link holds the key: it does not stay in the address bar
   const doors = reach(kv), local = await doors.may(), near = here ?? (local ? await kv.get('near') : null) ?? null, space = await Space.open({ link: links, me, store: storeFor(address), offers: network ? null : { direct: false } }), net = connect(space, { here: near, network, secure: location.protocol === 'https:', local });
   const begin = () => space.set({ '_canvas:main': { name: space.link.hints.name ?? 'Canvas' }, ...SHELL, ...(brings?.tool ? alone(brings.tool) : first && fresh ? firstBoard() : {}) }, 'Started this canvas', false);
@@ -57,10 +57,10 @@ export async function boot({ root = document.body, frameUrl, boxed = false, sour
   if (joins) sheet.pair(joins.line).then(() => { if (joins.then === 'chatgpt') sheet.choice.gpt.soon(); }, (e) => canvas.note(e.message, null, null, 20_000));
   space.on('people', () => sheet.outside()); sheet.outside();
   const title = () => { const name = space.state.get('_canvas:main')?.name ?? 'Canvas'; document.title = `${name} · ${NAME}`; spaces.update(address, (r) => (r && r.name !== name ? { ...r, name } : null)); }; title(); space.on('change', (ids) => { if (ids.has('_canvas:main')) title(); });
-  let left = null; addEventListener('pagehide', () => { for (const f of canvas.frames.values()) if (!f.trial) f.flush(); const kept = canvas.saveNow(); net.close(); left = Promise.allSettled([kept, space.close()]); });
+  let left = null; addEventListener('pagehide', () => { for (const f of canvas.frames.values()) if (!f.trial) f.flush(); sheet.writing?.hold(); const kept = canvas.leave(); net.close(); left = Promise.allSettled([kept, space.close()]); });
   addEventListener('pageshow', (e) => { if (e.persisted && left) Promise.race([left, sleep(1500)]).then(() => location.reload()); }); // back from another page, and the browser had kept this one as it was: it let go of everybody when it was left, so it begins afresh
   addEventListener('hashchange', () => { const h = location.hash.slice(1); if (h && h !== address.slice(0, 12)) location.reload(); }); // another link was pasted into the address of this very tab, or it is the way back to the canvas before: a browser loads nothing anew for that
-  space.on('note', (t) => canvas.note(t)); space.on('trouble', (t) => canvas.note(t, null, null, 20_000)); if (want.wrong) canvas.note(want.wrong); const went = await kv.get('planning'); if (went) { await kv.set('planning', undefined); sheet.choice.gpt.back(went); } if (back?.key) sheet.choice.arrive(back.key); else if (back) canvas.note(back.wrong);
+  space.on('note', (t) => canvas.note(t)); space.on('trouble', (t) => canvas.note(t, null, null, 20_000)); if (want.wrong) canvas.note(want.wrong); sheet.choice.gpt.back(); if (back?.key) sheet.choice.arrive(back.key); else if (back) canvas.note(back.wrong);
   const app = { space, net, models, canvas, sheet, me, address }; globalThis.app = app; root.classList.add('ready'); Promise.race([canvas.settled(), sleep(1500)]).then(() => { front.leave(); sheet.light(); canvas.large.again(); if (brings?.make) { if (takes && canvas.bar) canvas.key({ key: 'k' }); else canvas.write(null, null, null, false, brings.make); } });
   if (brings?.tool && !fresh && canvas.shapes) canvas.note(`${brings.tool.name}: put one on this canvas?`, 'Put it here', () => sheet.add(brings.tool), 30_000); // a link alone changes nothing in a canvas that is there already
   return app;

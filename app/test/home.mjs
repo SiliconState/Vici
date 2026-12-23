@@ -1,7 +1,7 @@
 // The program for a machine that stays on, as it is built: who may do what with it, and what becomes of it when it is moved, copied or left alone.
 import assert from 'node:assert/strict'; import dgram from 'node:dgram'; import fs from 'node:fs'; import http from 'node:http'; import net from 'node:net'; import os from 'node:os'; import path from 'node:path';
 import { newKey } from '../src/core/crypto.mjs'; import { newSpace } from '../src/core/invite.mjs'; import { holder } from '../src/core/links.mjs'; import { greet, handOver } from '../src/core/pair.mjs'; import { Space } from '../src/core/space.mjs'; import { homesOf, wsOf } from '../src/core/connect.mjs'; import { machines } from '../src/models/models.mjs'; import { lenders } from '../src/models/lend.mjs';
-import { check, done, freePort, halfTaken } from './check.mjs'; import { sleep, until } from './chrome.mjs'; import { options, start } from '../dist/home.mjs'; import { Holder } from '../src/home/holder.mjs'; import { browsers, openWindow, screens } from '../src/home/window.mjs'; import { NAME } from '../src/name.mjs';
+import { execFileSync, spawn } from 'node:child_process'; import { EventEmitter, once } from 'node:events'; import https from 'node:https'; import { check, done, freePort, halfTaken } from './check.mjs'; import { sleep, until } from './chrome.mjs'; import { options, start } from '../dist/home.mjs'; import { Holder } from '../src/home/holder.mjs'; import { browsers, openWindow, screens } from '../src/home/window.mjs'; import { NAME } from '../src/name.mjs';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'home-test-')), lan = Object.values(os.networkInterfaces()).flat().find((i) => !i.internal && i.family === 'IPv4')?.address; process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
 const home = async (name, o = {}) => start({ port: await freePort(), dir: path.join(tmp, name), models: false, quiet: true, name, ...o });
 const person = async (name, link = null) => { const me = { ...(await newKey()), name }, s = await Space.open({ link: link ?? (await newSpace(me, { name: 'Test' })), me }); return s; };
@@ -83,11 +83,32 @@ parts.small = async () => {
     await assert.rejects(start(o('own')), /is in use/); await assert.rejects(start({ ...o('fixed'), any: false }), /is in use/, 'somebody said where'); await new Promise((ok) => other.close(ok));
     assert.equal(options([]).any, true); assert.equal(options(['--port', '5000']).any, false); assert.equal(options(['--quiet']).any, true);
   });
-  await check('it opens a window with the browser that is there, on every system, or else a page', () => {
+  await check('it opens a window with the browser that is there, on every system, or else a page', async () => {
     const there = (...l) => ({ there: (f) => l.includes(f) }), chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', edge = path.win32.join('C:/Program Files (x86)', 'Microsoft/Edge/Application/msedge.exe'); assert.deepEqual(browsers({ platform: 'darwin', home: '/u', ...there(chrome) }), [chrome]); assert.deepEqual(browsers({ platform: 'win32', env: { 'PROGRAMFILES(X86)': 'C:/Program Files (x86)' }, ...there(edge) }), [edge]); assert.deepEqual(browsers({ platform: 'linux', env: { PATH: '/a:/b' }, ...there('/a/chromium', '/b/google-chrome') }), ['/b/google-chrome', '/a/chromium']);
     const ran = [], run = (...a) => { ran.push(a); return {}; }; openWindow('http://localhost:4747/', { run, found: [chrome] }); assert.equal(ran[0][0], chrome); assert.equal(ran[0][1][0], '--app=http://localhost:4747/'); openWindow('http://x/', { run, found: [], platform: 'linux' }); openWindow('http://x/', { run, found: [], platform: 'darwin' }); assert.deepEqual(ran.slice(1).map((r) => r[0]), ['xdg-open', 'open']);
+    const tried = [], child = (code) => { const c = new EventEmitter(); c.unref = () => {}; if (code !== null) setTimeout(() => c.emit('exit', code), 20); return c; }, ends = { '/a/broken': 127, '/a/gone': 1, '/a/good': null }; openWindow('http://x/', { run: (cmd) => { tried.push(cmd); return child(ends[cmd]); }, found: ['/a/broken', '/a/gone', '/a/good', '/a/other'], platform: 'linux' }); await until('one that works', () => tried.at(-1) === '/a/good'); await sleep(120); assert.deepEqual(tried, ['/a/broken', '/a/gone', '/a/good'], 'a launcher that only says that its browser is gone');
     const win = '/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', both = (env) => screens({ platform: 'linux', env: { PATH: '/a', ...env }, ...there('/a/chromium', win) }); assert.deepEqual(both({ WSL_DISTRO_NAME: 'Ubuntu' }), [win, '/a/chromium'], 'Linux inside Windows'); assert.deepEqual(both({}), ['/a/chromium']);
   });
+};
+/** One program to a folder: two would write over each other. */
+parts.folder = async () => {
+  const dir = path.join(tmp, 'one'), one = async (o = {}) => ({ dir, port: await freePort(), models: false, quiet: true, heavy: false, ...o }), refused = async (o) => start(await one(o)).then((h) => h.close().then(() => null), (e) => e);
+  await check('two programs never share a folder, though both start at the same moment, or the second one on another port', async () => {
+    const both = await Promise.allSettled([start(await one()), start(await one())]), h = both.find((r) => r.status === 'fulfilled')?.value, no = both.filter((r) => r.status === 'rejected').map((r) => r.reason); assert(h && no.length === 1, both.map((r) => r.status).join()); assert.match(no[0].message, /is already running with this folder/); assert.equal(no[0].twice, true);
+    const e = await refused(); assert.deepEqual([e?.twice, e?.at, e?.secure], [true, h.port, false]); await h.close();
+  });
+  await check('the folder is free again when it has ended, when it could not start, and when it was killed', async () => {
+    assert.match((await refused({ cert: path.join(tmp, 'nothing.pem') })).message, /ENOENT/); const h = await start(await one()); await h.close(); const { port } = await one(), c = spawn(process.execPath, [new URL('../dist/home.mjs', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), '--dir', dir, '--port', String(port), '--local'], { stdio: 'ignore' }), gone = once(c, 'exit');
+    await until('it runs', () => ask(port, '/health').then((r) => r.code === 200, () => false), 20_000); assert.equal((await refused())?.at, port); c.kill('SIGKILL'); await gone; const again = await start(await one()); await again.close();
+  }, 40_000);
+  await check('versions before 0.0.6 did not hold it: such a one is asked who it is', async () => {
+    const h = await start(await one()), id = h.me.pub.slice(0, 10), port = await freePort(); await h.close(); const old = http.createServer((q, r) => r.end(JSON.stringify({ id }))); await new Promise((ok) => old.listen(port, '127.0.0.1', ok)); fs.writeFileSync(path.join(dir, 'running.json'), JSON.stringify({ port })); const e = await refused(); assert.deepEqual([e?.twice, e?.at], [true, port]); old.closeAllConnections(); await new Promise((ok) => old.close(ok)); assert.equal(await refused(), null, 'and once that has ended, it is free');
+  });
+  await check('with a certificate of its own it is found under the name in it: by its window, by its page, and by whoever starts it twice', async () => {
+    const [key, cert] = ['key.pem', 'cert.pem'].map((f) => path.join(tmp, f)); try { execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '2', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost'], { stdio: 'ignore' }); } catch { return 'not tried: there is no openssl here'; }
+    const ca = fs.readFileSync(cert), get = (u) => new Promise((ok, no) => https.get(u, { ca, headers: { connection: 'close' } }, (r) => { let t = ''; r.on('data', (d) => (t += d)).on('end', () => ok({ code: r.statusCode, text: t })); }).on('error', no)), h = await start(await one({ cert, key }));
+    assert.equal(h.own, `https://localhost:${h.port}`); const { line } = JSON.parse((await get(`${h.own}/pair`)).text); assert.equal(new URL(line).origin, h.own); assert.equal((await get(new URL('/health', line))).code, 200); const e = await refused(); assert.deepEqual([e?.twice, e?.at, e?.secure], [true, h.port, true]); await h.close();
+  }, 20_000);
 };
 parts.udp = async () => {
   await check('another program has its UDP port: it says so, and everything else works', async () => {

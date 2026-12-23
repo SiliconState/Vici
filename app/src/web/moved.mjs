@@ -2,7 +2,7 @@
 // canvases and files, who they are, their models, how the windows stand. A small page at the old address hands it over (carry.mjs). What is there stays there too. So nothing can get lost on the way, and
 // it is done again whenever something was added there, in a tab that was still open.
 import { el } from '../canvas/canvas.mjs'; import { Front } from '../canvas/front.mjs'; import { choose, chosen } from '../canvas/look.mjs'; import { boxKey, newKey } from '../core/crypto.mjs'; import { History } from '../core/history.mjs'; import { letIn, readLink } from '../core/invite.mjs';
-import { kv, spaces, storeFor } from '../core/store-web.mjs'; import { FORMER, NAME, SITE } from '../name.mjs'; import { STORES, add, goods, lacks, worth } from './goods.mjs';
+import { dropped, kv, spaces, storeFor } from '../core/store-web.mjs'; import { FORMER, NAME, SITE } from '../name.mjs'; import { STORES, about, add, goods, lacks, worth } from './goods.mjs';
 const LOT = { parts: 4, changes: 200, kv: 40, spaces: 40 }, host = (at) => new URL(at).host, never = () => new Promise(() => {}), later = (ms) => new Promise((ok) => setTimeout(ok, ms)), none = async () => !(await spaces.all().catch(() => [])).length;
 /** The address of this page elsewhere, with all that somebody came with. */
 const way = (site, more = {}) => { const u = new URL(`${site}/`); u.search = location.search; for (const k of ['from', 'stay']) u.searchParams.delete(k); for (const [k, v] of Object.entries(more)) u.searchParams.set(k, v); u.hash = location.hash; return u.href; };
@@ -14,12 +14,12 @@ function call(was) {
   f.addEventListener('load', () => f.contentWindow.postMessage('carry', was, [port2]), { once: true }); document.body.append(f);
   return { ask: (what, ...more) => new Promise((ok, no) => { const i = ++n; open.set(i, { ok, no }); door.postMessage([i, what, ...more]); setTimeout(() => { if (open.delete(i)) no(Error(`${host(was)} does not answer.`)); }, i > 1 ? 30_000 : 7000); }), end: () => { f.remove(); door.close(); } };
 }
-/** Takes over what is not here yet. Gives back { came }, how many canvases that were not here; or { apart }: it sees nothing there, although this person has been there, so this browser keeps it apart. */
+/** Takes over what is not here yet, but nothing of a canvas that was deleted here. Gives back { came }, how many canvases that were not here; or { apart }: it sees nothing there, although this person has been there, so this browser keeps it apart. */
 async function fetchFrom(was) {
   const { ask, end } = call(was);
   try {
-    const { keys, look, been } = await ask('what'), list = []; if (!keys.some(([store]) => store === 'spaces')) return { came: 0, apart: !!been };
-    for (const store of STORES) { const all = keys.filter(([s]) => s === store).map(([, k]) => k); for (let i = 0; i < all.length; i += LOT[store]) { const some = all.slice(i, i + LOT[store]), missing = store === 'spaces' ? some : await lacks(store, some); if (!missing.length) continue; const values = await ask('values', store, missing); if (store === 'spaces') list.push(...values); else await add(store, missing, values); } }
+    const { keys, look, been } = await ask('what'), list = [], gone = await dropped.all(); if (!keys.some(([store]) => store === 'spaces')) return { came: 0, apart: !!been };
+    for (const store of STORES) { const all = keys.filter((x) => x[0] === store && !gone.has(about(x))).map(([, k]) => k); for (let i = 0; i < all.length; i += LOT[store]) { const some = all.slice(i, i + LOT[store]), missing = store === 'spaces' ? some : await lacks(store, some); if (!missing.length) continue; const values = await ask('values', store, missing); if (store === 'spaces') list.push(...values); else await add(store, missing, values); } }
     const came = await enlist(list, (await ask('values', 'kv', ['me']))[0], was); await ask('done', keys); if (look && chosen() === 'auto') choose(look); return { came };
   } finally { end(); }
 }
@@ -65,6 +65,7 @@ export async function moved() {
   const from = FORMER.find((was) => host(was) === new URLSearchParams(location.search).get('from')); if (location.search.includes('from=')) history.replaceState(history.state, '', way(SITE));
   const done = await kv.get('carried'); if (done) { history.replaceState(history.state, '', `${SITE}/${done.back}`); await enlist(done.list, done.old, done.was, done.left).catch(() => {}); if (done.look && chosen() === 'auto') choose(done.look); await kv.set('carried', undefined); }
   if (from && !done) {
+    if (/^#[\w-]{6,12}$/.test(location.hash)) await dropped.back(location.hash.slice(1)); // they had this very canvas before them there, and something is new in it
     const front = new Front(document.body, true), slow = setTimeout(() => front.open('One moment', ['Bringing your canvases ', el('em', { textContent: 'along' }), '.']), 700); let got = null;
     try { got = await fetchFrom(from); } catch { if (await none()) { location.replace(way(from, { stay: '' })); await never(); } } finally { clearTimeout(slow); } if (got && !got.came && got.apart !== undefined) { await byTurns(from); if (await none()) { location.replace(way(from, { stay: '' })); await never(); } } if (front.el) front.leave();
   }

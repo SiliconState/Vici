@@ -3,7 +3,7 @@ import fs from 'node:fs'; import path from 'node:path';
 import { b64 } from '../core/bytes.mjs'; import { boxKey, newKey } from '../core/crypto.mjs';
 import { inviteKey, proveInvite, readLink } from '../core/invite.mjs';
 import { answer, due, finished, homeId, isHome, machine, proposal, requested, signer, stepId, trouble, waiting, written, yesId } from '../core/jobs.mjs';
-import { local, repeated, think } from './agent.mjs';
+import { local, repeated, story, think } from './agent.mjs';
 import { visit } from './web.mjs';
 
 /** The key never goes in a record, not even in the sealed history. A partly written key has never been used. */
@@ -224,7 +224,7 @@ export function work(space, lend, dir, { now = Date.now, web = visit } = {}) {
       catch (e) { return send ? unknown() : fail('Could not read that page. ' + e.message); }
     }
     if (act === 'wait' && step.made.at + row.what.minutes * 60000 > now()) return save({ state: 'working', says: 'Waiting' });
-    try { return finish(local(state, row)); } catch (e) { return fail(e.message); }
+    try { return finish(local(state, row, { past, ...story(route, a, j, past), own: (e) => !!signer(state, e, a.id, owner) })); } catch (e) { return fail(e.message); }
   }
   return { scan: soon, close() { closed = true; clearInterval(clock); clearImmediate(wake); for (const off of offs) off(); for (const b of busy.values()) b.stop.abort(); } };
 }

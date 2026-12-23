@@ -50,7 +50,7 @@ export class Floating {
 
   /** Goes with the pointer until it is let go, also over the tools. A hand that only trembles moves nothing. */
   follow(e, move, still = () => {}) {
-    const by = e.currentTarget, [x, y] = [e.clientX, e.clientY], quit = new AbortController(), on = (what, run) => by.addEventListener(what, run, { signal: quit.signal }), { at } = this; let far = false;
+    const by = e.currentTarget, [x, y] = [e.clientX, e.clientY], quit = new AbortController(), on = (what, run) => addEventListener(what, (m) => { if (m.pointerId === e.pointerId) run(m); }, { signal: quit.signal }), { at } = this; let far = false; // heard at the window, for this box may be closed while somebody has it in hand
     try { by.setPointerCapture(e.pointerId); } catch { /* let go already */ } this.hold(true);
     on('pointermove', (m) => { const d = [m.clientX - x, m.clientY - y]; far ||= Math.hypot(...d) > 3; if (far) { move(...d); this.lay(); } });
     const end = () => { if (quit.signal.aborted) return; quit.abort(); this.hold(false); if (!far) return still(); if (this.near(at.x, at.y)) { delete at.x; delete at.y; this.lay(); } this.save(at); }; for (const what of ['pointerup', 'pointercancel', 'lostpointercapture']) on(what, end);

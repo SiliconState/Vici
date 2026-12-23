@@ -46,13 +46,13 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 18px; border: 0; bord
 #stage iframe:is([data-dock='top'], [data-dock='bottom'], [data-dock='left'], [data-dock='right']) { left: auto; top: auto; background: none; box-shadow: none; }
 #stage iframe.fresh, #stage iframe.trying { opacity: 0; pointer-events: none; }
 .panning iframe, .grabbing iframe { pointer-events: none; }
-.grabbing { cursor: grabbing; user-select: none; }
+.grabbing { cursor: grabbing; -webkit-user-select: none; user-select: none; }
 
 /* --- the handle over a tool: its name, and what can be done with it */
 #hand { position: fixed; inset: 0; pointer-events: none; z-index: 1000000; overflow: hidden; }
 .tab { position: absolute; display: flex; height: 27px; pointer-events: auto; background: var(--card); border: 1px solid var(--line); border-radius: var(--round); overflow: hidden; }
-.tab .name { user-select: none; display: grid; align-items: center; padding: 0 11px; cursor: grab; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; font-weight: 550; touch-action: none; max-width: 260px; }
-:is(.tab .name, #large b) input { font: inherit; letter-spacing: inherit; width: 170px; padding: 0 2px; border: 0; border-radius: 0; background: none; user-select: text; }
+.tab .name { -webkit-user-select: none; user-select: none; display: grid; align-items: center; padding: 0 11px; cursor: grab; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; font-weight: 550; touch-action: none; max-width: 260px; }
+:is(.tab .name, #large b) input { font: inherit; letter-spacing: inherit; width: 170px; padding: 0 2px; border: 0; border-radius: 0; background: none; -webkit-user-select: text; user-select: text; }
 .tab button { padding: 0 10px; border: 0; border-radius: 0; font-size: 12.5px; color: var(--muted); }
 .tab :not(:first-child) { border-left: 1px solid var(--line); }
 .tab button:hover { background: var(--wash); color: var(--ink); }
@@ -239,7 +239,7 @@ html[data-look=dark] #welcome { background-color: var(--desk); }
 @media (max-width: 640px) { #welcome .hero { align-content: start; padding-top: 44px; padding-bottom: 32px; } #welcome .facts { margin-top: 32px; } #welcome form button { padding: 0 22px; } }
 
 /* --- what it is, shown instead of explained: a small canvas on which somebody asks, and it appears (scene.mjs) */
-.scene { position: relative; overflow: hidden; height: clamp(330px, 46vh, 430px); border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: 0 8px 30px #0000000f, 0 2px 8px #0000000a; font-size: 12.5px; user-select: none; }
+.scene { position: relative; overflow: hidden; height: clamp(330px, 46vh, 430px); border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: 0 8px 30px #0000000f, 0 2px 8px #0000000a; font-size: 12.5px; -webkit-user-select: none; user-select: none; }
 .scene .top { display: flex; align-items: center; gap: 7px; height: 38px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--desk); font: 400 9.9px var(--mono); letter-spacing: .18em; text-transform: uppercase; color: var(--muted); } .scene .top i { width: 8px; height: 8px; background: var(--line); } .scene .top i:first-child { background: #e2622b; } .scene .top span { margin-left: auto; }
 .scene .floor { position: absolute; inset: 38px 0 0; background: linear-gradient(to right, color-mix(in srgb, var(--ink) 5%, transparent) 1px, transparent 1px) 0 0 / 40px 40px, linear-gradient(color-mix(in srgb, var(--ink) 5%, transparent) 1px, transparent 1px) 0 0 / 40px 40px, var(--desk); }
 .scene .thing { position: absolute; border: 1px solid var(--line); border-radius: 8px; background: var(--card); padding: 11px 13px; opacity: 0; transform: translateY(8px); transition: opacity .35s, transform .45s var(--ease), border-color .3s; } .scene .thing.in { opacity: 1; transform: none; } .scene .thing.wait { border: 1px dashed var(--muted); background: color-mix(in srgb, var(--card) 60%, transparent); } .scene .thing.wait > * { visibility: hidden; } .scene .thing.aim { border-color: var(--ink); } .scene .thing.redo { border-style: dashed; }
