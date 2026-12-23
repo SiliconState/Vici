@@ -30,7 +30,7 @@
   <sub>Both answers came from a model on the same computer, in 34 and 17 seconds. The film shortens the wait.</sub>
 </p>
 
-Most software is made for everybody, so it never quite fits. Vici starts as an empty sheet. Type *a packing list that shows who brings what*, and in less than a minute there is one, on a canvas that your friends are on too. If something about it bothers you, say so. It changes in front of you, and nothing that was in it is lost.
+Most software is made for everybody, so it never quite fits. Vici starts as an empty sheet. Type *a packing list that shows who brings what*, and about a minute later there is one, on a canvas that your friends are on too. If something about it bothers you, say so. It changes in front of you, and nothing that was in it is lost.
 
 A vote on where to go. A rota for the flat. A score sheet for game night. The one odd list at work that no app was ever made for. Small tools, made by the people who use them, for as long as they need them.
 
@@ -54,7 +54,7 @@ The people on that page are played by it, and the answers were written beforehan
 ## Try it
 
 1. Open **[vici.stackhaus.xyz](https://vici.stackhaus.xyz)** and say what you are called. There is no account and nothing to install.
-2. Type what you want and press **Make**. The first time, it asks which model should build it. No model at hand? Click the name at the top left: a board, a whiteboard, a vote and six more are ready-made.
+2. Type what you want and press **Make**. The first time, it asks which model should build it. No model at hand? A board, a whiteboard, a vote and seven more are ready-made, and the bar offers them.
 3. Press **Invite** and send the link. It opens in any browser.
 
 ## What makes it different

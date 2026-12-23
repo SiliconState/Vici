@@ -32,7 +32,7 @@ In your canvas, open the panel with the name at the top left. Under **Machines**
 | `--most BYTES` | the most that one canvas may take |
 | `--files BYTES` | the most that its files may take: 50 GB if you say nothing. Half a gigabyte of the disk always stays free |
 
-Without `--open` or `--only`, somebody on the same network may start a canvas on it, and people from the internet may only use those it has.
+Without `--open` or `--only`, somebody on the same network may start a canvas on it, from Vici itself and from no other web page. People from the internet may only use those it has. If a web server or a tunnel stands in front of it, that has to [pass on who asks](../../docs/machines.md#a-web-server-in-front).
 
 ## Build it
 

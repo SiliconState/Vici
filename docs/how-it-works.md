@@ -25,7 +25,9 @@ It also means that nothing is lost by accident. Undo, looking back and earlier v
 
 **When two people change the same thing,** changes to different fields are both kept. Of two changes to one field, every copy picks the same one, and the other stays in the history. Text that several people type at once is joined letter by letter.
 
-**A long history stays quick.** A canvas with 10,000 changes opens in under half a second and takes 6 MB on the disk.
+**A long history stays quick.** On an ordinary PC, a canvas with 10,000 changes shows its tools after 0.4 seconds, and one with 30,000 after a second. What a browser has checked once it keeps beside the history, as sealed pieces, so the next time it is 0.3 and 0.5 seconds. On a processor that is four times slower it is 0.9 and 4 the first time, and 0.6 and 1.2 from then on. The history of 10,000 changes takes 6 MB, and its pieces another 3.
+
+**Many tools stay quick too.** What is in sight starts first, and the others behind it, a few at a time. On a canvas with a hundred tools, those in front of you are there after half a second.
 
 ## How computers find each other
 
@@ -41,7 +43,8 @@ Whatever is nearest is tried first:
 
 - **The canvas's key** opens its contents. When somebody is taken out, there is a new one, and everybody who stays gets it, sealed for each of them.
 - **A link** holds an address, the key of the day and an invitation. The invitation has two halves, and the public one is written into the canvas. That is why somebody can come in while nobody is there to open, and why a link can be ended.
-- **A machine without a key** still has to tell members from strangers. Whoever has the key can prove it, without saying who they are. That is all it learns.
+- **A machine without a key** still has to tell members from strangers. Whoever has the key can prove it, without saying who they are: each visit goes by a number of its own. Only the admins are known to it, as numbers without a name. When one of them changes the lock or erases something, it checks the signature.
+- **Somebody who was away** while the key was changed gets the new one from anybody they meet, because it was sealed for everyone who stayed.
 
 ## Tools
 

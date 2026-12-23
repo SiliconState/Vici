@@ -1,6 +1,7 @@
 # Using it
 
 - [Making and changing tools](#making-and-changing-tools)
+- [Finding something](#finding-something)
 - [As large as the screen](#as-large-as-the-screen)
 - [The chat](#the-chat)
 - [Only for you](#only-for-you)
@@ -22,7 +23,13 @@ You can go on using everything while a tool is being made. If the new version fa
 
 Tools share what is in the canvas. Ask for a calendar beside the board and it can show the same tasks, and when you move a task in one it moves in the other.
 
-**Ready-made tools** are behind the name of the canvas at the top left: Board, Whiteboard, Notes, Files, Decide, Jam, Duel, Deep zoom and Studio. They are ordinary tools, so you can change them like any other.
+**Ready-made tools** are behind the name of the canvas at the top left: Board, Whiteboard, Notes, Files, Decide, Timer, Jam, Duel, Deep zoom and Studio. They are ordinary tools, so you can change them like any other. As long as you have no model, the bar offers them as well, and picks out the one that fits what you type.
+
+**A second one of the same kind?** You are asked whether it should show the same or begin empty. Two boards that show the same are two views of one list. One that begins empty has its own cards.
+
+## Finding something
+
+Press the magnifying glass beside the name of the canvas, or `Ctrl+F`, and type. It looks through the tools, everything in them and what was said in the chat. Press what you were looking for, or choose it with the arrow keys and `Enter`, and you are taken there.
 
 ## As large as the screen
 
@@ -83,7 +90,7 @@ Drag the window by its top, pull any edge or corner, or double-click the top to 
 
 Everything is kept: every tool, every version of it, and everything in it.
 
-- **Undo** with `Ctrl+Z`. It takes back your own last change, not somebody else's.
+- **Undo** with `Ctrl+Z`. It takes back your own last change, not somebody else's. What a tool writes in one go counts as one change, however much it is.
 - **Look back** at the whole canvas as it was at any moment: open the panel and move through its history. You can bring all of it back, or only the tools.
 - **Erase for good** when something must not stay in the history, such as a password that ended up in a note. The copies of everyone else erase it too, as soon as they hear of it.
 
@@ -104,7 +111,9 @@ The same place shows who is in. There you can end a link, take somebody out, or 
 
 **When there is no direct way.** Some office and phone networks allow none. Then one computer that both of you can reach is enough, a third person's or [a machine that stays on](machines.md#a-machine-that-stays-on). Vici passes things on by itself, and says so when nobody can.
 
-**Copies.** **Save a copy** in the panel writes a file with the whole canvas and the key to it, and **Load a copy** opens it in any browser. Treat that file like the canvas itself: whoever has it can read everything.
+**Copies.** **Save a copy** in the panel writes a file with the whole canvas and a key to it, and **Load a copy** opens it in any browser. Treat that file like the canvas itself: whoever has it can do there what you can. The key opens this one canvas only. Press your own name in the panel to see since when there are copies, and to end them. Nobody comes in with an ended one any more, but what is in the file stays readable.
+
+If you have copies from before version 0.0.7, delete them and save new ones. [Those hold more](security.md#who-can-read-what).
 
 ## Files
 
@@ -118,13 +127,15 @@ Add one in the panel, on a machine that lends a model. Then type `@`, its name a
 
 > @Scout collect the opening hours of these six museums and put them on the board
 
-You see every step it takes. It can read the canvas, write into it and make tools. If one of you has changed a tool, it looks at that tool as it is now before it replaces it. Before it reaches any website it asks you.
+You see every step it takes. It can read the canvas, write into it and make tools. If one of you has changed a tool, it looks at that tool as it is now before it replaces it. Before it reaches any website it asks you: allow it once, or always for this site. Where you set the agent up, you see what it may do without asking, and can take that back.
+
+A job can be ended by whoever gave it, by the owner of the agent, and by an admin.
 
 ## Heavy work
 
 A tool with a lot to work out can share that among computers. Your own devices take part by themselves, and somebody else's after they have said yes. Two ready-made tools show it: **Deep zoom**, and **Studio**, where you build a 3D scene together and every computer helps to photograph it.
 
-You see when your computer helps, and can stop it at any time.
+You see when your computer helps, and can stop it at any time. For others it gives at most half of its processor, in all your canvases together.
 
 ## The panel, the look and the keyboard
 
@@ -135,9 +146,13 @@ The name of the canvas at the top left opens the panel: people, models, machines
 | Key | |
 | :--- | :--- |
 | `Ctrl+K` | go to the bar |
+| `Ctrl+F` | find something on this canvas. In the code window it looks through the code |
 | `Ctrl+Z` | take back your last change |
 | `Ctrl+Shift+Z` | and bring it back again |
 | `Escape` | close what was opened last, leave a tool that has the whole screen, or fold the chat away while you are in it |
 | hold `Escape` | open the panel, whatever is in the way |
+| `Tab` | go on to the next thing. The view comes along, also to a tool that was out of sight |
+
+**With the keyboard alone:** when a tool asks for something, `Escape` takes you to the question and once more says no. In the code window `Tab` indents, so press `Escape` first to leave the text.
 
 **On a phone** the tools stand one under another, and a swipe scrolls through them. Tap one to say what should change about it. The small box over each one gives it [the whole screen](#as-large-as-the-screen).

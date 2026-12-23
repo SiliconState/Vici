@@ -16,6 +16,8 @@ A key stays on the device where you typed it, and goes to that provider only.
 
 **Which one is used?** The nearest that is ready: this computer first, then your other machines, then what others lend you, then the internet. You can choose another at any time.
 
+**If it cannot be reached,** the bar says so and offers you another one. Your words are in it again.
+
 **How large should a local model be?** One of 35 billion parameters makes a tool in about half a minute on a good graphics card. One of 0.6 billion took four minutes and made nothing useful.
 
 **What if a tool is too long for it?** Every model may write only so much at once, and a game can be longer than that. Vici then asks it to go on exactly where it stopped, and puts the parts together.
@@ -47,7 +49,7 @@ The plan answers you alone. It is never lent to others, and an agent uses it onl
 
 If you have no model, the bar offers to ask somebody in the canvas who has. They agree with one press, and can end it at any time.
 
-To lend yours to everyone in a canvas, open the panel on the machine that has it and choose so under **Machines**. The terms of some paid models forbid lending. That is between you and them.
+To lend yours to everyone in a canvas, open the panel on the machine that has it and choose so under **Machines**. Your own questions always come first, and nobody else can have more than eight waiting. Whoever only looks cannot use it. The terms of some paid models forbid lending. That is between you and them.
 
 ## A model that Vici does not know
 

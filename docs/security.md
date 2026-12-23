@@ -18,16 +18,18 @@ Every change to a canvas is signed by its author (Ed25519) and sealed with the k
 | :--- | :--- |
 | **People in the canvas** | Everything in it, and who changed what. A version of a tool that you made only for yourself stays on your device, but what is in the tool is shared |
 | **Your full machines,** such as the desktop program | Everything in the canvases you gave them |
-| **A sealed machine** | That a canvas exists, how much is written in it and when, and the network addresses that connect to it. It has no key |
+| **A sealed machine** | That a canvas exists, how much is written in it and when, and the network addresses that connect to it. Whoever comes shows it a new number each time, and not who they are. It does know the admins, as numbers without a name, because it lets nobody else change the lock or erase something. It cannot read what is written |
 | **Whoever serves the web page** | That somebody opens it. The part of a link that names the canvas and holds its key comes after the `#`, which browsers never send |
-| **The public servers that help two homes meet** | Network addresses, and a number that means nothing to them. They are only used after you tick **It works in other places too** |
+| **The public servers that help two homes meet** | Network addresses, and a number that means nothing to them. They are used for a canvas once somebody in it has ticked **It works in other places too**, and by whoever opens a link to it |
 | **A model provider** | What you ask, together with the tools and records it is about, the last few things said in the chat, and the names of the people in the canvas. With a model on your own computer, none of that leaves it |
 
 **Links.** An invite can be ended at any time, and says what its holder may do. Until it is ended, whoever has it can come in.
 
-**Taking somebody out** changes the key of the canvas. They keep what they already had, and can open nothing that is written from then on.
+**Taking somebody out** changes the key of the canvas. They keep what they already had, and can open nothing that is written from then on. They can still notice that the canvas goes on: a machine that keeps it tells them that the lock was changed, and by which admin, and at the public servers they see that somebody is there.
 
-**Erasing for good** removes something from the history itself. Every copy does it as soon as it hears of it. Somebody who has been offline since, or has kept a copy on purpose, still has it.
+**A saved copy** has a key of its own, which opens that one canvas. Under your name in the panel you see since when there are such copies, and can end them. **Copies saved before version 0.0.7** hold your own key for *all* your canvases: delete them, or keep them like a password, and save new ones.
+
+**Erasing for good** removes something from the history itself, and from everything that a browser keeps so that a long canvas opens quickly. Every copy does it as soon as it hears of it. Somebody who has been offline since, or has kept a copy on purpose, still has it.
 
 **On your own disk** the desktop program keeps its keys, and your ChatGPT sign-in if you have one, in files that only your user account can read. They are not encrypted, so protect the disk as you would for anything else.
 
@@ -37,7 +39,7 @@ Other people write tools, and so do models. That is why every tool runs in a fra
 
 - It has no network. It can reach a website only through the canvas, and you allow each site once for each tool.
 - It cannot see other tools, the page around it, your files, or anything stored in your browser.
-- Your model, commands, agents, files that it adds by itself, and changes to the canvas each need your yes the first time.
+- Your model, commands, agents, files that it adds by itself, and changes to the canvas each need your yes the first time. If somebody else changes the tool, it has to ask you again.
 - A loop that never ends is stopped, and a tool that freezes is put to rest. In Chrome, no tool can take the keyboard from you while you type in another.
 
 We tried 32 ways to get data out of such a frame in Chrome, and four ways to look up a name. None worked, and these attempts are part of [the automatic checks](develop.md#test-it).
@@ -48,16 +50,17 @@ We tried 32 ways to get data out of such a frame in Chrome, and four ways to loo
 
 ## What agents and lent models can do
 
-- **An agent** can read the canvas, write records and make tools. Anything that reaches outside waits for the yes of whoever owns it, and is done once at most.
-- **A model you lend** answers questions and nothing more. If the lent program is one that can also use tools, it is stopped the moment it reaches for one.
+- **An agent** can read the canvas, write records and make tools. Before it reads from a website or sends something there, it waits for a yes, and what it sends goes out once at most. The owner can allow one site for good, and take that back where the agent is set up. A job for somebody who may only use the canvas makes no tools for everyone.
+- **A model you lend** answers questions and nothing more. If the lent program is one that can also use tools, it is stopped the moment it reaches for one. Your own questions come first, nobody else can have more than eight waiting, and somebody who only looks cannot ask at all.
 - **Your ChatGPT plan is never lent.** Nobody else in the canvas even learns that you have one.
-- **Heavy work for others** runs in a sealed frame too, takes at most half of your processor, and only starts after you agreed to help.
+- **Heavy work for others** runs in a sealed frame too, and only starts after you agreed to help. All of it together takes at most half of your processor, however many canvases you are in, and none of it runs on for ever.
 
 ## What nothing protects you from
 
 - **People you let in** can read and copy everything. Choose them as you would for a shared folder.
 - **The address you open.** Whoever controls a web page controls the program you get there. Open Vici only from an address or a machine that you trust. The desktop program and the extension carry their own code and do not depend on a web page.
 - **A machine that holds something back.** It cannot change or invent anything, but it can leave out the newest changes for a while, until you meet somebody else who has them.
+- **A web server in front of your machine that keeps quiet about who asks.** The desktop program trusts whoever sits at its own computer. [What such a server has to pass on](machines.md#a-web-server-in-front) is one line.
 - **What a tool shows you.** It can be wrong, or say something misleading. The panel at the top left belongs to Vici itself, and no tool can cover it or change it.
 - **A computer that is no longer yours.** Whoever controls it can read what you can.
 

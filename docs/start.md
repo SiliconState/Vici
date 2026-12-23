@@ -36,7 +36,7 @@ Then click it and say what should be different:
 
 It changes in front of you. Nothing that was in it is lost.
 
-No model at hand? Click the name of the canvas at the top left. Under **Ready-made** there are a board, a whiteboard, notes, a vote and more, and they need none.
+No model at hand? The bar offers tools that are ready and need none: a board, a whiteboard, notes, a vote, a timer and more. All of them are behind the name of the canvas at the top left, under **Ready-made**.
 
 ## Let somebody in
 

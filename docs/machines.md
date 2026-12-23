@@ -7,6 +7,7 @@ A canvas is kept by the computers of the people in it. A machine is one more of 
 - [A machine that stays on](#a-machine-that-stays-on)
 - [A sealed machine](#a-sealed-machine)
 - [Reaching it from elsewhere](#reaching-it-from-elsewhere)
+- [A web server in front](#a-web-server-in-front)
 - [Options](#options)
 
 ## The desktop program
@@ -58,7 +59,7 @@ A canvas at vici.stackhaus.xyz can use the program on the same computer: your Ch
 
 On the web page, open the panel, choose **Add a machine** under **Machines**, and press **Connect this computer**. The program asks whether the page may, and you press **Allow**. That is all.
 
-**From another computer,** or a phone, you need a line that names the program and lets the canvas in. Open the panel in the program's own window, and under **Machines** press **Use this computer elsewhere**. `vici status` prints the line too. Paste it where the web page asks for it, and treat it like a password: it gives full access.
+**From another computer,** or a phone, you need a line that names the program and lets the canvas in. Open the panel in the program's own window, and under **Machines** press **Use this computer elsewhere**. `vici status` prints the line too, for the account that runs the program and nobody else. Paste it where the web page asks for it, and treat it like a password: it gives full access.
 
 ## A machine that stays on
 
@@ -91,8 +92,27 @@ Add it by its address alone, such as `http://192.168.1.20:4747`. More about it, 
 In the same house nothing is needed. From other places, there are three ways:
 
 1. **Let them find each other.** A link with **It works in other places too** ticked is usually enough.
-2. **A cloud server.** Start it with the address people reach it at: `--url https://canvas.example.com`. Give it a certificate with `--cert` and `--key`, or put a web server in front that has one.
+2. **A cloud server.** Start it with the address people reach it at: `--url https://canvas.example.com`. Give it a certificate with `--cert` and `--key`, or put [a web server in front](#a-web-server-in-front) that has one.
 3. **A tunnel** to a machine at home, such as Cloudflare Tunnel or Tailscale. Again, name its address with `--url`.
+
+## A web server in front
+
+Whoever sits at the machine itself may do more there than somebody on the internet. To a program behind a web server, everybody seems to sit at the machine, unless the server says who asks. Most tunnels do that by themselves. In nginx it is the last line here:
+
+```nginx
+location / {
+  proxy_pass http://127.0.0.1:4747;
+  proxy_http_version 1.1;
+  proxy_set_header Upgrade $http_upgrade;
+  proxy_set_header Connection "upgrade";
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-For $remote_addr;
+}
+```
+
+Always name the address with `--url` as well. The program then goes there itself now and then to see whether who asks is passed on. If not, it says so, and until that is put right it takes nobody for somebody at its own computer.
+
+If you pass a port on under your own account, with `ssh -R` for example, the program cannot tell that from you. Name its address with `--url` then too.
 
 ## Options
 

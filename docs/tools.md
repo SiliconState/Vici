@@ -84,6 +84,13 @@ A record as you get it: `{ id, …your fields, $by: 'Ana', $at: 1760000000000 }`
 
 **For a single thing**, such as settings or a score, choose the id yourself: `space.set('game:main', { turn: 1 })`.
 
+**A number that people add to,** such as a count, points or money, should not be one field: two who add at the same moment would each write their own total, and one of them would be lost. Make every time a record, and work the total out:
+
+```js
+button.onclick = () => space.add('visit', { n: 1 })
+space.watch('visit', (all) => { total.textContent = all.reduce((sum, v) => sum + v.n, 0) })
+```
+
 **Tools work together** by using the same kinds and fields. A calendar that watches `task` shows what is on the board. Before you invent a kind, see what is there.
 
 **Two people at once:** if they change different fields, both changes stay. If they change the same field, everybody ends up with the same one of the two, and the history has both.
@@ -205,6 +212,7 @@ The bar at the bottom, the people at the top and the background are tools too, a
 | `space.stop(id)` | stops one of those |
 | `space.camera(run)`, `space.theme(run)` | where one is looking, and the look in force |
 | `space.show(id)`, `space.aim(id)` | goes to a tool, and makes it the one that is meant |
+| `await space.use('Board')` | puts a ready-made tool on the canvas |
 | `space.place(id, { x, y, w, h })`, `space.close(id)` | moves a tool, or takes it away |
 | `space.style({ accent: '#0a66d0' })` | changes the look of the whole canvas |
 | `space.panel('people')` | opens the canvas's own panel: `people`, `model`, `machines` or `back`. With `chat` it opens the chat |
