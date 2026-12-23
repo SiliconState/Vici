@@ -17,9 +17,15 @@ if (was) addEventListener('message', ({ origin, data, ports: [port] }) => {
 
 // --- in front, taking turns
 const write = (k, v) => (v instanceof ArrayBuffer ? { $bytes: b64(new Uint8Array(v)) } : ArrayBuffer.isView(v) ? { $bytes: b64(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)) } : v), read = (k, v) => (typeof v?.$bytes === 'string' ? unb64(v.$bytes) : v);
+/** At the old address: whether it is the page of today that asks. Any other could send somebody here too, and what they have would go on its way for nothing. The first time, the browser tells who sent them, and
+ * no page can say that it was another one. After that it is the key, which only the two of them have seen. A browser that never tells leaves it to the person. */
+async function asks(key) {
+  if ((await kv.get('giving'))?.key === key) return true; if (document.referrer) return new URL(document.referrer).origin === SITE;
+  const p = document.querySelector('p'), said = p.textContent, b = Object.assign(document.createElement('button'), { textContent: 'Take it along' }); p.textContent = `What you made here can come along to ${new URL(SITE).host}.`; p.after(b); await new Promise((ok) => { b.onclick = ok; }); b.remove(); p.textContent = said; return true;
+}
 /** At the old address: seals the next piece for whoever asked, and goes back with it. What there is to go is settled the first time, for it might change on the way. */
 async function give(key, item, at, size) {
-  let all = item || at ? await kv.get('giving') : null; if (!all) { let room = FILES; all = [['look', null]]; for (const x of await goods({ left: true })) { if (x[0] === 'parts') { room -= (await shelves.values(...[x[0], [x[1]]]))[0]?.byteLength ?? 0; if (room < 0) { all.left = 1; continue; } } all.push(x); } await kv.set('giving', all); await kv.set('left', all.left ?? 0); item = at = 0; }
+  let all = item || at ? await kv.get('giving') : null; if (!all) { let room = FILES; all = Object.assign([['look', null]], { key }); for (const x of await goods({ left: true })) { if (x[0] === 'parts') { room -= (await shelves.values(...[x[0], [x[1]]]))[0]?.byteLength ?? 0; if (room < 0) { all.left = 1; continue; } } all.push(x); } await kv.set('giving', all); await kv.set('left', all.left ?? 0); item = at = 0; }
   const out = []; let room = size; while (item < all.length && room > 0) { const [store, k] = all[item], line = toBytes(JSON.stringify([store, k, store === 'look' ? localStorage.getItem('look') : (await shelves.values(store, [k]))[0]], write) + '\n'), some = line.subarray(at, at + room); out.push(some); room -= some.length; at += some.length; if (at >= line.length) { item++; at = 0; } }
   const { from, boxes } = await box(concat(...out), { to: key }); go(SITE, `part=${from}.${boxes.to}.${item < all.length ? item : 'end'}.${item < all.length ? at : ((await kv.get('left')) ?? 0)}`);
 }
@@ -33,14 +39,14 @@ async function take(from, sealed, item, at) {
     for (const line of toText(all.subarray(0, end)).split('\n')) if (line) { const [store, k, v] = JSON.parse(line, read); if (store === 'look') { c.look = v; continue; } if (gone.has(about([store, k]))) continue; if (store === 'kv' && k === 'me') c.old = v; if (store === 'spaces') c.list.push(v); else came[store].push([k, v]); }
     for (const [store, list] of Object.entries(came)) if (list.length) await add(store, list.map((x) => x[0]), list.map((x) => x[1]));
     if (item !== 'end') { c.item = item; c.offset = at; return await more(item, at); }
-    await kv.set('carried', { was: c.was, old: c.old, list: c.list, look: c.look, left: at, back: c.back }); await kv.set('carrying', undefined); go(c.was, 'done');
+    await kv.set('carried', { was: c.was, old: c.old, list: c.list, look: c.look, left: at, back: c.back }); await kv.set('carrying', undefined); go(c.was, `done=${c.key}`);
   } catch { await kv.set('carrying', undefined); location.replace(`${c.was}/?stay=${c.back.replace(/^[^#]*/, '')}`); }
 }
 if (window === top) {
   const [, what, rest = ''] = /^#(ask|part|done)(?:=(.*))?$/s.exec(location.hash) ?? [], [a, b, c, d] = rest.split('.');
   const work = async () => {
-    if (was && what === 'ask' && /^[\w-]{43}$/.test(a)) return give(a, +b || 0, +c || 0, Math.min(Math.max(+d || 0, 1000), 200_000));
-    if (was && what === 'done') { await gave(((await kv.get('giving')) ?? []).filter(([store]) => store !== 'look')); await kv.set('giving', undefined); }
+    if (was && what === 'ask' && /^[\w-]{43}$/.test(a) && (await asks(a))) return give(a, +b || 0, +c || 0, Math.min(Math.max(+d || 0, 1000), 200_000));
+    const all = was && what === 'done' ? await kv.get('giving') : null; if (all && all.key === a) { await gave(all.filter(([store]) => store !== 'look')); await kv.set('giving', undefined); }
     if (location.origin === SITE && what === 'part') return take(a, b, c === 'end' ? c : +c, +d); location.replace(`${SITE}/`);
   };
   work().catch(() => location.replace(was ? `${location.origin}/?stay` : `${SITE}/`)); // nobody is left standing here

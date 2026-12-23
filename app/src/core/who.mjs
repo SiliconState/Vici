@@ -66,7 +66,7 @@ export class Who {
       const i = typeof e.v.via === 'string' ? find(e.v.via) : null, comes = e !== start && !!i?.open && this.level(e.by, e) === 0 && !this.shut(i, e); if (comes) put(on, e.by, e, LEVEL[i.v.role]);
       const p = all.get(e.by); if (p && this.level(e.by, e) === 0) continue; const kind = i?.v.kind ?? null, host = i && all.get(i.by);
       // Name and colour come from the newest. Whose machine or device it is comes from the invite it first came with, never from what it says itself.
-      all.set(e.by, { pub: e.by, since: e.at, ...(!p || (comes && !p.in) ? { ...p, machine: kind === 'machine' || kind === 'agent', agent: kind === 'agent' && (i.v.name ?? true), device: kind === 'device', owner: kind ? host?.owner ?? i.by : null, by: i?.by ?? null } : p), in: comes || e === start || p?.in === true, name: e.v.name.slice(0, 60), color: hue(e.v.color), box: e.v.box });
+      all.set(e.by, { pub: e.by, since: e.at, ...(!p || (comes && !p.in) ? { ...p, machine: kind === 'machine' || kind === 'agent', agent: kind === 'agent' && (i.v.name ?? true), device: kind === 'device' && (i.v.name === 'copy' ? 'copy' : true), owner: kind ? host?.owner ?? i.by : null, by: i?.by ?? null } : p), in: comes || e === start || p?.in === true, name: e.v.name.slice(0, 60), color: hue(e.v.color), box: e.v.box });
     }
     this.people = new Map(); this.waiting = new Map(); // waiting: came with a link that had just stopped working. An admin may still let them in
     for (const p of all.values()) { const now = newest(on.get(p.pub) ?? [], this.known); if (!now.length) { this.waiting.set(p.pub, p); continue; } p.role = ROLES[Math.min(...now.map((x) => x.level))]; this.people.set(p.pub, p); }

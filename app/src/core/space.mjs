@@ -2,10 +2,10 @@
 // Links come and go (tabs, direct connections, machines that hold a copy). The space works with any of them, or none.
 import { Files, partsInMemory, partsOf } from './files.mjs';
 import { b64, toBytes, unb64 } from './bytes.mjs';
-import { boxKey, random, sha256 } from './crypto.mjs';
+import { boxKey, newKey, random, sha256 } from './crypto.mjs';
 import { addressOf, doorOf } from './door.mjs';
 import { History } from './history.mjs';
-import { holdsInvite, linkOf, newInvite, proveInvite, readLink } from './invite.mjs';
+import { holdsInvite, letIn, linkOf, newInvite, proveInvite, readLink } from './invite.mjs';
 import { Mesh, reachOf } from './mesh.mjs';
 import { kindOf, typedIn } from './state.mjs';
 import { weave } from './text.mjs';
@@ -87,6 +87,15 @@ export class Space {
   /** Changes the lock. out: people who may not come in any more; role: what somebody may do from now on; cancel: links that no longer work. */
   turn({ out = [], role = {}, cancel = [] } = {}, why = '') {
     return this.next(async () => { if (!this.may('turn')) throw Error('Only an admin can do that.'); if ([...out, ...Object.keys(role)].some((pub) => !this.people.has(pub) && !this.history.who.waiting.has(pub))) throw Error('That person is not here.'); const list = await this.history.turn(this.me, { out, role, cancel }, why); await this.came(list, null); return list[0]?.id; });
+  }
+  /** A key that may do here what this person may, and that opens nothing else of theirs: for a file with this canvas in it. It counts as one more device of theirs, so it can be taken out like one.
+   * `had`: what an earlier file got. Null for somebody who can let nobody in. */
+  copyKey(had = null) {
+    return this.next(async () => {
+      const h = this.history, role = (k) => this.people.get(k?.pub)?.role ?? 'out', told = (list) => { for (const e of list) this.own.add(e.id); return this.came(list, null); }; if (!this.may('invite') || h.behind) return null;
+      if (role(had) !== 'out') { if (this.role === 'admin' && role(had) !== 'admin') await told(await h.turn(this.me, { role: { [had.pub]: 'admin' } }, 'Saved a copy')); return had; }
+      const k = await newKey(); await letIn(h, this.me, { ...k, name: this.me.name, color: this.me.color }, 'Saved a copy', { as: 'copy', told }); return role(k) === 'out' ? null : { pub: k.pub, seed: k.seed };
+    });
   }
   /** Goes, by one's own wish. */
   leave() { return this.write('leave', {}); }

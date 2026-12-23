@@ -1,7 +1,7 @@
 // This page stood at other addresses before, and a browser keeps what somebody made for one address only. So whoever comes by an old one is led to the one of today, and what they have comes along: their
 // canvases and files, who they are, their models, how the windows stand. A small page at the old address hands it over (carry.mjs). What is there stays there too. So nothing can get lost on the way, and
 // it is done again whenever something was added there, in a tab that was still open.
-import { el } from '../canvas/canvas.mjs'; import { Front } from '../canvas/front.mjs'; import { choose, chosen } from '../canvas/look.mjs'; import { boxKey, newKey } from '../core/crypto.mjs'; import { History } from '../core/history.mjs'; import { letIn, readLink } from '../core/invite.mjs';
+import { el } from '../canvas/canvas.mjs'; import { Front } from '../canvas/front.mjs'; import { choose, chosen } from '../canvas/look.mjs'; import { boxKey, newKey } from '../core/crypto.mjs'; import { History } from '../core/history.mjs'; import { asBefore, letIn, readLink } from '../core/invite.mjs';
 import { dropped, kv, spaces, storeFor } from '../core/store-web.mjs'; import { FORMER, NAME, SITE } from '../name.mjs'; import { STORES, about, add, goods, lacks, worth } from './goods.mjs';
 const LOT = { parts: 4, changes: 200, kv: 40, spaces: 40 }, host = (at) => new URL(at).host, never = () => new Promise(() => {}), later = (ms) => new Promise((ok) => setTimeout(ok, ms)), none = async () => !(await spaces.all().catch(() => [])).length;
 /** The address of this page elsewhere, with all that somebody came with. */
@@ -27,11 +27,11 @@ async function fetchFrom(was) {
 async function enlist(list, old, was, left = 0) {
   const me = await kv.get('me'); let came = 0;
   for (const r of list) {
-    if (old && me && old.pub !== me.pub) {
+    let own = null; if (old && me && old.pub !== me.pub && !r.me) {
       const [l, ...older] = [r.link, ...(r.older ?? [])].map(readLink), h = new History({ address: l.address, key: l.key, invite: l.invite, older, me: old }), store = storeFor(r.address);
-      await h.take(await h.read(await store.load(), true)); if (await letIn(h, old, me, `Brought along from ${host(was)}`)) await store.add([...h.log.values()]);
+      await h.take(await h.read(await store.load(), true)); if (await letIn(h, old, me, `Brought along from ${host(was)}`)) await store.add([...h.log.values()]); else own = asBefore(h, old, me); // a guest cannot let themselves in, and goes on there as who they were
     }
-    await spaces.update(r.address, (now) => { if (!now) { came++; return r; } return { ...now, older: [...new Set([...(now.older ?? []), r.link, ...(r.older ?? [])])].filter((x) => x !== now.link).slice(0, 7) }; });
+    await spaces.update(r.address, (now) => { if (!now) { came++; return own ? { ...r, me: own } : r; } return { ...now, ...(own && !now.me && { me: own }), older: [...new Set([...(now.older ?? []), r.link, ...(r.older ?? [])])].filter((x) => x !== now.link).slice(0, 7) }; });
   }
   if (!left) await settled(was); return came;
 }
@@ -39,7 +39,7 @@ const settled = (was) => kv.change('moved', (v) => ({ ...v, [host(was)]: Date.no
 /** The other way, for a browser that keeps it apart: the page goes there itself, and comes back with it piece by piece (carry.mjs). */
 async function byTurns(was) {
   const last = await kv.get('carrying'), size = last?.was === was ? Math.round(last.size / 5) : 150_000; if (size < 1000) { await kv.set('carrying', undefined); return; } // the last one never came to its end: it may be this browser, which cannot take so much at a time
-  const { seed } = await newKey(), key = await boxKey(seed); await kv.set('carrying', { seed, key, was, size, back: way(SITE).slice(SITE.length + 1), at: Date.now(), n: 0, rest: new Uint8Array(0), old: null, list: [] }); location.replace(`${was}/carry.html#ask=${key}.0.0.${size}`); await never();
+  const { seed } = await newKey(), key = await boxKey(seed); await kv.set('carrying', { seed, key, was, size, back: way(SITE).slice(SITE.length + 1), at: Date.now(), n: 0, rest: new Uint8Array(0), old: null, list: [] }); document.head.append(Object.assign(el('meta'), { name: 'referrer', content: 'origin' })); /* it answers nobody else, so the browser has to say who sends them */ location.replace(`${was}/carry.html#ask=${key}.0.0.${size}`); await never();
 }
 
 /** At an address of before: goes on to the one of today, if that can be reached. Somebody who put this page among their programs stays: nobody sees an address there, and all of it works.

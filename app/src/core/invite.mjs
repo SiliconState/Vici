@@ -29,12 +29,16 @@ const said = (address, who) => toBytes(`come in:${address}:${who}`);
 export async function newInvite() { const k = await newKey(); return { seed: unb64(k.seed), pub: k.pub }; }
 export const inviteKey = async (seed) => b64(await publicKey(seed));
 /** One person under two keys: who they were in this canvas lets in who they are now, as another device of theirs and with the same say. For a saved copy that is opened elsewhere, and for what a browser
- * kept at another address. Says whether that was needed. `h` is the history, which has to know the old key. */
-export async function letIn(h, old, me, why) {
+ * kept at another address. Says whether that was needed, and could be done: guests can let nobody in. `h` is the history, which has to know the old key. `as`: what this device is, if it is
+ * none to write with. told(changes): hears of each step at once. */
+export async function letIn(h, old, me, why, { as = null, told = () => {} } = {}) {
   const role = (pub) => h.people.get(pub)?.role ?? 'out'; if (old.pub === me.pub || role(me.pub) !== 'out' || !['member', 'admin'].includes(role(old.pub))) return false;
-  const { seed, pub } = await newInvite(), [i] = await h.write(old, 'invite', { p: pub, box: await boxKey(b64(seed)), role: 'member', kind: 'device' }, why); await h.write(me, 'join', { name: me.name, ...(me.color && { color: me.color }), box: await boxKey(me.seed), via: i.id, proof: await proveInvite(h.address, seed, me) });
-  if (role(old.pub) === 'admin') await h.turn(old, { role: { [me.pub]: 'admin' } }, why); return true;
+  const { seed, pub } = await newInvite(), [i] = await h.write(old, 'invite', { p: pub, box: await boxKey(b64(seed)), role: 'member', kind: 'device', ...(as && { name: as }) }, why); await told([i]);
+  await told(await h.write(me, 'join', { name: me.name, ...(me.color && { color: me.color }), box: await boxKey(me.seed), via: i.id, proof: await proveInvite(h.address, seed, me) }));
+  if (role(old.pub) === 'admin') await told(await h.turn(old, { role: { [me.pub]: 'admin' }, cancel: [pub] }, why)); return true; // nobody else will ever come in by that invite, so it ends here
 }
+/** And for whoever can let nobody in, not even themselves from somewhere else: the key they had here, to go on under it in this one canvas. Null if they are in already, or never were. */
+export function asBefore(h, old, me) { const role = (pub) => h.people.get(pub)?.role ?? 'out'; return old.pub !== me.pub && role(me.pub) === 'out' && ['viewer', 'guest'].includes(role(old.pub)) ? { pub: old.pub, seed: old.seed } : null; }
 /** What a newcomer writes to come in: proof that they hold the secret. Every copy checks it on its own. */
 export const proveInvite = async (address, seed, me) => b64(await sign(seed, said(address, me.pub)));
 export const holdsInvite = (address, pub, who, proof) => { try { return verify(unb64(pub), unb64(proof), said(address, who)); } catch { return Promise.resolve(false); } };

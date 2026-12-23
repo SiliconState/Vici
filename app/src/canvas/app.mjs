@@ -35,13 +35,14 @@ async function whoAmI(front, invited, brings, as, coming) {
  * the web, and whoever opens it may know nothing about this yet. coming(): waits for what this browser may have at another address, before anybody new is written down.
  * tour(front): puts under the first screen what shows a newcomer around. */
 export async function boot({ root = document.body, frameUrl, boxed = false, sources = () => [], web = null, linux = null, here = null, network = true, guest = false, site = SITE, coming = null, tour = null, extras = {} }) {
-  settle(); const front = new Front(root, guest, tour); let brings = brought(); const back = await signedIn(kv), joins = await given(kv); let want = await asked(); const me = await whoAmI(front, want.link && (want.link.hints.name || 'a canvas'), brings, want.link?.hints.as, coming); brings = front.brings ?? brings; if (!front.el) front.leave();
+  settle(); const front = new Front(root, guest, tour); let brings = brought(); const back = await signedIn(kv), joins = await given(kv); let want = await asked(), me = await whoAmI(front, want.link && (want.link.hints.name || 'a canvas'), brings, want.link?.hints.as, coming); brings = front.brings ?? brings; if (!front.el) front.leave();
   if (document.prerendering) await new Promise((ok) => document.addEventListener('prerenderingchange', ok, { once: true })); // made ready in case somebody comes: until they do, no canvas is opened and nobody is called
   if (!want.link) want = await asked(); // meanwhile another tab may have changed or deleted some
   let address, text = want.text ?? want.have?.link, fresh = false;
   if (!text) { text = await newSpace(me, { name: 'First canvas' }); fresh = true; }
   address = readLink(text).address; let links = [text];
   let had = null; const first = !(await spaces.all()).length; await spaces.update(address, (r) => { had = r ?? null; links = [...new Set([text, ...(r ? [r.link, ...(r.older ?? [])] : [])])].slice(0, 8); return { cursors: {}, name: readLink(text).hints.name ?? 'Canvas', ...r, link: links[0], older: links.slice(1), address, at: Date.now() }; }); await dropped.back(address); // whoever was taken out and is let in again comes with a new link
+  if (had?.me) me = { ...had.me, name: me.name, color: me.color }; // a canvas that came from elsewhere, where they go by the key they had then
   const bar = new URL(location.href); bar.searchParams.delete('theme'); bar.hash = address.slice(0, 12); history.replaceState(history.state?.large ? { large: history.state.large } : null, '', bar); // the link holds the key: it does not stay in the address bar
   const doors = reach(kv), local = await doors.may(), near = here ?? (local ? await kv.get('near') : null) ?? null, space = await Space.open({ link: links, me, store: storeFor(address), offers: network ? null : { direct: false } }), net = connect(space, { here: near, network, secure: location.protocol === 'https:', local });
   const begin = () => space.set({ '_canvas:main': { name: space.link.hints.name ?? 'Canvas' }, ...SHELL, ...(brings?.tool ? alone(brings.tool) : first && fresh ? firstBoard() : {}) }, 'Started this canvas', false);
