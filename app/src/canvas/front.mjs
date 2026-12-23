@@ -11,7 +11,7 @@ export class Front {
   /** Puts something in front. What was there gives way, and the rest of the page stays as it is. */
   open(over, title, ...kids) {
     document.documentElement.classList.add('entering'); const copy = el('div', { className: 'copy' }, el('p', { className: 'eyebrow', textContent: over }), el('h1', {}, title), kids);
-    if (this.el) this.el.querySelector('.copy').replaceWith(copy); else this.root.append(this.el = el('div', { id: 'welcome' }, el('nav', {}, this.page ? el('a', { href: GET, textContent: 'Desktop app' }) : null, houseLink(HOUSE.name, !this.page)), el('div', { className: 'hero' }, copy, scene())));
+    if (this.el) this.el.querySelector('.copy').replaceWith(copy); else this.root.append(this.el = el('div', { id: 'welcome' }, el('nav', {}, this.page ? el('a', { className: 'get', href: GET, textContent: 'Desktop app' }) : null, houseLink(HOUSE.name, !this.page)), el('div', { className: 'hero' }, copy, scene())));
   }
   /** Asks for a name. `invited` is what the canvas is called, for whoever comes with a link; `brings` is what they said they want, on the way here. */
   ask(invited, brings) {

@@ -490,7 +490,7 @@ export class Canvas {
       if (this.lacks()) return;
       box.close(); this.build(text, p?.id ?? null, where, only.checked, true);
     } });
-    const box = el('div', { className: 'card ask' }, t, el('div', { className: 'row' }, p ? el('label', { className: 'only', title: 'You get your own version; everyone else keeps theirs' }, only, 'Only for me') : el('small', { className: 'grow', textContent: this.models.label() }), el('button', { textContent: 'Cancel', onclick: () => box.close() }), go)); box.close = () => { box.remove(); if (this.box === box) this.box = null; }; this.box = box;
+    const box = el('div', { className: 'card ask' }, t, el('div', { className: 'row' }, p ? el('label', { className: 'only', title: 'Only you get this version of the tool. What is in it stays shared.' }, only, 'Only for me') : el('small', { className: 'grow', textContent: this.models.label() }), el('button', { textContent: 'Cancel', onclick: () => box.close() }), go)); box.close = () => { box.remove(); if (this.box === box) this.box = null; }; this.box = box;
     t.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go.click(); } if (e.key === 'Escape') { e.stopPropagation(); box.close(); } }; this.cards.append(box); if (at) this.beside(box, at); t.focus();
   }
   /** Two tools have a child: a new piece made from both, over the records of both. The two stay as they are. */

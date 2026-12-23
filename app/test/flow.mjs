@@ -9,6 +9,15 @@ const again = async (p, more) => { await p.send('Page.navigate', { url: 'about:b
 /** Every colour the page was ever painted in, from its first moment on. */
 const colours = () => { globalThis.painted = []; const look = () => { const d = document.documentElement, v = getComputedStyle(d).getPropertyValue('--desk').trim(); if (v && painted.at(-1) !== v) painted.push(v); requestAnimationFrame(look); }; requestAnimationFrame(look); };
 
+sections.front = async () => {
+  const x = await from('front', '', { width: 390, height: 844 }), { p } = x, drawn = () => p.run(() => { const f = document.querySelector('.scene .floor'), r = f.getBoundingClientRect(); return { things: [...f.querySelectorAll('.thing')].filter((t) => getComputedStyle(t).opacity > .9).map((t) => t.querySelector('b').textContent), ticked: f.querySelectorAll('.done').length, top: r.top, typed: f.querySelector('q').textContent }; });
+  await check('on a phone the drawing shows something from the first moment, and is played once the line somebody types in is in sight', async () => {
+    await asked(p); const at = await drawn(); assert(at.top < 700, `${at.top}`); assert.deepEqual([at.things, at.ticked, at.typed], [['Tonight’s dinner', 'Oven'], 1, '']); await sleep(3600); assert.deepEqual((await drawn()).things, ['Tonight’s dinner', 'Oven'], 'nobody is shown an empty sheet');
+    await p.run(() => document.querySelector('.scene .ask').scrollIntoView({ block: 'end' })); await until('somebody types', async () => (await drawn()).typed.length > 3); assert.deepEqual((await drawn()).things, []); await until('and it appears', async () => (await drawn()).things[0] === 'Tonight’s dinner');
+  });
+  await check('the program for a computer is not what a phone is offered first', async () => { const link = () => p.run(() => { const e = document.querySelector('#welcome nav .get'); return [!!e, !!e?.getClientRects().length]; }); assert.deepEqual(await link(), [true, false]); await p.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 844, deviceScaleFactor: 1, mobile: false }); await until('it is on a computer', async () => (await link())[1]); });
+  await x.end();
+};
 sections.look = async () => {
   const x = await from('look', '?theme=dark', { before: colours }), { p } = x;
   await check('the look of the page that led here comes along, from the first moment on, and leaves no trace in the address', async () => {
@@ -124,7 +133,7 @@ sections.still = async () => {
 sections.keys = async () => {
   const x = await from('keys', ''), { p } = x; await asked(p); await enter(p, 'Ana'); const at = () => p.run(() => { const e = document.activeElement; return e.closest('.dialog') ? 'dialog' : e.closest('#sheet') ? 'panel' : e.id ? '#' + e.id : e.tagName; }), open = () => p.run(() => [!document.querySelector('#sheet').hidden, document.querySelectorAll('.dialog').length]), press = (t) => p.run((t) => [...document.querySelectorAll('#sheet button')].find((b) => b.textContent === t).click(), t);
   await check('with the keyboard alone: into the panel, through a question, and back to where one was', async () => {
-    await p.run(() => document.querySelector('#home').focus()); assert.deepEqual(await p.run(() => { const h = document.querySelector('#home'); return [h.ariaExpanded, h.ariaLabel, h.innerText.includes('First canvas')]; }), ['false', null, true], 'it is called what is written on it'); await p.key('Enter'); await until('the panel', async () => (await open())[0]); assert.equal(await p.run(() => document.querySelector('#home').ariaExpanded), 'true'); await p.key('Tab'); assert.equal(await at(), 'panel');
+    await p.run(() => document.querySelector('#home').focus()); assert.deepEqual(await p.run(() => { const h = document.querySelector('#home'); return [h.ariaExpanded, h.ariaLabel, h.innerText.includes('Ana’s canvas')]; }), ['false', null, true], 'it is called what is written on it'); await p.key('Enter'); await until('the panel', async () => (await open())[0]); assert.equal(await p.run(() => document.querySelector('#home').ariaExpanded), 'true'); await p.key('Tab'); assert.equal(await at(), 'panel');
     await p.run(() => [...document.querySelectorAll('#sheet button')].find((b) => b.textContent === 'Switch').focus()); await p.key('Enter'); await until('the list', async () => (await open())[1] === 1); assert.equal(await at(), 'dialog'); await p.run(() => app.sheet.draw()); await p.key('Escape'); assert.deepEqual([await open(), await at()], [[true, 0], 'panel'], 'only the list has closed, though the panel was drawn anew behind it'); await p.key('Escape'); assert.deepEqual([await open(), await at()], [[false, 0], '#home']);
   });
   await check('what is half typed is not thrown away by one Escape', async () => {

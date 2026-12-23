@@ -1,6 +1,6 @@
 // What somebody can do who has no model, or whose model is not up to it: the ready-made tools are at hand, whatever was asked for waits without going astray, and a second tool of the same sort can begin empty.
 import assert from 'node:assert/strict'; import { execFileSync } from 'node:child_process'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-import { check, done } from './check.mjs'; import { sleep, until } from './chrome.mjs'; import { fakeModel } from './fake-model.mjs'; import { html, visit } from './visit.mjs';
+import { check, done } from './check.mjs'; import { sleep, until } from './chrome.mjs'; import { fakeModel } from './fake-model.mjs'; import { here, html, visit } from './visit.mjs';
 const only = process.argv.slice(2), sections = {}, says = (x) => x.p.inside('Bar', () => { const s = document.querySelector('#says'); return s.hidden ? '' : s.innerText.replace(/\s+/g, ' ').trim(); }), offers = (x) => x.p.inside('Bar', () => (document.querySelector('#ideas').hidden ? [] : [...document.querySelectorAll('#ideas button')].map((b) => b.querySelector('b')?.textContent ?? b.textContent)));
 const box = async (x) => { await x.still(); await x.p.click(...(await x.p.find('Bar', 'textarea'))); await sleep(120); }, typed = (x) => x.p.inside('Bar', () => document.querySelector('textarea').value), panel = (x) => x.p.run(() => !document.querySelector('#sheet').hidden), kinds = (x) => x.p.run(() => Object.fromEntries([...app.space.state.kinds()].filter(([k]) => !k.startsWith('_'))));
 const dialog = (x) => x.p.run(() => document.querySelector('.dialog')?.innerText.replace(/\s+/g, ' ') ?? null), answer = (x, text) => x.p.run((t) => { const b = [...document.querySelectorAll('.dialog button')].find((b) => b.textContent === t); if (!b) throw Error(`no button “${t}” in ${document.querySelector('.dialog')?.innerText}`); b.click(); }, text), add = (x, n) => x.p.run((n) => { app.sheet.toggle(true); [...document.querySelectorAll('#sheet [data-part=ready] button')].find((b) => b.textContent === n).click(); }, n);
@@ -75,6 +75,19 @@ sections.second = async () => {
 
 const found = (x) => x.p.run(() => { const e = document.querySelector('#finder'); if (e.hidden) return null; const out = {}; let of = null; for (const n of document.querySelector('#found').children) { if (n.tagName === 'H3') out[(of = n.textContent)] = []; else if (n.tagName === 'BUTTON') out[of].push([n.querySelector('span').textContent, n.querySelector('small')?.textContent ?? ''].join(' | ')); else out.says = n.textContent; } return out; });
 const seek = async (x, words) => { if (!(await found(x))) await x.p.key('f', 2); await until('the box is open', () => found(x)); await x.p.run(() => { const i = document.querySelector('#finder input'); i.focus(); i.select(); }); await x.p.type(words); await sleep(60); return found(x); }, marked = (x, n) => x.p.inside(n, () => document.getAnimations().map((a) => a.effect.target.dataset?.record).filter(Boolean));
+/** Somebody on their own is not shown what only a group needs; and what one has several of is told apart by its name. */
+sections.alone = async () => {
+  const a = await visit('alone'), parts = () => a.p.run(() => { app.sheet.toggle(true); return [...document.querySelectorAll('#sheet [data-part]')].map((e) => e.dataset.part); });
+  await check('whoever is alone here reads nothing about heavy work; with somebody else here, or once they have said that they help, it is there', async () => {
+    assert((await parts()).includes('machines')); assert(!(await parts()).includes('heavy')); if (process.env.SHOTS) await a.shot('alone');
+    const b = await visit('alone-bo', { url: here(await a.p.run(() => app.space.invite()), a.home), who: 'Bo' }); await until('with Bo', async () => (await parts()).includes('heavy')); await b.end();
+  });
+  await check('one’s first canvas has one’s own name, and each further one a name of its own', async () => {
+    const name = () => a.p.run(() => app.sheet.title), next = async (want) => { await a.p.run(() => { globalThis.was = true; app.sheet.create(); }); await until(want, () => a.p.run((w) => !globalThis.was && globalThis.app?.sheet?.title === w, want).catch(() => false), 20_000); };
+    assert.equal(await name(), 'Ana’s canvas'); await next('New canvas'); await next('New canvas 2'); assert.deepEqual(await a.p.run(async () => (await app.sheet.spaces.all()).map((s) => s.name).sort()), ['Ana’s canvas', 'New canvas', 'New canvas 2']);
+  });
+  await a.end();
+};
 sections.find = async () => {
   const model = await fakeModel([[/./, 'You could try a list.']]), x = await visit('find', { model, size: [1500, 1000] }), { p } = x;
   await check('Ctrl F finds a card by its words, goes to its tool, and marks it there', async () => {

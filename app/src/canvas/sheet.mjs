@@ -32,7 +32,7 @@ export class Sheet {
     let clock = null; const soon = () => { clearTimeout(clock); clock = setTimeout(() => this.renew(), 150); }, later = () => { if (this.missed) soon(); }, free = () => { this.pressed = false; later(); };
     this.el.addEventListener('focusout', later); this.el.addEventListener('pointerdown', () => { this.pressed = true; }); this.el.addEventListener('pointerleave', free); addEventListener('pointerup', free); addEventListener('pointercancel', free); // a button let go over a tool is not heard of here, but that the pointer has left is
     space.on('links', soon); space.on('people', () => { const p = this.inviting && this.passes?.get(this.pass); if (p?.id && !space.history.who.invites().some((i) => i.id === p.id)) this.inviting = null; soon(); }); // the link on show has just ended: nobody should copy that one
-    space.on('change', (ids) => { if ([...ids].some((id) => id[0] === '_')) soon(); }); models.on('change', soon); this.plans.on(soon); canvas.onTogether = () => { if (!this.el.hidden) this.el.querySelector('[data-part=heavy]')?.replaceWith(this.heavy()); }; this.light();
+    space.on('change', (ids) => { if ([...ids].some((id) => id[0] === '_')) soon(); }); models.on('change', soon); this.plans.on(soon); canvas.onTogether = () => { if (this.el.hidden) return; const was = this.el.querySelector('[data-part=heavy]'), now = this.heavy(); if (was && now) was.replaceWith(now); else if (was || now) this.renew(); }; this.light();
     addEventListener('pointerdown', (e) => { if (!this.el.contains(e.target) && !this.home.contains(e.target) && !canvas.cards.contains(e.target)) this.aside(); });
     this.float = new Floating(this.el, { head: this.head, sides: true, home: [14, 66], narrow: () => canvas.narrow, hold: (on) => canvas.grabbing(on), save: (at) => { this.kv.set('panel', at); canvas.layAll(); } }); this.kv.get('panel').then((at) => { if (at) this.float.put(at); }); this.chat = new Chat(this); this.find = new Find(this);
   }
@@ -104,7 +104,10 @@ export class Sheet {
   }
   tick(text, on, run) { return el('label', { className: 'tick' }, el('input', { type: 'checkbox', checked: on, onchange: (e) => run(e.currentTarget.checked) }), el('span', { textContent: text })); }
   /** What is being worked out for the tools right now, and whether this computer does its part for others. Drawn on its own, because it changes all the time. */
-  heavy() { const { together, mine } = this.canvas; return this.part('heavy', 'Heavy work', ...together.lines().map((l) => this.row(el('span', { className: 'grow', textContent: l.text }), el('small', { textContent: l.small }), this.button('Stop', l.stop))), this.tick('This computer helps others', mine.helps === true, (on) => together.helps(on)), el('p', { className: 'small', textContent: 'When a tool has a lot to work out, the computers that help share it, with up to half their power. The work is sealed off: it cannot see your files or reach the web. Your own devices always help each other.' })); }
+  heavy() {
+    const { together, mine } = this.canvas, { space } = this; if (!together.lines().length && mine.helps !== true && !space.everyone().some((p) => !p.machine && !space.isMe(p.pub))) return null; // there is nobody to help yet: a word less for whoever has just come
+    return this.part('heavy', 'Heavy work', ...together.lines().map((l) => this.row(el('span', { className: 'grow', textContent: l.text }), el('small', { textContent: l.small }), this.button('Stop', l.stop))), this.tick('This computer helps others', mine.helps === true, (on) => together.helps(on)), el('p', { className: 'small', textContent: 'When a tool has a lot to work out, the computers that help share it, with up to half their power. The work is sealed off: it cannot see your files or reach the web. Your own devices always help each other.' }));
+  }
   async addModel(v) { await this.choice.byAddress(v); this.draw(); }
 
   // --- letting others in
@@ -195,7 +198,7 @@ export class Sheet {
   }
   /** Who this browser is. In a canvas that came from elsewhere it may go by another key: see restore. */
   async me() { return (await this.kv.get('me')) ?? this.space.me; }
-  async create() { const link = await newSpace(await this.me(), { name: 'New canvas' }); this.open(link); }
+  async create() { const all = new Set((await this.spaces.all()).map((s) => s.name)); let name = 'New canvas'; for (let n = 2; all.has(name); n++) name = `New canvas ${n}`; this.open(await newSpace(await this.me(), { name })); }
   async pick() { const all = (await this.spaces.all()).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)), d = this.dialog('Your canvases', el('div', { className: 'list' }, all.map((s) => el('div', { className: 'item' }, el('button', { className: 'item grow', onclick: () => this.open(s.address.slice(0, 12)) }, el('b', { textContent: s.name ?? 'Canvas' }), el('small', { textContent: s.address === this.address ? 'open now' : s.at ? when(s.at) : '' })), this.button('Delete', () => { d.remove(); this.forget(s); }))))); }
 
   // --- looking back

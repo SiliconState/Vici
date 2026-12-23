@@ -39,7 +39,7 @@ export async function boot({ root = document.body, frameUrl, boxed = false, sour
   if (document.prerendering) await new Promise((ok) => document.addEventListener('prerenderingchange', ok, { once: true })); // made ready in case somebody comes: until they do, no canvas is opened and nobody is called
   if (!want.link) want = await asked(); // meanwhile another tab may have changed or deleted some
   let address, text = want.text ?? want.have?.link, fresh = false;
-  if (!text) { text = await newSpace(me, { name: 'First canvas' }); fresh = true; }
+  if (!text) { text = await newSpace(me, { name: `${me.name}’s canvas` }); fresh = true; }
   address = readLink(text).address; let links = [text];
   let had = null; const first = !(await spaces.all()).length; await spaces.update(address, (r) => { had = r ?? null; links = [...new Set([text, ...(r ? [r.link, ...(r.older ?? [])] : [])])].slice(0, 8); return { cursors: {}, name: readLink(text).hints.name ?? 'Canvas', ...r, link: links[0], older: links.slice(1), address, at: Date.now() }; }); await dropped.back(address); // whoever was taken out and is let in again comes with a new link
   if (had?.me) me = { ...had.me, name: me.name, color: me.color }; // a canvas that came from elsewhere, where they go by the key they had then
