@@ -77,8 +77,8 @@ export class Code {
       for (;;) { // what is saved has been tried out just as it is: again, if meanwhile somebody has written on, here or elsewhere
         if (this.tried !== this.text) { this.tell(); await this.try(); for (let i = 0; i < 60 && this.busy; i++) await sleep(200); } if (shut() || Date.now() > late) return; // somebody else has changed the same lines, or taken it away: then the one who writes decides
         ({ text } = this); const { base } = this; if (this.tried !== text) { await sleep(50); continue; } /* a change is there a moment before anybody is told of it: that word must be able to get through */ if (text === base) return; if (this.faults.length && !this.anyway) { this.anyway = true; return; }
-        const p = canvas.piece(id), libs = canvas.brought(id); if (!p) return; this.sent = text; if (just) { canvas.wear(id, text); break; }
-        if (await space.set({ ...libs, [id]: { code: text } }, `Edited ${p.name} by hand`, true, () => canvas.piece(id)?.saved === base)) { if (p.mine) canvas.wear(id, null); break; } if (this.id !== id) return; this.follow();
+        const p = canvas.piece(id), f = canvas.frames.get(id), { texts, libs } = canvas.keeps(f?.code === text ? f : null); if (!p) return; this.sent = text; if (just) { canvas.wear(id, text, libs.libs); break; }
+        if (await space.set({ ...texts, [id]: { code: text, ...libs } }, `Edited ${p.name} by hand`, true, () => canvas.piece(id)?.saved === base)) { if (p.mine) canvas.wear(id, null); break; } if (this.id !== id) return; this.follow();
       }
       if (this.id !== id) { if (canvas.mine.drafts?.[id]?.code === text) this.forget(id); return; } this.base = text; this.ed?.base(text); this.anyway = false; this.saved = just ? 'me' : 'all'; this.from = this.went = null; canvas.undraft(id); this.forget(); if (this.text !== text) this.later();
     } catch (e) { this.faults = [{ text: `It was not saved. ${e.message}`, line: null }]; } finally { this.saving = false; this.sent = null; if (this.id === id) this.tell(); }
@@ -110,7 +110,7 @@ export class Code {
   /** An earlier version becomes the tool again. What stands here unsaved gives way to it, and the editor can bring that back. */
   async use(v) {
     const { canvas, id } = this, p = canvas.piece(id), all = canvas.shapes && !p.mine; this.look(''); if (this.text !== this.base) { this.text = this.base; this.ed?.put(this.base, true); canvas.undraft(id); } this.forget();
-    if (all) { if (!(await canvas.put({ [id]: { code: v.code, ...(v.libs && { libs: v.libs }) } }, `Back to an earlier ${p.name}`))) return; } else canvas.wear(id, v.code); if (this.id !== id) return; this.saved = all ? 'all' : 'me'; this.tell();
+    if (all) { if (!(await canvas.put({ [id]: { code: v.code, ...(v.libs && { libs: v.libs }) } }, `Back to an earlier ${p.name}`))) return; } else canvas.wear(id, v.code, v.libs); if (this.id !== id) return; this.saved = all ? 'all' : 'me'; this.tell();
   }
 
   // --- beside the tool

@@ -40,16 +40,16 @@ export class Large {
   open(id, step = true) {
     const { canvas } = this, p = canvas.piece(id), f = canvas.frames.get(id); if (!p || !f || p.dock || canvas.looking || this.id === id) return; if (this.id) this.close(false);
     canvas.focus(id); canvas.box?.close(); this.id = id; this.how = this.thing = this.first = null; this.top = canvas.stage.scrollTop;
-    this.pass(); canvas.root.classList.add('large'); this.line.hidden = false; this.line.ariaLabel = p.name; f.post({ column: true }); if (canvas.company()) canvas.space.say('cursor', null).catch(() => {});
+    this.pass(); canvas.root.classList.add('large'); this.line.hidden = false; this.line.ariaLabel = p.name; f.post({ column: true, large: true }); if (canvas.company()) canvas.space.say('cursor', null).catch(() => {});
     if (step && !this.leaving) this.step();
-    canvas.bars(); canvas.layAll(); f.el.focus({ preventScroll: true }); this.fit();
+    canvas.bars(); canvas.layAll(); f.give(); this.fit();
   }
   /** `quiet`: at once, because something else is to be looked at now. */
   close(step = true, quiet = false) {
     const { canvas, id, first } = this; if (!id) return; canvas.naming?.i.blur(); const f = canvas.frames.get(id), was = f && this.seen(f, this.thing); this.id = this.how = this.thing = null; this.turn++; clearTimeout(this.later); canvas.shut?.(); canvas.box?.close();
-    this.pass(); this.left = Date.now(); canvas.root.classList.remove('large'); this.line.hidden = true; if (f) { f.el.classList.remove('large', 'sizing'); f.post({ column: canvas.narrow }); }
+    this.pass(); this.left = Date.now(); canvas.root.classList.remove('large'); this.line.hidden = true; if (f) { f.el.classList.remove('large', 'sizing'); f.post({ column: canvas.narrow, large: false }); }
     canvas.bars(); canvas.layAll(); if (canvas.narrow) { canvas.stage.scrollTop = this.top; if (f && !canvas.inView(id)) f.el.scrollIntoView({ block: 'center' }); } // held another way meanwhile, the column is no longer where it was
-    if (f) { const { offsetWidth: w, offsetHeight: h } = f.el; if (quiet) this.halt(); else this.glide(f, was, was.m && (first?.w === w && first.h === h ? first.m : guess(was, w, h))); f.el.focus({ preventScroll: true }); if (!quiet && !canvas.narrow) canvas.lookAt(id); } canvas.drawHands(); canvas.chat?.back(); if (step) this.unstep();
+    if (f) { const { offsetWidth: w, offsetHeight: h } = f.el; if (quiet) this.halt(); else this.glide(f, was, was.m && (first?.w === w && first.h === h ? first.m : guess(was, w, h))); f.give(); if (!quiet && !canvas.narrow) canvas.lookAt(id); } canvas.drawHands(); canvas.chat?.back(); if (step) this.unstep();
   }
 
   /** What was pressed gives way to something else in the same place: under the way back is the button to invite somebody. The second half of a double tap must not land there. */

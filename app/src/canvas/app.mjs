@@ -2,7 +2,7 @@
 import { NAME, SITE } from '../name.mjs';
 import { newKey } from '../core/crypto.mjs';
 import { newSpace, readLink } from '../core/invite.mjs';
-import { Space } from '../core/space.mjs';
+import { Space } from '../core/space.mjs'; import { hue } from '../core/who.mjs';
 import { connect } from '../core/connect.mjs';
 import { dropped, kv, notesFor, spaces, storeFor } from '../core/store-web.mjs';
 import { Models, machines, servers } from '../models/models.mjs'; import { Plans } from '../models/plan.mjs';
@@ -25,10 +25,10 @@ async function asked() {
   const all = (await spaces.all()).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)); return { have: h.length > 5 ? all.find((s) => s.address.startsWith(h)) ?? all[0] : all[0] };
 }
 async function whoAmI(front, invited, brings, as, coming) {
-  const kept = await kv.get('me'); if (kept) return kept;
+  const any = () => COLORS[crypto.getRandomValues(new Uint8Array(1))[0] % COLORS.length], kept = await kv.get('me'); if (kept) { if (!hue(kept.color)) await kv.set('me', Object.assign(kept, { color: any() })); return kept; }
   const me = await newKey(), name = (typeof as?.name === 'string' && as.name.slice(0, 40)) || await front.ask(invited, brings);
   await coming?.(); const other = await kv.get('me'); if (other) return other; // said in another tab meanwhile, or brought along from another address
-  Object.assign(me, { name, color: (typeof as?.color === 'string' && as.color) || COLORS[crypto.getRandomValues(new Uint8Array(1))[0] % COLORS.length] }); await kv.set('me', me); return me;
+  Object.assign(me, { name, color: hue(as?.color) ?? any() }); await kv.set('me', me); return me;
 }
 
 /** network: whether this page itself connects to others; in the extension a hidden page does that for it. here: a machine known to be nearest. guest: the page comes from

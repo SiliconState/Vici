@@ -5,17 +5,25 @@ const kindOf = (id) => { const i = id.indexOf(':'); return i < 0 ? id : id.slice
 /** Whether this browser can itself forbid a frame to take the keyboard from somebody who is typing elsewhere. The others have to rely on the manners in runtime.js. */
 const STAYS = globalThis.document?.featurePolicy?.features?.().includes('focus-without-user-activation') ? "; focus-without-user-activation 'none'" : '';
 
+/** Whether the browser itself knows that somebody has pressed something on this page, in whatever frame, a few seconds ago at most. */
+const pressed = () => globalThis.navigator?.userActivation?.isActive !== false;
+/** Only loads something. What a new version shows may hang on that, so it may do it while it is being tried out: for a site, the person is asked in any case. */
+const reads = (m) => m.do === 'fetch' && /^(get|head)$/i.test(m.args?.[1]?.method ?? 'get') && !m.args?.[1]?.body;
+
 /** What reaches others, or costs something. */
-const ACTS = new Set(['say', 'ask', 'run', 'open', 'save', 'build', 'hand', 'place', 'close', 'style', 'rename']);
+const ACTS = new Set(['say', 'ask', 'run', 'open', 'save', 'build', 'hand', 'place', 'close', 'style', 'rename', 'large']);
+/** What a copy that is only being tried out does not do either: a version that fails must not have asked, fetched, kept or shown anything. */
+const HOLDS = new Set([...ACTS, 'fetch', 'file', 'panel', 'show', 'aim', 'stop']);
 
 export class Frame {
-  /** `piece` is { id, name, code, libs }. A trial is a hidden copy: what it writes is held back until it is accepted. A quiet one stands in the tool's place but is not saved yet: what it
-   * writes, asks a model or tells the others by itself is held back until somebody touches it, or every pause in writing its code would cost something. */
-  constructor(host, piece, { trial = false, poke = false, quiet = false, unsaved = quiet } = {}) {
-    Object.assign(this, { host, id: piece.id, name: piece.name, code: piece.code, trial, poke, quiet, waits: unsaved ? [] : null, problems: [], held: [], feeds: new Set(), kinds: new Set(), doing: null, contained: null, dead: false, out: {}, timer: null, wrote: [], going: new Set(), lastInput: 0, looks: new Map(), n: 0, back: (n) => n });
+  /** `piece` is { id, name, code, libs }. A trial is a hidden copy: what it writes, asks for or tells anybody is held back until it is accepted. A quiet one stands in the tool's place but is not saved yet: what it
+   * writes, asks a model or tells the others by itself is held back until somebody touches it, or every pause in writing its code would cost something.
+   * `from`: who wrote the code that runs in here, in which change. What somebody has allowed holds for that, and not for whoever has changed the tool since. */
+  constructor(host, piece, { trial = false, poke = false, quiet = false } = {}) {
+    Object.assign(this, { host, id: piece.id, name: piece.name, code: piece.code, libs: piece.libs ?? null, lent: null, pins: {}, from: trial ? { by: host.space?.me.pub ?? null, change: 'mine' } : piece.from ?? host.author?.(piece.id) ?? { by: null, change: null }, trial, poke, quiet, waits: trial || quiet ? [] : null, problems: [], held: [], feeds: new Set(), kinds: new Set(), doing: null, contained: null, dead: false, out: {}, timer: null, wrote: [], going: new Set(), lastInput: 0, busy: 0, pressed: 0, grabs: 0, looks: new Map(), n: 0, back: (n) => n });
     this.made = Date.now(); this.shown = new Promise((ok) => { this.show = ok; });
     this.el = document.createElement('iframe');
-    Object.assign(this.el, { title: piece.name, src: host.frameUrl, allow: 'fullscreen *; autoplay *; gamepad *; clipboard-write *' + STAYS });
+    Object.assign(this.el, { title: piece.name, src: host.frameUrl, allow: 'autoplay *; gamepad *; clipboard-write *' + STAYS });
     if (host.boxed) this.el.setAttribute('sandbox', 'allow-scripts allow-forms');
     this.start = (e) => { if (e.source !== this.el.contentWindow || !e.data?.sealed || this.port) return; const c = new MessageChannel(); this.port = c.port1; this.heard = Date.now(); this.port.onmessage = ({ data }) => { try { this.hear(data); } catch (x) { console.error(x); } }; this.el.contentWindow.postMessage({ piece: true }, '*', [c.port2]); };
     addEventListener('message', this.start);
@@ -33,6 +41,8 @@ export class Frame {
   /** What it drew, or nothing once it has had its code for this long. The time it waits to be started is not held against it. */
   drawn(ms) { return Promise.race([this.shown, this.began.then(() => new Promise((r) => setTimeout(r, ms, null)))]); }
   post(m) { this.port?.postMessage(m); }
+  /** Gives it the keyboard. */
+  give() { this.pressed = Date.now(); this.el.focus({ preventScroll: true }); }
   trouble(text, line = null) { const p = { text: String(text).slice(0, 500), line: line ? this.back(line) : null, doing: this.doing }; if (this.problems.length < 30) this.problems.push(p); this.host.trouble(this, p); }
   /** `linger`: what it shows stays that long under what takes its place, so that nothing blinks. */
   close(linger = 0) { clearTimeout(this.timer); this.timer = -1; if (!this.trial && !this.dead) this.flush(); this.dead = true; // what it wrote last is still saved
@@ -44,29 +54,32 @@ export class Frame {
     for (const p of ready.problems) this.trouble(p);
     const records = {};
     for (const kind of host.state.kinds().keys()) if (!host.hidden(kind) && this.names(kind)) { records[kind] = host.rows(kind); this.kinds.add(kind); }
-    this.post({ become: { code: ready.code, base: BASE, id: this.id, name: this.name, me: host.meFor(), records, kept: host.keptFor(this.id), theme: host.theme, column: host.narrow || host.large.id === this.id, trial: this.trial } });
+    this.post({ become: { code: ready.code, base: BASE, id: this.id, name: this.name, me: host.meFor(), records, kept: host.keptFor(this.id), theme: host.theme, column: host.narrow || host.large.id === this.id, trial: this.trial } }); if (host.large.id === this.id) this.post({ large: true });
   }
   /** Whether the code speaks of this kind: then its records are there from the first line. Others come when asked for. */
   names(kind) { return ["'", '"', '`'].some((q) => this.code.includes(q + kind)); }
 
   hear(m) {
     const { host } = this; this.heard = Date.now(); if (m.pong) return;
-    if (m.hello) { this.contained = m.hello.contained === true; return host.mayRun(this).then((yes) => { if (yes) this.become(); }); }
+    if (m.hello) { if (this.contained !== null) return; this.contained = m.hello.contained === true; return host.mayRun(this).then((yes) => { if (yes) this.become(); }); }
     if (m.shown) { this.seen = m.shown; if (!this.trial) host.suspect = this.id; return this.show(m.shown); }
     if ('doing' in m) { this.doing = m.doing; return; }
     if (m.trouble) return this.trouble(m.trouble, m.line);
     if (m.answer) { this.looks.get(m.answer)?.(m.value); return this.looks.delete(m.answer); }
     if (this.poke) return this.pretend(m);
     if (m.at) return host.pointer(this, m.at);
-    if (m.finger) { if (!this.dock) host.went = Date.now(); return; } // it may only scroll past, but the view is theirs now
-    if (m.down) { this.lastInput = Date.now(); if (this.quiet) this.free(); host.suspect = this.id; return host.focus(this.id); }
-    if (m.typing) { this.lastInput = Date.now(); if (this.quiet) this.free(); return host.typing(this); }
+    if (m.finger) { this.pressed = Date.now(); if (!this.dock) host.went = this.pressed; return; } // it may only scroll past, but the view is theirs now
+    if (m.left) return host.backTo(this.el, this);
+    if (m.down) { this.pressed = Date.now(); this.touched(); if (this.quiet) this.free(); host.suspect = this.id; return host.focus(this.id); }
+    if ('typing' in m) { this.busy = Date.now(); if (m.typing !== true) return; this.touched(); if (this.quiet) this.free(); return host.typing(this); } // not true: letters came, and nobody has pressed anything
     if (m.wheel) return host.wheel(this, m.wheel);
     if (m.key) return host.key(m.key, this);
     if (m.grab || m.drag || m.drop) return host.grab(this, m);
     if (Array.isArray(m.take)) return this.trial ? null : host.take(m.take.filter((x) => x instanceof Blob), m.on && host.fromPiece(this, m.on));
     if (m.do) return this.does(m);
   }
+  /** Somebody has pressed something in it, or typed. It says so itself, and the browser is asked whether that can be: of a finger it may know a moment later. Much hangs on it, such as whether a file may be saved without a question. */
+  async touched() { const at = Date.now(); for (const ms of [0, 40, 200, 500]) { if (ms) await new Promise((r) => setTimeout(r, ms)); if (pressed()) { this.lastInput = Math.max(this.lastInput, at); return; } } }
   /** In a copy that is only being tried out, everything a person would be asked for is answered with something harmless. */
   pretend(m) {
     if (m.do === 'need') return this.need(m.args[0]);
@@ -81,7 +94,7 @@ export class Frame {
   }
 
   does(m) {
-    if (this.waits && ACTS.has(m.do)) return void this.waits.push(m); const a = Array.isArray(m.args) ? m.args : [], { host } = this, answer = (run) => Promise.resolve().then(run).then((value) => this.post({ answer: m.id, value }), (e) => this.post({ answer: m.id, error: String(e?.message ?? e), name: e?.name }));
+    if (this.trial && m.do === 'say') return; if (this.waits && (this.trial ? HOLDS : ACTS).has(m.do) && !(this.trial && reads(m))) return void (this.waits.length < 300 && this.waits.push(m)); const a = Array.isArray(m.args) ? m.args : [], { host } = this, answer = (run) => Promise.resolve().then(run).then((value) => this.post({ answer: m.id, value }), (e) => this.post({ answer: m.id, error: String(e?.message ?? e), name: e?.name }));
     switch (m.do) {
       case 'set': return this.write(m.id, a[0]);
       case 'type': return void this.type(m.id, ...a);
@@ -104,6 +117,7 @@ export class Frame {
       case 'hand': return answer(() => host.work.hand(this, a[0], a[1]));
       case 'stop': return host.stopWork(a[0], this);
       case 'panel': return host.panel(a[0]);
+      case 'large': return answer(() => host.largeFor(this, a[0] === true));
       case 'place': return answer(() => host.placeFor(this, String(a[0]), a[1]));
       case 'close': return answer(() => host.closeFor(this, String(a[0])));
       case 'show': return answer(() => host.show(String(a[0])));
@@ -157,7 +171,7 @@ export class Frame {
   request(what, most = 3000, more = {}) { const n = 'q' + ++this.n; return new Promise((ok) => { this.looks.set(n, ok); this.post({ [what]: n, ...more }); setTimeout(() => { if (this.looks.delete(n)) ok(null); }, most); }); }
   look() { return this.request('look'); }
   /** The trial went well, and it takes the tool's place, but it is not saved yet. */
-  stand() { this.trial = false; this.quiet = true; this.post({ real: true }); if (this.keptHere) this.host.keepFor(this.id, this.keptHere); }
+  stand() { this.trial = false; this.quiet = true; this.post({ real: true }); for (const m of this.waits.splice(0)) this.does(m); if (this.keptHere) this.host.keepFor(this.id, this.keptHere); }
   free() { this.quiet = false; const w = this.waits ?? []; this.waits = null; for (const m of w) this.does(m); for (const v of this.held.splice(0)) this.write(++this.n + 1e9, v); }
   /** The trial went well: it is the real piece now, and what it wrote while being tried is written. */
   accept() { this.trial = false; this.post({ real: true }); this.free(); if (this.keptHere) this.host.keepFor(this.id, this.keptHere); }

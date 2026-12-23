@@ -205,7 +205,7 @@ export class Sheet {
     this.canvas.cards.append(d); new Floating(d, { head: d.firstChild, narrow: () => this.canvas.narrow, hold: (on) => this.canvas.grabbing(on) }); if (!/^(IFRAME|INPUT|TEXTAREA|SELECT)$/.test(from?.tagName)) d.focus({ preventScroll: true }); return d;
   }
   versions(p) {
-    const { canvas } = this, list = canvas.versions(p.id), all = canvas.shapes && !p.mine, use = (v) => { d.remove(); if (all) canvas.put({ [p.id]: { code: v.code, ...(v.libs && { libs: v.libs }) } }, `Back to an earlier ${p.name}`); else canvas.wear(p.id, v.code); }; // whoever has a version of their own, or may change nothing for the others, changes what they see themselves
+    const { canvas } = this, list = canvas.versions(p.id), all = canvas.shapes && !p.mine, use = (v) => { d.remove(); if (all) canvas.put({ [p.id]: { code: v.code, ...(v.libs && { libs: v.libs }) } }, `Back to an earlier ${p.name}`); else canvas.wear(p.id, v.code, v.libs); }; // whoever has a version of their own, or may change nothing for the others, changes what they see themselves
     const d = this.dialog(`Versions of ${p.name}`, el('div', { className: 'list' }, list.map((v, i) => el('div', { className: 'item' }, el('span', { className: 'grow' }, el('b', { textContent: v.why || 'A change' }), el('small', { textContent: `${this.canvas.nameOf(v.by)}, ${when(v.at)}` })), v.code === p.code && i === list.findIndex((x) => x.code === p.code) ? el('small', { textContent: 'in use' }) : this.button(all ? 'Use this' : 'Use it for me', () => use(v)), this.button('What changed', () => { d.remove(); this.writing.open(p, v.change); })))));
   }
   /** Two people changed one piece at the same moment. Neither version is lost; a model can make one of the two. */

@@ -18,10 +18,14 @@ const light = (c) => { const [r, g, b] = c.map((x) => ((x /= 255) <= 0.04045 ? x
 export const contrast = (a, b) => { const [x, y] = [light(a), light(b)]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 const mix = (a, b, k) => '#' + [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * k).toString(16).padStart(2, '0')).join('');
 
+/** What a value of a look may be made of. It goes into the rules of the page around the tools too, and anybody here may set it: one that fetched a picture from somewhere would tell that place who is looking, and when. */
+const MADE_OF = new Set(['rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color', 'color-mix', 'light-dark', 'var', 'calc', 'min', 'max', 'clamp']);
+export const harmless = (v) => typeof v === 'string' && v.length < 200 && !/[;{}<>\\@]|\/\*/.test(v) && [...v.matchAll(/([\w-]*)\s*\(/g)].every((m) => !m[1] || MADE_OF.has(m[1].toLowerCase()));
+
 /** The colours in force. `theme` is the shared record; `dark` is this person's system. */
 export function dressOf(theme, dark) {
   const night_ = theme?.scheme === 'dark' || (theme?.scheme !== 'light' && dark), base = { ...always, ...(night_ ? night : day) }, out = { ...base }, own = new Set();
-  for (const [k, v] of Object.entries(theme ?? {})) if (TOKENS.includes(k) && k !== 'scheme' && typeof v === 'string' && v.length < 200 && !/[;{}<>]|url\(/i.test(v)) { out[k] = v; own.add(k); }
+  for (const [k, v] of Object.entries(theme ?? {})) if (TOKENS.includes(k) && k !== 'scheme' && harmless(v)) { out[k] = v; own.add(k); }
   // Whoever thinks of a ground easily forgets what stands on it, and does not see how it is for those who have it dark. So everybody's own screen makes sure that everything can be read.
   const seen = (k, ground) => { let c = colour(out[k]); if (c === null) c = colour((out[k] = base[k])); return c && c.slice(0, 3).map((x, i) => x * c[3] + ground[i] * (1 - c[3])); }, desk = seen('desk', night_ ? [0, 0, 0] : [255, 255, 255]), card = desk && seen('card', desk), button = card && seen('accent', card); if (!button) return out;
   for (const [k, ground, least, ...others] of [['ink', card, 4.5, '#f4f4f5', '#171717'], ['muted', card, 3, '#c4c4cc', '#4a4a4a'], ['on-accent', button, 3, '#ffffff', '#171717']]) { const c = seen(k, ground); if (c && contrast(c, ground) < least) out[k] = [...others, '#ffffff', '#000000'].find((x) => contrast(colour(x).slice(0, 3), ground) >= least); }

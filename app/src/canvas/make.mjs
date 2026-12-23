@@ -54,11 +54,11 @@ export async function make(host, { text, words = text, target = null, recent = n
           if (pick === 'keep') { drop(); return { ok: false, says: `Kept ${t.name} as it was.`, pieces: [] }; }
           if (pick === 'mend') { if (!again(`It works, but it no longer shows ${t.lost.length} of the ${t.had} records it showed before: ${t.lost.slice(0, 12).map((x) => `${x.id} (${x.name})`).join(', ')}. Show them all again. ${DECIDE_REPAIR}`, ROUNDS + 2)) { drop(); return { ok: false, says: `The model could not show them all. ${t.name} is as it was.`, pieces: [] }; } drop(); continue rounds; }
         }
-        const v = wears ? { '_theme:main': wears } : {}, worn = [], libs = host.space.state.list('_lib');
+        const v = wears ? { '_theme:main': wears } : {}, worn = [];
         for (const t of live) {
-          if (host.shapes) for (const l of t.frame.brought ?? []) if (!libs.some((x) => x.url === l.url)) v['_lib:' + l.hash] = { url: l.url, text: l.text };
+          const { texts, libs } = host.keeps(t.frame); Object.assign(v, texts); Object.assign(t, libs);
           if (just) { worn.push(t); continue; }
-          v[t.id] = t.was ? { code: t.code, ...(t.w && t.sized && { w: t.w, h: t.h }), ...(t.dock !== undefined && t.dock !== t.was.dock && { dock: t.dock }), ...(t.align !== t.was.align && { align: t.align }) } : { name: t.name, code: t.code, x: t.x, y: t.y, w: t.w, h: t.h, ...(t.dock && { dock: t.dock, align: t.align }) };
+          v[t.id] = t.was ? { code: t.code, ...libs, ...(t.w && t.sized && { w: t.w, h: t.h }), ...(t.dock !== undefined && t.dock !== t.was.dock && { dock: t.dock }), ...(t.align !== t.was.align && { align: t.align }) } : { name: t.name, code: t.code, ...libs, x: t.x, y: t.y, w: t.w, h: t.h, ...(t.dock && { dock: t.dock, align: t.align }) };
         }
         const now = live, left = now.flatMap((t) => t.problems), made = now.map((t) => ({ id: t.id, name: t.name, new: !t.was }));
         const alone = `Made ${now.map((t) => t.name).join(' and ')}.`, more = [...now.filter((t) => t.beside).map((t) => `“${t.beside}” is as it was: this model could not see all of it.`), ...(left.length ? [`One thing still goes wrong: ${ended(left[0].text)}`] : [])].join(' '), own = now.filter((t) => t.was?.mine && !just).map((t) => t.name).join(' and '), says = [brief_(told) || alone, more, own && `You still see your own version of ${own}.`].filter(Boolean).join(' '), whole = [told.trim() || alone, more].filter(Boolean).join('\n\n');
@@ -74,7 +74,7 @@ export async function make(host, { text, words = text, target = null, recent = n
           if (times < 5 && both.every(Boolean)) { plan = both; continue; } if (again(moved.map((t) => MOVED(here(t), host.nameOf(by(t, 'code')))).join('\n\n'), ROUNDS + 1)) continue rounds;
           const [has, they] = who(by(moved[0], 'code')); throw Error(`${has} changed ${moved[0].name} meanwhile. It is as ${they} left it: ask again.`);
         }
-        for (const t of worn) host.wear(t.id, t.code);
+        for (const t of worn) host.wear(t.id, t.code, t.libs);
         for (const t of now) { host.coming.delete(t.id); const is = host.piece(t.id); if (t.was && is && is.code !== t.code) { t.frame.close(); continue; } /* what this person sees is a version of their own, and stays */ t.frame.at = null; t.frame.accept(); host.settle(host.piece(t.id) ?? { id: t.id, dock: null, x: 0, y: 0, w: 400, h: 400, z: 0 }, t.frame); }
         host.refresh(); const born = now.filter((t) => !t.was && !t.dock).at(-1), other = now.find((t) => !t.dock); let away = null;
         if (born ?? (!target && other)) { const { id } = born ?? other; if (!born) back(); stay = true; if (gone()) away = host.inView(id) ? null : id; else host.lookAt(id, !!born); if (born && !gone()) host.focus(id, target?.id ?? null); }

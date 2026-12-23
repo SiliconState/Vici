@@ -3,16 +3,19 @@
 import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; import { takeAlong } from './around.mjs'; import { placed } from './loops.mjs'; import FACES from 'font-faces';
 (() => {
   'use strict';
-  const up = parent, W = window, D = document, clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x))), late = setTimeout.bind(W), later_ = queueMicrotask.bind(W), picture_ = requestAnimationFrame.bind(W);
-  let port = null, seq = 0, info = null, notes = 0;
+  const up = parent, W = window, D = document, clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x))), late = setTimeout.bind(W), later_ = queueMicrotask.bind(W), picture_ = requestAnimationFrame.bind(W), clock = performance.now.bind(performance);
+  let send = null, seq = 0, info = null, notes = 0;
+  // The tool runs in this same page, and is not ours: it may put something else in place of whatever a page has. So what tells us that a person did something is taken now, as the browser made it, and is
+  // believed only where the browser says that it did not come from a script.
+  const read = (K, name) => Function.prototype.call.bind(Object.getOwnPropertyDescriptor(K.prototype, name).get), dataOf = read(MessageEvent, 'data'), keyOf = read(KeyboardEvent, 'key'), ctrlOf = read(KeyboardEvent, 'ctrlKey'), metaOf = read(KeyboardEvent, 'metaKey'), shiftOf = read(KeyboardEvent, 'shiftKey');
+  const touched = navigator.userActivation, isActive = touched && read(UserActivation, 'isActive'), active = () => !touched || isActive(touched); // somebody has pressed something in here, a few seconds ago at most
   const calls = new Map(), kinds = new Map(), watchers = new Map(), pending = new Map(), ears = new Map(), told = new Map();
   /** Asked before each round of a loop (see loops.mjs). One that has gone on for seconds without a pause will not end. Word of a pause must not
    * queue behind the messages and timers that are due already, or many short pieces of work would pass for one that never ends (see also hear). */
   let began = 0, rounds = 0; const { scheduler } = W, ended = () => { began = 0; }, atPause = scheduler?.postTask ? () => scheduler.postTask(ended, { priority: 'user-blocking' }) : () => late(ended, 0);
-  const go = () => { if (++rounds & 127) return true; const now = performance.now(); if (!began) { began = now; atPause(); } else if (now - began > (info?.trial ? 1500 : 5000)) { began = 0; throw Error('A loop here never ends: it went on for seconds without a pause, so it was stopped.'); } return true; };
+  const go = () => { if (++rounds & 127) return true; const now = clock(); if (!began) { began = now; atPause(); } else if (now - began > (info?.trial ? 1500 : 5000)) { began = 0; throw Error('A loop here never ends: it went on for seconds without a pause, so it was stopped.'); } return true; };
   /** Whether this browser holds the page to its connection list: then nothing can leave it, whatever it tries. (The check is Wasm Spindle's.) */
   const contained = (() => { try { const p = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:9' }] }), held = p.getConfiguration().iceServers.length === 0; p.close(); return held; } catch { return typeof RTCPeerConnection === 'undefined'; } })();
-  const send = (m) => port.postMessage(m);
   const call = (what, args, onPart) => new Promise((ok, no) => { const id = ++seq; calls.set(id, { ok, no, onPart }); send({ do: what, id, args }); });
   const kindOf = (id) => { const s = String(id), i = s.indexOf(':'); return i < 0 ? s : s.slice(0, i); };
 
@@ -70,11 +73,11 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   const texts = new Map(), parted = new Map(), past = new Map(), key = (id, f) => id + '.' + f, box = (e) => e?.tagName === 'TEXTAREA' || (e?.tagName === 'INPUT' && /^(text|search)$/.test(e.type));
   const fit = (el, x) => (el.tagName === 'INPUT' ? x.replace(/[\r\n]/g, '') : x.replace(/\r\n?/g, '\n')); // what a box makes of a text: one line has no breaks. Nobody typed that, so it is not a change
   const shownIn = (id, f) => { const x = shelf(kindOf(id)).get(id)?.[f]; return typeof x === 'string' ? x : x == null ? '' : String(x); };
-  function aged(id, f, value) { const k = key(id, f); if (!past.has(k)) { if (past.size > 2000) past.clear(); past.set(k, []); } const l = past.get(k); l.push({ until: performance.now(), value: value ?? '' }); while (l.length > 400 || (l.length > 40 && l.length * (value?.length ?? 0) > 2e6)) l.shift(); }
+  function aged(id, f, value) { const k = key(id, f); if (!past.has(k)) { if (past.size > 2000) past.clear(); past.set(k, []); } const l = past.get(k); l.push({ until: clock(), value: value ?? '' }); while (l.length > 400 || (l.length > 40 && l.length * (value?.length ?? 0) > 2e6)) l.shift(); }
   const valueAt = (id, f, t) => past.get(key(id, f))?.find((x) => x.until >= t)?.value ?? shownIn(id, f);
   /** What a box had, and when: a piece that waits for a pause writes that, though what others typed may have come into the box since. */
-  function keepWhat(b, value) { if (b.had.at(-1)?.value === value) return; b.had.push({ value, at: performance.now() }); while (b.had.length > 80 || (b.had.length > 3 && b.had.length * value.length > 2e6)) b.had.shift(); }
-  const hadIt = (b, x) => b.had.findLastIndex((h) => h.value === x && performance.now() - h.at < 10_000);
+  function keepWhat(b, value) { if (b.had.at(-1)?.value === value) return; b.had.push({ value, at: clock() }); while (b.had.length > 80 || (b.had.length > 3 && b.had.length * value.length > 2e6)) b.had.shift(); }
+  const hadIt = (b, x) => b.had.findLastIndex((h) => h.value === x && clock() - h.at < 10_000);
   /** Whether this write is what somebody is typing into a text field, or typed there a moment ago. Then it is sent as typing. Gives what the record has now, for the piece; null if it is any other write. */
   function typed(id, f, x) {
     const why = W.event?.type, calm = !why || /^(input|compositionend|change|blur|focusout|message|load)$/.test(why); // otherwise a button or a form writes it, not the typing
@@ -82,7 +85,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
       const { value } = b.el, late_ = calm && value === b.local, short = late_ && value !== x && value.trim() === x; if (value !== x && !short && !(late_ && hadIt(b, x) >= 0)) continue;
       b.local = value; b.given = short ? x : value; b.live = true; soon(b, true); return short ? x : here(b); // many write it without the space that somebody has just typed at the end
     }
-    if (!calm) return null; const gone = parted.get(key(id, f)), i = gone && performance.now() - gone.left < 5000 ? hadIt(gone, x) : -1; // the box is not there any more, and the piece saves what was in it last
+    if (!calm) return null; const gone = parted.get(key(id, f)), i = gone && clock() - gone.left < 5000 ? hadIt(gone, x) : -1; // the box is not there any more, and the piece saves what was in it last
     if (i >= 0) { if (i > hadIt(gone, gone.given)) { call('type', [id, f, x, gone.given, null]).catch(() => {}); gone.given = x; } return x; }
     if (why !== 'input' && !shelf(kindOf(id)).has(id)) return null; const here_ = why === 'input' ? W.event.target : D.activeElement, holds = (e) => box(e) && e.value === x && drafts.get(e)?.now === x, mine = (e) => { const d = drafts.get(e); return d.of ? d.of === key(id, f) : d.was === fit(e, valueAt(id, f, d.at)); };
     const el = [here_, ...(why === 'input' ? [] : drafts.keys())].find((e) => holds(e) && mine(e)); if (el) { const d = drafts.get(el), old = texts.get(el); if (old) release(old); const b = bind(el, id, f, d.of ? d.raw : valueAt(id, f, d.at), d.was, true); b.local = b.given = x; keepWhat(b, x); soon(b, true); return x; }
@@ -94,7 +97,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   function settle(el) { const id = box(el) && !texts.has(el) && !drafts.has(el) && el.value && el.closest('[data-record]')?.dataset.record, r = id && kinds.get(kindOf(id))?.get(id); if (!r) return; const all = Object.keys(r).filter((f) => f !== 'id' && f[0] !== '$' && typeof r[f] === 'string' && fit(el, r[f]) === el.value); if (all.length === 1) bind(el, id, all[0], r[all[0]]); }
   /** Sends what was typed: soon, and not for every letter. */
   function soon(b, first = false) { // with others there, a few times a second. Alone, at a pause, or after four seconds without one
-    const now = performance.now(), calm = b.wait > 300; b.since ??= now; if (b.sent !== null || (b.timer !== null && !calm)) return; if (b.timer !== null) clearTimeout(b.timer);
+    const now = clock(), calm = b.wait > 300; b.since ??= now; if (b.sent !== null || (b.timer !== null && !calm)) return; if (b.timer !== null) clearTimeout(b.timer);
     b.timer = late(() => { b.timer = null; pass(b); }, first && !b.wait ? 30 : calm ? Math.max(0, Math.min(b.wait, b.since + 4000 - now)) : 300);
   }
   function pass(b) {
@@ -107,7 +110,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     const { el } = b, mine = el.value, now = fit(el, raw); if (composing === el) { b.waits = raw; b.base = was; return; } b.raw = raw; b.base = now; b.waits = null;
     const on = D.activeElement === el, { text, places } = mine === now ? { text: mine } : weave(was, mine, now, on ? [el.selectionStart, el.selectionEnd] : []); b.given = b.said || b.given === mine ? text : b.given === was ? now : weave(was, b.given, now).text;
     if (text !== mine) { const { scrollTop, selectionDirection } = el; el.value = text; if (on) el.setSelectionRange(places[0], places[1], selectionDirection); el.scrollTop = scrollTop; if (el.style.height && el.tagName === 'TEXTAREA') { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; } } // it grows with what is in it, if the piece made it so
-    b.local = text; const d = drafts.get(el); if (d) { if (text === now) drafts.delete(el); else Object.assign(d, { was: now, raw, of: key(b.id, b.f), at: performance.now(), now: text }); } if ((b.said ? text : b.given) !== now) soon(b); // what is typed is counted from what the canvas has by now, or it would be sent twice
+    b.local = text; const d = drafts.get(el); if (d) { if (text === now) drafts.delete(el); else Object.assign(d, { was: now, raw, of: key(b.id, b.f), at: clock(), now: text }); } if ((b.said ? text : b.given) !== now) soon(b); // what is typed is counted from what the canvas has by now, or it would be sent twice
   }
   /** The canvas has something else in this field now. Returns what the piece should see there. */
   function arrived(b, now) { if (!b.el.isConnected || (b.el.value !== b.local && !b.said)) { release(b); return now; } if (b.sent === null) meet(b, b.base, now); else b.raw = now; return here(b, now); }
@@ -116,7 +119,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   /** This field now shows something else, or is gone. What was meant for the canvas before that is still sent. */
   function release(b) {
     texts.delete(b.el); if (b.timer !== null) { clearTimeout(b.timer); b.timer = null; } b.marks = []; paint(b); if (b.said) b.given = b.local; if (b.given !== (b.sent ?? b.base)) call('type', [b.id, b.f, b.given, b.sent ?? b.base, null]).catch(() => {});
-    if (b.said) return; b.left = performance.now(); if (parted.size > 40) parted.clear(); parted.set(key(b.id, b.f), b); const r = shelf(kindOf(b.id)).get(b.id); if (b.local !== b.given && r?.[b.f] === b.local) lay(b.id, { ...r, [b.f]: b.given === b.base ? b.raw : b.given }); // what the piece never wrote is not in the record either
+    if (b.said) return; b.left = clock(); if (parted.size > 40) parted.clear(); parted.set(key(b.id, b.f), b); const r = shelf(kindOf(b.id)).get(b.id); if (b.local !== b.given && r?.[b.f] === b.local) lay(b.id, { ...r, [b.f]: b.given === b.base ? b.raw : b.given }); // what the piece never wrote is not in the record either
   }
   /** <textarea data-text="note:x.body">: filled, saved and shared without another line of code. */
   function attach(el) {
@@ -147,7 +150,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     }).observe(D, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-text'] });
     D.addEventListener('beforeinput', ({ target: e }) => { // what is there before the first letter; and whether the piece has put something else there meanwhile
       if (!box(e)) return; if (drafts.get(e) && drafts.get(e).now !== e.value) drafts.delete(e); let b = texts.get(e); if (b && !b.said && b.local !== e.value) { release(b); b = null; } if (b) keepWhat(b, e.value);
-      if (!drafts.has(e) && (b || before.get(e)?.value !== e.value || before.get(e).of)) before.set(e, b && b.local === e.value ? { value: b.base, raw: b.raw, of: key(b.id, b.f), at: performance.now() } : { value: e.value, at: performance.now() }); // from when it has shown this
+      if (!drafts.has(e) && (b || before.get(e)?.value !== e.value || before.get(e).of)) before.set(e, b && b.local === e.value ? { value: b.base, raw: b.raw, of: key(b.id, b.f), at: clock() } : { value: e.value, at: clock() }); // from when it has shown this
     }, true);
     D.addEventListener('input', ({ target: e }) => { const b = texts.get(e); if (!b) return; b.local = e.value; keepWhat(b, e.value); if (b.said) { const r = shelf(kindOf(b.id)).get(b.id); if (r) lay(b.id, { ...r, [b.f]: e.value }); soon(b, true); } paint(b); }, true);
     D.addEventListener('focusin', ({ target: e }) => settle(e), true); D.addEventListener('compositionstart', ({ target: e }) => { composing = e; }, true);
@@ -156,7 +159,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     let telling = null; const tellSoon = () => { telling ??= late(() => { telling = null; tell(); }, 90); }; for (const what of ['selectionchange', 'input', 'keyup', 'pointerup', 'focusin']) D.addEventListener(what, tellSoon, true);
     D.addEventListener('focusout', ({ target: e }) => { const b = texts.get(e); if (b && b.el.value === b.local) pass(b); tellSoon(); }, true); W.addEventListener('blur', tellSoon); D.addEventListener('visibilitychange', () => { if (D.hidden) for (const b of texts.values()) if (b.live && b.el.value === b.local) { b.given = b.local; pass(b); } }); // there may be no later
     for (const what of ['scroll', 'resize']) W.addEventListener(what, repaint, true);
-    W.addEventListener('keydown', (e) => { const k = e.key.toLowerCase(), b = texts.get(e.target); if (!b?.live || e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey || (k !== 'z' && k !== 'y')) return; e.preventDefault(); if (b.el.value === b.local) b.given = b.local; pass(b); send({ do: 'untype', args: [b.id, b.f, k === 'y' || e.shiftKey] }); }); // only what was typed here, by this person
+    W.addEventListener('keydown', (e) => { if (!e.isTrusted) return; const k = keyOf(e).toLowerCase(), b = texts.get(e.target); if (!b?.live || e.defaultPrevented || !(ctrlOf(e) || metaOf(e)) || e.altKey || (k !== 'z' && k !== 'y')) return; e.preventDefault(); if (b.el.value === b.local) b.given = b.local; pass(b); send({ do: 'untype', args: [b.id, b.f, k === 'y' || e.shiftKey] }); }); // only what was typed here, by this person
   }
 
   const space = {
@@ -210,7 +213,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   const REACH = { 'script-src-elem': 'Libraries must be classic <script src="https://cdn.jsdelivr.net/..."></script> tags in the HTML of the piece, not added later and not modules.', 'connect-src': 'Use await space.fetch(url) to reach the web.', 'form-action': 'A form cannot send anywhere: handle its submit event and call event.preventDefault().' };
   // --- a tool may move the cursor within itself while the person is in it, and may not fetch them over from where they are typing: not when it starts, not while it is
   // tried out unseen, and not when somebody else changes something in it. Newer browsers can forbid that to a frame by themselves; see frame.mjs.
-  let gone = true, asked = -1e9; const inIt = () => D.hasFocus() || (!gone && W.navigator.userActivation?.isActive !== false) || performance.now() - asked < 500;
+  let gone = true, asked = -1e9; const inIt = () => D.hasFocus() || (!gone && active()) || clock() - asked < 500;
   (function manners() {
     const only = (o, name, else_) => { const f = o?.[name]; if (typeof f === 'function') o[name] = function (...a) { return inIt() ? f.apply(this, a) : else_?.call(this, f, a); }; }, quietly = function (f, a) { const was = this.inert; this.inert = true; try { return f.apply(this, a); } finally { this.inert = was; } };
     for (const K of [W.HTMLElement, W.SVGElement, W.MathMLElement]) only(K?.prototype, 'focus'); only(W, 'focus'); for (const K of [W.HTMLInputElement, W.HTMLTextAreaElement]) only(K.prototype, 'select', function () { try { this.setSelectionRange(0, this.value.length); } catch { /* has no text to select */ } });
@@ -218,25 +221,27 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   })();
 
   function listen() { // a new document forgets who listened to the old one
+    const on = (what, run, how) => W.addEventListener(what, (e) => { if (e.isTrusted) run(e); }, how); // what a tool makes up itself is its own affair
     // Enter and Escape that only end a letter made of several keys, as in Japanese or Chinese, reach no tool: many would send what is half written, or throw it away. Safari tells it by the old number alone.
     W.addEventListener('keydown', (e) => { if ((e.isComposing || e.keyCode === 229) && /^(Enter|Escape|Tab|Arrow)/.test(e.key)) e.stopImmediatePropagation(); }, true);
-    W.addEventListener('blur', (e) => { if (e.target === W) gone = true; }); for (const what of ['pointerdown', 'keydown', 'focusin']) W.addEventListener(what, () => { gone = false; }, true); D.addEventListener('invalid', (e) => { if (!inIt()) e.preventDefault(); }, true); // which would put the cursor there
+    let tab = -1e9; on('keydown', (e) => { if (keyOf(e) === 'Tab') tab = clock(); }, true); on('focusout', ({ target: e }) => { penned = { e, at: clock() }; }, true);
+    on('blur', (e) => { if (e.target !== W) return; gone = true; const { e: at, at: when } = penned ?? {}; if (at && clock() - when < 100 && (at.isContentEditable || /^(INPUT|TEXTAREA)$/.test(at.tagName)) && clock() - tab > 1000) send({ left: true }); }); for (const what of ['pointerdown', 'keydown', 'focusin']) on(what, () => { gone = false; }, true); D.addEventListener('invalid', (e) => { if (!inIt()) e.preventDefault(); }, true); // which would put the cursor there
     W.addEventListener('error', (e) => { if (e.target && e.target !== W && e.target.tagName) return void picture(e.target); send({ trouble: e.error ? `${e.error.name}: ${String(e.error.message).replace("Failed to execute 'write' on 'Document': ", '')}` : String(e.message), line: where(e.error, e.lineno) }); }, true);
     W.addEventListener('unhandledrejection', (e) => { if (!e.reason?.told) trouble(e.reason, ' (in a promise)'); });
     D.addEventListener('securitypolicyviolation', (e) => { const why = REACH[e.effectiveDirective]; if (why && e.blockedURI !== 'inline') send({ trouble: `${e.blockedURI} was not reached. ${why}`, line: e.lineNumber ? page.line(e.lineNumber - top) : null }); });
-    let typed = 0; for (const what of ['input', 'keydown']) D.addEventListener(what, () => { if (Date.now() - typed > 700) { typed = Date.now(); send({ typing: true }); } }, true); // so nobody's tool changes under their hands
+    let last_ = 0; for (const what of ['input', 'keydown']) on(what, () => { const now = clock(); if (now - last_ > 700) { last_ = now; send({ typing: what === 'keydown' || active() }); } }, true); // so nobody's tool changes under their hands. A script can type too: then nobody has pressed anything
     D.addEventListener('scroll', (e) => { if (e.target instanceof Element) scrolled.add(e.target); }, true);
-    D.addEventListener('focusin', ({ target: e }) => { if (isText(e) && !drafts.has(e)) before.set(e, { value: e.value, at: performance.now() }); }, true);
+    D.addEventListener('focusin', ({ target: e }) => { if (isText(e) && !drafts.has(e)) before.set(e, { value: e.value, at: clock() }); }, true);
     D.addEventListener('input', ({ target: e }) => { if (isText(e)) { const d = drafts.get(e) ?? before.get(e); drafts.set(e, { was: d?.was ?? d?.value ?? '', raw: d?.raw, of: d?.of, at: d?.at ?? 0, now: e.value }); } }, true);
     // what the canvas needs to know of the pointer and the keys, since this frame is what gets them
-    let last = 0; W.addEventListener('pointermove', (e) => { if (grab) return send({ drag: [e.screenX - grab[0], e.screenY - grab[1]] }); if (e.timeStamp - last > 45) { last = e.timeStamp; send({ at: [e.clientX, e.clientY] }); } }, { passive: true, capture: true });
+    let last = 0; on('pointermove', (e) => { if (grab) return send({ drag: [e.screenX - grab[0], e.screenY - grab[1]] }); if (e.timeStamp - last > 45) { last = e.timeStamp; send({ at: [e.clientX, e.clientY] }); } }, { passive: true, capture: true });
     // A finger that comes down may only be there to scroll, and then the browser takes it back. So it counts when it goes up again, or when it has stayed for a while.
     let grab = null, soon = 0; const down = () => { clearTimeout(soon); soon = 0; send({ down: true }); };
-    W.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') { send({ finger: true }); clearTimeout(soon); soon = setTimeout(down, 300); } else down(); if (e.target.closest?.('[data-grab]') && !e.target.closest('button,a,input,textarea,select,[contenteditable]')) { grab = [e.screenX, e.screenY]; e.target.setPointerCapture?.(e.pointerId); send({ grab: true }); } }, true);
-    const drop = () => { if (grab) { grab = null; send({ drop: true }); } }; W.addEventListener('pointerup', () => { if (soon) down(); drop(); }, true); W.addEventListener('pointercancel', () => { clearTimeout(soon); soon = 0; drop(); }, true);
-    W.addEventListener('wheel', (e) => { if (e.defaultPrevented) return; if (e.ctrlKey || e.metaKey) { e.preventDefault(); return send({ wheel: [e.deltaX, e.deltaY, true, e.clientX, e.clientY] }); } for (let x = e.target; x instanceof Element; x = x.parentElement) { const s = getComputedStyle(x), y = Math.abs(e.deltaY) >= Math.abs(e.deltaX); if (y ? x.scrollHeight > x.clientHeight + 1 && /auto|scroll/.test(s.overflowY + (x === D.documentElement ? 'auto' : '')) : x.scrollWidth > x.clientWidth + 1 && /auto|scroll/.test(s.overflowX)) return; } send({ wheel: [e.deltaX, e.deltaY, false, e.clientX, e.clientY] }); }, { passive: false });
-    W.addEventListener('keydown', (e) => { const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable; if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'k' || (!typing && e.key.toLowerCase() === 'z')))) { if (e.key !== 'Escape') e.preventDefault(); send({ key: { key: e.key.toLowerCase(), shift: e.shiftKey, held: e.repeat } }); } });
-    W.addEventListener('keyup', (e) => { if (e.key === 'Escape') send({ key: { key: 'escape', up: true } }); });
+    on('pointerdown', (e) => { if (e.pointerType === 'touch') { send({ finger: true }); clearTimeout(soon); soon = setTimeout(down, 300); } else down(); if (e.target.closest?.('[data-grab]') && !e.target.closest('button,a,input,textarea,select,[contenteditable]')) { grab = [e.screenX, e.screenY]; e.target.setPointerCapture?.(e.pointerId); send({ grab: true }); } }, true);
+    const drop = () => { if (grab) { grab = null; send({ drop: true }); } }; on('pointerup', () => { if (soon) down(); drop(); }, true); on('pointercancel', () => { clearTimeout(soon); soon = 0; drop(); }, true);
+    on('wheel', (e) => { if (e.defaultPrevented) return; if (e.ctrlKey || e.metaKey) { e.preventDefault(); return send({ wheel: [e.deltaX, e.deltaY, true, e.clientX, e.clientY] }); } for (let x = e.target; x instanceof Element; x = x.parentElement) { const s = getComputedStyle(x), y = Math.abs(e.deltaY) >= Math.abs(e.deltaX); if (y ? x.scrollHeight > x.clientHeight + 1 && /auto|scroll/.test(s.overflowY + (x === D.documentElement ? 'auto' : '')) : x.scrollWidth > x.clientWidth + 1 && /auto|scroll/.test(s.overflowX)) return; } send({ wheel: [e.deltaX, e.deltaY, false, e.clientX, e.clientY] }); }, { passive: false });
+    on('keydown', (e) => { const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable, key = keyOf(e).toLowerCase(); if (key === 'escape' || ((ctrlOf(e) || metaOf(e)) && (key === 'k' || (!typing && key === 'z')))) { if (key !== 'escape') e.preventDefault(); send({ key: { key, shift: shiftOf(e), held: e.repeat } }); } });
+    on('keyup', (e) => { if (keyOf(e) === 'Escape') send({ key: { key: 'escape', up: true } }); });
   }
   /** A picture from the web comes through the host, which asks the person once for each site. */
   async function picture(el) { const src = el.getAttribute?.('src'); if (!/^https?:/.test(src ?? '') || el.tagName === 'SCRIPT' || el.dataset.asked) return; el.dataset.asked = '1'; try { const r = await call('fetch', [src, {}]); el.src = URL.createObjectURL(new Blob([r.body], { type: r.headers['content-type'] })); } catch { /* stays empty */ } }
@@ -251,10 +256,11 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     new MutationObserver((list) => { for (const m of list) if (m.type === 'attributes') display(m.target); else for (const n of m.addedNodes) if (n instanceof HTMLElement) { if (n.dataset.file) display(n); for (const e of n.querySelectorAll('[data-file]')) display(e); } }).observe(D, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-file'] });
     // a file dropped or pasted where the piece has no use for it goes to the canvas
     W.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
-    for (const [what, from] of [['drop', 'dataTransfer'], ['paste', 'clipboardData']]) W.addEventListener(what, (e) => { const f = [...(e[from]?.files ?? [])]; if (!f.length || e.defaultPrevented) return; e.preventDefault(); send({ take: f, on: what === 'drop' ? [e.clientX, e.clientY] : null }); });
+    for (const [what, from] of [['drop', 'dataTransfer'], ['paste', 'clipboardData']]) W.addEventListener(what, (e) => { const f = e.isTrusted ? [...(e[from]?.files ?? [])] : []; if (!f.length || e.defaultPrevented) return; e.preventDefault(); send({ take: f, on: what === 'drop' ? [e.clientX, e.clientY] : null }); });
   }
 
   // --- things pages expect that a sealed page does not have
+  let large = false, fills = null, penned = null; // penned: where somebody was, before the keyboard went elsewhere
   function furnish() {
     const put = (name, value) => { try { Object.defineProperty(W, name, { value, writable: true, configurable: true, enumerable: true }); } catch { /* this browser will not have it */ } };
     Object.defineProperty(W, '__go', { value: go }); put('space', space); put('piece', Object.assign(piece, { id: info.id, name: info.name })); Object.defineProperty(piece, 'kept', { get: () => clone(info.kept) ?? {} });
@@ -265,6 +271,9 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     const own = W.fetch.bind(W); put('fetch', (url, o) => (/^(blob|data):/.test(String(url?.url ?? url)) ? own(url, o) : space.fetch(url, o)));
     put('open', (url) => { if (url) space.open(url); return null; });
     for (const [name, back] of [['alert', undefined], ['confirm', false], ['prompt', null]]) put(name, (text) => { trouble(`${name}(${JSON.stringify(String(text ?? '')).slice(0, 80)}) shows nothing here. Draw it in the piece instead.`); return back; });
+    // A tool that wants the whole screen gets it the way the button above it does it, with the way back in sight. Alone on the screen it could draw anything there, also a page that asks for a key.
+    const all = (el) => { fills = el; return call('large', [true]); }, whole = { get: () => (large ? fills ?? D.documentElement : null), configurable: true }; for (const [name, value] of [['requestFullscreen', function () { return all(this); }], ['webkitRequestFullscreen', function () { all(this).catch(() => {}); }]]) Object.defineProperty(W.Element.prototype, name, { value, writable: true, configurable: true });
+    for (const name of ['exitFullscreen', 'webkitExitFullscreen']) Object.defineProperty(D, name, { value: () => call('large', [false]), writable: true, configurable: true }); for (const name of ['fullscreenElement', 'webkitFullscreenElement']) Object.defineProperty(D, name, whole); for (const name of ['fullscreenEnabled', 'webkitFullscreenEnabled']) Object.defineProperty(D, name, { value: true, configurable: true });
     if (!contained) for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'mozRTCPeerConnection']) try { delete W[name]; put(name, undefined); } catch { /* not here */ }
   }
 
@@ -316,12 +325,12 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   }
   const drawnOnce = () => new Promise((ok) => { const t = late(ok, 50); picture_(() => { clearTimeout(t); ok(); }); });
   /** Once this size has arrived here, and the tool has had the time to draw itself in it. Without one, it is as it is now. */
-  async function sized(at) { if (!at) return; const [w, h] = at, end = performance.now() + 180; do await drawnOnce(); while ((Math.abs(W.innerWidth - w) > 1.5 || Math.abs(W.innerHeight - h) > 1.5) && performance.now() < end); await drawnOnce(); }
+  async function sized(at) { if (!at) return; const [w, h] = at, end = clock() + 180; do await drawnOnce(); while ((Math.abs(W.innerWidth - w) > 1.5 || Math.abs(W.innerHeight - h) > 1.5) && clock() < end); await drawnOnce(); }
 
   /** Tries the piece out as a person would: fills things in, clicks what can be clicked. Only ever done in a hidden copy whose writes go nowhere. */
   async function poke() {
     const did = [], label = (e) => (e.innerText || e.value || e.title || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 40);
-    const rest = (ms) => (D.hidden ? new Promise((r) => { const c = new MessageChannel(), end = performance.now() + ms; c.port1.onmessage = () => (performance.now() < end ? c.port2.postMessage(0) : r()); c.port2.postMessage(0); }) : new Promise((r) => late(r, ms))); // timers of a hidden tab run once a second at most
+    const rest = (ms) => (D.hidden ? new Promise((r) => { const c = new MessageChannel(), end = clock() + ms; c.port1.onmessage = () => (clock() < end ? c.port2.postMessage(0) : r()); c.port2.postMessage(0); }) : new Promise((r) => late(r, ms))); // timers of a hidden tab run once a second at most
     const fill = () => { for (const e of D.querySelectorAll('input,textarea,select')) { if (!visible(e) || e.readOnly) continue; const type = (e.type || '').toLowerCase(); if (['checkbox', 'radio', 'file', 'button', 'submit', 'reset', 'hidden', 'image'].includes(type)) continue; if (e.tagName === 'SELECT') { if (e.options.length > 1) e.selectedIndex = 1; } else if (!e.value) e.value = { number: '3', range: '3', date: '2030-01-02', time: '10:30', 'datetime-local': '2030-01-02T10:30', month: '2030-01', week: '2030-W02', color: '#336699', email: 'a@b.co', url: 'https://example.com', tel: '123' }[type] ?? 'Try'; for (const what of ['input', 'change']) e.dispatchEvent(new Event(what, { bubbles: true })); } };
     const step = async (what, run) => { send({ doing: what }); did.push(what); try { run(); } catch (e) { trouble(e); } await rest(25); };
     fill(); await rest(20);
@@ -339,7 +348,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     if (D.readyState === 'complete') shown(); else W.addEventListener('load', shown, { once: true });
   }
   let works = null; // in a frame that only works
-  function hear({ data: m }) {
+  function hear(m) {
     began = 0; // what ran before has ended, or this would not run
     if (m.ping) return send({ pong: true }); if (m.engine) return (works ??= engine(send))(m.engine);
     if (m.become) return become(m.become);
@@ -349,17 +358,22 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     if (m.kind) { const s = kinds.get(m.kind[0]) ?? new Map(); for (const r of m.kind[1]) if (!pending.has(r.id)) s.set(r.id, r); kinds.set(m.kind[0], s); stir(m.kind[0]); reread({ [m.kind[0]]: m.kind[1] }); }
     if (m.whole) { for (const s of kinds.values()) for (const id of [...s.keys()]) stir(id); kinds.clear(); for (const [kind, rows] of Object.entries(m.whole)) { kinds.set(kind, new Map(rows.map((r) => [r.id, r]))); stir(kind); for (const r of rows) stir(r.id); } reread(m.whole); }
     if (m.marks) { for (const b of texts.values()) if (b.id === m.marks[0] && b.f === m.marks[1]) { b.marks = m.marks[2]; paint(b); } }
-    if (m.said?.[0] === 'focus' && m.said[2] === null) asked = performance.now(); // the canvas itself, for the person
+    if (m.back && penned?.e.isConnected) { asked = clock(); penned.e.focus({ preventScroll: true }); } // another tool had taken the keyboard from somebody who was writing here
+    if (m.said?.[0] === 'focus' && m.said[2] === null) asked = clock(); // the canvas itself, for the person
     if (m.said) for (const run of ears.get(m.said[0]) ?? []) safely(() => run(m.said[1], m.said[2]));
     if (m.feed) { const f = told.get(m.feed[0]); if (f) { f.now = m.feed[1]; for (const run of f.runs) safely(() => run(clone(f.now))); } }
     if (m.theme) { info.theme = m.theme; dress(m.theme); } if ('column' in m) { info.column = m.column; dress(info.theme); } // one tool under another, as on a phone
+    if ('large' in m && m.large !== large) { large = m.large; D.dispatchEvent(new Event('fullscreenchange')); }
     if (m.me) info.me = m.me; if (m.real) info.trial = false; // it was tried out, and is the tool itself now
     if (m.look) send({ answer: m.look, value: seen() }); if (m.thing) sized(m.size).then(() => thing(m.at)).catch(() => null).then((value) => send({ answer: m.thing, value: value ?? false })); // no answer at all is something else than that there is nothing of the kind
     if (m.poke) poke().then((did) => send({ answer: m.poke, value: did }));
   }
   /** Records have come as a whole. What the canvas has of a text is in them, and not in the records here: those also have what is typed and not sent yet. */
   const reread = (all) => { for (const b of [...texts.values()]) { const rows = all[kindOf(b.id)], r = rows?.find((x) => x.id === b.id); if (!rows || (!r && !b.said)) continue; const v = arrived(b, typeof r?.[b.f] === 'string' ? r[b.f] : ''), mine = shelf(kindOf(b.id)).get(b.id); if (mine) mine[b.f] = v; } };
-  const start = (e) => { if (e.source !== up || !e.data?.piece || !e.ports[0]) return; W.removeEventListener('message', start); port = e.ports[0]; port.onmessage = hear; send({ hello: { contained } }); };
+  // This line to the canvas must not fall into the hands of the tool: whoever has it can say that somebody pressed a button. So nothing here leads to it but `send`. While a message is coming in, `event` would. That
+  // is why it is only put down then, without a word that a tool could have changed the meaning of, and taken up a moment later, when another bell rings that leads nowhere.
+  let first = { m: null, next: null }, end = first; const bell = new MessageChannel(), ring = bell.port2.postMessage.bind(bell.port2); bell.port1.onmessage = () => { first = first.next; const { m } = first; first.m = null; hear(m); };
+  const start = (e) => { if (e.source !== up || !e.data?.piece || !e.ports[0]) return; W.removeEventListener('message', start); const line = e.ports[0]; send = line.postMessage.bind(line); line.onmessage = (e) => { end = end.next = { m: dataOf(e), next: null }; ring(0); }; send({ hello: { contained } }); };
   W.addEventListener('message', start);
   up.postMessage({ sealed: true }, '*');
 })();

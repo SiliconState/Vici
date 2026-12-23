@@ -13,6 +13,8 @@ export const LEVEL = Object.fromEntries(ROLES.map((r, i) => [r, i]));
 /** What only members change: the tools themselves, and what the canvas does by itself. Guests use what is there; viewers look. */
 const shapes = (kind) => kind[0] === '_' && kind !== '_job' && kind !== '_said'; // what begins with _ is the canvas itself, for members; asking an agent for something and speaking in the chat are for guests too. Every other word is free: it is what the tools are made of
 export const needs = (what, v) => (what === 'set' ? (Object.keys(v).some((id) => shapes(kindOf(id))) ? LEVEL.member : LEVEL.guest) : { invite: LEVEL.member, turn: LEVEL.admin, erase: LEVEL.admin }[what] ?? LEVEL.viewer);
+/** A person's colour. It is put into the rules of a page, so it is one written in numbers, and nothing else. */
+export const hue = (c) => (typeof c === 'string' && /^#([\da-f]{3}|[\da-f]{6})$/i.test(c) ? c : null);
 export const ACTS = new Set(['join', 'invite', 'turn', 'leave']);
 
 /** Of the events that `knows` holds, those that no other one came after. */
@@ -60,7 +62,7 @@ export class Who {
       const i = typeof e.v.via === 'string' ? find(e.v.via) : null, comes = e !== start && !!i?.open && this.level(e.by, e) === 0 && !this.shut(i, e); if (comes) put(on, e.by, e, LEVEL[i.v.role]);
       const p = all.get(e.by); if (p && this.level(e.by, e) === 0) continue; const kind = i?.v.kind ?? null, host = i && all.get(i.by);
       // Name and colour come from the newest. Whose machine or device it is comes from the invite it first came with, never from what it says itself.
-      all.set(e.by, { pub: e.by, since: e.at, ...(!p || (comes && !p.in) ? { ...p, machine: kind === 'machine' || kind === 'agent', agent: kind === 'agent' && (i.v.name ?? true), device: kind === 'device', owner: kind ? host?.owner ?? i.by : null, by: i?.by ?? null } : p), in: comes || e === start || p?.in === true, name: e.v.name.slice(0, 60), color: typeof e.v.color === 'string' ? e.v.color.slice(0, 30) : null, box: e.v.box });
+      all.set(e.by, { pub: e.by, since: e.at, ...(!p || (comes && !p.in) ? { ...p, machine: kind === 'machine' || kind === 'agent', agent: kind === 'agent' && (i.v.name ?? true), device: kind === 'device', owner: kind ? host?.owner ?? i.by : null, by: i?.by ?? null } : p), in: comes || e === start || p?.in === true, name: e.v.name.slice(0, 60), color: hue(e.v.color), box: e.v.box });
     }
     this.people = new Map(); this.waiting = new Map(); // waiting: came with a link that had just stopped working. An admin may still let them in
     for (const p of all.values()) { const now = newest(on.get(p.pub) ?? [], this.known); if (!now.length) { this.waiting.set(p.pub, p); continue; } p.role = ROLES[Math.min(...now.map((x) => x.level))]; this.people.set(p.pub, p); }
