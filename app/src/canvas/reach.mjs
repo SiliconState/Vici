@@ -7,10 +7,10 @@ const call = (port, ms) => fetch(`http://127.0.0.1:${port}/`, { mode: 'no-cors',
 
 export function reach(kv, { far = location.protocol === 'https:' } = {}) {
   const doors = { far, open: !far,
-    /** Whether it may knock now, without a question. */
-    may: async () => (doors.open ||= (await kv.get('knocks')) === true && (await told()) === 'granted'),
+    /** Whether it may knock now, without a question. If somebody says yes while this looks it up, their yes stands. */
+    async may() { if (!doors.open && (await kv.get('knocks')) === true && (await told()) === 'granted') doors.open = true; return doors.open; },
     /** Somebody pressed the button for it, so the browser may put its question. It takes no for an answer. */
-    async ask() { await call(11434, 60_000).catch(() => {}); /* nobody need be there: it is only for the question */ doors.open = (await told()) === 'granted'; await kv.set('knocks', doors.open); return doors.open; },
+    async ask() { await call(11434, 60_000).catch(() => {}); /* nobody need be there: it is only for the question */ const yes = (doors.open = (await told()) === 'granted'); await kv.set('knocks', yes); return yes; },
     /** Which of these programs are there at all, whatever they say. Some answer no page that they were not told about. */
     there: async (ports) => (await Promise.all(ports.map((p) => call(p[1], PATIENCE).then(() => p, () => null)))).filter(Boolean),
     /** Whether what is there would answer this page, if it had a key. */

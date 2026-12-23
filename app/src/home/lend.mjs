@@ -5,17 +5,24 @@ import { servers } from '../models/models.mjs'; import { Lending } from '../mode
 /** A command as a model: the words go in on its standard input, the answer comes out. For one that prints a JSON object per line, `answer` says
  * where in it the words are, such as "data.text": the last such line is the answer. With `when`, such as { event: "text_delta" }, each line like
  * that is the next bit of the answer, which can then be watched as it is written; and at a line like `end` the answer
- * is complete, whatever the program wants to do next. At a line like `never` it is stopped, and nothing it said is used. If it had said nothing yet, it is asked once more, and told why. */
-export function command({ command: line, name = path.basename(line[0]), env = {}, cwd = null, limit = 20 * 60_000, answer = null, when = null, end = null, never = null }) {
+ * is complete, whatever the program wants to do next. At a line like `never` it is stopped, and nothing it said is used. If it had said nothing yet, it is asked once more, and told why.
+ * A line like `fault` says what went wrong, in the same place where others have the words. */
+export function command({ command: line, name = path.basename(line[0]), env = {}, cwd = null, limit = 20 * 60_000, answer = null, when = null, end = null, never = null, fault = null }) {
   const like = (x, want) => Object.entries(want).every(([k, v]) => (typeof v === 'string' && v.endsWith('*') ? String(x?.[k]).startsWith(v.slice(0, -1)) : x?.[k] === v)), json = (l) => { try { return JSON.parse(l); } catch { return null; } };
   const ask = ({ system, messages, signal, onText }, again = false) => new Promise((ok, no) => {
-    const p = spawn(line[0], line.slice(1), { cwd: cwd ?? bare(), env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'], signal, timeout: limit }); let all = '', held = '', over = false, why = ''; const text = new TextDecoder(); // one decoder, so a letter cut in two still comes out whole
+    const p = spawn(line[0], line.slice(1), { cwd: cwd ?? bare(), env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'], signal, timeout: limit }); let all = '', held = '', over = false, why = '', wrong = ''; const text = new TextDecoder(); // one decoder, so a letter cut in two still comes out whole
     const add = (t) => { all += t; onText?.(t); }, read = (l) => { const x = json(l); if (over || !x) return; if (never && like(x, never)) { stop(); return !again && !all.trim() && !signal?.aborted ? ok(ask({ system, messages, signal, onText }, true)) : no(Error(`${name} wanted to do more than answer, so it was stopped.`)); } if (end && all.trim() && like(x, end)) { stop(); return ok({ text: all }); }
-      const t = like(x, when ?? {}) ? answer.split('.').reduce((o, k) => o?.[k], x) : null; if (typeof t !== 'string') return; if (!when) all = t; else add(t); }, stop = () => { over = true; p.kill(); };
+      const words = answer.split('.').reduce((o, k) => o?.[k], x); if (fault && like(x, fault)) { if (typeof words === 'string') wrong = words; return; } const t = like(x, when ?? {}) ? words : null; if (typeof t !== 'string') return; if (!when) all = t; else add(t); }, stop = () => { over = true; p.kill(); };
     p.stdout.on('data', (d) => { const t = text.decode(d, { stream: true }); if (!answer) return add(t); const lines = (held + t).split('\n'); held = lines.pop(); lines.forEach(read); }); p.stderr.on('data', (d) => { why = (why + d).slice(-2000); });
-    p.on('error', (e) => over || no(e.name === 'AbortError' ? Error('Stopped.') : Error(`${name} could not be started: ${e.code ?? e.message}`))); p.on('close', (code) => { if (held) read(held); if (over) return; if (code === 0 && all.trim()) ok({ text: all }); else no(Error(`${name} gave no answer.${why.trim() ? ' ' + why.trim().split('\n').at(-1).slice(0, 200) : ''}`)); });
+    p.on('error', (e) => over || no(e.name === 'AbortError' ? Error('Stopped.') : Error(`${name} could not be started: ${e.code ?? e.message}`))); p.on('close', (code) => { if (held) read(held); if (over) return; if (code === 0 && all.trim()) ok({ text: all }); else no(silent(name, wrong || why)); });
     p.stdin.on('error', () => {}); p.stdin.end([system, 'Answer in your message itself. Use no tools and write no files.', again && 'Just now you reached for a tool, and were stopped. There are none here, not even to remember something. Write the answer.', ...messages.map((m) => (messages.length > 1 && m.role === 'assistant' ? 'YOU ANSWERED:\n' : '') + m.content)].filter(Boolean).join('\n\n'));
   }); return (o) => ask(o);
+}
+
+/** Why a program ended without a word, as far as it told. A model it could not get at itself is said to be that, with the place where it looked. */
+function silent(name, why) {
+  const said = why.trim().split('\n').at(-1).slice(0, 200), at = /error sending request for url \((https?:\/\/[^/)\s]+)|(?:ECONNREFUSED|connection refused)\D{0,20}((?:\d+\.){3}\d+:\d+)/i.exec(why);
+  return at ? Object.assign(Error(`${name} cannot reach its model. Nothing answers at ${(at[1] ?? at[2]).replace(/^https?:\/\//, '')}.`), { why: 'away' }) : Error(`${name} gave no answer.${said ? ` ${said}` : ''}`);
 }
 
 /** An empty folder of its own for programs to run in, so that they find nobody's instructions lying around. */
@@ -25,7 +32,7 @@ let folder = null; const bare = () => { if (!folder || !fs.existsSync(folder)) {
  * canvas was written by several people, and could ask an agent to look around in this computer: so at the first tool it reaches for, it is stopped.
  * Behind it may be a ChatGPT plan, which OpenAI lets nobody share: as "dext:chatgpt", or as "dext", whatever that is set to today. Those are their owner's alone. */
 export const dext = (o = {}) => { const { provider = null, model = null, effort = 'low' } = typeof o === 'string' ? { provider: o } : o; return { name: ['Dext', model ?? provider].filter(Boolean).join(', '), free: provider === 'local', own: !provider || /^chatgpt/.test(provider), env: { ...(provider && { DEXT_PROVIDER: provider }), ...(model && { DEXT_MODEL: model }) },
-  command: ['dext', '-p', '--no-session', '--sandbox', 'read-only', '--approval', 'ask', '--effort', effort, '--output', 'stream-json'], answer: 'data', when: { event: 'text_delta' }, end: { event: 'text_block_complete' }, never: { event: 'tool_*' } }; };
+  command: ['dext', '-p', '--no-session', '--sandbox', 'read-only', '--approval', 'ask', '--effort', effort, '--output', 'stream-json'], answer: 'data', when: { event: 'text_delta' }, end: { event: 'text_block_complete' }, never: { event: 'tool_*' }, fault: { event: 'error' } }; };
 const known = (x) => (x === 'dext' ? dext() : x?.dext !== undefined ? { ...dext(x.dext === true ? {} : x.dext), ...Object.fromEntries(Object.entries(x).filter(([k]) => k !== 'dext')) } : x);
 
 export class Lend extends Lending {

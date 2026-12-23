@@ -64,7 +64,7 @@ export class Models {
       catch (e) { if (signal?.aborted) throw signal.reason ?? e; why = e; if (all) break; } // it had begun to answer: another model would answer something else
       finally { signal?.removeEventListener('abort', stop); }
     }
-    throw Object.assign(Error(`${line.length > 1 ? 'No model answered. ' : ''}${why?.message ?? why}`), why?.why && { why: why.why }); // `why`: there is something the person can do about it
+    throw Object.assign(Error(`${line.length > 1 ? 'No model answered. ' : ''}${why?.message ?? why}`), { why: why?.why ?? 'model' }); // `why`: what the person can do about it. Another model is always worth a try
   }
 }
 
@@ -83,6 +83,7 @@ const why_ = async (res) => { const why = (await res.text().catch(() => '')).sli
 const tight = (model, said, need) => (/context (length|size|window|limit)|n_ctx|too many tokens|prompt is too long|exceeds? the (available|maximum) context/i.test(said) ? Error(`${model} was started with too little room for this. Start it with a context length of ${Math.ceil(need / 4096) * 4096} or more.`) : null);
 /** What an answer may take, with what a model thinks before it. */
 const WRITE = 8192;
+const hostOf = (url) => { try { return new URL(url).host; } catch { return null; } };
 
 /** Ollama, asked in its own way. In the common one nobody can say how much there is to take in: on most computers it stops at 4096 tokens, and drops the rest
  * without a word. A larger size takes more memory, and the model is loaded anew for it: so it grows in steps, when a request needs it, and never shrinks. `most` is
@@ -96,7 +97,7 @@ export function ollama({ root, model, most = 32_768, key = null, call = (...a) =
     if (!res.ok) throw Error(`${model} answered ${res.status}: ${await why_(res)}`);
     let text = '', over = null; for await (const e of answers(res)) { if (e.error) throw Error(String(e.error)); const t = e.message?.content; if (t) { text += t; onText?.(t); } if (e.done) over = e.done_reason || 'stop'; }
     if (!over) throw Error(`${model} was cut off in the middle of its answer.`); return { text, more: over === 'length' };
-  });
+  }, hostOf(root));
 }
 
 /** Any server that speaks the common chat format: LM Studio, llama.cpp, vLLM, and most providers. */
@@ -108,7 +109,7 @@ export function chat({ base, model, key = null, call = (...a) => fetch(...a), mo
     if (!res.ok) { const said = await why_(res); throw tight(model, said, need()) ?? Error(`${model} answered ${res.status}: ${said}`); }
     let text = '', over = null; for await (const e of events(res, () => { over ??= 'stop'; })) { if (e.error) { const said = e.error.message ?? (typeof e.error === 'string' ? e.error : 'The model stopped with an error.'); throw tight(model, said, need()) ?? Error(said); } const c = e.choices?.[0], t = c?.delta?.content; if (t) { text += t; onText?.(t); } if (c?.finish_reason) over = c.finish_reason; }
     if (!over || ['insufficient_system_resource', 'aborted', 'error'].includes(over)) throw Error(`${model} was cut off in the middle of its answer.`); if (over === 'content_filter') throw Error(`${model} will not do this. Say it in other words, or choose another model.`); return { text, more: over === 'length' };
-  });
+  }, hostOf(base));
 }
 
 /** Anthropic, asked in its own way. The instructions are the same each time, so it is told to keep them: that is quicker, and costs a tenth. */
@@ -118,7 +119,7 @@ export function claude({ base, model, key = null, most = null, call = (...a) => 
     if (!res.ok) throw Error(`${model} answered ${res.status}: ${await why_(res)}`); let text = '', over = null;
     for await (const e of events(res)) { if (e.type === 'error') throw Error(e.error?.message ?? 'The model stopped with an error.'); if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') { text += e.delta.text; onText?.(e.delta.text); } if (e.type === 'message_delta' && e.delta?.stop_reason) over = e.delta.stop_reason; }
     if (!over) throw Error(`${model} was cut off in the middle of its answer.`); if (over === 'refusal') throw Error(`${model} will not do this. Say it in other words, or choose another model.`); if (!['end_turn', 'stop_sequence', 'max_tokens'].includes(over)) throw Error(`${model} stopped before the end, so its answer is not whole.`); return { text, more: over === 'max_tokens' };
-  });
+  }, hostOf(base));
 }
 
 /** How long a program on this computer may take to say that it is there. One that is not there is refused at once, after two seconds on Windows; but one whose computer is busy with a model takes its time. */

@@ -32,9 +32,14 @@ function flow(out) {
   return { say, drop() { line = ''; said = 0; }, add(text) { for (const t of text.match(/[^\n]*\n|[^\n]+/g) ?? []) { line += t; if (t.endsWith('\n')) { say(); if (FENCE.test(line)) code = !code; line = ''; said = 0; } else if (line.length >= LINE || !(code || /^[ \t]*(`{1,2}$|`{3})/.test(line))) say(); } } };
 }
 
+/** What a program says when nobody answers at an address, or the line breaks: Chrome, Firefox, Safari and Node, each in its own words. None of them mean anything to a person. */
+const GONE = /^(failed to fetch|networkerror when|load failed|network error|the network connection was lost|fetch failed|terminated)/i;
+/** The same in words that help. `at` is where it was asked. `why`: there is something they can do about it. */
+const missed = (e, model, at, began) => (e?.name === 'AbortError' || !GONE.test(e?.message ?? '') ? e : Object.assign(Error(began ? `${model} was cut off in the middle of its answer.` : `${model} cannot be reached.${at ? ` Nothing answers at ${at}.` : ''}`), { why: 'away' }));
+
 /** `once` asks a model one time and gives { text, more }: `more` when it had not finished. What comes back asks as often as it takes, and gives { text }. What it tells on the
  * way, put together, is that text. */
-export function whole(model, once) {
+export function whole(model, once, at = null) {
   return async (q) => {
     let text = '', told = 0, brief = false; const out = flow((t) => q.onText?.(t)); // told: how far it has been passed on
     for (let n = 1; ; n++) {
@@ -42,7 +47,7 @@ export function whole(model, once) {
       // Of a later part, nothing is passed on before it is clear how it fits: as long as it is short, or says only what was there already.
       const hear = (t) => { if (fits) return tell(t); part += t; const rest = part.slice(begin(block, part, true)).trimStart(); if (rest.length < 300 || text.slice(-TAIL).includes(rest)) return; const [keep, skip] = seam(text, block, part, true); fits = true; grown = keep; tell(part.slice(skip)); };
       const messages = text ? [...q.messages, { role: 'assistant', content: text }, { role: 'user', content: goOn(text, block) }] : brief ? q.messages.with(-1, { ...q.messages.at(-1), content: q.messages.at(-1).content + BRIEFLY }) : q.messages;
-      const got = await once({ ...q, messages, onText: hear }), now = text ? joined(text, got.text, got.more) : got.text; if (now.length > told) out.add(now.slice(told)); told = now.length; if (!got.more) { out.say(); return { text: now }; }
+      const got = await once({ ...q, messages, onText: hear }).catch((e) => { throw missed(e, model, at, text || part || grown); }), now = text ? joined(text, got.text, got.more) : got.text; if (now.length > told) out.add(now.slice(told)); told = now.length; if (!got.more) { out.say(); return { text: now }; }
       if (!now.trim()) { if (brief) throw Error(`${model} used up all that it may write before it said anything. Ask for something smaller, or choose another model.`); brief = true; told = 0; out.drop(); continue; }
       if (now.length - text.length < LEAST || n >= PARTS) throw Error(`${model} reached the most it may write, and its answer is still not whole. Ask for something smaller, or choose another model.`);
       // In code it goes on with a whole line, which is easier than in the middle of a word. But a line may be longer than all that a model writes at once: then it has to go on in it.
