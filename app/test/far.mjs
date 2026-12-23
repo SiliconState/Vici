@@ -2,12 +2,12 @@
 // do without the place from then on. Here with a place of our own and stand-in lines; with real browsers and routers in outside.mjs and nat.mjs.
 import assert from 'node:assert/strict'; import http from 'node:http'; import { accept } from '../src/home/ws.mjs'; import { Holder } from '../src/home/holder.mjs'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { outside } from '../src/core/connect.mjs'; import { newSpace, readLink } from '../src/core/invite.mjs'; import { holder } from '../src/core/links.mjs'; import { Space, memory } from '../src/core/space.mjs'; import { b64 } from '../src/core/bytes.mjs';
-import { person, same, sleep, until } from './crowd.mjs'; import { check, done } from './check.mjs'; import { lines, tracker } from './tracker.mjs';
+import { give, person, same, sleep, until } from './crowd.mjs'; import { check, done } from './check.mjs'; import { lines, tracker } from './tracker.mjs';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'far-')); process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true })); const only = process.argv.slice(2), jobs = [], test = (what, run, ms) => jobs.push([what, run, ms]);
 const hold = async () => { const h = new Holder({ dir: fs.mkdtempSync(path.join(tmp, 'h-')) }), s = http.createServer((q, r) => r.end('ok')); s.on('upgrade', (q, k, head) => { const ws = accept(q, k, head); if (ws) h.visit(ws, {}); }); await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); return { h, url: `ws://127.0.0.1:${s.address().port}`, stop: async () => { h.close(); s.closeAllConnections(); await new Promise((ok) => s.close(ok)); } }; };
 /** One person at their own computer. They try to come in again and again, as the app does. */
-async function at(net, link, name, { me, store = memory(), offers = null } = {}) {
-  const s = await Space.open({ link, me: me ?? (await person(name)), store, offers }); s.name = name; s.far = outside(s, { Peer: net.Of(name) }); s.trying = setInterval(() => { if (!s.member) s.join().catch(() => {}); }, 40);
+async function at(net, link, name, { me, store = memory(), offers = null, sid } = {}) {
+  const s = await Space.open({ link, me: me ?? (await person(name)), store, offers, sid }); s.name = name; s.far = outside(s, { Peer: net.Of(name) }); s.trying = setInterval(() => { if (!s.member) s.join().catch(() => {}); }, 40);
   s.end = async () => { clearInterval(s.trying); s.far.close(); s.home?.close(); await s.close(); }; return s;
 }
 const hears = (a, ...them) => them.every((b) => a.everyone().find((p) => p.pub === b.me.pub)?.here), inside = (s) => until(`${s.name} is in`, () => s.member), all = (...s) => until('all see each other', () => s.every((a) => hears(a, ...s.filter((b) => b !== a))), 9000), alone = (s) => [...s.links].filter((l) => l.kind === 'direct').map((l) => l.peer);
@@ -24,6 +24,22 @@ test('what the place sees: a number that says nothing, and sealed text', async (
 });
 test('the newcomer is there first: they come in as soon as somebody turns up', async () => { const place = await tracker(), net = lines(), { a, own, me, link } = await begin(net, place), store = a.store; await a.end(); const b = await at(net, link, 'Bo'); await sleep(500); assert(!b.member); assert.equal(b.outside, null); const t = Date.now(), again = await at(net, own, 'Ana', { me, store }); await inside(b); assert(Date.now() - t < 4000, `${Date.now() - t} ms`); await all(again, b); await again.end(); await b.end(); await place.stop(); });
 test('two who know the canvas find each other again, whoever comes first', async () => { const place = await tracker(), net = lines(), { a, link } = await begin(net, place), me = await person('Bo'), store = memory(); let b = await at(net, link, 'Bo', { me, store }); await inside(b); await b.end(); await a.set({ 'task:3': { title: 'while Bo was away' } }); b = await at(net, link, 'Bo', { me, store }); await until('up to date', () => b.state.get('task:3'), 4000); await all(a, b); await a.end(); await b.end(); await place.stop(); });
+/** Of two who meet, the one whose name sorts first calls. So whatever may hang on that is tried both ways round. */
+const ways = [['first', 'zebra'], ['zebra', 'first']];
+test('somebody came in, and closed the page before anybody had heard of it: when they are back, the others let them in', async () => {
+  for (const [x, y] of ways) {
+    const place = await tracker(), net = lines(), { a: ana, link, own, me: she } = await begin(net, place), store = ana.store; await ana.end(); const a = await at(net, own, 'Ana', { me: she, store, sid: x });
+    const me = await person('Bo'), his = memory(), b = await Space.open({ link, me, store: his }); await give(a, b); await b.join(); assert(b.member); await b.set({ 'task:2': { title: 'written, and never sent' } }); await b.close(); await a.set({ 'task:3': { title: 'while Bo was away' } }); assert(!a.inside(me.pub), 'nobody knows of him');
+    const again = await at(net, link, 'Bo', { me, store: his, sid: y }); await until('they know of each other', () => a.inside(me.pub) && again.state.get('task:3') && a.state.get('task:2'), 6000); await all(a, again); assert.equal(a.guests.size, 0, 'and he is no stranger any more'); await a.end(); await again.end(); await place.stop();
+  }
+});
+test('somebody was let in while you were away, and whoever let them in has gone: you find each other all the same', async () => {
+  for (const [x, y] of ways) {
+    const place = await tracker(), net = lines(), { a, link, own, me } = await begin(net, place), store = a.store, b = await at(net, link, 'Bo'); await inside(b); await same(a, b); await a.end();
+    const his = memory(), cy = await person('Cy'), first = await at(net, await b.invite({ hints: { meet: [place.url] } }), 'Cy', { me: cy, store: his }); await inside(first); await same(b, first); await first.set({ 'task:5': { title: 'from Cy' } }); await same(b, first); const link2 = first.link; await b.end(); await first.end(); // a link that Ana has never heard of either
+    const ana = await at(net, own, 'Ana', { me, store, sid: x }), c = await at(net, link2, 'Cy', { me: cy, store: his, sid: y }); assert(!ana.inside(cy.pub)); await until('they know of each other', () => ana.inside(cy.pub) && ana.state.get('task:5'), 6000); await all(ana, c); await same(ana, c); await ana.end(); await c.end(); await place.stop();
+  }
+});
 test('a link that has ended: they are told so, and get nothing', async () => { const place = await tracker(), net = lines(), { a, link } = await begin(net, place); await a.turn({ cancel: a.history.who.invites().map((i) => i.v.p) }); const b = await at(net, link, 'Bo'); await until('told', () => /no longer works/.test(b.why ?? ''), 4000); assert.equal(b.history.log.size, 0); assert.equal(net.open(), 0); assert.equal(alone(a).length, 0); await a.end(); await b.end(); await place.stop(); });
 test('strangers who know the number learn nothing and get no line, whatever they send', async () => {
   const place = await tracker(), net = lines(), { a, link } = await begin(net, place), b = await at(net, link, 'Bo'); await inside(b); await all(a, b); const room = [...place.rooms.keys()][0], old = place.saw.map((x) => JSON.parse(x)).filter((m) => m.offers).map((m) => m.offers[0].offer.sdp), id = 'x'.repeat(20), ws = new WebSocket(place.url), got = []; ws.onmessage = (e) => got.push(JSON.parse(e.data)); await new Promise((ok) => { ws.onopen = ok; });

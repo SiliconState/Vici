@@ -216,6 +216,7 @@ export class Space {
     if (touched.size) this.tell('change', touched, entries);
     if (acts) {
       for (const [sid, [o, link]] of this.early) if (this.inside(o.by)) { this.early.delete(sid); this.met(o, link); }
+      for (const [sid, g] of this.guests) if (this.inside(g.by)) { clearTimeout(g.until); this.guests.delete(sid); }
       for (const o of this.calls.splice(0)) if (this.inside(o.by)) this.tell('say:call', o.d, { by: o.by, sid: o.sid }); else this.calls.push(o);
       this.tell('people'); if (from) this.here(); if (!this.member && this.people.has(this.me.pub)) this.tell('out');
     }
@@ -310,7 +311,7 @@ export class Space {
     if (o.to !== this.sid && !from.only) this.pass(m, (l) => l !== from && !l.only && (this.bridge || network(l) !== network(from) || this.carries(o, l)), o.topic);
     if (o.to && o.to !== this.sid) return; if (NEWEST.has(o.topic)) { if (o.n < (h.last[o.topic] ?? 0)) return; h.last[o.topic] = o.n; }
     if (!this.inside(o.by)) { // live words travel faster than changes: someone new may be heard before their arrival is known
-      if (o.topic === 'here' && this.early.size < 100) this.early.set(o.sid, [o, from]); if (o.topic === 'knock') this.knocked(o, m.say.split('.', 1)[0]).catch(() => {});
+      const kid = m.say.split('.', 1)[0]; if (o.topic === 'here') { if (this.early.size < 100) this.early.set(o.sid, [o, from]); if (from.only) this.unknown(o, kid); } if (o.topic === 'knock') this.knocked(o, kid).catch(() => {});
       if (o.topic === 'call') { if (!this.member || this.guests.get(o.sid)?.by === o.by) this.tell('say:call', o.d, { by: o.by, sid: o.sid }); else if (this.calls.length < 200) this.calls.push(o); }
       if (o.topic === 'ended' && !this.member && this.history.passes.some((x) => x.pub === o.d?.p)) { this.shut = true; this.tell('links'); } return;
     }
@@ -323,8 +324,13 @@ export class Space {
   /** Whoever holds a link that is still open gets that line. What they write there to come in is looked at like everything else. */
   async knocked(o, kid) {
     if (!this.member || this.guests.size > 50 || typeof o.d?.p !== 'string' || !(await holdsInvite(this.address, o.d.p, o.by, o.d.proof))) return; const { who } = this.history, open = who.invites().some((i) => i.v.p === o.d.p); if (!open && !who.arrivals.some((i) => i.do === 'invite' && i.v.p === o.d.p)) return;
-    this.guests.set(o.sid, { by: o.by, kid }); const t = setTimeout(() => this.guests.delete(o.sid), 120_000); t.unref?.(); if (open) this.tell('knock', o.sid); else await this.say('ended', { p: o.d.p }, o.sid);
+    this.host(o, kid); if (open) this.tell('knock', o.sid); else await this.say('ended', { p: o.d.p }, o.sid);
   }
+  /** Somebody at a meeting place says that they are in, and nothing here speaks of them: they came while we were away, or were gone before
+   * their arrival had reached anybody. They do not knock, and nobody else may be there to tell us. But they speak with the key of the day, which
+   * only those have who may read everything. So they get a line too, and over it each of the two learns what they had not heard of. */
+  unknown(o, kid) { if (!this.member || kid !== this.history.kid || (this.guests.size > 50 && !this.guests.has(o.sid))) return; this.host(o, kid); this.tell('knock', o.sid); }
+  host(o, kid) { clearTimeout(this.guests.get(o.sid)?.until); const until = setTimeout(() => this.guests.delete(o.sid), 120_000); until.unref?.(); this.guests.set(o.sid, { by: o.by, kid, until }); }
   /** Tells the others that this session is here, and what its machine offers. `ask`: and that it would like to hear the same from them. `to`: tells only one. */
   here(ask = false, to = null) {
     if (!this.member || !this.links.size) return; const reach = this.reach; if (!to) this.toldReach = JSON.stringify(reach);

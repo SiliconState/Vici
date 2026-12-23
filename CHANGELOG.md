@@ -15,6 +15,7 @@
 - A link that is pasted into a tab where a canvas is already open leads to its own canvas, and so does the way back
 - A copy that you load on another device under another key is yours there too
 - A model on your computer is found while that computer is busy, too
+- Two people in different homes find each other even if one came in while the other was away, or closed the page the moment after coming in
 
 ## 0.0.2 (2026-12-22)
 
