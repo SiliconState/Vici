@@ -57,7 +57,7 @@ We tried 32 ways to get data out of such a frame in Chrome, and four ways to loo
 
 ## What nothing protects you from
 
-- **People you let in** can read and copy everything. Choose them as you would for a shared folder.
+- **People you let in** can read and copy everything, and whoever may write can also fill the canvas with junk. What they change or remove can be brought back, but nothing can be unread. Choose them as you would for a shared folder.
 - **The address you open.** Whoever controls a web page controls the program you get there. Open Vici only from an address or a machine that you trust. The desktop program and the extension carry their own code and do not depend on a web page.
 - **A machine that holds something back.** It cannot change or invent anything, but it can leave out the newest changes for a while, until you meet somebody else who has them.
 - **A web server in front of your machine that keeps quiet about who asks.** The desktop program trusts whoever sits at its own computer. [What such a server has to pass on](machines.md#a-web-server-in-front) is one line.
