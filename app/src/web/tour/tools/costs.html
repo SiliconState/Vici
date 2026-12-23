@@ -9,7 +9,7 @@
 <div id="sum"><small>To build it</small><b></b><div id="diff"></div></div>
 <div id="rows"></div>
 <script>
-const PRICE = { 'Outer walls': 420, 'Inner walls': 165, 'Floor and roof': 1180, Glass: 890, Terrace: 210 }, HIGH = 2.7, fmt = (n) => '€' + Math.round(n).toLocaleString('en-US'); let walls = [], openings = null, first = null, shown = null, goal = null, going = false;
+const PRICE = { 'Outer walls': 420, 'Inner walls': 165, 'Floor and roof': 1180, Glass: 890, Terrace: 210 }, HIGH = 2.7, fmt = (n) => '€' + Math.round(n).toLocaleString('en-US'), calm = matchMedia('(prefers-reduced-motion: reduce)').matches; let walls = [], openings = null, first = null, shown = null, goal = null, going = false, last = 0;
 const rows = document.querySelector('#rows'), line = Object.fromEntries(Object.keys(PRICE).map((k) => { const e = document.createElement('div'); e.className = 'row'; e.innerHTML = '<div></div><span></span><u></u><i></i>'; e.firstChild.textContent = k; rows.append(e); return [k, e]; }));
 /** How wide an opening is: it keeps its distance from the wall beside it, and ends where the next one stands. */
 function wide(o, all) {
@@ -23,8 +23,9 @@ function measure() {
 }
 function draw() {
   if (!walls.length || !openings) return; const m = measure(), sum = Object.keys(PRICE).reduce((n, k) => n + m[k] * PRICE[k], 0); first ??= sum; goal = sum; shown ??= sum; for (const [k, e] of Object.entries(line)) { e.children[1].textContent = m[k].toFixed(1) + ' m²'; e.children[2].textContent = fmt(m[k] * PRICE[k]); e.children[3].style.width = (m[k] * PRICE[k] * 100) / sum + '%'; }
-  const d = sum - first, diff = document.querySelector('#diff'); diff.className = d > 50 ? 'up' : d < -50 ? 'down' : ''; diff.textContent = Math.abs(d) > 50 ? `${d > 0 ? '+' : '−'}${fmt(Math.abs(d))}` : 'as first drawn'; if (!going) { going = true; requestAnimationFrame(count); }
+  const d = sum - first, diff = document.querySelector('#diff'); diff.className = d > 50 ? 'up' : d < -50 ? 'down' : ''; diff.textContent = Math.abs(d) > 50 ? `${d > 0 ? '+' : '−'}${fmt(Math.abs(d))}` : 'as first drawn'; if (!going) { going = true; last = performance.now(); count(last); }
 }
-function count() { shown += (goal - shown) * .22; if (Math.abs(goal - shown) < 60) shown = goal; document.querySelector('#sum b').textContent = fmt(Math.round(shown / 100) * 100); if (shown === goal) going = false; else requestAnimationFrame(count); }
+/** It counts to what it is, equally fast on every screen. For whoever wants little motion it simply stands there. */
+function count(t) { shown += (goal - shown) * (calm ? 1 : 1 - Math.exp(-Math.max(0, Math.min(.2, (t - last) / 1000)) * 15)); last = t; if (Math.abs(goal - shown) < 60) shown = goal; document.querySelector('#sum b').textContent = fmt(Math.round(shown / 100) * 100); if (shown === goal) going = false; else requestAnimationFrame(count); }
 space.watch('wall', (l) => { walls = l; draw(); }); space.watch('opening', (l) => { openings = l; draw(); });
 </script>

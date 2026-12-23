@@ -2,8 +2,9 @@
 // history, and whoever is on it has a copy of their own that hears from the others. Two things are played. The people: a script (plays/) moves their pointers, writes in
 // the bar, and changes things in their names. And the answers of the model, which were written beforehand. Whoever reaches in has it for themselves from then on.
 
-/** Stands in front of every tool here: while the reader has stopped the canvas, no picture follows the last one. One that is new still draws itself first, and then does as it was told last. */
-const HOLD = (stop) => `<script>(()=>{const next=requestAnimationFrame.bind(window),held=[],born=performance.now();let stop=false,soon=0;const set=(on)=>{stop=on;if(!on)for(const f of held.splice(0))next(f)},obey=(on)=>{const left=born+900-performance.now();clearTimeout(soon);if(on&&left>0)soon=setTimeout(set,left,true);else set(on)};window.requestAnimationFrame=(f)=>next((t)=>{if(stop)held.push(f);else f(t)});space.hear('stage',(m)=>{if('stop'in m)obey(m.stop)});${stop ? 'obey(true)' : ''}})()<\/script>`;
+/** Stands in front of every tool here: while the reader has stopped the canvas, no picture follows the last one. One that is new draws itself first, and one that is told to draw has a moment for it.
+ * That moment counts in pictures that really came: browsers give none to what is still below the screen, and a tool that was stopped before its first one would stay black. */
+const HOLD = (stop) => `<script>(()=>{const next=requestAnimationFrame.bind(window),held=[];let stop=${!!stop},left=900,was=0;window.requestAnimationFrame=(f)=>next((t)=>{if(t!==was){left-=Math.min(100,t-was);was=t}if(stop&&left<=0)held.push(f);else f(t)});space.hear('stage',(m)=>{if('stop'in m)stop=m.stop;if(m.draw)left=900;if(!stop||left>0)for(const f of held.splice(0))next(f)})})()<\/script>`;
 /** Tells when somebody reaches in, and not when they only come past: with a finger that moves the page along, or with a key that leads from one thing to the next. It runs in the
  * tools too, so it knows nothing of what is around it. */
 function reach(run) {
@@ -19,7 +20,7 @@ const HAND = (id, yours) => `<style>html:not(.yours) *{touch-action:pan-y!import
 const ARROW = '<svg viewBox="0 0 18 20"><path d="M1 1l5.5 16 2.6-6.6L16 8z" stroke="#fff" stroke-width="1.5"/></svg><i></i>', BAR = '_piece:bar', smooth = (t) => t * t * t * (t * (6 * t - 15) + 10), clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
 export function show({ Canvas, Code, Space, memory, newKey, newSpace, tabs, SHELL, STARTERS, FILES, renewed, frameUrl, el, extra = {} }) {
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches, wakes = new Set(), copies = new Map(), pointers = new Map(), asks = new Map(), known = new Set([...STARTERS, FILES.code]); let plain = '', canvas = null, code = null, next = null, answer = null, typing = false, place = null, unseen = false, held = still, paused = false, over = null, reached = false, nudged = null, n = 0, going = false;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches, wakes = new Set(), copies = new Map(), pointers = new Map(), asks = new Map(), known = new Set([...STARTERS, FILES.code]); let plain = '', canvas = null, code = null, next = null, answer = null, typing = false, place = null, unseen = false, held = still, paused = false, over = null, reached = false, n = 0, going = false;
   // What is played never takes the keyboard from whoever reads the page.
   const focus = HTMLElement.prototype.focus; HTMLElement.prototype.focus = function (o) { if (over) focus.call(this, o); };
   const tell = (what, more = {}) => frameElement?.dispatchEvent(new CustomEvent('stage', { detail: { what, ...more } })), playing = () => !over;
@@ -27,7 +28,7 @@ export function show({ Canvas, Code, Space, memory, newKey, newSpace, tabs, SHEL
   // --- time, which stands still while nobody can see it
   const clock = () => { paused = (unseen || (held && !still)) && !over; if (!paused) { for (const ok of wakes) ok(); wakes.clear(); } }, all = (m) => { for (const f of canvas ? new Set([...canvas.frames.values(), ...canvas.coming.values()]) : []) f.post({ said: ['stage', m, null] }); }, stop = (on) => all({ stop: on });
   /** For whoever wants little motion, what is played happens at once, and the tools stand still. After every change they have a moment to draw it. */
-  const nudge = () => { if (!still || !held) return; clearTimeout(nudged); stop(false); nudged = setTimeout(() => stop(held), 900); };
+  const nudge = () => { if (still && held) all({ draw: true }); };
   const awake = async () => { while (paused && !over) await new Promise((ok) => wakes.add(ok)); if (over) throw over; };
   const rest = async (ms) => { for (let left = still ? Math.min(ms, 60) : ms; left > 0; ) { await awake(); const t = performance.now(); await new Promise((r) => setTimeout(r, Math.min(left, 100))); left -= Math.min(performance.now() - t, 400); } nudge(); await awake(); };
   /** Runs from 0 to 1. */
@@ -104,7 +105,7 @@ export function show({ Canvas, Code, Space, memory, newKey, newSpace, tabs, SHEL
     say: (name, m) => post(frameOf(name), m), /** Writes in a field, letter by letter. */
     async write(name, at, text, pace = 45) { for (let i = 1; i <= text.length; i++) { post(frameOf(name), { at, type: text.slice(0, i) }); await rest(pace * (0.6 + Math.random() * 0.8)); } await rest(180); }, pieceOf, frameOf, look, until,
     /** While nobody can see it, and while the reader has stopped it, time stands still for what is played. In the second case so do the tools. */
-    pause(on) { unseen = on; clock(); }, halt(on) { held = on; clearTimeout(nudged); clock(); stop(on); },
+    pause(on) { unseen = on; clock(); }, halt(on) { held = on; clock(); stop(on); },
     /** It belongs to whoever looks at it now. */
     end(why = 'taken') { if (over) return; over = Object.assign(Error(why), { over: true }); clock(); layer.remove(); }, get over() { return !!over; }, ...extra,
   };

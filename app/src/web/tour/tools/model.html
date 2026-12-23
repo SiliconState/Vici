@@ -143,12 +143,12 @@ function ring(draw, ink) {
 /*sun]*/
 
 // --- nothing is drawn while nothing changes
-let going = false, before = 0; const soon = () => { if (!going) { going = true; before = 0; requestAnimationFrame(frame); } };
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches; let going = false, before = 0; const soon = () => { if (!going) { going = true; before = 0; requestAnimationFrame(frame); } };
 function frame(t) {
-  const dt = Math.min(.05, before ? (t - before) / 1000 : .016), k = 1 - Math.exp(-dt * 13); before = t; let more = false;
+  const dt = Math.min(.05, before ? (t - before) / 1000 : .016), k = calm ? 1 : 1 - Math.exp(-dt * 13); before = t; let more = false;
   for (const w of walls) { const now = at.get(w.id) ?? w.at, to = held?.id === w.id && held.mine ? held.at : w.at, next = Math.abs(to - now) < .004 ? to : now + (to - now) * (held?.mine && held.id === w.id ? 1 : k); if (next !== now || !at.has(w.id)) { at.set(w.id, next); fresh = true; if (next !== to) more = true; } }
   if (Math.abs(spin) > .0004 && !turn) { eye.a += spin; spin *= Math.exp(-dt * 4.5); more = true; }
-  /*[sun*/ for (const f of ['hour', 'month']) { const d = when[f] - shown[f]; if (Math.abs(d) > .004) { shown[f] += d * (1 - Math.exp(-dt * 9)); more = true; } else shown[f] = when[f]; } { const s = sunAt(shown.month, shown.hour); if (s.a !== light.a || s.e !== light.e) { light = s; turned = true; } } /*sun]*/
+  /*[sun*/ for (const f of ['hour', 'month']) { const d = when[f] - shown[f]; if (Math.abs(d) > .004) { shown[f] += d * (calm ? 1 : 1 - Math.exp(-dt * 9)); more = true; } else shown[f] = when[f]; } { const s = sunAt(shown.month, shown.hour); if (s.a !== light.a || s.e !== light.e) { light = s; turned = true; } } /*sun]*/
   if (walls.length) paint(); if (more) requestAnimationFrame(frame); else going = false;
 }
 

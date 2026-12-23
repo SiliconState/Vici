@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.5 (2026-12-23)
+
+**The front page, if your device asks for little motion**
+- Canvases that were got ready before you reached them could stay black until you pressed play, such as the race. Now they have drawn themselves by then
+- An amount that counts up, and a globe that turns, simply stand there as they are. Before, they could stop halfway, and the amount was wrong
+
 ## 0.0.4 (2026-12-22)
 
 **A front page that shows what this is**
