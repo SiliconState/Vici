@@ -19,8 +19,10 @@ h1{font-size:14px;margin:0 4px 0 2px}.sp{flex:1}
 .nx{padding:0 4px;color:var(--muted);font-size:14px}.nx:hover{color:var(--bad)}
 .nt textarea{flex:1;width:100%;border:0;background:none;resize:none;padding:2px 8px 8px;font-size:13.5px;min-height:62px;outline:none}
 #emp{display:grid;place-items:center;pointer-events:none;z-index:1;text-align:center}
-#emp.off,#hm[hidden]{display:none}#emp div{background:var(--card);border:1px dashed var(--line);border-radius:6px;padding:12px 16px;max-width:240px}
+#emp.off,#cvs:focus-visible~#emp,#hm[hidden]{display:none}#emp div{background:var(--card);border:1px dashed var(--line);border-radius:6px;padding:12px 16px;max-width:240px}
 #hm{position:absolute;left:10px;bottom:10px;z-index:3;font:11.5px var(--mono);padding:4px 8px}
+.sw:focus-visible,.nd:focus-visible,.nh:focus-visible,.nt textarea:focus-visible,#cvs:focus-visible{outline:2px solid var(--ink);outline-offset:2px}.nt textarea:focus-visible,#cvs:focus-visible,.nh:focus-visible{outline-offset:-2px}
+.nt:focus-within{z-index:1}
 @media(max-width:440px){header{padding:5px}h1{display:none}.tb{padding:4px 6px}}
 </style>
 <header>
@@ -30,12 +32,13 @@ h1{font-size:14px;margin:0 4px 0 2px}.sp{flex:1}
   <button class=tb id=sz>• Med</button><button class=tb id=an>+ Note</button><span class=sp></span>
   <button class=tb id=un>Undo</button><button class=tb id=cl>Clear</button>
 </header>
-<div id=st><canvas id=cvs></canvas><div id=ns></div>
+<div id=st><canvas id=cvs tabindex=0 role=application aria-label="Drawing area" aria-description="Move with the arrows. Enter starts and ends a line, or erases. Hold Shift for larger steps. Choose Pan to move the view."></canvas><div id=ns></div>
   <div id=emp><div><b>Draw anywhere, or drop a note</b><br><small>Hold Space or two fingers to pan.</small></div></div>
-  <button id=hm hidden></button>
+  <button id=hm aria-label="Recenter drawing" hidden></button>
 </div>
 <script>
 const D=document,M=Math,S=space,P=piece,hy=M.hypot,R=M.round,rd=v=>R(v*2)/2,$=s=>D.querySelector(s),st=$('#st'),cvs=$('#cvs'),ctx=cvs.getContext('2d'),ns=$('#ns'),hm=$('#hm'),cl=$('#cl'),cc=D.createElement('canvas'),cx=cc.getContext('2d');
+const colour={ink:'Ink',accent:'Blue',bad:'Red',warn:'Amber',good:'Green',muted:'Grey'};
 const CS=['ink','accent','bad','warn','good','muted'],NC=CS.slice(1),WS=[[2,'· Fine'],[4,'• Med'],[9,'● Bold']],cid=M.random().toString(36).slice(2,9);
 let tl='pen',col='ink',wi=1,sp=0,W=1,H=1,dpr=1,vx=P.kept.vx||0,vy=P.kept.vy||0,stks=[],nts=[],ppl=[],cur=0,er=0,pan=0,raf=0,dr=1,ls=0,arm=0,pal={};
 const pc=new Map(),live=new Map(),ne=new Map(),pt=new Map();
@@ -43,11 +46,12 @@ if(P.name)$('h1').textContent=P.name;
 const go=()=>raf||(raf=requestAnimationFrame(draw)),mv=(e,x,y)=>e.style.transform=`translate(${R(x)}px,${R(y)}px)`,put=(id,f)=>S.get(id)&&S.set(id,f);
 const tf=(g,d=dpr,w=W,h=H)=>{g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h)};
 const cls=()=>st.className=sp||tl==='pan'?pan?'panning':'pan':tl==='erase'?'er':'';
-const setT=t=>{tl=t;[...$('#ts').children].forEach(b=>b.classList.toggle('on',b.dataset.t===t));cls()};
+const setT=t=>{tl=t;[...$('#ts').children].forEach(b=>b.ariaPressed=String(b.classList.toggle('on',b.dataset.t===t)));cls()};
 const rPal=()=>{const s=getComputedStyle(D.documentElement);[...CS,'line'].forEach(k=>pal[k]=s.getPropertyValue('--'+k).trim());dr=1;go()};
 $('#ts').onclick=e=>{const b=e.target.closest('[data-t]');b&&setT(b.dataset.t)};
-$('#sz').onclick=e=>{wi=(wi+1)%3;e.target.textContent=WS[wi][1];setT('pen')};
-CS.forEach(c=>{const b=D.createElement('button');b.className='sw'+(c===col?' on':'');b.title=b.ariaLabel={ink:'Ink',accent:'Blue',bad:'Red',warn:'Amber',good:'Green',muted:'Grey'}[c];b.style.background=`var(--${c})`;b.onclick=()=>{col=c;setT('pen');[...$('#sws').children].forEach(x=>x.classList.toggle('on',x===b))};$('#sws').append(b)});
+const penWidth=()=>$('#sz').ariaLabel='Pen width: '+['fine','medium','bold'][wi];penWidth();setT(tl);
+$('#sz').onclick=e=>{wi=(wi+1)%3;e.target.textContent=WS[wi][1];penWidth();setT('pen')};
+CS.forEach(c=>{const b=D.createElement('button');b.className='sw'+(c===col?' on':'');b.title=b.ariaLabel=colour[c];b.ariaPressed=String(c===col);b.style.background=`var(--${c})`;b.onclick=()=>{col=c;setT('pen');[...$('#sws').children].forEach(x=>x.ariaPressed=String(x.classList.toggle('on',x===b)))};$('#sws').append(b)});
 const dSeg=(x,y,a,b,c,d)=>{const dx=c-a,dy=d-b,l=dx*dx+dy*dy,t=l?M.max(0,M.min(1,((x-a)*dx+(y-b)*dy)/l)):0;return hy(x-a-t*dx,y-b-t*dy)};
 const rdp=(p,s,e,q,o)=>{let m=0,k=s;for(let i=s+2;i<e;i+=2){const d=dSeg(p[i],p[i+1],p[s],p[s+1],p[e],p[e+1]);if(d>m)m=d,k=i}m>q?(rdp(p,s,k,q,o),rdp(p,k,e,q,o)):o.push(p[e],p[e+1])};
 const mkP=p=>{const o=new Path2D(),n=p?.length||0;if(n<2)return o;o.moveTo(p[0],p[1]);if(n<3)return o.lineTo(p[0]+.1,p[1]),o;for(let i=2;i<n-2;i+=2)o.quadraticCurveTo(p[i],p[i+1],(p[i]+p[i+2])/2,(p[i+1]+p[i+3])/2);return o.lineTo(p[n-2],p[n-1]),o};
@@ -68,23 +72,42 @@ function draw(){
     if(n>1){const x=s.p[n-2],y=s.p[n-1];ctx.fillStyle=ppl.find(p=>p.name===s.by)?.color||pal.accent;ctx.beginPath();ctx.arc(x,y,3.5,0,6.29);ctx.fill();s.by&&(ctx.font='600 11px sans-serif',ctx.fillText(s.by,x+7,y+4))}
   }
   cur&&stk(ctx,cur);mv(ns,vx,vy);
+  if(point){ctx.strokeStyle=pal.ink;ctx.lineWidth=1;ctx.strokeRect(point[0]-vx-5,point[1]-vy-5,10,10)}
   const m=hy(vx,vy)>12;hm.hidden=!m;m&&(hm.textContent=`${R(-vx)}, ${R(-vy)} · Recenter`);
 }
 new ResizeObserver(()=>{const r=st.getBoundingClientRect();W=M.max(1,r.width);H=M.max(1,r.height);dpr=M.min(devicePixelRatio||1,3);cvs.width=cc.width=R(W*dpr);cvs.height=cc.height=R(H*dpr);dr=1;go()}).observe(st);
 const erAt=(x,y)=>{for(let i=stks.length-1;i>=0;i--){const r=stks[i],e=ent(r),d=14+e.w/2,p=e.p;if(x<e.a-d||x>e.c+d||y<e.b-d||y>e.d+d)continue;let h=p.length<3&&hy(x-p[0],y-p[1])<=d;for(let j=0;!h&&j<p.length-2;j+=2)h=dSeg(x,y,p[j],p[j+1],p[j+2],p[j+3])<=d;h&&S.remove(r.id)}};
 const mid=()=>{const[a,b]=[...pt.values()];return[(a[0]+b[0])/2,(a[1]+b[1])/2]},sayL=f=>{const n=performance.now();cur&&(f||n-ls>35)&&(ls=n,S.say('wl',{cid,by:S.me.name,c:cur.c,w:cur.w,p:cur.p}))};
 const ptOf=e=>{const r=st.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;return[x-vx,y-vy,x,y]};
-cvs.onpointerdown=e=>{if(e.button===2)return;cvs.setPointerCapture(e.pointerId);const[wx,wy,sx,sy]=ptOf(e);pt.set(e.pointerId,[sx,sy]);if(pt.size===2)return cur&&(cur=0,S.say('wl',{cid,done:1})),er=0,pan=mid(),cls(),go();if(sp||tl==='pan'||e.button===1)return pan=[sx,sy],cls();if(tl==='erase')return er=1,erAt(wx,wy),go();cur={c:col,w:WS[wi][0],p:[rd(wx),rd(wy)]};sayL(1);go()};
-cvs.onpointermove=e=>{const[wx,wy,sx,sy]=ptOf(e);pt.has(e.pointerId)&&pt.set(e.pointerId,[sx,sy]);if(pan){const p=pt.size===2?mid():[sx,sy];vx+=p[0]-pan[0];vy+=p[1]-pan[1];pan=p;dr=1;return go()}if(er)return erAt(wx,wy),go();if(cur){const p=cur.p,n=p.length;hy(wx-p[n-2],wy-p[n-1])>=2&&(p.push(rd(wx),rd(wy)),sayL(0),go())}};
-cvs.onpointerup=cvs.onpointercancel=e=>{pt.delete(e.pointerId);pan&&pt.size<2&&(sp||tl==='pan'||!pt.size)&&(pan=0,cls(),P.keep({vx:R(vx),vy:R(vy)}));er&&!pt.size&&(er=0);if(cur&&!pt.size){const p=cur.p,f=[p[0],p[1]];p.length>2&&rdp(p,0,p.length-2,1.5,f);S.add('stroke',{c:cur.c,w:cur.w,p:f});cur=0;S.say('wl',{cid,done:1});go()}};
+cvs.onpointerdown=e=>{if(e.button===2)return;endKeys();cvs.setPointerCapture(e.pointerId);const[wx,wy,sx,sy]=ptOf(e);pt.set(e.pointerId,[sx,sy]);if(pt.size===2)return cur&&(cur=0,S.say('wl',{cid,done:1})),er=0,pan=mid(),cls(),go();if(sp||tl==='pan'||e.button===1)return pan=[sx,sy],cls();if(tl==='erase')return er=1,erAt(wx,wy),go();cur={c:col,w:WS[wi][0],p:[rd(wx),rd(wy)]};sayL(1);go()};
+cvs.onpointermove=e=>{if(point)return;const[wx,wy,sx,sy]=ptOf(e);pt.has(e.pointerId)&&pt.set(e.pointerId,[sx,sy]);if(pan){const p=pt.size===2?mid():[sx,sy];vx+=p[0]-pan[0];vy+=p[1]-pan[1];pan=p;dr=1;return go()}if(er)return erAt(wx,wy),go();if(cur){const p=cur.p,n=p.length;hy(wx-p[n-2],wy-p[n-1])>=2&&(p.push(rd(wx),rd(wy)),sayL(0),go())}};
+cvs.onpointerup=cvs.onpointercancel=e=>{pt.delete(e.pointerId);pan&&pt.size<2&&(sp||tl==='pan'||!pt.size)&&(pan=0,cls(),P.keep({vx:R(vx),vy:R(vy)}));er&&!pt.size&&(er=0);if(cur&&!pt.size)finish()};
+function finish(){const p=cur.p,f=[p[0],p[1]];p.length>2&&rdp(p,0,p.length-2,1.5,f);S.add('stroke',{c:cur.c,w:cur.w,p:f});cur=0;S.say('wl',{cid,done:1});go()}
+// A keyboard pen stays down between two presses of Enter.
+let point=null;
+const delta=e=>({ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]})[e.key]?.map(n=>n*(e.shiftKey?24:4));
+const endKeys=()=>{if(point){if(cur)finish();point=null;go()}};
+cvs.onblur=endKeys;cvs.onfocus=()=>{if(cvs.matches(':focus-visible')){point=[R(W/2),R(H/2)];go()}};
+cvs.onkeydown=e=>{
+  const d=delta(e);if(pt.size||(!d&&e.key!=='Enter'&&e.key!=='Escape'))return;
+  e.preventDefault();e.stopPropagation();point??=[R(W/2),R(H/2)];
+  if(e.key==='Escape'){cur=0;S.say('wl',{cid,done:1});return go()}
+  if(d&&(tl==='pan'||sp)){vx-=d[0];vy-=d[1];P.keep({vx,vy});dr=1;return go()}
+  if(d)point=point.map((x,i)=>M.max(5,M.min((i?H:W)-5,x+d[i])));
+  const x=point[0]-vx,y=point[1]-vy;
+  if(d&&cur){cur.p.push(x,y);sayL(0)}
+  if(!d&&!e.repeat){if(cur)finish();else if(tl==='erase')erAt(x,y);else if(tl==='pen'){cur={c:col,w:WS[wi][0],p:[x,y]};sayL(1)}}
+  go();
+};
 function syncN(){
   const k=new Set(nts.map(n=>n.id));for(const[id,el]of ne)k.has(id)||(el.remove(),ne.delete(id));
   for(const n of nts){
     let el=ne.get(n.id);
     if(!el){
       el=D.createElement('div');el.className='nt';el.dataset.record=n.id;
-      el.innerHTML='<div class=nh><button class=nd></button><span class=nb></span><button class=nx>×</button></div><textarea placeholder="Note…"></textarea>';
+      el.innerHTML='<div class=nh tabindex=0 role=group aria-label="Move note with arrow keys"><button class=nd></button><span class=nb></span><button class=nx aria-label="Delete note">×</button></div><textarea aria-label="Note" placeholder="Note…"></textarea>';
       const[hd,ta]=el.children,[dot,,x]=hd.children;let tm=0;
+      hd.onkeydown=e=>{const d=delta(e),c=S.get(n.id);if(d&&c&&e.target===hd){e.preventDefault();put(n.id,{x:(c.x??40)+d[0],y:(c.y??40)+d[1]})}};
       dot.onclick=()=>{const c=S.get(n.id);c&&S.set(n.id,{c:NC[(NC.indexOf(c.c||'warn')+1)%NC.length]})};
       x.onclick=()=>S.remove(n.id);
       const sv=()=>{clearTimeout(tm);tm=0;put(n.id,{text:ta.value})};
@@ -98,6 +121,7 @@ function syncN(){
       ns.append(el);ne.set(n.id,el);
     }
     el.style.cssText=`--nc:var(--${NC.includes(n.c)?n.c:'warn'});transform:translate(${R(n.x??40)}px,${R(n.y??40)}px)`;
+    el.firstChild.firstChild.ariaLabel='Change note colour: '+(colour[n.c]||'Amber');
     el.firstChild.children[1].textContent=n.$by||'';
     const ta=el.children[1];D.activeElement!==ta&&ta.value!==(n.text||'')&&(ta.value=n.text||'');
   }
@@ -107,7 +131,7 @@ $('#an').onclick=addN;$('#un').onclick=()=>{const l=stks.filter(s=>s.$by===S.me.
 hm.onclick=()=>{vx=vy=0;P.keep({vx:0,vy:0});dr=1;go()};
 const setCl=b=>{cl.textContent=b?'Sure?':'Clear';cl.className=b?'tb bad':'tb'};
 cl.onclick=()=>arm?(clearTimeout(arm),arm=0,setCl(0),['stroke','note'].forEach(k=>S.list(k).forEach(r=>S.remove(r.id)))):(arm=setTimeout(()=>{arm=0;setCl(0)},2500),setCl(1));
-onkeydown=e=>{if(!/INPUT|TEXTAREA/.test(D.activeElement?.tagName)&&e.code==='Space')e.preventDefault(),sp||(sp=1,cls())};
+onkeydown=e=>{if(!/INPUT|TEXTAREA|BUTTON/.test(D.activeElement?.tagName)&&e.code==='Space')e.preventDefault(),sp||(sp=1,cls())};
 onkeyup=e=>e.code==='Space'&&(sp=0,tl!=='pan'&&(pan=0),cls());
 const emp=()=>$('#emp').classList.toggle('off',!!(stks.length||nts.length||live.size));
 S.hear('wl',d=>{if(!d||d.cid===cid)return;d.done?live.delete(d.cid):live.set(d.cid,{...d,at:Date.now()});emp();go()});

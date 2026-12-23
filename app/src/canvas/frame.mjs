@@ -71,7 +71,7 @@ export class Frame {
     if (m.finger) { this.pressed = Date.now(); if (!this.dock) host.went = this.pressed; return; } // it may only scroll past, but the view is theirs now
     if (m.left) return host.backTo(this.el, this);
     if (m.down) { this.pressed = Date.now(); this.touched(); if (this.quiet) this.free(); host.suspect = this.id; return host.focus(this.id); }
-    if ('typing' in m) { this.busy = Date.now(); if (m.typing !== true) return; this.touched(); if (this.quiet) this.free(); return host.typing(this); } // not true: letters came, and nobody has pressed anything
+    if ('typing' in m) { this.busy = Date.now(); host.typing(this); if (m.typing !== true) return; this.touched(); if (this.quiet) this.free(); return; } // not true: letters came, and nobody has pressed anything
     if (m.wheel) return host.wheel(this, m.wheel);
     if (m.key) return host.key(m.key, this);
     if (m.grab || m.drag || m.drop) return host.grab(this, m);

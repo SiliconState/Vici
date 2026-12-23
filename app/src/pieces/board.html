@@ -1,33 +1,50 @@
 <style>
-  body { padding: 0; display: flex; flex-direction: column; height: 100vh; }
-  header { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 18px; border-bottom: 1px solid var(--line); }
-  header h1 { flex: 1; margin: 0; font-size: 16px; } header small { font: 11px var(--mono); letter-spacing: 0; } #mine { padding: 4px 11px; font-size: 12.5px; }
-  #cols { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(212px, 1fr); overflow: auto; min-height: 0; }
+  body { padding: 0; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  header, #notice { display: flex; align-items: center; gap: 8px; padding: 11px 12px 11px 18px; }
+  header { border-bottom: 1px solid var(--line); } header h1 { flex: 1; margin: 0; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header small { font: 11px var(--mono); letter-spacing: 0; } header button, #notice button { padding: 5px 9px; font-size: 12.5px; }
+  #clear, #copy { border-color: transparent; color: var(--muted); } #clear:hover, #copy:hover { background: var(--wash); color: var(--ink); }
+  #notice { border-top: 1px solid var(--line); padding-block: 6px; } #notice small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  [hidden] { display: none !important; }
+  @media (max-width: 520px) {
+    header { flex-wrap: wrap; padding: 9px 12px; gap: 4px; } header small { margin-inline: 3px; }
+    header:has(#clear:not([hidden])) h1 { flex-basis: 55%; } #mine { margin-left: auto; }
+  }
+  #cols { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(224px, 1fr); overflow: auto; min-height: 0; }
+  @media (max-width: 440px) { #cols { grid-auto-columns: calc(100% - 64px); } }
   .col { display: flex; flex-direction: column; min-height: 0; transition: background .12s; } .col + .col { border-left: 1px solid var(--line); } .col.over { background: var(--wash); }
   .col h2 { display: flex; justify-content: space-between; margin: 0; padding: 14px 18px 10px; font: 500 10.5px var(--mono); text-transform: uppercase; letter-spacing: .15em; color: var(--muted); }
   .list { flex: 1; overflow: auto; padding: 0 10px 4px; min-height: 30px; scrollbar-color: transparent transparent; } .list:hover { scrollbar-color: var(--line) transparent; }
-  .task { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; margin-bottom: 8px; padding: 9px 9px 9px 11px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; font-size: 14px; cursor: grab; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .task { display: grid; grid-template-columns: minmax(0, 1fr) 28px 28px; align-items: start; gap: 4px; margin-bottom: 8px; padding: 7px 5px 7px 11px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; font-size: 14px; cursor: grab; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .task:hover { border-color: var(--muted); } .task.held { opacity: .35; }
-  .task b { font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; } .task[data-done] b { color: var(--muted); font-weight: 400; }
-  .task small { grid-column: 1; font-size: 12.5px; line-height: 1.4; } .task small:empty { display: none; }
-  .task button { position: absolute; right: 7px; bottom: 5px; border: 0; background: none; padding: 0 5px; line-height: 1.3; color: var(--muted); opacity: 0; } .task button:hover { color: var(--bad); } .task:is(:hover, :focus-within) button { opacity: 1; }
-  .who { width: 20px; height: 20px; border-radius: 4px; font: 600 10.5px/20px var(--font); text-align: center; color: #fff; cursor: pointer; } .who.no { background: none !important; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); opacity: 0; } .task:hover .who.no { opacity: 1; } @media (hover: none) { .who.no { opacity: 1; } }
-  .add { border: 0; background: none; width: 100%; padding: 10px 18px 14px; font-size: 13.5px; } .add:focus { outline: none; }
+  .words { padding-block: 4px; line-height: 1.4; overflow-wrap: anywhere; } .task b { font-weight: 500; } .task[data-done] b { color: var(--muted); font-weight: 400; }
+  .task small:not(:empty) { display: block; margin-top: 3px; font-size: 12.5px; }
+  .task button { width: 28px; height: 28px; border-radius: 4px; padding: 0; color: var(--muted); line-height: 1; }
+  .more { font-size: 17px; border: 0; } .more:is(:hover, [aria-expanded=true]) { color: var(--ink); background: var(--wash); }
+  .task .who:not(.no) { font-size: 12px; font-weight: 600; color: white; border-color: transparent; background: var(--person); }
+  .who.no { font-size: 16px; font-weight: 400; } .who.no:hover { color: var(--ink); }
+  .add { border: 0; background: none; width: 100%; padding: 10px 18px 14px; font-size: 13.5px; } .add:focus-visible { outline-offset: -3px; }
   #ghost { position: fixed; pointer-events: none; z-index: 9; transform: rotate(1.5deg); border-color: var(--ink); box-shadow: 0 14px 30px -12px var(--shade); }
-  .task input { grid-column: 1 / -1; width: 100%; }
+  .task input { width: 100%; padding: 3px 4px; user-select: text; }
+  #menu { position: fixed; z-index: 5; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 4px; width: 132px; overflow: auto; box-shadow: 0 5px 20px -8px var(--shade); }
+  #menu button { display: block; width: 100%; border: 0; padding: 7px 10px; text-align: left; font-size: 13px; border-radius: 4px; }
+  #menu button:hover, #menu button:focus-visible { background: var(--wash); outline-offset: -2px; } #menu button:last-child { color: var(--bad); }
 </style>
-<header><h1 data-grab></h1><small></small><button id="mine">Mine</button></header>
+<header><h1 data-grab></h1><small></small><button id="clear" hidden>Clear examples</button><button id="copy" aria-live="polite">Copy as text</button><button id="mine">Mine</button></header>
 <div id="cols"></div>
+<div id="menu" role="menu" aria-label="Card actions" hidden></div>
+<div id="notice" role="status" hidden><small></small><button>Undo</button></div>
 <script>
   const COLS = [['idea', 'Ideas'], ['next', 'Next'], ['doing', 'Doing'], ['done', 'Done']];
-  const cols = document.getElementById('cols'), mine = document.getElementById('mine');
-  let people = [], editing = null, held = null;
-  document.querySelector('h1').textContent = piece.name;
-
+  const $ = (s) => document.querySelector(s), cols = $('#cols'), mine = $('#mine'), menu = $('#menu'), notice = $('#notice'), cards = new Map();
+  let people = [], held = null, opener = null, placing = false, frame = 0, reveal = null;
+  $('h1').textContent = piece.name;
   const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+  const text = (el, value) => { if (el.textContent !== value) el.textContent = value; };
   const colour = (name) => people.find((p) => p.name === name)?.color || 'var(--accent)';
+  const stateOf = (t) => COLS.some(([s]) => s === t.state) ? t.state : 'next';
+  const inColumn = (tasks, state) => tasks.filter((t) => stateOf(t) === state).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
 
-  // One column for each state, built once. Tasks are drawn into them again after every change.
   for (const [state, title] of COLS) {
     const add = make('input', { className: 'add', placeholder: '+ Add', ariaLabel: `Add to ${title}` });
     add.onkeydown = (e) => { if (e.key === 'Enter' && add.value.trim()) { space.add('task', { title: add.value.trim(), state, rank: Date.now() }); add.value = ''; } };
@@ -35,60 +52,174 @@
     col.dataset.state = state; cols.append(col);
   }
 
-  function card(t) {
-    const who = make('div', { className: 'who' + (t.who ? '' : ' no'), textContent: (t.who || '+').slice(0, 1).toUpperCase(), title: t.who ? `${t.who} has it. Click to pass it on.` : 'Nobody has it. Click to take it.' });
-    who.style.background = t.who ? colour(t.who) : '';
-    who.onclick = () => { const names = [space.me.name, ...people.filter((p) => !p.me && !p.machine).map((p) => p.name), '']; space.set(t.id, { who: names[(names.indexOf(t.who ?? '') + 1) % names.length] }); };
-    const el = make('div', { className: 'task' }, make('b', { textContent: t.title }), who, make('small', { textContent: t.note ?? '' }), make('button', { textContent: '×', title: 'Remove', onclick: () => space.remove(t.id) }));
-    el.dataset.record = t.id; if (t.state === 'done') el.dataset.done = '';
-    el.ondblclick = (e) => { if (e.target !== who) { editing = t.id; draw(space.list('task')); } };
-    if (editing === t.id) {
-      const input = make('input', { value: t.title }), end = (save) => { if (editing !== t.id) return; editing = null; if (save && input.value.trim()) space.set(t.id, { title: input.value.trim() }); draw(space.list('task')); };
-      input.onblur = () => end(true); input.onkeydown = (e) => { if (e.key === 'Enter') end(true); if (e.key === 'Escape') end(false); };
-      el.replaceChildren(input); setTimeout(() => input.focus());
-    } else el.onpointerdown = (e) => { if (e.button === 0 && !e.target.closest('button, .who')) lift(e, t, el); };
+  function rename(el) {
+    const id = el.dataset.record, t = space.get(id); if (!t || el.querySelector('input')) return;
+    const words = el.firstChild, input = make('input', { value: t.title, ariaLabel: 'Card title' });
+    const end = (save, back) => {
+      if (placing || !input.isConnected) return;
+      input.onblur = null; input.replaceWith(words); const title = input.value.trim();
+      if (save && title && title !== t.title && space.get(id)) space.set(id, { title });
+      if (back) el.lastChild.focus({ preventScroll: true });
+    };
+    input.onblur = () => end(true, false); input.onkeydown = (e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); end(e.key === 'Enter', true); } };
+    words.replaceWith(input); input.focus(); input.select();
+  }
+  function card(id) {
+    const title = make('b'), note = make('small'), who = make('button', { className: 'who' }), more = make('button', { className: 'more', textContent: '⋯', ariaHasPopup: 'menu', ariaExpanded: 'false' });
+    const el = make('div', { className: 'task' }, make('div', { className: 'words' }, title, note), who, more); el.dataset.record = id;
+    who.onclick = () => {
+      const t = space.get(id); if (!t) return;
+      const names = [space.me.name, ...people.filter((p) => !p.me && !p.machine).map((p) => p.name), ''];
+      space.set(id, { who: names[(names.indexOf(t.who ?? '') + 1) % names.length] });
+    };
+    more.onclick = () => opener === more ? closeMenu() : openMenu(more, id);
+    el.ondblclick = (e) => { if (!e.target.closest('button,input')) rename(el); };
+    el.onpointerdown = (e) => { if (e.isPrimary && !e.button && !e.target.closest('button,input')) lift(e, id, el); };
+    cards.set(id, el);
+    el.update = (t) => {
+      text(title, t.title ?? ''); text(note, t.note ?? ''); el.toggleAttribute('data-done', t.state === 'done');
+      const name = t.who || '', c = name && colour(name), label = name ? `${name} has it. Pass it on` : 'Take it';
+      if (who.title !== label) { who.title = who.ariaLabel = label; who.classList.toggle('no', !name); text(who, (name || '+').slice(0, 1).toUpperCase()); }
+      if (who.style.getPropertyValue('--person') !== c) who.style.setProperty('--person', c);
+      const actions = `Actions for ${t.title}`; if (more.ariaLabel !== actions) more.ariaLabel = actions;
+    };
     return el;
   }
 
-  function draw(tasks) {
-    const before = new Map([...cols.querySelectorAll('.task')].map((e) => [e.dataset.record, e.getBoundingClientRect()])), only = piece.kept.mine;
-    mine.classList.toggle('primary', !!only);
-    const shown = tasks.filter((t) => !only || t.who === space.me.name);
+  let dismiss, copied;
+  function remove(tasks) {
+    // The frame strips $gone from set. The group still has a single Undo here.
+    if (!tasks.length) return;
+    const when = Date.now(); for (const t of tasks) space.remove(t.id);
+    notice.firstChild.textContent = tasks.length === 1 ? `Removed "${tasks[0].title}".` : `Removed ${tasks.length} examples.`;
+    notice.hidden = false; clearTimeout(dismiss); dismiss = setTimeout(() => notice.hidden = true, 8000);
+    notice.lastChild.onclick = () => {
+      notice.hidden = true; clearTimeout(dismiss);
+      // Let the frame flush any pending removals first. An empty write revives without overwriting any fields.
+      setTimeout(() => {
+        const gone = tasks.filter((t) => !space.get(t.id)); if (gone.length) space.set(Object.fromEntries(gone.map((t) => [t.id, {}])));
+      }, Math.max(0, when + 350 - Date.now()));
+    };
+    if (document.activeElement?.closest('.task') || document.activeElement === $('#clear')) notice.lastChild.focus({ preventScroll: true });
+  }
+  $('#clear').onclick = () => remove(space.list('task').filter((t) => t.guide === true));
+  $('#copy').onclick = async () => {
+    const tasks = space.list('task'), copy = $('#copy');
+    const lines = COLS.map(([s, title]) => [title, ...inColumn(tasks, s).map((t) => `- ${t.title}${t.who ? ' (' + t.who + ')' : ''}${t.note ? '\n  ' + t.note : ''}`)].join('\n'));
+    try { await navigator.clipboard.writeText(lines.join('\n\n')); copy.textContent = 'Copied'; } catch { copy.textContent = 'Could not copy'; }
+    clearTimeout(copied); copied = setTimeout(() => copy.textContent = 'Copy as text', 2200);
+  };
+
+  function move(id, state, after) {
+    const t = space.get(id); if (!t) return;
+    const rest = inColumn(space.list('task').filter((x) => x.id !== id), state), i = after === undefined ? rest.length - 1 : rest.findIndex((x) => x.id === after);
+    const a = rest[i]?.rank ?? 0, b = rest[i + 1]?.rank ?? 0;
+    if (i >= 0 && i + 1 < rest.length && !(a < (a + b) / 2 && (a + b) / 2 < b)) {
+      rest.splice(i + 1, 0, t); space.set(Object.fromEntries(rest.map((x, j) => [x.id, { state, rank: j * 1000 }])));
+    } else space.set(id, { state, rank: !rest.length ? Date.now() : i < 0 ? b - 1000 : i + 1 === rest.length ? a + 1000 : (a + b) / 2 });
+  }
+  function closeMenu(back = true) {
+    if (!opener) return; const b = opener; opener = null; menu.hidden = true; b.ariaExpanded = 'false'; if (back) b.focus({ preventScroll: true });
+  }
+  function placeMenu(r) {
+    const below = innerHeight - r.bottom >= r.top;
+    // Keep the column of take buttons clear, even with the menu open.
+    const x = r.right - 196;
+    menu.style.left = Math.min(innerWidth - 138, x >= 6 ? x : r.right + 8) + 'px';
+    menu.style.maxHeight = Math.max(40, (below ? innerHeight - r.bottom : r.top) - 10) + 'px';
+    menu.style.top = below ? r.bottom + 4 + 'px' : 'auto'; menu.style.bottom = below ? 'auto' : innerHeight - r.top + 4 + 'px';
+  }
+  function openMenu(b, id) {
+    const t = space.get(id); if (!t) return;
+    const state = stateOf(t), el = b.parentElement, up = el.previousElementSibling, down = el.nextElementSibling, r = b.getBoundingClientRect();
+    const item = (textContent, act) => make('button', { textContent, role: 'menuitem', onclick: () => { closeMenu(); if (space.get(id)) act(); } });
+    const send = (s, after) => { reveal = el; move(id, s, after); };
+    opener = b; b.ariaExpanded = 'true'; menu.replaceChildren(item('Rename', () => rename(el)));
+    for (const [s, title] of COLS) if (state !== s) menu.append(item(`Move to ${title}`, () => send(s)));
+    if (up) menu.append(item('Move up', () => send(state, up.previousElementSibling?.dataset.record ?? null)));
+    if (down) menu.append(item('Move down', () => send(state, down.dataset.record)));
+    menu.append(item('Remove', () => remove([space.get(id)]))); placeMenu(r); menu.hidden = false; menu.firstChild.focus();
+  }
+  menu.onkeydown = (e) => {
+    const buttons = [...menu.children], i = buttons.indexOf(e.target), n = buttons.length;
+    if (e.key === 'Tab' && (e.shiftKey ? i > 0 : i < n - 1)) return;
+    if (!['Escape', 'Tab', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    e.stopPropagation(); e.preventDefault();
+    if (e.key === 'Escape' || e.key === 'Tab') return closeMenu();
+    buttons[e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n].focus();
+  };
+  document.addEventListener('pointerdown', (e) => {
+    if (!opener || menu.contains(e.target) || e.target === opener) return;
+    closeMenu(); if (!e.target.closest('button,input')) e.preventDefault();
+  });
+  cols.addEventListener('scroll', () => closeMenu(), true); addEventListener('resize', () => closeMenu()); addEventListener('blur', () => closeMenu(false));
+
+  // Two reads of the whole board, with all the changes in between. Never measure one card after starting another.
+  const boxes = () => new Map([...cards.values()].map((el) => [el, el.getBoundingClientRect()]));
+  function schedule() { if (!held && !frame) frame = requestAnimationFrame(draw); }
+  function draw() {
+    frame = 0; if (held) return;
+    const tasks = space.list('task'), only = !!piece.kept.mine, me = space.me.name, shown = only ? tasks.filter((t) => t.who === me) : tasks;
+    const ids = new Set(shown.map((t) => t.id)), real = tasks.filter((t) => t.guide !== true), active = document.activeElement;
+    const before = boxes(); placing = true;
+    for (const animation of cols.getAnimations({ subtree: true })) if (animation.effect.target.matches('.task')) animation.cancel();
+    mine.classList.toggle('primary', only); if (mine.ariaPressed !== String(only)) mine.ariaPressed = String(only);
+    const clear = $('#clear'); if (clear.hidden !== (real.length === tasks.length)) clear.hidden = real.length === tasks.length;
+    text($('header small'), real.length ? `${real.filter((t) => t.state === 'done').length} of ${real.length} done` : '');
+    for (const [id, el] of cards) if (!ids.has(id)) { cards.delete(id); el.remove(); }
     for (const col of cols.children) {
-      const here = shown.filter((t) => (COLS.some(([s]) => s === t.state) ? t.state : 'next') === col.dataset.state).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
-      col.querySelector('.n').textContent = here.length || ''; col.querySelector('.list').replaceChildren(...here.map(card));
+      const list = col.querySelector('.list'), here = inColumn(shown, col.dataset.state); text(col.querySelector('.n'), String(here.length || ''));
+      let next = list.firstChild;
+      for (const t of here) {
+        const el = cards.get(t.id) ?? card(t.id); el.update(t);
+        // If just one card is moving down or out, leave its neighbours in place.
+        if (el !== next && el !== next?.nextSibling) {
+          if (el.isConnected && list.moveBefore) list.moveBefore(el, next); else list.insertBefore(el, next);
+        }
+        next = el.nextSibling;
+      }
     }
-    document.querySelector('header small').textContent = `${tasks.filter((t) => t.state === 'done').length} of ${tasks.length} done`;
-    for (const e of cols.querySelectorAll('.task')) { // whatever moved, by anyone's hand, is seen to move
-      const was = before.get(e.dataset.record), now = e.getBoundingClientRect();
-      if (was && (Math.abs(was.x - now.x) > 2 || Math.abs(was.y - now.y) > 2)) e.animate([{ transform: `translate(${was.x - now.x}px, ${was.y - now.y}px)` }, { transform: 'none' }], { duration: 220, easing: 'ease-out' });
-      else if (!was && before.size) e.animate([{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 180 });
+    placing = false;
+    if (active.isConnected && document.activeElement !== active) active.focus({ preventScroll: true });
+    if (opener && !opener.isConnected) closeMenu(false);
+    if (reveal) { reveal.scrollIntoView({ block: 'nearest', inline: 'nearest' }); reveal = null; }
+    if (!before.size) return;
+    const after = boxes(), clips = new Map([...cols.querySelectorAll('.list')].map((l) => [l, l.getBoundingClientRect()]));
+    if (opener) {
+      const r = opener.getBoundingClientRect();
+      if (r.top < 0 || r.bottom > innerHeight || r.right < 0 || r.left > innerWidth) closeMenu(); else placeMenu(r);
+    }
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let count = 0;
+    for (const [el, r] of after) {
+      const was = before.get(el), clip = clips.get(el.parentNode);
+      if (r.bottom <= clip.top || r.top >= clip.bottom || r.right <= 0 || r.left >= innerWidth || el.contains(active)) continue;
+      if (was && Math.abs(was.x - r.x) + Math.abs(was.y - r.y) <= 2) continue;
+      el.animate([was ? { transform: `translate(${was.x - r.x}px, ${was.y - r.y}px)` } : { opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 190, easing: 'ease-out' });
+      if (++count === 30) break;
     }
   }
 
   // A mouse takes a card at once. A finger holds it for a moment first: a quick swipe is for scrolling.
   cols.addEventListener('touchmove', (e) => { if (held) e.preventDefault(); }, { passive: false });
-  function lift(e, t, el) {
+  function lift(e, id, el) {
     const from = [e.clientX, e.clientY], box = el.getBoundingClientRect(), touch = e.pointerType === 'touch'; let at = from, ghost = null, spot = null;
     const follow = () => {
-      ghost.style.left = box.x + at[0] - from[0] + 'px'; ghost.style.top = box.y + at[1] - from[1] + 'px';
-      const col = document.elementFromPoint(...at)?.closest('.col'); for (const c of cols.children) c.classList.toggle('over', c === col);
+      const col = document.elementFromPoint(...at)?.closest('.col');
       spot = col && { state: col.dataset.state, after: [...col.querySelectorAll('.task:not(.held)')].filter((c) => { const r = c.getBoundingClientRect(); return r.y + r.height / 2 < at[1]; }).at(-1)?.dataset.record ?? null };
+      ghost.style.left = box.x + at[0] - from[0] + 'px'; ghost.style.top = box.y + at[1] - from[1] + 'px'; for (const c of cols.children) c.classList.toggle('over', c === col);
     };
-    const raise = () => { ghost = el.cloneNode(true); ghost.id = 'ghost'; ghost.style.width = box.width + 'px'; document.body.append(ghost); el.classList.add('held'); held = t.id; follow(); };
-    const move = (x) => { if (x.pointerId !== e.pointerId) return; at = [x.clientX, x.clientY]; if (ghost) follow(); else if (Math.hypot(at[0] - from[0], at[1] - from[1]) > 5) touch ? up() : raise(); };
-    const hold = touch && setTimeout(raise, 280), roll = setInterval(() => { const r = cols.getBoundingClientRect(), by = at[0] > r.right - 36 ? 10 : at[0] < r.left + 36 ? -10 : 0; if (ghost && by) { cols.scrollLeft += by; follow(); } }, 16); // at an edge, what lies beyond it comes along
+    const raise = () => { ghost = el.cloneNode(true); ghost.inert = true; ghost.id = 'ghost'; ghost.style.width = box.width + 'px'; document.body.append(ghost); el.classList.add('held'); held = id; follow(); };
+    const movePointer = (x) => { if (x.pointerId !== e.pointerId) return; at = [x.clientX, x.clientY]; if (ghost) follow(); else if (Math.hypot(at[0] - from[0], at[1] - from[1]) > 5) touch ? up() : raise(); };
+    const hold = touch && setTimeout(raise, 280), roll = setInterval(() => { if (!ghost) return; const r = cols.getBoundingClientRect(), by = at[0] > r.right - 36 ? 10 : at[0] < r.left + 36 ? -10 : 0; if (by) { cols.scrollLeft += by; follow(); } }, 16);
     const up = (x) => {
-      if (x && x.pointerId !== e.pointerId) return; clearTimeout(hold); clearInterval(roll); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); held = null;
-      if (!ghost) return; ghost.remove(); for (const c of cols.children) c.classList.remove('over');
-      const now = space.list('task'); if (!spot || x.type === 'pointercancel' || Math.hypot(at[0] - from[0], at[1] - from[1]) < 5 || !now.some((c) => c.id === t.id)) return draw(now); // let go elsewhere, called off, or somebody has removed the card meanwhile
-      const rest = now.filter((x) => x.id !== t.id && x.state === spot.state).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0)), i = rest.findIndex((x) => x.id === spot.after), a = rest[i]?.rank, b = rest[i + 1]?.rank;
-      space.set(t.id, { state: spot.state, rank: a === undefined ? (b ?? Date.now()) - 1000 : b === undefined ? a + 1000 : (a + b) / 2 });
+      if (x && x.pointerId !== e.pointerId) return; clearTimeout(hold); clearInterval(roll); removeEventListener('pointermove', movePointer); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+      if (!ghost) return; ghost.remove(); el.classList.remove('held'); for (const c of cols.children) c.classList.remove('over'); held = null; schedule();
+      if (spot && x.type !== 'pointercancel' && Math.hypot(at[0] - from[0], at[1] - from[1]) >= 5) move(id, spot.state, spot.after);
     };
-    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    addEventListener('pointermove', movePointer); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   }
 
-  mine.onclick = () => { piece.keep({ mine: !piece.kept.mine }); draw(space.list('task')); };
-  space.people((list) => { people = list; if (!held) draw(space.list('task')); });
-  space.watch('task', (tasks) => { if (!held) draw(tasks); });
+  mine.onclick = () => { piece.keep({ mine: !piece.kept.mine }); schedule(); };
+  space.people((list) => { people = list; schedule(); }); space.watch('task', schedule);
 </script>

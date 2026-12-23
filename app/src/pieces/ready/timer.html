@@ -1,0 +1,93 @@
+<!-- piece: Timer | 360x300 -->
+<style>
+  body { display: flex; flex-direction: column; height: 100vh; padding: 0; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 16px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #status { color: var(--muted); font: 12px var(--mono); white-space: nowrap; }
+  main { flex: 1; display: flex; flex-direction: column; gap: 13px; width: min(100%, 540px); margin: auto; padding: 0 16px 16px; }
+  #time { flex: 1; display: grid; place-items: center; font: 520 clamp(52px, min(23vw, 28vh), 114px)/1.2 var(--font); font-variant-numeric: tabular-nums; letter-spacing: -.045em; }
+  #time.long { font-size: clamp(34px, min(14vw, 22vh), 80px); }
+  #track { height: 3px; background: var(--wash); margin: -8px 0 3px; } #left { height: 100%; background: var(--ink); }
+  #lengths, footer { display: grid; gap: 6px; grid-template-columns: repeat(4, 1fr) 2fr; }
+  button, input { font-size: 14px; border-radius: 5px; padding: 7px 2px; }
+  #lengths button { color: var(--muted); } #lengths [aria-pressed=true] { color: var(--ink); border-color: var(--ink); background: var(--wash); }
+  label { position: relative; min-width: 0; } input { width: 100%; padding: 7px 33px 7px 7px; text-align: right; font-variant-numeric: tabular-nums; }
+  label small { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-size: 12px; pointer-events: none; }
+  footer { grid-template-columns: 1.4fr 1fr 1fr; } footer button { padding-block: 9px; }
+</style>
+<header data-grab><h1>Timer</h1><span id="status" role="status"></span></header>
+<main data-record="timer:main">
+  <div id="time" role="timer" aria-label="Time left"></div>
+  <div id="track"><div id="left"></div></div>
+  <div id="lengths" role="group" aria-label="Minutes">
+    <button>1</button><button>5</button><button>10</button><button>25</button>
+    <label><input id="custom" aria-label="Minutes or minutes:seconds" inputmode="decimal" title="Minutes or minutes:seconds"><small>min</small></label>
+  </div>
+  <footer><button id="start" class="primary">Start</button><button id="more" aria-label="One minute more">+1 min</button><button id="reset">Reset</button></footer>
+</main>
+<script>
+  const $ = (s) => document.querySelector(s), custom = $('#custom'), start = $('#start'), presets = [...document.querySelectorAll('#lengths button')];
+  const minute = 60000, pad = (n) => String(n).padStart(2, '0');
+  let duration, end, paused, wake, armed = 0, audio, viewer;
+  $('h1').textContent = piece.name;
+  // Only an action writes. A running timer has a deadline; a paused one has time left instead.
+  const remaining = () => end ? Math.max(0, end - Date.now()) : paused ?? duration;
+  function set(length, deadline = 0, left = null) {
+    if (!viewer) space.set('timer:main', { duration: length, end: deadline, paused: left });
+  }
+  function listen(e) {
+    if (!e.isTrusted) return;
+    const Audio = window.AudioContext || window.webkitAudioContext; if (!Audio) return;
+    audio ??= new Audio(); if (audio.state === 'suspended') audio.resume();
+  }
+  for (const event of ['pointerdown', 'keydown', 'click']) addEventListener(event, listen, true);
+  function ring() {
+    if (!audio) return;
+    const tone = audio.createOscillator(), gain = audio.createGain(), t = audio.currentTime;
+    tone.frequency.value = 660; gain.gain.setValueAtTime(0, t); gain.gain.linearRampToValueAtTime(.13, t + .025); gain.gain.exponentialRampToValueAtTime(.0001, t + 1.1);
+    tone.connect(gain).connect(audio.destination); tone.start(t); tone.stop(t + 1.15);
+  }
+  function tick() {
+    clearTimeout(wake);
+    const ms = remaining(), s = Math.ceil(ms / 1000), running = end && ms > 0, hours = Math.floor(s / 3600);
+    $('#time').textContent = (hours ? hours + ':' : '') + pad(Math.floor(s / 60) % 60) + ':' + pad(s % 60);
+    $('#time').classList.toggle('long', !!hours);
+    $('#time').style.fontSize = hours >= 100 ? `min(22vh, ${154 / $('#time').textContent.length}vw, ${800 / $('#time').textContent.length}px)` : '';
+    $('#left').style.width = Math.min(100, ms / duration * 100) + '%';
+    const status = !ms ? 'Time’s up' : running ? 'Running' : paused != null ? 'Paused' : 'Ready';
+    if ($('#status').textContent !== status) $('#status').textContent = status;
+    const action = running ? 'Pause' : 'Start'; if (start.textContent !== action) start.textContent = action;
+    // An already finished timer (for example after a reload) was never armed here.
+    if (running) { armed = end; wake = setTimeout(tick, ms % 1000 || 1000); }
+    else { if (end && armed === end) ring(); armed = 0; }
+  }
+  function show() {
+    viewer = space.me.role === 'viewer';
+    for (const b of document.querySelectorAll('button,input')) b.disabled = viewer;
+    for (const b of presets) b.ariaPressed = String(+b.textContent * minute === duration);
+    if (document.activeElement !== custom) custom.value = duration % minute ? `${Math.floor(duration / minute)}:${pad(duration / 1000 % 60)}` : duration / minute;
+    tick();
+  }
+  for (const b of presets) {
+    const mins = +b.textContent; b.ariaLabel = mins + (mins === 1 ? ' minute' : ' minutes'); b.onclick = () => set(mins * minute);
+  }
+  custom.onfocus = () => custom.select();
+  custom.onchange = () => {
+    const value = custom.value.trim(), parts = /^(\d+):([0-5]?\d)$/.exec(value);
+    const seconds = parts ? +parts[1] * 60 + +parts[2] : Math.round(Number(value.replace(',', '.')) * 60);
+    if (seconds > 0 && Number.isSafeInteger(seconds * 1000)) set(seconds * 1000);
+    else { custom.setCustomValidity('Use minutes or minutes:seconds, like 1:30.'); custom.reportValidity(); }
+  };
+  custom.oninput = () => custom.setCustomValidity('');
+  custom.onkeydown = (e) => { if (e.key === 'Enter') custom.blur(); };
+  start.onclick = () => { const ms = remaining(); if (end && ms) set(duration, 0, ms); else set(duration, Date.now() + (ms || duration)); };
+  $('#reset').onclick = () => set(duration);
+  $('#more').onclick = () => {
+    const ms = remaining();
+    if (end && ms) set(duration, end + minute);
+    else if (paused != null) set(duration, 0, ms + minute);
+    else set(ms + minute);
+  };
+  space.watch('timer:main', (r) => { duration = r?.duration || 5 * minute; end = r?.end || 0; paused = r?.paused; show(); });
+  space.people(show);
+</script>

@@ -2,7 +2,7 @@
 // day. A copy trusts nothing it is told; it checks each change by itself, so any copy can refill any other.
 import { b64, toBytes, toText, unb64 } from './bytes.mjs';
 import { box, boxKey, open, random, seal, sha256, sign, unbox, verify } from './crypto.mjs';
-import { addressOf, doorOf, emptied, firstLock, headOf, kidOf, makeCard, makeDrop, makeOrder, parts } from './door.mjs';
+import { addressOf, doorOf, emptied, firstLock, headOf, kidOf, makeCard, makeDrop, makeOrder, nextLock, parts } from './door.mjs';
 import { holdsInvite, inviteKey } from './invite.mjs';
 import { State, later } from './state.mjs';
 import { ACTS, LEVEL, Who, needs } from './who.mjs';
@@ -33,7 +33,7 @@ function contentFits(what, v) {
 export class History {
   /** me and the invites in the links: whose boxes this copy can open. `older`: links to the same canvas that this person had before. */
   constructor({ address, key, me = null, invite = null, older = [] }) {
-    Object.assign(this, { address, first: key, links: [{ key, invite }, ...older], me, log: new Map(), refused: [], junk: new Set(), doors: new Map(), waiting: new Map(), held: new Map(), keys: new Map(), locked: new Map(), knowers: new Map(), kid: null, door: null, behind: false, changed: [], freed: [] }); // freed: parts of files that were erased
+    Object.assign(this, { address, first: key, links: [{ key, invite }, ...older], me, log: new Map(), refused: [], junk: new Set(), doors: new Map(), waiting: new Map(), held: new Map(), keys: new Map(), locked: new Map(), knowers: new Map(), kid: null, door: null, behind: false, changed: [], freed: [], hollow: new Set() }); // freed: parts of files that were erased. hollow: changes that came without their content, though nobody has erased it
     this.who = new Who((e, act) => this.before(e, act)); this.state = new State(this.log, this.who);
   }
   get heads() { return [...this.state.heads]; }
@@ -104,14 +104,14 @@ export class History {
     const came = [], filled = [], todo = entries.length > 1 ? [...entries].sort((a, b) => b.t - a.t) : [...entries];
     while (todo.length) {
       const e = todo.pop(), old = this.log.get(e.id);
-      if (old) { if (old.bare && !e.bare && !old.gone) { Object.assign(old, { s: e.s, v: e.v, why: e.why, bare: false, mark: null }); filled.push(old); } continue; } // somebody still had what was missing here
+      if (old) { if (old.bare && !e.bare && !old.gone) { Object.assign(old, { s: e.s, v: e.v, why: e.why, bare: false, mark: null }); this.hollow.delete(old.id); filled.push(old); } continue; } // somebody still had what was missing here
       const missing = e.after.find((a) => !this.log.has(a));
       if (missing) {
         if (!this.held.has(e.id)) { this.held.set(e.id, e); if (!this.waiting.has(missing)) this.waiting.set(missing, []); this.waiting.get(missing).push(e.id); }
         continue;
       }
       if (!(await this.admit(e))) continue;
-      e.i = this.log.size; this.log.set(e.id, e); came.push(e); if (ACTS.has(e.do)) this.who.note(e);
+      e.i = this.log.size; this.log.set(e.id, e); came.push(e); if (e.bare) this.hollow.add(e.id); if (ACTS.has(e.do)) this.who.note(e);
       for (const id of this.waiting.get(e.id) ?? []) { todo.push(this.held.get(id)); this.held.delete(id); }
       this.waiting.delete(e.id);
     }
@@ -137,13 +137,17 @@ export class History {
     if (!act.past) { const bits = (act.past = new Uint8Array((act.i >> 3) + 1)), todo = [...act.after]; while (todo.length) { const x = this.log.get(todo.pop()), b = 1 << (x.i & 7); if (bits[x.i >> 3] & b) continue; bits[x.i >> 3] |= b; todo.push(...x.after); } }
     return e.i < act.i && (act.past[e.i >> 3] & (1 << (e.i & 7))) !== 0;
   }
-  knower(kid, name) { let s = this.knowers.get(kid); if (!s) this.knowers.set(kid, (s = new Set())); s.add(name); }
+  /** Notes who has which key: whoever writes with it, and those it was handed to, by somebody who may do that. What is said without effect says nothing about who has a key. */
+  knower(e) {
+    const add = (kid, name) => { let s = this.knowers.get(kid); if (!s) this.knowers.set(kid, (s = new Set())); s.add(name); }; add(e.kid, e.by); if (!['invite', 'turn', 'give'].includes(e.do) || !this.who.counts(e)) return;
+    if (e.do === 'invite') add(e.kid, e.v.p); else for (const name of [e.by, ...Object.keys(e.v.boxes)]) add(e.v.kid, name);
+  }
 
   /** After changes came in: who is in now, what no longer counts, what is to be erased, and what it all adds up to. */
   async settle(came, filled = []) {
     const acts = came.filter((e) => ACTS.has(e.do)), hard = came.some((e) => e.do === 'turn' || e.do === 'leave' || e.do === 'erase') || filled.length > 0, touched = new Set(); this.changed = [];
-    for (const e of came) { this.knower(e.kid, e.by); if (e.do === 'invite') this.knower(e.kid, e.v.p); if (e.do === 'turn' || e.do === 'give') for (const name of [e.by, ...Object.keys(e.v.boxes)]) this.knower(e.v.kid, name); }
     if (acts.length) { this.who.settle((id) => this.log.get(id)); await this.choose(); }
+    if (hard) this.knowers.clear(); for (const e of hard ? this.log.values() : came) this.knower(e); // what counts may be another matter now
     let again = filled.length > 0; const fresh = new Set(came);
     for (const e of hard ? this.log.values() : came) { const off = !this.who.counts(e); if (!fresh.has(e) && !!e.void !== off && (e.do === 'set' || e.do === 'erase')) { again = true; for (const id of Object.keys(e.v)) touched.add(id); } e.void = off; }
     if (hard) for (const x of this.log.values()) if (x.do === 'erase' && !x.void && !x.done) { x.done = true; if (x.v.parts) this.freed.push(...x.v.parts); for (const id of x.v.ids) { const e = this.log.get(id); if (e && e.do === 'set' && this.before(e, x)) { if (!fresh.has(e)) { again = true; for (const k of Object.keys(e.v)) touched.add(k); } this.empty(e); } } }
@@ -152,7 +156,7 @@ export class History {
     if (again && came.length) came[0].touched = [...new Set([...came[0].touched, ...touched])]; this.changed.push(...filled); this.rebuilt = again;
   }
   /** Drops the content of a change for good. What stays says who made it, when, and after what, so the rest can still be checked. */
-  empty(e) { e.gone = true; if (e.bare) return; Object.assign(e, { s: emptied(e.s), v: {}, why: '', bare: true, mark: null }); this.changed.push(e); }
+  empty(e) { e.gone = true; this.hollow.delete(e.id); if (e.bare) return; Object.assign(e, { s: emptied(e.s), v: {}, why: '', bare: true, mark: null }); this.changed.push(e); }
 
   // --- which key is in use
   /** The key that new changes are sealed with: the one from the newest turn that counts and that nobody has turned further. */
@@ -184,6 +188,12 @@ export class History {
   }
   async start(me, v) { await this.ready(); return this.write(me, 'join', { ...v, box: await boxKey(me.seed), door: this.door.pub }); }
 
+  /** The numbers of the next card, which every machine has to take. They follow from the cards of the turns that count, read as a machine reads them. Somebody who was taken out may still leave cards with
+   * any numbers they like, and going by those, nobody could ever write one again that counts. But a machine that they have led astray a little is led back, as far as a card may skip. */
+  async nextCard(me) {
+    const { start, turns, valid } = this.who, list = [...turns].sort(later).filter((t) => isThing(t.card?.card)), follow = async (which) => { let lock = firstLock(start.by, start.v.door); for (const t of which) lock = (await nextLock(this.address, lock, t.card.card)) ?? lock; return lock; };
+    const lock = await follow(list.filter((t) => valid.has(t))), astray = await follow(list); return { r: me.pub === start.by ? Math.max(lock.r, astray.r) + 1 : lock.r, n: Math.min(Math.max(lock.n, astray.n), lock.n + 999) + 1 };
+  }
   /** Changes the lock: takes people out, gives roles, cancels invites. There is a new key, and only those who are in after this get it. */
   async turn(me, { out = [], role = {}, cancel = [] } = {}, why = '') {
     await this.ready(); for (const p of this.people.values()) if (p.agent && p.role !== 'out' && !out.includes(p.pub) && (out.includes(p.by) || (this.people.get(p.by)?.role ?? 'out') === 'out')) out = [...out, p.pub]; // a machine's agents live on it, and go with it
@@ -192,9 +202,8 @@ export class History {
     // Only those who can open this change find a box in it. The others are handed the key right after, under one they have.
     const to = Object.fromEntries(Object.entries({ ...this.entitled(), ...Object.fromEntries(Object.keys(role).map((pub) => [pub, (this.people.get(pub) ?? who.waiting.get(pub))?.box])) }).filter(([name, pub]) => pub && has.has(name) && !gone.has(name) && !cancel.includes(name)));
     const past = [...new Set([...(this.ends ?? []), was])], back = {}; for (const k of past) if (this.keys.has(k)) back[k] = b64(await seal(key, this.keys.get(k)));
-    const cards = who.turns.map((t) => t.card?.card).filter(isThing), most = (f) => cards.reduce((m, c) => (Number.isSafeInteger(c[f]) ? Math.max(m, c[f]) : m), 0);
     const next = new Map([...this.people.values()].map((p) => [p.pub, gone.has(p.pub) ? 'out' : role[p.pub] ?? p.role])), admins = [...who.admins().filter((a) => next.get(a) === 'admin'), ...Object.keys(role).filter((a) => next.get(a) === 'admin' && who.role(a) !== 'admin').sort()];
-    const card = await makeCard(this.address, me, { r: most('r') + (me.pub === who.root ? 1 : 0), n: most('n') + 1, door: door.pub, admins }), { from, boxes } = await box(key, to); this.keys.set(kid, key);
+    const card = await makeCard(this.address, me, { ...(await this.nextCard(me)), door: door.pub, admins }), { from, boxes } = await box(key, to); this.keys.set(kid, key);
     const came = await this.write(me, 'turn', { kid, past, from, boxes, out: [...gone], role, cancel }, why, { kid, back, card }); return [...came, ...(await this.give(me))];
   }
   /** Hands the key of the day to those who should have it and were missed: someone who came in, or a link that was made, just as the lock was

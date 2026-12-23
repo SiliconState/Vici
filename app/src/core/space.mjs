@@ -15,7 +15,14 @@ export const memory = (saved = []) => { const at = new Map(); return { saved, pa
 /** A sealed change by its first characters, which are random. One whose content is gone is not the same as the whole one. */
 const tag = (s) => { const i = s.indexOf('.', 13); return s.slice(13, 29) + (i < 0 || s[i + 1] === undefined || s[i + 1] === '.' ? '-' : ''); };
 const NEWEST = new Set(['here', 'cursor', 'on', 'caret']); // of these only the last one counts
+const DOOR = new Set(['here', 'bye', 'knock', 'call', 'ended']); // all that somebody who is not in has to say
 export const shortId = (n = 9) => b64(random(n)).replace(/[-_]/g, 'x');
+/** The name of a session says whose it is, though only to those who are in: so nobody can speak under the name of somebody else's. A machine or a meeting place, which sees it too, learns nothing from it. */
+const sealOf = async (address, some, pub) => b64(await sha256(toBytes(`session\n${address}\n${some}\n${pub}`))).slice(0, 12);
+const session = async (address, pub) => { const some = shortId(); return `${some}-${await sealOf(address, some, pub)}`; };
+const belongs = async (address, sid, pub) => sid[12] !== '-' || (await sealOf(address, sid.slice(0, 12), pub)) === sid.slice(13); // before 0.0.7 a name said nothing
+/** Time as it passes here. The clock on the wall may be set, or may have gone on while the computer slept. */
+const clock = () => performance.now();
 const CHUNK = 200_000; // characters in one message between copies
 const network = (link) => link.kind !== 'tab';
 /** How much one sealed change takes up, roughly, before it is sealed. */
@@ -23,10 +30,10 @@ const weight = (x) => toBytes(JSON.stringify(x)).length, ROOM = 4_300_000;
 
 export class Space {
   /** Opens the copy on this machine at once. Nothing waits for a network. `link` may be a list: the newest first, then others to the same canvas. */
-  static async open({ link, me, store = memory(), offers = null, sid = shortId() }) {
+  static async open({ link, me, store = memory(), offers = null, sid = null }) {
     const links = [link].flat().map((x) => (typeof x === 'string' ? readLink(x) : x)), l = links[0], it = new Space(), history = new History({ address: l.address, key: l.key, me, invite: l.invite, older: links.slice(1) });
     Object.assign(it, { cursors: { ...(await store.cursors()) } }); // read before the changes are, so it never claims more than this copy knows
-    Object.assign(it, { link: l, me, store, offers, sid, own: new Set(), stands: new Map(), address: l.address, history, starts: (await addressOf(me.pub, (await doorOf(l.key)).pub)) === l.address,
+    Object.assign(it, { link: l, me, store, offers, sid: sid ?? (await session(l.address, me.pub)), own: new Set(), stands: new Map(), address: l.address, history, starts: (await addressOf(me.pub, (await doorOf(l.key)).pub)) === l.address,
       links: new Set(), sessions: new Map(), asked: new Set(), early: new Map(), calls: [], guests: new Map(), coming: new Set(), heard: new Map(), hearing: Promise.resolve(), said: Promise.resolve(), hears: new Map(), done: [], undone: [], shut: false, n: Date.now() * 1000, line: Promise.resolve(), seen: new Set(), pulling: null, unsaved: [] });
     const mine = await it.history.take(await it.history.read(await store.load(), true));
     for (const e of mine) it.seen.add(tag(e.s)); if (history.changed.length) await store.add(history.changed.splice(0)).catch(() => {}); // erased just before it was closed
@@ -100,11 +107,11 @@ export class Space {
     });
   }
   /** Another device of somebody who is an admin becomes one too. Once: if it is ever given another role, that stands. */
-  devices() { return this.role !== 'admin' ? [] : [...this.people.values()].filter((p) => p.device && p.role !== 'out' && p.role !== 'admin' && this.isMe(p.pub) && !this.history.who.turns.some((t) => t.names.has(p.pub))).map((p) => p.pub); }
+  devices() { return this.role !== 'admin' ? [] : [...this.people.values()].filter((p) => p.device && p.role !== 'out' && p.role !== 'admin' && this.isMe(p.pub) && ![...this.history.who.valid].some((t) => t.names.has(p.pub))).map((p) => p.pub); }
   /** What somebody has to see to: handing the key to someone who was missed when the lock was changed, and changing it once more when two did
    * so at the same moment. Whoever is there does it, each after a wait of their own, so that it is mostly done once. */
   tend() {
-    const h = this.history, needed = () => (this.role === 'admin' && (h.loose() || this.devices().length) ? 'turn' : this.member && !h.behind && Object.keys(h.lacking()).length ? 'give' : null); if (this.tending || this.over || !needed()) return;
+    const h = this.history, needed = () => (this.role === 'admin' && (h.loose() || this.devices().length) ? 'turn' : this.may('give') && !h.behind && Object.keys(h.lacking()).length ? 'give' : null); if (this.tending || this.over || !needed()) return;
     this.tending = setTimeout(() => this.next(async () => { this.tending = null; const what = needed(); if (!what || this.over) return; this.tended = Math.min((this.tended ?? 0) + 1, 8); const own = this.devices(); await this.came(what === 'turn' ? await h.turn(this.me, { role: Object.fromEntries(own.map((pub) => [pub, 'admin'])) }, own.length ? 'Added a device' : 'Changed the lock') : await h.give(this.me), null); }).catch(() => {}).then(() => this.tend()), (100 + Math.random() * 900) * 2 ** (this.tended ?? 0)); this.tending.unref?.();
   }
   /** Changes records: { 'task:1': { title: 'x' }, ... }. One call is one change, whole or not at all. `only`: asked in line, right before it is written; if it says no, nothing is, and the answer is null. */
@@ -213,6 +220,7 @@ export class Space {
     this.unsaved.push(...entries, ...changed); await this.save(); const freed = h.freed.splice(0); if (freed.length) this.files?.forget(freed);
     const list = entries.map((e) => e.s), rest = given ? list.filter((s) => !given.has(s)) : [];
     for (const l of this.links) if (l !== from) l.changes(list); else if (rest.length) l.changes(rest);
+    if (entries.some((e) => h.hollow.has(e.id))) for (const l of this.links) this.refill(l);
     const touched = new Set(entries.flatMap((e) => e.touched));
     if (touched.size) this.tell('change', touched, entries);
     if (acts) {
@@ -248,16 +256,21 @@ export class Space {
   /** A message from another copy that has the key. Anything unexpected is ignored. */
   arrive(link, m) {
     if (m === null || typeof m !== 'object') return;
-    if (m.hi && Array.isArray(m.hi.heads)) { link.theirs = m.hi.heads.filter((h) => typeof h === 'string').slice(0, 5000); this.here(); this.pull(); }
-    if (Array.isArray(m.want)) this.give(link, m.want.filter((h) => typeof h === 'string'));
+    if (m.hi && Array.isArray(m.hi.heads)) { link.theirs = m.hi.heads.filter((h) => typeof h === 'string').slice(0, 5000); this.here(); this.pull(); this.refill(link); }
+    if (Array.isArray(m.want)) this.give(link, m.want.filter((h) => typeof h === 'string'), Array.isArray(m.bare) ? m.bare.slice(0, 5000) : []);
     if (Array.isArray(m.has)) this.receive(m.has, link).then(() => { if (m.end && this.pulling === link) { this.pulling = null; link.theirs = null; this.pull(); } else if (this.history.held.size && !this.pulling) { link.theirs = ['?']; this.pull(); } });
     if (typeof m.say === 'string') this.hear(m, link);
     if (m.need || m.file) this.files?.hear(m, link);
   }
-  give(link, heads) {
-    let part = [], size = 0;
-    for (const e of this.history.missing(heads)) { part.push(e.s); if ((size += e.s.length) > CHUNK) { link.send({ has: part }); part = []; size = 0; } }
+  give(link, heads, bare = []) {
+    let part = [], size = 0; const whole = bare.map((id) => this.history.log.get(id)).filter((e) => e && !e.bare);
+    for (const e of [...whole, ...this.history.missing(heads)]) { part.push(e.s); if ((size += e.s.length) > CHUNK) { link.send({ has: part }); part = []; size = 0; } }
     link.send({ has: part, end: true });
+  }
+  /** A machine that is not honest may hand over changes without their content, as if they had been erased. Nobody else would ever send them again, for they are here. So each of the others is asked for them, once. */
+  refill(link) {
+    if (!link.peer || !this.history.hollow.size) return; link.asked ??= new Set(); const bare = [...this.history.hollow].filter((id) => !link.asked.has(id)).slice(0, 5000); if (!bare.length) return;
+    for (const id of bare) link.asked.add(id); link.send({ want: this.history.heads, bare });
   }
   /** Asks one copy at a time for what is missing here, so five friends do not each send everything. */
   pull() {
@@ -300,13 +313,14 @@ export class Space {
   }
   /** Opened side by side, but heard in the order they came, and each only once: the same words may come over several links, and overtake each other. */
   hear(m, from) {
-    if (typeof m.sid !== 'string' || !Number.isSafeInteger(m.n) || m.sid === this.sid || !this.unheard(m)) return;
-    const opened = this.history.unwrap(m.say, 'say').catch(() => null); this.hearing = this.hearing.then(async () => { const r = await opened; if (r) this.heed(r.o, m, from); });
+    if (typeof m.sid !== 'string' || !Number.isSafeInteger(m.n) || m.sid === this.sid || !this.unheard(m, this.sessions.get(m.sid)?.by)) return;
+    const opened = this.history.unwrap(m.say, 'say').then(async (r) => (r.o.sid === m.sid && (this.sessions.get(m.sid)?.by === r.o.by || (await belongs(this.address, m.sid, r.o.by))) ? r : null)).catch(() => null); this.hearing = this.hearing.then(async () => { const r = await opened; if (r) this.heed(r.o, m, from); });
   }
-  unheard({ sid, n }) { const h = this.heard.get(sid); return !h || (n > h.top - 500 && !h.seen.has(n)); }
+  unheard({ sid, n }, by) { const h = this.heard.get(`${by}|${sid}`); return !h || (n > h.top - 500 && !h.seen.has(n)); }
   heed(o, m, from) {
-    if (o.sid !== m.sid || o.n !== m.n || (o.to ?? null) !== (m.to ?? null) || !this.unheard(o)) return;
-    let h = this.heard.get(o.sid); if (!h) this.heard.set(o.sid, h = { top: 0, seen: new Set(), last: {} }); h.seen.add(o.n); h.top = Math.max(h.top, o.n); if (h.seen.size > 1000) for (const n of h.seen) if (n <= h.top - 500) h.seen.delete(n);
+    if (o.sid !== m.sid || o.n !== m.n || (o.to ?? null) !== (m.to ?? null) || !this.unheard(o, o.by) || (this.sessions.get(o.sid)?.by ?? o.by) !== o.by) return; // one session is one person's
+    if (!this.inside(o.by) && !DOOR.has(o.topic) && (this.people.has(o.by) || m.say.split('.', 1)[0] !== this.history.kid)) return; // somebody who was taken out, or who has no more than an old key, is not passed on either
+    const key = `${o.by}|${o.sid}`; let h = this.heard.get(key); if (!h) { this.heard.set(key, h = { top: 0, seen: new Set(), last: {} }); if (this.heard.size > 1000) for (const [k] of this.heard) if (k !== key && !this.sessions.has(k.slice(k.indexOf('|') + 1))) { this.heard.delete(k); if (this.heard.size <= 800) break; } } h.seen.add(o.n); h.top = Math.max(h.top, o.n); if (h.seen.size > 1000) for (const n of h.seen) if (n <= h.top - 500) h.seen.delete(n);
     // One browser's tabs and the outside world reach each other through whoever is connected to both. A machine does the same for all its links.
     // Nothing crosses between a meeting place and the rest: whoever is there speaks for themselves only.
     if (o.to !== this.sid && !from.only) this.pass(m, (l) => l !== from && !l.only && (this.bridge || network(l) !== network(from) || this.carries(o, l)), o.topic);
@@ -336,11 +350,12 @@ export class Space {
   here(ask = false, to = null) {
     if (!this.member || !this.links.size) return; const reach = this.reach; if (!to) this.toldReach = JSON.stringify(reach);
     this.say('here', { offers: this.offers, ...reach, ...(this.waits && { waits: true }), ...(ask && { ask: true }) }, to).catch(() => {}); if (to) return;
-    const old = Date.now() - 150_000; for (const [sid, s] of [...this.sessions]) if (s.seen < old) this.gone(sid); this.lost(); // left without a word
+    const now = clock(), slept = now - (this.lately ?? now); this.lately = now; if (slept > 90_000) for (const s of this.sessions.values()) s.seen += slept; // this computer was asleep, so nobody can have been heard
+    for (const [sid, s] of [...this.sessions]) if (s.seen < now - 150_000) this.gone(sid); this.lost(); // left without a word
   }
   met(o, link) {
     const now = this.sessions.get(o.sid), offers = o.d?.offers ?? null, news = !now || JSON.stringify(now.offers) !== JSON.stringify(offers);
-    this.sessions.set(o.sid, { sid: o.sid, by: o.by, offers, seen: Date.now(), met: now?.met ?? Date.now(), kind: link.kind, reach: reachOf(o.d) }); this.meshed = null;
+    this.sessions.set(o.sid, { sid: o.sid, by: o.by, offers, seen: clock(), met: now?.met ?? clock(), kind: link.kind, reach: reachOf(o.d) }); this.meshed = null;
     if (!now || o.d?.ask === true) this.here(false, o.sid); // an answer goes to whoever asked: those in between may not know yet who hears whom
     if (!now) this.tell('met', o.sid);
     if (news) this.tell('people');
@@ -352,14 +367,14 @@ export class Space {
   /** A machine says that this session's line to it has ended. It may still be here in another way, or be back in a moment. So it is asked, and has gone if it says nothing. */
   dropped(sid) {
     if (!this.sessions.has(sid) || this.asked.has(sid)) return; this.asked.add(sid); const later = (ms, run) => { setTimeout(run, ms).unref?.(); };
-    later(300, () => { const at = Date.now(); this.say('here', { offers: this.offers, ...this.reach, ask: true }, sid).catch(() => {}); later(3500, () => { this.asked.delete(sid); if (this.sessions.get(sid)?.seen < at) this.gone(sid); }); }); // what it said before that may still be on its way
+    later(300, () => { const at = clock(); this.say('here', { offers: this.offers, ...this.reach, ask: true }, sid).catch(() => {}); later(3500, () => { this.asked.delete(sid); if (this.sessions.get(sid)?.seen < at) this.gone(sid); }); }); // what it said before that may still be on its way
   }
   gone(sid) { if (this.sessions.delete(sid)) { this.meshed = null; this.lost(); this.tell('left', sid); this.tell('people'); } }
 
   /** Everyone who is in: who they are, what they may do, and whether they are here now. */
   everyone() {
     const here = new Map([[this.me.pub, [this.sid]]]);
-    for (const s of this.present) here.set(s.by, [...(here.get(s.by) ?? []), s.sid]); const cut = new Set([...this.sessions.values()].filter((s) => !here.has(s.by) && Date.now() - s.met > 15_000).map((s) => s.by)); // they are there, and no line to them comes about
+    for (const s of this.present) here.set(s.by, [...(here.get(s.by) ?? []), s.sid]); const cut = new Set([...this.sessions.values()].filter((s) => !here.has(s.by) && clock() - s.met > 15_000).map((s) => s.by)); // they are there, and no line to them comes about
     return [...this.people.values()].filter((p) => p.role !== 'out').map((p) => ({ pub: p.pub, name: p.name, color: p.color, role: p.role, machine: p.machine, agent: p.agent, device: p.device, owner: p.owner, by: p.by, me: p.pub === this.me.pub, here: here.has(p.pub), cut: cut.has(p.pub), sids: here.get(p.pub) ?? [] }));
   }
   /** How many of what a machine has are things this copy was given and could not use. They are no sign that something was lost here. */

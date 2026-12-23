@@ -12,8 +12,9 @@
 const name = (s) => typeof s === 'string' && s.length > 0 && s.length <= 43;
 const index = (n) => Number.isSafeInteger(n) && n >= 0;
 const inside = (s, i) => (s.charCodeAt(i) & 0xfc00) === 0xdc00;
+const PLACES = 1000; // nobody writes in more places than that at once: one edit has a few dozen, see kept()
 function rows(list, adding) {
-  if (!Array.isArray(list)) return false;
+  if (!Array.isArray(list) || (adding && list.length > PLACES)) return false;
   for (let i = 0; i < list.length; i++) {
     const r = list[i];
     if (!Array.isArray(r) || r.length !== 4 || !index(r[1]) || !index(r[2])) return false;
@@ -116,6 +117,31 @@ function pieceAt(pieces, at) {
   }
   return low;
 }
+// Where many people have edited, a run falls into thousands of pieces. They are kept in short rows, or each new
+// piece near the front would push all the others along.
+class Pieces {
+  rows = [[]];
+  push(p) { this.rows.at(-1).push(p); }
+  /** Where the piece with this letter is: [row, place]. After the last letter that is one past the end. */
+  at(letter) {
+    let low = 0, high = this.rows.length - 1;
+    while (low < high) {
+      const i = (low + high) >>> 1;
+      if (this.rows[i].at(-1).end <= letter) low = i + 1; else high = i;
+    }
+    return [low, pieceAt(this.rows[low], letter)];
+  }
+  get([row, i]) { return this.rows[row]?.[i]; }
+  after([row, i], p) {
+    const here = this.rows[row];
+    here.splice(i + 1, 0, p);
+    if (here.length > 256) this.rows.splice(row + 1, 0, here.splice(128));
+  }
+  *from(letter) {
+    let [row, i] = this.at(letter);
+    for (; row < this.rows.length; row++, i = 0) for (; i < this.rows[row].length; i++) yield this.rows[row][i];
+  }
+}
 function earlier(a, b) {
   const x = a.stamp, y = b.stamp;
   return x.t !== y.t ? x.t < y.t : x.by !== y.by ? x.by < y.by : x.id !== y.id ? x.id < y.id : a.n < b.n;
@@ -181,7 +207,7 @@ export class Text {
     for (let n = 0; n < edit.add.length; n++) {
       const [id, number, at, text] = edit.add[n], parent = id ? this.#run(id, number) : this.#root;
       if (!parent || at > parent.text.length || inside(parent.text, at)) continue;
-      const run = { stamp: c.stamp, n, text, pieces: [], children: new Map() };
+      const run = { stamp: c.stamp, n, text, pieces: new Pieces(), children: new Map() };
       c.runs[n] = run;
       this.#branch(parent, at, run);
     }
@@ -226,9 +252,10 @@ export class Text {
     }
   }
   #hide(run, start, end, delta) {
-    const first = this.#split(run, start), stop = this.#split(run, end);
-    for (let i = first; i < stop; i++) {
-      const p = run.pieces[i], old = width(p);
+    this.#split(run, start); this.#split(run, end);
+    for (const p of run.pieces.from(start)) {
+      if (p.start >= end) break;
+      const old = width(p);
       p.hidden += delta;
       this.#resize(p.page, width(p) - old);
     }
@@ -251,14 +278,15 @@ export class Text {
     }
     here.first = here.pieces.find(hasLetters);
   }
+  /** The piece that begins with this letter. There is none after the last one. */
   #split(run, at) {
-    const i = pieceAt(run.pieces, at), p = run.pieces[i];
-    if (!p || at === p.start) return i;
+    const i = run.pieces.at(at), p = run.pieces.get(i);
+    if (!p || at === p.start) return p;
     const rest = { run, start: at, end: p.end, hidden: p.hidden, page: null };
     p.end = at;
-    run.pieces.splice(i + 1, 0, rest);
+    run.pieces.after(i, rest);
     this.#put(p, true, 0, rest);
-    return i + 1;
+    return rest;
   }
 
   // Put invisible brackets around each branch. A late rival for the same gap goes just outside the brackets,
@@ -271,7 +299,7 @@ export class Text {
       const mid = (i + high) >>> 1;
       if (earlier(others[mid], run)) i = mid + 1; else high = mid;
     }
-    const near = others[i]?.open ?? (at < parent.text.length ? parent.pieces[this.#split(parent, at)] : parent.close);
+    const near = others[i]?.open ?? (at < parent.text.length ? this.#split(parent, at) : parent.close);
     others.splice(i, 0, run);
     const part = { run, start: 0, end: run.text.length, hidden: 0, page: null };
     run.pieces.push(part);
@@ -351,7 +379,7 @@ export class Text {
     if (!name(id) || !index(n) || !index(at) || (side !== -1 && side !== 1)) return 0;
     const run = this.#run(id, n);
     if (!run || at > run.text.length || inside(run.text, at) || (side < 0 && !at)) return 0;
-    const part = run.pieces[pieceAt(run.pieces, side > 0 ? at : at - 1)];
+    const part = run.pieces.get(run.pieces.at(side > 0 ? at : at - 1));
     if (!part) return 0;
     let pos = part.hidden ? 0 : at - part.start;
     for (const page of this.#pages) { if (page === part.page) break; pos += page.size; }

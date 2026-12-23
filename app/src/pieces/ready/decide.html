@@ -1,134 +1,232 @@
 <!-- piece: Decide | 500x580 -->
 <style>
-body,main,.sec,.list,.bar-box,.res-row{display:flex;flex-direction:column}
-body{padding:0;height:100vh;overflow:hidden}
-header,.vbar,.add,.res-hd,.res-top,footer{display:flex;align-items:center}
-header{gap:8px;padding:11px 13px 9px;border-bottom:1px solid var(--line)}
-#ttl{flex:1;border:0;background:none;padding:2px 4px;font-size:16.5px;font-weight:600}#ttl:focus{background:var(--wash);outline:none}
-.rd{font:11px var(--mono);color:var(--muted);white-space:nowrap}
-main{flex:1;min-height:0;overflow:auto;padding:11px 13px;gap:12px}
-.sec{gap:6px}.lbl{font:500 10.5px var(--mono);text-transform:uppercase;letter-spacing:.07em;color:var(--muted);display:flex;justify-content:space-between;gap:8px}
-.add{gap:6px}.add input{flex:1}.list{gap:6px}
-.opt{display:grid;grid-template-columns:20px 1fr auto;align-items:center;gap:8px;padding:7px 9px;background:var(--card);border:1px solid var(--line);border-radius:6px;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none}
-.opt:hover{border-color:var(--muted)}.opt.held{opacity:.35}
-.rk{font:500 12px var(--mono);color:var(--muted);text-align:center}.opt b{font-weight:520;overflow-wrap:anywhere;line-height:1.35}
-.acts{display:flex;gap:2px}.acts button{border:0;background:none;padding:2px 5px;color:var(--muted);font-size:13px;line-height:1}
-.acts button:hover{color:var(--ink)}.acts .rm:hover{color:var(--bad)}
-#ghost{position:fixed;pointer-events:none;z-index:9;transform:rotate(1.2deg);box-shadow:0 8px 20px color-mix(in srgb,var(--ink) 16%,transparent);border-color:var(--accent)}
-.bar-box{border:1px solid var(--line);border-radius:6px;padding:10px 11px;gap:7px}
-.win{background:color-mix(in srgb,var(--good) 12%,var(--card));border-color:color-mix(in srgb,var(--good) 40%,var(--line))}
-.res-hd,.res-top{justify-content:space-between;gap:8px;flex-wrap:wrap}
-.res-row{gap:3px}.res-top{font-size:13.5px}.res-top b{font-weight:600}.res-top span{font:12px var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
-.track{height:4px;background:color-mix(in srgb,var(--ink) 8%,transparent);overflow:hidden}
-.fill{height:100%;background:var(--accent);transition:width .24s ease-out}.top .fill{background:var(--good)}
-.exp{font-size:12px;color:var(--muted);margin:0}.vbar{gap:6px;flex-wrap:wrap}
-.pill{display:inline-flex;align-items:center;gap:7px;padding:3px 9px 3px 8px;border-radius:4px;font-size:12px;border:1px solid var(--line);background:var(--card)}
-.pill.in{border-color:var(--good)}.pill.wait{border-style:dashed;color:var(--muted)}.pill i{width:8px;height:8px}.pill small{font:11px var(--mono);color:var(--muted)}
-.emp{border:1px dashed var(--line);border-radius:6px;padding:24px 14px;text-align:center;color:var(--muted)}.emp b{display:block;color:var(--ink);margin-bottom:4px}
-footer{padding:8px 13px;border-top:1px solid var(--line);gap:8px;flex-wrap:wrap}.sp{flex:1}.sm{padding:5px 10px;font-size:13px}[hidden]{display:none!important}
+  body, main, .sec, .list, .bar-box, .res-row { display: flex; flex-direction: column; }
+  body { padding: 0; height: 100vh; overflow: hidden; } [hidden] { display: none !important; }
+  header, .vbar, .add, .res-hd, .res-top, footer, #notice { display: flex; align-items: center; }
+  header { gap: 8px; padding: 11px 13px 9px; border-bottom: 1px solid var(--line); }
+  #ttl { flex: 1; border: 0; background: none; padding: 2px 4px; font-size: 16.5px; font-weight: 600; } #ttl:focus { background: var(--wash); }
+  .rd { font: 11px var(--mono); color: var(--muted); white-space: nowrap; }
+  main { flex: 1; min-height: 0; overflow: auto; padding: 12px 13px; gap: 15px; }
+  .sec { gap: 7px; } .lbl { font: 500 10.5px var(--mono); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+  .add { gap: 6px; } .add input { flex: 1; } .list { gap: 6px; }
+  .opt { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 8px; padding: 6px 7px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+  .opt:hover { border-color: var(--muted); } .opt.held { opacity: .35; }
+  .rk { font: 500 12px var(--mono); color: var(--muted); text-align: center; } b, .person, summary { overflow-wrap: anywhere; } .opt b { font-weight: 520; line-height: 1.35; }
+  .acts { display: flex; gap: 2px; } .acts button { border: 0; background: none; padding: 0; width: 30px; height: 30px; color: var(--muted); line-height: 1; }
+  .acts .rm { margin-left: 14px; } .acts button:enabled:hover { color: var(--ink); background: var(--wash); } .acts .rm:hover { color: var(--bad); }
+  #ghost { position: fixed; pointer-events: none; z-index: 9; transform: rotate(1.2deg); box-shadow: 0 8px 20px color-mix(in srgb,var(--ink) 16%,transparent); border-color: var(--accent); }
+  .bar-box { border: 1px solid var(--line); border-radius: 6px; padding: 11px; gap: 9px; }
+  .res-hd, .res-top { justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .res-row { gap: 3px; } .res-top { font-size: 13.5px; } .res-top b { font-weight: 550; } .res-top span { font: 12px var(--mono); color: var(--muted); }
+  .track { height: 4px; background: var(--wash); overflow: hidden; } .fill { height: 100%; background: var(--muted); } .top .fill { background: var(--ink); }
+  .exp { font-size: 12.5px; color: var(--muted); margin: 0; } .vbar { gap: 6px; flex-wrap: wrap; }
+  .person { display: inline-flex; align-items: center; gap: 7px; padding: 3px 8px; border-radius: 4px; font-size: 12px; border: 1px solid var(--line); }
+  .person.wait { border-style: dashed; color: var(--muted); } .person i { width: 8px; height: 8px; flex: none; } .person small { font: 11px var(--mono); }
+  .emp { border: 1px dashed var(--line); border-radius: 6px; padding: 24px 14px; text-align: center; color: var(--muted); } .emp b { display: block; color: var(--ink); margin-bottom: 4px; }
+  footer, #notice { padding: 8px 13px; border-top: 1px solid var(--line); gap: 6px; } footer { flex-wrap: wrap; } footer button, #notice button { padding: 5px 8px; font-size: 13px; }
+  #notice small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } #copy { margin-left: auto; border-color: transparent; color: var(--muted); } #copy:hover { background: var(--wash); color: var(--ink); }
+  details { border-top: 1px solid var(--line); padding-top: 8px; font-size: 14px; } summary { cursor: pointer; font-weight: 500; } details p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; font-size: 13px; }
+  @media (max-width: 385px) { footer button { font-size: 12px; padding-inline: 6px; } }
 </style>
-<header data-record="poll:main"><input id=ttl placeholder="What are we deciding?" aria-label="Decision title" data-grab><span class=rd id=rd>Round 1</span></header>
+<header data-record="poll:main"><input id="ttl" placeholder="What are we deciding?" aria-label="Decision title" data-grab><span class="rd" id="rd"></span></header>
 <main>
-  <section class=sec>
-    <div class=lbl><span title="Drag them, or use the arrows">Your order</span><span id=mySt></span></div>
-    <form class=add id=addF><input id=addI placeholder="Add an option…"><button class=primary type=submit>Add</button></form>
-    <div class=emp id=emp><b>Nothing to decide yet</b>Add 2+ options above, then drag them into your favourite order.</div>
-    <div class=list id=list></div>
+  <section class="sec">
+    <div class="lbl"><span>Your order</span><span id="mySt"></span></div>
+    <form class="add" id="addF"><input id="addI" aria-label="Add an option" placeholder="Add an option…"><button>Add</button></form>
+    <div class="emp" id="emp"><b>Nothing to decide yet</b>Add two or more options, then put your favourite first.</div>
+    <p class="exp" id="hint"></p><div class="list" id="list"></div>
   </section>
-  <section class=bar-box id=resBox hidden>
-    <div class=res-hd><b id=resTtl></b><span class=rd id=resSub></span></div>
-    <div id=bars class=sec></div><p class=exp id=exp></p>
+  <section class="bar-box" id="resBox" hidden>
+    <div class="res-hd"><b id="resTtl"></b><span class="rd" id="resSub"></span></div>
+    <div id="bars" class="sec"></div><p class="exp" id="exp"></p>
   </section>
-  <section class=sec id=votSec hidden>
-    <div class=lbl><span>Who has voted</span><span id=votNote></span></div>
-    <div class=vbar id=vbar></div>
+  <section class="sec" id="votSec" hidden>
+    <div class="lbl"><span>Who has voted</span><span id="votNote"></span></div>
+    <div class="vbar" id="vbar"></div>
   </section>
+  <section class="sec" id="earlier" hidden><div class="lbl">Decided earlier</div><div class="sec" id="history"></div></section>
 </main>
-<footer><button id=cast class="primary sm" hidden>Cast my order</button><button id=reopen class=sm hidden>Reopen &amp; add options</button><span class=sp></span><small id=foot></small></footer>
+<div id="notice" role="status" hidden><small></small><button>Undo</button></div>
+<footer><button id="cast" class="primary" hidden>Cast my order</button><button id="again" hidden>Vote again</button><button id="new" hidden>New question</button><button id="copy" aria-live="polite" hidden>Copy as text</button></footer>
 <script>
-const D=document,S=space,P=piece,$=s=>D.querySelector(s),el=(t,p={},...k)=>{const e=Object.assign(D.createElement(t),p);e.append(...k);return e};
-let poll={title:'',round:1},opts=[],votes=[],ppl=[],held=0,draft=P.kept.order||[];
-const pCol=n=>ppl.find(p=>p.name===n)?.color||'var(--accent)',me=()=>S.me.name,myId=()=>'vote:'+me().replace(/:/g,'_'),rd=()=>+(poll?.round)||1;
+  const $ = (s) => document.querySelector(s), el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+  const hide = (s, value) => { const e = $(s); if (e.hidden !== value) e.hidden = value; };
+  const text = (e, t) => { if (e.textContent !== t) e.textContent = t; };
+  const ttl = $('#ttl'), list = $('#list'), notice = $('#notice'), cards = new Map(), rows = new Map(), earlier = new Map();
+  let poll = {}, options = [], votes = [], people = [], history = [], frame = 0, held = null, draft = piece.kept.order || [], draftFor = piece.kept.question || '';
+  const round = () => +poll.round || 1, question = () => poll.question || '', here = (r) => (r.question || '') === question();
+  const current = () => votes.filter((v) => here(v) && v.round === round());
+  const author = (v) => v.by || v.$by || v.id.slice(5);
+  const myVote = () => { const me = space.me; return current().find((v) => v.person ? v.person === me.id : author(v) === me.name); };
+  function order() {
+    const left = new Set(options.filter(here).map((o) => o.id)), voted = myVote();
+    const base = voted?.order || (draftFor === question() ? draft : []);
+    return [...base.filter((id) => left.delete(id)), ...left];
+  }
+  function arrange(ids, cast = false) {
+    draft = ids; draftFor = question(); piece.keep({ order: ids, question: draftFor });
+    const v = myVote();
+    if (v || cast) {
+      // One ballot per person and round. Earlier ballots, including those from the original Decide, stay intact.
+      const me = space.me, id = v?.id ?? `vote:${me.id || me.name}:${question()}:${round()}`;
+      space.set(id, { order: ids, round: round(), question: question(), by: me.name, person: me.id });
+    }
+    schedule();
+  }
+  function shift(id, d) {
+    const ids = order(), i = ids.indexOf(id), j = i + d; if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]]; arrange(ids);
+  }
+  function lift(e, id, card) {
+    const box = card.getBoundingClientRect(), q = question(), r = round(); let ghost, ix;
+    const move = (x) => {
+      if (x.pointerId !== e.pointerId) return;
+      const dx = x.clientX - e.clientX, dy = x.clientY - e.clientY; if (!ghost && Math.hypot(dx, dy) < 5) return;
+      ix = [...list.children].filter((c) => { const b = c.getBoundingClientRect(); return c !== card && b.y + b.height / 2 < x.clientY; }).length;
+      if (!ghost) { ghost = card.cloneNode(true); ghost.inert = true; ghost.id = 'ghost'; ghost.style.width = box.width + 'px'; document.body.append(ghost); card.classList.add('held'); held = id; }
+      ghost.style.left = box.x + dx + 'px'; ghost.style.top = box.y + dy + 'px';
+    };
+    const up = (x) => {
+      if (x.pointerId !== e.pointerId) return;
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+      if (!ghost) return; ghost.remove(); card.classList.remove('held'); held = null; schedule();
+      const ids = order(); if (x.type === 'pointercancel' || q !== question() || r !== round() || !ids.includes(id)) return;
+      ids.splice(ids.indexOf(id), 1); ids.splice(ix, 0, id); arrange(ids);
+    };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  }
+  let dismiss, copied;
+  function remove(id) {
+    const o = space.get(id); if (!o) return;
+    const when = Date.now(); space.remove(id); notice.firstChild.textContent = `Removed "${o.text}".`; notice.hidden = false;
+    clearTimeout(dismiss); dismiss = setTimeout(() => notice.hidden = true, 8000);
+    notice.lastChild.onclick = () => {
+      clearTimeout(dismiss); notice.hidden = true;
+      // Do not let a quick Undo share the frame's outgoing batch with Remove.
+      setTimeout(() => { if (!space.get(id)) space.set(id, {}); }, Math.max(0, when + 350 - Date.now()));
+    };
+    notice.lastChild.focus({ preventScroll: true });
+  }
+  function option(id) {
+    const button = (label, symbol, onclick) => el('button', { title: label, ariaLabel: label, textContent: symbol, onclick });
+    const up = button('Move up', '↑', () => shift(id, -1)), down = button('Move down', '↓', () => shift(id, 1)), rm = button('Remove', '×', () => remove(id)); rm.className = 'rm';
+    const card = el('div', { className: 'opt' }, el('span', { className: 'rk' }), el('b'), el('div', { className: 'acts' }, up, down, rm));
+    card.dataset.record = id; card.onpointerdown = (e) => { if (e.isPrimary && !e.button && !e.target.closest('button')) lift(e, id, card); };
+    card.update = (o, i, n) => {
+      text(card.firstChild, String(i + 1)); text(card.children[1], o.text || '');
+      if (up.disabled !== !i) up.disabled = !i; if (down.disabled !== (i === n - 1)) down.disabled = i === n - 1;
+    };
+    return card;
+  }
+  function result() {
+    const opts = options.filter(here), ballots = current(), points = new Map(opts.map((o) => [o.id, 0]));
+    const all = new Map(people.filter((p) => !p.machine && p.here !== false && p.role !== 'viewer').map((p) => [p.id || p.name, p]));
+    const by = new Map();
+    for (const v of ballots) {
+      const name = author(v), key = v.person || people.find((p) => p.name === name)?.id || name;
+      if (!all.has(key)) all.set(key, { name }); by.set(key, v);
+      const seen = new Set(); let k = opts.length;
+      for (const id of v.order || []) if (points.has(id) && !seen.has(id)) { seen.add(id); points.set(id, points.get(id) + --k); }
+    }
+    const ranked = opts.map((o) => ({ id: o.id, text: o.text || '', points: points.get(o.id) })).sort((a, b) => b.points - a.points);
+    const top = ranked[0]?.points, winners = ranked.filter((o) => o.points === top), reveal = !!ballots.length && all.size === by.size;
+    const answer = !ballots.length ? 'Waiting for first vote' : !reveal ? 'Live combined result' : (winners.length > 1 ? 'Tie: ' : 'Winner: ') + winners.map((o) => o.text).join(' & ');
+    return { ranked, top, answer, reveal, all, by };
+  }
+  const pts = (n) => `${n} pt${n === 1 ? '' : 's'}`;
+  const lines = ({ answer, ranked }) => [answer, ...ranked.map((o, i) => `${i + 1}. ${o.text} — ${pts(o.points)}`)].join('\n');
+  function bar() {
+    const fill = el('div', { className: 'fill' }), name = el('b'), score = el('span');
+    const row = el('div', { className: 'res-row' }, el('div', { className: 'res-top' }, name, score), el('div', { className: 'track' }, fill));
+    row.update = (o, i, top) => {
+      text(name, `${i + 1}. ${o.text}`); text(score, pts(o.points)); row.classList.toggle('top', o.points === top);
+      const width = Math.round(o.points / (top || 1) * 100) + '%'; if (fill.style.width !== width) fill.style.width = width;
+    };
+    return row;
+  }
+  // Keep both lists in place. The next element is often already the right one.
+  function sync(parent, nodes, items, create, extra) {
+    const ids = new Set(items.map((o) => o.id));
+    for (const [id, node] of nodes) if (!ids.has(id)) { node.remove(); nodes.delete(id); }
+    let next = parent.firstChild;
+    items.forEach((o, i) => {
+      let node = nodes.get(o.id); if (!node) { node = create(o.id); nodes.set(o.id, node); }
+      node.update(o, i, extra);
+      if (node !== next) { if (node.isConnected && parent.moveBefore) parent.moveBefore(node, next); else parent.insertBefore(node, next); }
+      next = node.nextSibling;
+    });
+  }
+  function past(id) {
+    const entry = el('details', {}, el('summary'), el('p')); entry.dataset.record = id;
+    entry.update = (r) => { text(entry.firstChild, r.title || 'Untitled question'); text(entry.lastChild, lines(r)); };
+    return entry;
+  }
+  const voters = new Map();
+  function person() {
+    const dot = el('i'), name = el('span'), first = el('small'), box = el('span', { className: 'person' }, dot, name, first);
+    box.update = ({ p, v, choice, reveal }) => {
+      const colour = v ? reveal ? p.color || 'var(--ink)' : 'var(--ink)' : 'var(--line)';
+      if (box.colour !== colour) dot.style.background = box.colour = colour;
+      box.classList.toggle('wait', !v); text(name, reveal ? p.name : v ? 'Voted' : 'Waiting'); text(first, reveal && choice ? '· #1 ' + choice.text : '');
+      if (v && box.dataset.record !== v.id) box.dataset.record = v.id; if (!v) delete box.dataset.record;
+    };
+    return box;
+  }
+  function schedule() { if (!held && !frame) frame = requestAnimationFrame(draw); }
+  const boxes = () => new Map([...cards.values()].map((c) => [c, c.getBoundingClientRect()]));
+  function draw() {
+    frame = 0; if (held) return;
+    const { ranked, top, answer, reveal, all, by } = result(), n = ranked.length, voted = !!myVote(), map = new Map(ranked.map((o) => [o.id, o]));
+    const active = document.activeElement, before = boxes();
+    for (const animation of list.getAnimations({ subtree: true })) animation.cancel();
+    if (changed) { ttl.value = poll.title || ''; $('#addI').value = ''; notice.hidden = true; changed = false; }
+    if (active !== ttl && ttl.value !== (poll.title || '')) ttl.value = poll.title || '';
+    text($('#rd'), 'Round ' + round()); hide('#emp', !!n); hide('#hint', !n);
+    text($('#mySt'), n ? voted ? 'Voted' : 'Not cast yet' : '');
+    text($('#hint'), voted ? 'Moving an option updates your vote.' : 'Drag or use the arrows. Only you see your order until you cast it.');
+    sync(list, cards, order().map((id) => map.get(id)), option, n);
+    hide('#resBox', !n); hide('#votSec', !n); text($('#resTtl'), answer); text($('#resSub'), `${by.size} of ${all.size} voted`);
+    sync($('#bars'), rows, ranked, bar, top);
+    text($('#exp'), n > 1 ? `First place gets ${n - 1} point${n === 2 ? '' : 's'}, last place gets none. The highest score wins.` : '');
+    text($('#votNote'), reveal ? 'Everyone voted' : 'Names hidden until all vote');
+    sync($('#vbar'), voters, [...all].map(([id, p]) => { const v = by.get(id); return { id, p, v, reveal, choice: map.get(v?.order?.find((id) => map.has(id))) }; }), person);
+    hide('#cast', !n || voted); hide('#again', !by.size); hide('#new', !by.size); hide('#copy', !n);
+    hide('#earlier', !history.length); sync($('#history'), earlier, history, past);
+    if (active.isConnected && active !== document.activeElement && active.closest('.opt')) {
+      (active.disabled ? active.parentElement.querySelector('button:enabled') : active)?.focus({ preventScroll: true });
+    }
+    if (!before.size || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const after = boxes(), clip = $('main').getBoundingClientRect(); let count = 0;
+    for (const [card, r] of after) {
+      const was = before.get(card); if (!was || r.bottom <= clip.top || r.top >= clip.bottom || Math.abs(was.y - r.y) <= 2) continue;
+      card.animate([{ transform: `translateY(${was.y - r.y}px)` }, { transform: 'none' }], { duration: 190, easing: 'ease-out' });
+      if (++count === 30) break;
+    }
+  }
 
-function myOrd(){
-  const ids=opts.map(o=>o.id),v=votes.find(x=>x.id===myId()),b=v?.order?.length?v.order:draft,c=b.filter(id=>ids.includes(id));
-  ids.forEach(id=>c.includes(id)||c.push(id));return c;
-}
-function saveOrd(ord,cast){
-  draft=ord;P.keep({order:ord});
-  if(cast||votes.some(v=>v.id===myId()&&v.round===rd()))S.set(myId(),{order:ord,round:rd(),by:me()});
-  draw();
-}
-function mvBy(id,d){const o=myOrd(),i=o.indexOf(id),j=i+d;if(i>=0&&j>=0&&j<o.length)[o[i],o[j]]=[o[j],o[i]],saveOrd(o,1)}
-function lift(e,id,card){
-  const f=[e.clientX,e.clientY],bx=card.getBoundingClientRect();let g=0,ix=-1;
-  const mv=x=>{
-    if(x.pointerId!==e.pointerId)return;if(!g&&Math.hypot(x.clientX-f[0],x.clientY-f[1])<5)return;
-    if(!g){g=card.cloneNode(true);g.id='ghost';g.style.width=bx.width+'px';D.body.append(g);card.classList.add('held');held=id}
-    g.style.left=bx.x+x.clientX-f[0]+'px';g.style.top=bx.y+x.clientY-f[1]+'px';
-    ix=[...$('#list').children].filter(c=>c!==card&&c.getBoundingClientRect().y+c.offsetHeight/2<x.clientY).length;
+  $('#addF').onsubmit = (e) => { e.preventDefault(); const i = $('#addI'), value = i.value.trim(); if (!value) return; space.add('opt', { text: value, round: round(), question: question() }); i.value = ''; i.focus(); };
+  let typing, changed = false;
+  function saveTitle() { clearTimeout(typing); const title = ttl.value.trim(); if (title !== (poll.title || '')) space.set('poll:main', { title }); }
+  ttl.oninput = () => { clearTimeout(typing); typing = setTimeout(saveTitle, 220); }; ttl.onblur = saveTitle;
+  $('#cast').onclick = () => arrange(order(), true);
+  $('#again').onclick = () => { space.set('poll:main', { round: round() + 1 }); $('#addI').focus(); };
+  $('#new').onclick = () => {
+    const { answer, ranked } = result(), next = crypto.getRandomValues(new Uint32Array(3)).join('-');
+    // A new question selects a fresh set of records. Undo selects the old ones, with every vote still there.
+    space.set({ ['decision:' + next]: { title: ttl.value.trim(), question: question(), round: round(), answer, ranked }, 'poll:main': { question: next, round: 1, title: '' } });
+    ttl.value = ''; $('#addI').value = ''; ttl.focus();
   };
-  const up=x=>{
-    if(x.pointerId!==e.pointerId)return;
-    removeEventListener('pointermove',mv);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);held=0;
-    if(!g)return;g.remove();card.classList.remove('held');if(ix<0||x.type==='pointercancel')return draw();
-    const o=myOrd().filter(x=>x!==id);o.splice(ix,0,id);saveOrd(o,1);
+  $('#copy').onclick = async () => {
+    const copy = $('#copy');
+    try { await navigator.clipboard.writeText([ttl.value.trim(), lines(result())].filter(Boolean).join('\n')); copy.textContent = 'Copied'; } catch { copy.textContent = 'Could not copy'; }
+    clearTimeout(copied); copied = setTimeout(() => copy.textContent = 'Copy as text', 2200);
   };
-  addEventListener('pointermove',mv);addEventListener('pointerup',up);addEventListener('pointercancel',up);
-}
-
-function draw(){
-  const r=rd(),ttl=$('#ttl');D.activeElement!==ttl&&ttl.value!==(poll?.title||'')&&(ttl.value=poll?.title||'');
-  $('#rd').textContent='Round '+r;
-  const ord=myOrd(),oMap=new Map(opts.map(o=>[o.id,o])),cV=votes.filter(v=>v.round===r),myV=cV.find(v=>v.id===myId());
-  const ros=new Map(ppl.filter(x=>!x.machine&&x.here!==false).map(p=>[p.name,p]));
-  cV.forEach(v=>{const n=v.by||v.$by||v.id.slice(5);ros.has(n)||ros.set(n,{name:n,color:pCol(n)})});
-  const all=[...ros.values()],vBy=new Map(cV.map(v=>[v.by||v.$by||v.id.slice(5),v]));
-  const rev=!!(opts.length&&cV.length&&all.length&&all.every(p=>vBy.has(p.name)));
-
-  const list=$('#list'),bef=new Map([...list.children].map(c=>[c.dataset.record,c.getBoundingClientRect()]));
-  $('#emp').hidden=opts.length>0;
-  list.replaceChildren(...ord.map((id,i)=>{
-    const o=oMap.get(id);if(!o)return'';
-    const card=el('div',{className:'opt'},el('span',{className:'rk',textContent:i+1}),el('b',{textContent:o.text||''}),
-      el('div',{className:'acts'},el('button',{textContent:'↑',title:'Up',disabled:!i,onclick:()=>mvBy(id,-1)}),
-        el('button',{textContent:'↓',title:'Down',disabled:i===ord.length-1,onclick:()=>mvBy(id,1)}),
-        el('button',{className:'rm',textContent:'×',title:'Remove',onclick:()=>S.remove(id)})));
-    card.dataset.record=id;card.onpointerdown=e=>!e.button&&!e.target.closest('button')&&lift(e,id,card);return card;
-  }));
-  for(const c of list.children){const w=bef.get(c.dataset.record),n=c.getBoundingClientRect();w&&Math.abs(w.y-n.y)>2&&c.animate([{transform:`translateY(${w.y-n.y}px)`},{transform:'none'}],{duration:190,easing:'ease-out'})}
-  $('#mySt').textContent=opts.length?(myV?'Voted':'Not cast yet'):'';
-
-  const N=opts.length,sc=new Map(opts.map(o=>[o.id,0]));
-  for(const v of cV){const seen=new Set();let k=0;for(const id of v.order||[])if(sc.has(id)&&!seen.has(id))seen.add(id),sc.set(id,sc.get(id)+N-1-k++)}
-  const rk=opts.map(o=>({o,p:sc.get(o.id)||0})).sort((a,b)=>b.p-a.p||(a.o.$n||0)-(b.o.$n||0));
-  const mx=Math.max(1,rk[0]?.p||0),tp=rk[0]?.p||0,win=cV.length?rk.filter(x=>x.p===tp):[];
-  const rb=$('#resBox');rb.hidden=!N;rb.classList.toggle('win',rev);
-  $('#resTtl').textContent=cV.length?(rev?(win.length>1?'Tie: ':'Winner: ')+win.map(x=>x.o.text).join(' & '):'Live combined result'):'Waiting for first vote';
-  $('#resSub').textContent=`${cV.length} of ${Math.max(all.length,cV.length)} voted`;
-  $('#bars').replaceChildren(...rk.map((x,i)=>{
-    const fl=el('div',{className:'fill'});fl.style.width=(cV.length?Math.round(x.p/mx*100):0)+'%';
-    return el('div',{className:'res-row'+(cV.length&&x.p===tp?' top':'')},el('div',{className:'res-top'},el('b',{textContent:`${i+1}. ${x.o.text||''}`}),el('span',{textContent:`${x.p} pt${x.p===1?'':'s'}`})),el('div',{className:'track'},fl));
-  }));
-  $('#exp').textContent=N>1?`Everyone’s first place is worth ${N-1} point${N===2?'':'s'}, their last place none. Most points win.`:'';
-
-  $('#votSec').hidden=!N;
-  $('#votNote').textContent=rev?'Everyone voted · names revealed':'Names hidden until everyone votes';
-  $('#vbar').replaceChildren(...all.map(p=>{
-    const v=vBy.get(p.name),dot=el('i');dot.style.background=v?(rev?p.color||'var(--accent)':'var(--good)'):'var(--line)';
-    const topId=v?.order?.find(id=>oMap.has(id)),pill=el('span',{className:'pill '+(v?'in':'wait')},dot,rev?p.name:v?'Voted':'Waiting');
-    rev&&topId&&pill.append(el('small',{textContent:'· #1 '+oMap.get(topId).text}));
-    if(v)pill.dataset.record=v.id;return pill;
-  }));
-  $('#cast').hidden=!N||!!myV;$('#reopen').hidden=!N||!cV.length;
-  $('#foot').textContent=rev?'Reopen to start a new round with new options.':N?'Drag any option to vote, or click Cast.':'';
-}
-
-$('#addF').onsubmit=e=>{e.preventDefault();const i=$('#addI'),t=i.value.trim();if(!t)return;S.add('opt',{text:t,round:rd()});i.value='';i.focus()};
-let tt=0;const svT=()=>{clearTimeout(tt);const v=$('#ttl').value.trim();v!==(poll?.title||'')&&S.set('poll:main',{title:v,round:rd()})};
-$('#ttl').oninput=()=>{clearTimeout(tt);tt=setTimeout(svT,220)};$('#ttl').onblur=svT;
-$('#cast').onclick=()=>saveOrd(myOrd(),1);
-$('#reopen').onclick=()=>{S.set('poll:main',{title:poll?.title||'',round:rd()+1});$('#addI').focus()};
-S.people(l=>{ppl=l;held||draw()});S.watch('poll:main',r=>{poll=r||{title:'',round:1};held||draw()});
-S.watch('opt',l=>{opts=l;held||draw()});S.watch('vote',l=>{votes=l;held||draw()});
+  space.people((l) => { people = l; schedule(); });
+  space.watch('poll:main', (r) => {
+    const old = question(); poll = r || {};
+    if (question() !== old) { clearTimeout(typing); changed = true; }
+    schedule();
+  });
+  space.watch('opt', (l) => { options = l; schedule(); }); space.watch('vote', (l) => { votes = l; schedule(); });
+  space.watch('decision', (l) => { history = l.filter((r) => Array.isArray(r.ranked)).reverse(); schedule(); });
 </script>

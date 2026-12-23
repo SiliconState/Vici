@@ -12,7 +12,7 @@ export const ROLES = ['out', 'viewer', 'guest', 'member', 'admin'];
 export const LEVEL = Object.fromEntries(ROLES.map((r, i) => [r, i]));
 /** What only members change: the tools themselves, and what the canvas does by itself. Guests use what is there; viewers look. */
 const shapes = (kind) => kind[0] === '_' && kind !== '_job' && kind !== '_said'; // what begins with _ is the canvas itself, for members; asking an agent for something and speaking in the chat are for guests too. Every other word is free: it is what the tools are made of
-export const needs = (what, v) => (what === 'set' ? (Object.keys(v).some((id) => shapes(kindOf(id))) ? LEVEL.member : LEVEL.guest) : { invite: LEVEL.member, turn: LEVEL.admin, erase: LEVEL.admin }[what] ?? LEVEL.viewer);
+export const needs = (what, v) => (what === 'set' ? (Object.keys(v).some((id) => shapes(kindOf(id))) ? LEVEL.member : LEVEL.guest) : { invite: LEVEL.member, give: LEVEL.member, turn: LEVEL.admin, erase: LEVEL.admin }[what] ?? LEVEL.viewer);
 /** A person's colour. It is put into the rules of a page, so it is one written in numbers, and nothing else. */
 export const hue = (c) => (typeof c === 'string' && /^#([\da-f]{3}|[\da-f]{6})$/i.test(c) ? c : null);
 export const ACTS = new Set(['join', 'invite', 'turn', 'leave']);
@@ -40,20 +40,24 @@ export class Who {
 
   /** Works everything out again. Called whenever one of these changes has come in; there are few of them. */
   settle(find) {
-    const { start, root, before } = this, turns = [...this.turns].sort(later), first = new Map(), naming = new Map(), on = (this.on = new Map());
-    for (const t of turns) for (const [pub, level] of t.names) if (level === 4 && !first.has(pub)) first.set(pub, t);
+    const { start, root, before } = this, turns = [...this.turns].sort(later), naming = new Map(), on = (this.on = new Map()); let first = new Map();
     /** Whether `a` has been an admin longer than `b`. */
     const senior = (this.senior = (a, b) => { if (a === b || b === root) return false; if (a === root) return true; const x = first.get(a), y = first.get(b); return !!x && (!y || (x === y ? a < b : later(x, y) < 0)); });
     const put = (map, pub, e, level) => { if (!map.has(pub)) map.set(pub, []); map.get(pub).push({ e, level }); };
     if (start) put(naming, root, start, 4); for (const t of turns) for (const [pub, level] of t.names) put(naming, pub, t, level); for (const l of this.leaves) put(naming, l.by, l, 0);
     // Whether a turn counts hangs on what its author was then: on earlier turns, and on those that a more senior admin made at the same moment.
-    const told = new Map(), busy = new Set(), good = (t) => {
+    let told = new Map(); const busy = new Set(), good = (t) => {
       if (t.do !== 'turn') return true; if (told.has(t)) return told.get(t); if (busy.has(t)) return false; busy.add(t);
       const mine = (naming.get(t.by) ?? []).filter((x) => x.e !== t), now = newest(mine.filter((x) => t.knows.has(x.e.id) && good(x.e)), t.knows);
       const ok = now.length > 0 && now.every((x) => x.level === 4) && !mine.some((x) => x.level < 4 && x.e.do === 'turn' && !t.knows.has(x.e.id) && senior(x.e.by, t.by) && !before(t, x.e) && good(x.e));
       busy.delete(t); told.set(t, ok); return ok;
     };
-    this.valid = new Set([...turns].sort((a, b) => (senior(a.by, b.by) ? -1 : senior(b.by, a.by) ? 1 : later(a, b))).filter(good)); // always asked in the same order, so that every copy gets the same answers
+    // Who has been admin longer goes by the turns that count, and which of them count goes by who has been admin longer. So it is worked out anew until nothing changes: a turn without effect, written
+    // later and dated back, makes nobody senior. Each time they are asked in the same order, and so every copy gets the same answers.
+    this.valid = new Set(turns); for (let i = 0; i < 6; i++) {
+      first = new Map(); for (const t of turns) if (this.valid.has(t)) for (const [pub, level] of t.names) if (level === 4 && !first.has(pub)) first.set(pub, t);
+      told = new Map(); const was = this.valid; this.valid = new Set([...turns].sort((a, b) => (senior(a.by, b.by) ? -1 : senior(b.by, a.by) ? 1 : later(a, b))).filter(good)); if (this.valid.size === was.size && [...this.valid].every((t) => was.has(t))) break;
+    }
 
     if (start) put(on, root, start, 4); for (const t of turns) if (this.valid.has(t)) for (const [pub, level] of t.names) put(on, pub, t, level); for (const l of this.leaves) put(on, l.by, l, 0);
     const all = new Map();

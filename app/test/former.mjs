@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'; import { execFileSync } from 'node:chil
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), file = path.join(root, 'src/canvas/former.json'), git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', maxBuffer: 5e7, stdio: ['ignore', 'pipe', 'ignore'] });
 /** The same short name as in former.mjs, which only runs once it is built. */
 const src = fs.readFileSync(path.join(root, 'src/canvas/former.mjs'), 'utf8'), nameOf = new Function(`return ${/export const nameOf = (.*);\n/.exec(src)[1]}`)();
-const TOOLS = { bar: ['pieces/bar.html'], people: ['pieces/people.html'], cursors: ['pieces/cursors.html'], backdrop: ['pieces/backdrop.html'], Board: ['pieces/board.html'], ...Object.fromEntries(['decide', 'duel', 'files', 'jam', 'notes', 'studio', 'whiteboard', 'zoom'].map((n) => [{ zoom: 'Deep zoom' }[n] ?? n[0].toUpperCase() + n.slice(1), [`pieces/ready/${n}.html`]])) };
+const TOOLS = { bar: ['pieces/bar.html'], people: ['pieces/people.html'], cursors: ['pieces/cursors.html'], backdrop: ['pieces/backdrop.html'], Board: ['pieces/board.html'], ...Object.fromEntries(['decide', 'duel', 'files', 'jam', 'notes', 'studio', 'timer', 'whiteboard', 'zoom'].map((n) => [{ zoom: 'Deep zoom' }[n] ?? n[0].toUpperCase() + n.slice(1), [`pieces/ready/${n}.html`]])) };
 const codeOf = (text) => /^<!-- piece: [^|]+ \| \d+x\d+ -->\n/.test(text) ? text.slice(text.indexOf('\n') + 1) : text;
 let there = true; try { git('rev-parse', 'HEAD'); } catch { there = false; }
 if (!there) { console.log('no history here to look through'); done(); } else {
