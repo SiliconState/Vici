@@ -10,7 +10,7 @@ const FACTS = [
   ['Work that outlives you.', 'Agents do jobs on machines of your own. They write down every step before they take it, so they go on after a crash, and whatever reaches outside waits for your yes.', 'Machines and agents', doc('machines.md')],
 ];
 const WISHES = [
-  ['At home', ['A shopping list for the four of us', 'Whose turn is it to cook?', 'Water my plants, but remind me kindly', 'Our budget for the new kitchen']],
+  ['At home', ['A shopping list for the four of us', 'Whose turn is it to cook?', 'Remind me to water the plants, kindly', 'Our budget for the new kitchen']],
   ['For fun', ['A light trail game for four', 'A quiz about our family', 'Draw, and the others guess', 'Fireworks when somebody has a birthday']],
   ['At work', ['A timer that gives everyone the same time to speak', 'Who is on call this month?', 'Vote on three options until Friday', 'Show the tasks on the board as a timeline']],
   ['To find out', ['A pendulum I can pull at', 'The solar system, to scale', 'Sort a thousand bars in five ways at once', 'What does compound interest do in 30 years?']],

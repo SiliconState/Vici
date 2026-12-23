@@ -49,6 +49,15 @@ sections.drawing = async () => {
   await check('for whoever wants little motion nothing moves by itself, and every canvas shows what became of it', async () => { await see(x, box('race')); await is(x, 'race', 'done'); await sleep(1300); const shot = async () => (await p.send('Page.captureScreenshot', { format: 'png' })).data, a = await shot(); await sleep(700); assert.equal(await shot(), a); });
   await x.end();
 };
+sections.again = async () => {
+  const x = await come('again'), { p } = x; await there(x);
+  await check('behind another page nothing moves, and when it is seen again everything goes on', async () => {
+    const seen = (yes) => p.run((yes) => { Object.defineProperty(document, 'hidden', { get: () => !yes, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, yes), moves = (s, ms) => p.run(async (s, ms) => { let n = 0; const o = new MutationObserver((all) => { n += all.length; }); o.observe(document.querySelector(s), { subtree: true, childList: true, attributes: true }); await new Promise((r) => setTimeout(r, ms)); o.disconnect(); return n; }, s, ms);
+    await see(x, '.mesh'); assert((await moves('.mesh', 2000)) > 0, 'the drawing works by itself'); await seen(false); await sleep(2000); assert.equal(await moves('.mesh', 1000), 0, 'and not while nobody sees it'); await seen(true); assert((await moves('.mesh', 2000)) > 0, 'it goes on');
+    await see(x, box('house')); await is(x, 'house', 'plays'); const time = () => p.run(() => { const s = document.querySelector('#house iframe').contentWindow.stage; return s?.canvas?.works[0]?.ok ? 'made' : s?.canvas ? 'open' : null; }); await until('it is open', time); await seen(false); await sleep(200); const was = await time(); await sleep(2500); assert.equal(await time(), was, 'its people wait too'); await seen(true); await until('the first tool is made', async () => (await time()) === 'made', 15_000);
+  });
+  await x.end();
+};
 sections.address = async () => {
   const x = await come('address', { url: web.url + 'tour' }), { p } = x; await there(x); const at = (s) => until(s, () => p.run((s) => location.pathname + location.search === s, s).catch(() => false)), wishes = (s) => p.run((s) => [...document.querySelectorAll('.wishes button, .ready button')].find((b) => b.textContent === s).click(), s);
   await check('the page has an address of its own, asks for nothing there and keeps nothing', async () => { assert.equal(await p.run(() => document.querySelectorAll('.hero input').length), 0); await sleep(500); assert.deepEqual(await p.run(async () => [(await indexedDB.databases()).length, (await navigator.serviceWorker.getRegistrations()).length, localStorage.length, document.title, document.querySelector('[property="og:url"]').content.endsWith('/tour')]), [0, 0, 0, 'Vici at work', true]); });

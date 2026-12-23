@@ -33,5 +33,5 @@ export function mesh({ el, still }) {
   const box = el('div', { className: 'mesh' }, lines, dots, all.map((c) => c.el), stop); new ResizeObserver(lay).observe(box); for (const c of all) say(c);
   const people = all.filter((c) => !c.sealed);
   async function run() { if (begun) return; begun = true; let n = 0; while (box.isConnected) { if (!on || held || document.hidden) { begun = false; return; } act(people[n++ % 3 === 0 ? 0 : Math.floor(Math.random() * 3)]); if (!touched && n % 9 === 4) cut(all[[2, 3, 1][Math.floor(n / 9) % 3]]); if (!touched && n % 9 === 8) for (const c of all) if (!c.on) back(c); await wait(still ? 4000 : 1050 + Math.random() * 700); } }
-  return { el: box, look(yes) { on = yes; if (yes) { lay(); run(); } }, all, act, cut, back };
+  return { el: box, look(yes) { on = yes; if (yes) { lay(); run(); } }, /** The page has been behind another one, and is seen again. */ wake() { if (on && !held) run(); }, all, act, cut, back };
 }

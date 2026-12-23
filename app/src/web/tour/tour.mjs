@@ -52,7 +52,7 @@ export function tour({ front, el, READY = [], begin = null }) {
   for (const p of PLAYS) demos.push(new Demo(p)); for (const d of demos) d.far = () => { const r = d.box.getBoundingClientRect(); return Math.abs((r.top + r.bottom - innerHeight) / 2) * (d.state === 'off' ? 1 : d.state === 'taken' ? 0.5 : 0.75); };
   const about = (e) => demos.find((d) => d.box === e.target), coming = new IntersectionObserver((all) => { for (const e of all) about(e).close = e.isIntersecting; plan(); }, { root: page, rootMargin: '70% 0px' }), seen = new IntersectionObserver((all) => { for (const e of all) about(e).look(e.intersectionRatio > 0.4 || e.intersectionRect.height > innerHeight * 0.45); plan(); }, { root: page, threshold: [0, 0.2, 0.4, 0.6, 0.8, 1] });
   let settled = null; page.addEventListener('scroll', () => { clearTimeout(settled); settled = setTimeout(plan, 160); }, { passive: true });
-  document.addEventListener('visibilitychange', () => { for (const d of demos) for (const s of d.stages) s.pause(!d.seen || document.hidden); });
+  document.addEventListener('visibilitychange', () => { if (over) return; for (const d of demos) for (const s of d.stages) s.pause(!d.seen || document.hidden); if (!document.hidden) rest.mesh.wake(); });
 
   // --- the page
   const go = (to) => to.scrollIntoView({ behavior: still ? 'auto' : 'smooth' }), way = (text, to) => el('a', { className: 'way', href: `#${to.id}`, textContent: text, onclick: (e) => { e.preventDefault(); go(to); } }); // the address stays as it is: what is behind its # belongs to the canvas
