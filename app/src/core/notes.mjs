@@ -3,6 +3,8 @@
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 /** What `now` has that `was` had not: { cam, parts: { part: { name: value } } }. What is gone is null. */
 export const news = (was, now, parts) => ({ cam: now.cam, parts: Object.fromEntries(parts.map((part) => { const a = was?.[part] ?? {}, b = now[part] ?? {}; return [part, Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => !same(a[k], b[k])).map((k) => [k, b[k] ?? null]))]; })) });
+/** Two of these as one, the later one last. */
+export const both = (a, b) => (a ? { cam: b.cam ?? a.cam, parts: Object.fromEntries([...new Set([...Object.keys(a.parts), ...Object.keys(b.parts)])].map((part) => [part, { ...a.parts[part], ...b.parts[part] }])) } : b);
 /** The notes with that in them. */
 export function noted(notes, { cam, parts }) {
   const out = { ...notes, ...(cam && { cam }) }; for (const [part, some] of Object.entries(parts)) { const to = (out[part] = { ...notes?.[part] }); for (const [k, v] of Object.entries(some)) if (v === null) delete to[k]; else to[k] = v; } return out;

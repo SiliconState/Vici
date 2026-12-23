@@ -1,5 +1,5 @@
 // This browser's own disk. Changes are kept sealed and under their own names, so several tabs can save the same one without harm.
-import { noted } from './notes.mjs';
+import { both, noted } from './notes.mjs';
 const NAME = 'canvases'; let opening = null;
 const base = () => (opening ??= new Promise((ok, no) => { const r = indexedDB.open(NAME, 2); r.onupgradeneeded = () => { for (const s of ['spaces', 'changes', 'kv', 'parts']) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s); }; r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); opening = null; }; ok(r.result); }; r.onerror = () => no(r.error); }).catch((e) => { opening = null; throw e; }));
 const run = async (store, mode, work, how) => { const db = await base(); return new Promise((ok, no) => { const tx = db.transaction(store, mode, how), r = work(tx.objectStore(store)); tx.oncomplete = () => ok(r?.result); tx.onerror = tx.onabort = () => no(tx.error ?? Error('The browser could not save.')); }); };
@@ -35,5 +35,5 @@ export const shelves = { keys: (store) => run(store, 'readonly', (s) => s.getAll
 export const notesFor = (address) => {
   const key = 'notes:' + address, aside = () => { try { return localStorage.getItem(key); } catch { return null; } };
   const up = async () => { const left = aside(); if (!left) return; const d = JSON.parse(left); await kv.change(key, (n) => noted(n, d)); if (aside() === left) localStorage.removeItem(key); };
-  return { get: async () => { await up(); return (await kv.get(key)) ?? {}; }, change: async (how) => { await up(); return kv.change(key, how); }, leave: (d) => { try { localStorage.setItem(key, JSON.stringify(d)); } catch { /* there is no room for it, or none at all */ } } };
+  return { get: async () => { await up(); return (await kv.get(key)) ?? {}; }, change: async (how) => { await up(); return kv.change(key, how); }, leave: (d) => { try { localStorage.setItem(key, JSON.stringify(both(JSON.parse(aside()), d))); } catch { /* there is no room for it, or none at all */ } } }; // another tab may have laid something there just before, when a whole window is closed
 };
