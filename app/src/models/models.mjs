@@ -57,14 +57,14 @@ export class Models {
   async think({ talk, ...q }) { if (talk) return this.answer({ ...q, talk }); const once = {}; try { return await this.answer({ ...q, talk: once }); } finally { once.end?.(); } }
   async answer({ system = '', messages, signal = null, onText = null, talk, anyone = false }) {
     const line = talk.route ? [talk.route] : this.line().filter((r) => !anyone || !r.only); if (!line.length) throw Error(this.lacking());
-    let why = null;
+    let why = null, begun = false;
     for (const r of line) {
       let all = ''; const quiet = new AbortController(), stop = () => quiet.abort(); signal?.addEventListener('abort', stop); if (signal?.aborted) quiet.abort();
       try { const out = await r.think({ system, messages, signal: quiet.signal, talk, onText: (t) => { all += t; onText?.(t, all); } }); talk.route = r; return { text: out.text ?? all, model: r.name }; }
-      catch (e) { if (signal?.aborted) throw signal.reason ?? e; why = e; if (all) break; } // it had begun to answer: another model would answer something else
+      catch (e) { if (signal?.aborted) throw signal.reason ?? e; why = e; if (all) { begun = true; break; } } // it had begun to answer: another model would answer something else
       finally { signal?.removeEventListener('abort', stop); }
     }
-    throw Object.assign(Error(`${line.length > 1 ? 'No model answered. ' : ''}${why?.message ?? why}`), { why: why?.why ?? 'model' }); // `why`: what the person can do about it. Another model is always worth a try
+    throw Object.assign(Error(`${line.length > 1 && !begun ? 'No model answered. ' : ''}${why?.message ?? why}`), { why: why?.why ?? 'model' }); // `why`: what the person can do about it. Another model is always worth a try
   }
 }
 
