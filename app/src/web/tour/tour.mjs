@@ -32,7 +32,7 @@ export function tour({ front, el, READY = [], begin = null }) {
     /** Opens it, as it stood before this step. */
     async start(from = 0) {
       const { steps } = this.play;
-      this.stop(); const my = ++this.turn, on = () => my === this.turn && !over; this.want = from; this.set('coming', from); this.turnTo(steps[from]?.on ?? 0);
+      this.stop(); const my = ++this.turn, on = () => my === this.turn && !over; this.want = from; this.set('coming', from); this.turnTo((steps[from] ?? steps.at(-1)).on ?? 0);
       try {
         const { play, rooms } = this, { frames = [{}], people, records = {} } = play, all = steps.flatMap((s) => s.makes ?? []), had = steps.slice(0, from), before = { ...records }; for (const s of had) { for (const m of s.own ? [] : s.makes ?? []) before[`_piece:${slug(m.name)}`] = { name: m.name, code: m.code, x: m.x ?? 0, y: m.y ?? 0, w: m.w, h: m.h }; for (const [k, v] of Object.entries({ ...(s.look && { '_theme:main': s.look }), ...s.leaves })) before[k] = { ...before[k], ...v }; }
         const stages = await Promise.all(rooms.map((room, n) => new Promise((ok) => { const f = el('iframe', { src: SHOW, title: `${play.canvas}: a canvas you can reach into` }); f.addEventListener('stage', ({ detail: d }) => { if (!on()) return; if (d.what === 'here') ok(f.contentWindow.stage); else if (d.what === 'taken') this.taken(); else if (d.what === 'wish') begin({ make: d.text }); }); room.replaceChildren(f); }))); if (!on()) return;

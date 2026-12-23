@@ -58,6 +58,7 @@ export class Frame {
     if (m.answer) { this.looks.get(m.answer)?.(m.value); return this.looks.delete(m.answer); }
     if (this.poke) return this.pretend(m);
     if (m.at) return host.pointer(this, m.at);
+    if (m.finger) { if (!this.dock) host.went = Date.now(); return; } // it may only scroll past, but the view is theirs now
     if (m.down) { this.lastInput = Date.now(); if (this.quiet) this.free(); host.suspect = this.id; return host.focus(this.id); }
     if (m.typing) { this.lastInput = Date.now(); if (this.quiet) this.free(); return host.typing(this); }
     if (m.wheel) return host.wheel(this, m.wheel);

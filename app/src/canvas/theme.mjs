@@ -5,30 +5,43 @@ const night = { scheme: 'dark', desk: '#111113', card: '#19191d', wash: '#232328
 const always = { font: '"Geist", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif', mono: '"Geist Mono", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace', round: '6px' };
 export const TOKENS = [...Object.keys(day), ...Object.keys(always)];
 
+let paper; /** A colour as red, green and blue from 0 to 255 and how solid it is, from 0 to 1. One that is not written in numbers the browser tells. Null if it is no colour, undefined where nobody can tell. */
+export function colour(c) {
+  const s = String(c ?? '').trim(), hex = /^#([\da-f]{3}|[\da-f]{6})$/i.exec(s)?.[1]; if (hex) return [...(hex.length === 3 ? [...hex].map((x) => x + x) : hex.match(/../g)).map((x) => parseInt(x, 16)), 1];
+  const rgb = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)\s*(?:[,/]\s*([\d.]+)\s*)?\)$/i.exec(s); if (rgb) return [+rgb[1], +rgb[2], +rgb[3], +(rgb[4] ?? 1)];
+  paper ??= globalThis.OffscreenCanvas ? new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true }) : null; if (!paper) return undefined;
+  const on = (first) => { paper.fillStyle = first; paper.fillStyle = s; return paper.fillStyle; }, as = on('#000000'); if (as !== on('#ffffff')) return null; if (as !== s && /^(#|rgba?\()/.test(as)) return colour(as); // it keeps what it had if it does not know this one
+  paper.clearRect(0, 0, 1, 1); paper.fillRect(0, 0, 1, 1); const [r, g, b, a] = paper.getImageData(0, 0, 1, 1).data; return [r, g, b, a / 255];
+}
+const light = (c) => { const [r, g, b] = c.map((x) => ((x /= 255) <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+/** How well one can be told from the other, from 1 to 21, as the rules for readable pages have it. */
+export const contrast = (a, b) => { const [x, y] = [light(a), light(b)]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+const mix = (a, b, k) => '#' + [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * k).toString(16).padStart(2, '0')).join('');
+
 /** The colours in force. `theme` is the shared record; `dark` is this person's system. */
 export function dressOf(theme, dark) {
-  const night_ = theme?.scheme === 'dark' || (theme?.scheme !== 'light' && dark), out = { ...always, ...(night_ ? night : day) };
-  for (const [k, v] of Object.entries(theme ?? {})) if (TOKENS.includes(k) && k !== 'scheme' && typeof v === 'string' && v.length < 200 && !/[;{}<>]|url\(/i.test(v)) out[k] = v;
+  const night_ = theme?.scheme === 'dark' || (theme?.scheme !== 'light' && dark), base = { ...always, ...(night_ ? night : day) }, out = { ...base }, own = new Set();
+  for (const [k, v] of Object.entries(theme ?? {})) if (TOKENS.includes(k) && k !== 'scheme' && typeof v === 'string' && v.length < 200 && !/[;{}<>]|url\(/i.test(v)) { out[k] = v; own.add(k); }
+  // Whoever thinks of a ground easily forgets what stands on it, and does not see how it is for those who have it dark. So everybody's own screen makes sure that everything can be read.
+  const seen = (k, ground) => { let c = colour(out[k]); if (c === null) c = colour((out[k] = base[k])); return c && c.slice(0, 3).map((x, i) => x * c[3] + ground[i] * (1 - c[3])); }, desk = seen('desk', night_ ? [0, 0, 0] : [255, 255, 255]), card = desk && seen('card', desk), button = card && seen('accent', card); if (!button) return out;
+  for (const [k, ground, least, ...others] of [['ink', card, 4.5, '#f4f4f5', '#171717'], ['muted', card, 3, '#c4c4cc', '#4a4a4a'], ['on-accent', button, 3, '#ffffff', '#171717']]) { const c = seen(k, ground); if (c && contrast(c, ground) < least) out[k] = [...others, '#ffffff', '#000000'].find((x) => contrast(colour(x).slice(0, 3), ground) >= least); }
+  if (own.has('card')) for (const [k, much] of [['wash', 0.06], ['line', 0.16]]) if (!own.has(k)) out[k] = mix(card, seen('ink', card) ?? card, much); // the quiet parts of a card are of its colour
   return out;
 }
 
-/** How bright a colour is, from 0 to 1; null for one that is not written in numbers. */
-export function bright(c) {
-  const hex = /^#([\da-f]{3}|[\da-f]{6})$/i.exec(c?.trim())?.[1], v = hex ? (hex.length === 3 ? [...hex].map((x) => x + x) : hex.match(/../g)).map((x) => parseInt(x, 16)) : /^rgb\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)\s*\)$/i.exec(c?.trim())?.slice(1).map(Number); if (!v) return null;
-  const [r, g, b] = v.map((x) => ((x /= 255) <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-/** What was asked for as the look of the canvas, made so that everything on it can be read: whoever thinks of a ground easily forgets what stands on it. `was`: the look so far. */
-export function readable(look, was, dark) {
-  const out = Object.fromEntries(Object.entries(look).filter(([k, v]) => TOKENS.includes(k) && (v === null || typeof v === 'string'))), ground = bright(out.card ?? out.desk); if (ground !== null && out.scheme !== 'dark' && out.scheme !== 'light') out.scheme = ground < 0.18 ? 'dark' : 'light';
-  const all = dressOf({ ...was, ...out }, dark); for (const [on, under, least, light, deep] of [['ink', 'card', 4.5, '#f4f4f5', '#171717'], ['muted', 'card', 3, '#c4c4cc', '#4a4a4a'], ['on-accent', 'accent', 3, '#ffffff', '#171717']]) { const a = bright(all[on]), b = bright(all[under]); if (a !== null && b !== null && (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) < least) out[on] = b < 0.18 ? light : deep; }
-  return out;
+/** A look as it is kept: what there is to set, and by day or by night, as its ground says. */
+export function asLook(look) {
+  const out = Object.fromEntries(Object.entries(look).filter(([k, v]) => TOKENS.includes(k) && (v === null || typeof v === 'string'))), ground = colour(out.card ?? out.desk);
+  if (ground && out.scheme !== 'dark' && out.scheme !== 'light') out.scheme = light(ground.slice(0, 3)) < 0.18 ? 'dark' : 'light'; return out;
 }
 
 /** The same as rules, for a page to have its colours before anything runs. */
 export const varsOf = (theme, dark) => Object.entries(dressOf(theme, dark)).map(([k, v]) => (k === 'scheme' ? `color-scheme:${v}` : `--${k}:${v}`)).join(';');
 
 /** Put before every piece, at no weight, so plain HTML already looks right and anything a piece says wins. (The one rule with weight
- * undoes the small print Chrome gives every page of an extension; a piece's own rule comes later, so it still wins.) */
+ * undoes the small print Chrome gives every page of an extension; a piece's own rule comes later, so it still wins.)
+ * For whoever wants little motion, what moves is over at once. Only what a piece moves itself, though: a length of time alone would let everything move, and whatever measures
+ * itself right after a change would measure what was before it. */
 export const BASE = `
 *,*::before,*::after{box-sizing:border-box}
 :where(html){height:100%;font:15px/1.5 var(--font);letter-spacing:-.011em;color:var(--ink);background:var(--card);accent-color:var(--accent);-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
@@ -45,5 +58,5 @@ export const BASE = `
 :where(table){border-collapse:collapse;width:100%}:where(th,td){text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}:where(th){font-weight:600;color:var(--muted);font-size:.86em}
 :where(code,pre,kbd){font-family:var(--mono);font-size:.9em;letter-spacing:0}:where(pre){overflow:auto;background:var(--wash);padding:12px;border-radius:var(--round)}
 :where(ul,ol){margin:0 0 .8em;padding-left:1.3em}:where(:focus-visible){outline:2px solid var(--accent);outline-offset:1px}
-*{scrollbar-width:thin;scrollbar-color:var(--line) transparent}[data-grab]{cursor:grab;touch-action:none}[data-column] [data-grab]{cursor:auto;touch-action:manipulation}@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+*{scrollbar-width:thin;scrollbar-color:var(--line) transparent}[data-grab]{cursor:grab;touch-action:none}[data-column] [data-grab]{cursor:auto;touch-action:manipulation}@media (prefers-reduced-motion:reduce){:where(*),*::before,*::after{transition-property:none}*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 `.trim().replaceAll('\n', '');

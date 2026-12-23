@@ -1,16 +1,21 @@
 <!-- piece: Money | 360x440 -->
 <style>
-  html, body { height: 100%; } body { padding: 0; display: flex; flex-direction: column; justify-content: center; text-align: center; } small { font-size: 14px; } b { font-size: 58px; font-weight: 600; letter-spacing: -.06em; line-height: 1.15; font-variant-numeric: tabular-nums; } p { margin: 0; font-size: 16px; } form { display: flex; gap: 8px; padding: 26px 16px 0; } #what { flex: 1; } #much { width: 78px; }
+  html, body { height: 100%; } body { padding: 0; display: flex; flex-direction: column; justify-content: center; text-align: center; } small { font-size: 14px; } b { font-size: 58px; font-weight: 600; letter-spacing: -.06em; line-height: 1.15; font-variant-numeric: tabular-nums; } p { margin: 0; font-size: 16px; white-space: pre-line; } form { display: flex; gap: 8px; padding: 26px 16px 0; } #what { flex: 1; } #much { width: 78px; }
 </style>
 <small id="is">You owe</small><b>€0</b><p id="whom"></p>
 <form><input id="what" placeholder="What I paid for" aria-label="What"><input id="much" inputmode="decimal" placeholder="€" aria-label="How much"><button class="primary">Add</button></form>
 <script>
-const $ = (s) => document.querySelector(s); let people = [], paid = [], shown = 0, goal = 0, going = false;
-function draw() {
-  const n = people.length || 1, all = paid.reduce((a, p) => a + p.amount, 0), mine = paid.filter((p) => p.who === space.me.name).reduce((a, p) => a + p.amount, 0) - all / n, best = people.map((p) => [p.name, paid.filter((x) => x.who === p.name).reduce((a, x) => a + x.amount, 0)]).sort((a, b) => b[1] - a[1])[0];
-  goal = Math.abs(mine); $('#is').textContent = mine < -.01 ? 'You owe' : mine > .01 ? 'You get back' : 'You are even'; $('#whom').textContent = mine < -.01 && best ? `to ${best[0]}` : ''; if (!going) { going = true; requestAnimationFrame(count); }
+const $ = (s) => document.querySelector(s), euro = (n) => '€' + n.toFixed(2); let people = [], paid = [], shown = 0, goal = 0, going = false;
+/** Who gives how much to whom, in as few payments as possible. */
+function even() {
+  const all = people.filter((p) => p.name), sum = new Map(all.map((p) => [p.name, 0])); for (const p of paid) { const share = p.amount / all.length; for (const n of sum.keys()) sum.set(n, sum.get(n) - share); if (sum.has(p.who)) sum.set(p.who, sum.get(p.who) + p.amount); }
+  const out = []; for (;;) { const s = [...sum].sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1)), [low, high] = [s[0], s.at(-1)]; if (!s.length || high[1] < .01 || low[1] > -.01) return out; const n = Math.min(-low[1], high[1]); out.push({ from: low[0], to: high[0], n }); sum.set(low[0], low[1] + n); sum.set(high[0], high[1] - n); }
 }
-function count() { shown += (goal - shown) * .16; if (Math.abs(goal - shown) < .02) shown = goal; $('b').textContent = '€' + shown.toFixed(2); if (shown === goal) going = false; else requestAnimationFrame(count); }
+function draw() {
+  const me = space.me.name, mine = even().filter((x) => x.from === me || x.to === me), owe = mine[0]?.from === me, whom = mine.map((x) => [x.n, owe ? `to ${x.to}` : `from ${x.from}`]);
+  goal = mine.reduce((a, x) => a + x.n, 0); $('#is').textContent = !mine.length ? 'You are even' : owe ? 'You owe' : 'You get back'; $('#whom').textContent = whom.map(([n, who]) => (whom.length > 1 ? `${euro(n)} ${who}` : who)).join('\n'); if (!going) { going = true; requestAnimationFrame(count); }
+}
+function count() { shown += (goal - shown) * .16; if (Math.abs(goal - shown) < .02) shown = goal; $('b').textContent = euro(shown); if (shown === goal) going = false; else requestAnimationFrame(count); }
 $('form').onsubmit = (e) => { e.preventDefault(); const what = $('#what').value.trim(), amount = parseFloat($('#much').value.replace(',', '.')); if (!what) return $('#what').focus(); if (!(amount > 0)) return $('#much').focus(); space.add('paid', { what, amount, who: space.me.name }); e.target.reset(); };
 space.people((l) => { people = l.filter((p) => !p.machine); draw(); }); space.watch('paid', (l) => { paid = l; draw(); });
 </script>

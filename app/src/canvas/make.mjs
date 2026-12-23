@@ -2,7 +2,7 @@
 // goes wrong is sent back to be mended, and only what works takes its place, for everyone at once.
 import { Frame } from './frame.mjs';
 import { DECIDE_REPAIR, NO_PIECE, brief, complaint, drift, edited, isQuestion, readAnswer } from './guide.mjs';
-import { shortId } from '../core/space.mjs'; import { TOKENS, readable } from './theme.mjs'; import { isDark } from './look.mjs';
+import { shortId } from '../core/space.mjs'; import { TOKENS, asLook } from './theme.mjs';
 const ROUNDS = 4, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), same = (a, b) => a?.trim().toLowerCase() === b?.trim().toLowerCase();
 
 const ended = (s) => (/[.!?…]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
@@ -15,7 +15,7 @@ const brief_ = (says, most = 240) => { const l = says.split('\n')[0]; if (l.leng
 export async function make(host, { text, words = text, target = null, recent = null, near = null, just = false, anyone = false, signal, show, tells = () => null }) {
   const state = host.space.state, pieces = host.pieces(state), kinds = [...state.kinds()].filter(([k]) => !host.hidden(k) && !k.startsWith('_')).map(([kind, count]) => ({ kind, count, rows: state.list(kind).slice(-300).map((r) => { const { key, parts, step, ...plain } = r; return { ...(kind === 'file' ? plain : r), $by: host.nameOf(r.$by) }; }), used: usedBy(pieces, kind) }));
   const room = host.models.room?.() ?? 60_000; let { system, messages, shown } = brief({ text, pieces, kinds, people: host.space.everyone().filter((p) => !p.machine), target, recent, before: host.chat?.before(just) ?? [], look: worn_(state), budget: room });
-  const box = spotFor(host, near ?? (target && !target.dock ? [target.x + target.w + 24, target.y] : null)); let live = [], asked = false, told = '', wears = null; const drop = () => { for (const t of live.splice(0)) { t.frame?.close(); t.poke?.close(); if (t.frame && host.coming.get(t.id) === t.frame) host.coming.delete(t.id); } };
+  const box = spotFor(host, near ?? (target && !target.dock ? [target.x + target.w + 24, target.y] : null)); let live = [], asked = false, tried = false, told = '', wears = null; const drop = () => { for (const t of live.splice(0)) { t.frame?.close(); t.poke?.close(); if (t.frame && host.coming.get(t.id) === t.frame) host.coming.delete(t.id); } };
   // The view goes to where something new will stand once the model begins to write it. Until then nobody knows: it may change what is here, or only say something.
   // Whoever has gone somewhere else meanwhile is left there: the bar tells them when it is finished, and takes them to it.
   const began = Date.now(), gone = () => host.went > began; let from = null, to = null, stay = false; const place = () => { if (to) return; from = host.cam; if (!gone()) host.reveal(box); to = host.cam; show({ box }, true); }, back = () => { if (to && to !== from && host.cam === to) host.move(from, true); };
@@ -24,18 +24,18 @@ export async function make(host, { text, words = text, target = null, recent = n
     for (let round = 1; ; round++) {
       show({ state: round === 1 ? 'Thinking' : 'Mending it' }, true);
       const answer = await host.models.think({ system, messages, signal, talk, anyone, onText: (_, all) => { const r = readAnswer(all, { open: true }), at = r.pieces.at(-1); if (!target && at && (at.name ? !pieces.some((p) => same(p.name, at.name)) : at.code.length > 200)) place(); show({ state: at?.name ? `Writing ${at.name}` : r.pieces.length ? 'Writing' : 'Thinking', words: all.length }); } });
-      signal.throwIfAborted(); const read = readAnswer(answer.text); show({ by: answer.model }); if (read.look) wears = readable(read.look, state.get('_theme:main'), isDark());
+      signal.throwIfAborted(); const read = readAnswer(answer.text); show({ by: answer.model }); if (read.look) wears = asLook(read.look);
       // Another round goes on from this answer. A small model has no room for every try so far: then it gets only the last one, and if that is too much, there is none.
       const next = (why, most = ROUNDS, letters = answer.text.length * 1.3) => { const more = [{ role: 'assistant', content: answer.text }, { role: 'user', content: why }]; return round >= most ? null : [[...messages, ...more], [messages[0], ...more]].find((m) => host.models.fits?.({ system, messages: m, talk, letters }) ?? true) ?? null; }, again = (why, most) => { const m = next(why, most); if (m) messages = m; return !!m; };
       const look = (p) => { if (pieces.reduce((n, x) => n + (shown.has(x.id) ? x.code.length : 0), p.code.length) > room || !next(LOOK(p), ROUNDS, p.code.length * 1.3)) return false; shown.add(p.id); return true; };
       const plan = read.pieces.length || read.edits.length ? plan_(host, read, { target, pieces, box, text, shown, look }) : null;
       if (wears && just) throw Error('The canvas looks the same for everyone, so it was left as it is. Ask again without “Only for me”.');
-      if (wears && plan === null) { const whole = read.says || 'The canvas has another look.'; await host.space.set({ '_theme:main': wears, ...tells(whole, []) }, words); return { ok: true, says: brief_(whole), whole, pieces: [], kept: true }; }
+      if (read.look && plan === null && !tried) { const whole = read.says || 'The canvas has another look.'; await host.space.set({ '_theme:main': wears, ...tells(whole, []) }, words); return { ok: true, says: brief_(whole), whole, pieces: [], kept: true }; }
       if (plan === null) { // words only: right for a question, and otherwise asked about once, because small models forget
-        if (round > 1 && !asked && !isQuestion(text)) throw Error('The model stopped answering with a piece.'); if (asked || isQuestion(text) || !again(NO_PIECE)) { const whole = read.says || 'The model gave no answer.'; return { ok: true, says: whole.length > 1200 ? `${whole.slice(0, 1200)}…` : whole, whole, pieces: [] }; }
+        if (tried && !isQuestion(text)) throw Error('The model stopped answering with a piece.'); if (asked || isQuestion(text) || !again(NO_PIECE)) { const whole = read.says || 'The model gave no answer.'; return { ok: true, says: whole.length > 1200 ? `${whole.slice(0, 1200)}…` : whole, whole, pieces: [] }; }
         asked = true; continue;
       }
-      told ||= read.says; // what it is for is said with the first version; later ones speak of what was mended
+      tried = true; told ||= read.says; // what it is for is said with the first version; later ones speak of what was mended
       if (plan.why) { if (!again(plan.why)) throw Error(plan.tell); continue; }
       if (just && plan.some((p) => !p.was)) { // a new tool would be everyone's
         if (target && again(ALONE(target), 2)) continue; throw Error(host.shapes ? 'That would be a new tool, and a new tool is there for everyone, so it was not made. Ask again without “Only for me”.' : 'You are a guest here: you can change the tools for yourself, but not add new ones.');

@@ -136,8 +136,12 @@ function placeOf(text) {
   const said = text.toLowerCase().match(/\b(top|bottom|left|right|back|over|middle|cent(?:er|re))\b/g) ?? [], dock = said.find((w) => /^(top|bottom|back|over)$/.test(w)) ?? said.find((w) => w === 'left' || w === 'right') ?? null;
   const at = dock === 'top' || dock === 'bottom' ? said.find((w) => !/^(top|bottom|back|over)$/.test(w)) : null; return { dock, align: at ? { left: 'start', right: 'end' }[at] ?? 'middle' : null };
 }
-/** The look of the canvas, as a model writes it down: colours by their names. Null when there are none in it. */
-function lookIn(text) { const out = {}; for (const [, k, v] of text.matchAll(/["']?([a-z-]+)["']?\s*:\s*(null|"[^"\n]*"|'[^'\n]*')/g)) if (TOKENS.includes(k)) out[k] = v === 'null' ? null : v.slice(1, -1).trim(); return Object.keys(out).some((k) => k !== 'line') ? out : null; }
+/** The look of the canvas, as a model writes it down: colours by their names. Null when there are none in it. `sure`: the block says that it is one. Otherwise there has to be nothing
+ * else in it, because an example in an answer may well have a “card” too. */
+function lookIn(text, sure) {
+  const out = {}, left = text.replace(/["']?([a-z-]+)["']?\s*:\s*(null|"[^"\n]*"|'[^'\n]*')/g, (all, k, v) => { if (!TOKENS.includes(k)) return all; out[k] = v === 'null' ? null : v.slice(1, -1).trim(); return ''; });
+  return Object.keys(out).length >= (sure ? 1 : 2) && (sure || !left.replace(/["']?(look|theme|colou?rs)["']?\s*:/g, '').replace(/[\s{},]+/g, '')) ? out : null;
+}
 /** Reads an answer: the sentence, the pieces, the edits, a look for the canvas. Forgiving, because small models are not tidy. */
 export function readAnswer(answer, { open = false, again = false } = {}) {
   let look = null; const pieces = [], edits = [], text = String(answer).replace(/\r/g, '').replace(/<think>[\s\S]*?(<\/think>|$)/g, ''), says = [];
@@ -147,16 +151,17 @@ export function readAnswer(answer, { open = false, again = false } = {}) {
     let closed = /`{3,}[ \t]*$/.test(m[0].trimEnd()) && m[0].trimEnd().length > m[1].length + m[2].length + 2, code = m[3]; const kind = m[2].toLowerCase();
     if (!closed && !open) { code = code.replace(/`+\s*$/, ''); const end = /^([\s\S]*<\/[a-z][\w-]*>)[ \t]*\n[ \t]*\n([^<>{}]*)$/i.exec(code); if (end) { [, code] = end; says.push(end[2]); closed = true; } } // somebody forgot to close the block, and went on talking
     const head = /^\s*<!--\s*piece:\s*([^|\n]*?)\s*(?:\|([^\n]*?))?-->[ \t]*\n?/i.exec(code), name = head?.[1].trim().replace(/^["'“]|["'”]$/g, '').slice(0, 60) || null, size = /(\d{2,4})\s*[x×]\s*(\d{2,4})/.exec(head?.[2] ?? ''), { dock, align } = placeOf(head?.[2] ?? '');
-    const wears = kind === 'look' || (kind === 'json' && !code.includes('<')) ? lookIn(code) : null; if (wears) { look = { ...look, ...wears }; continue; } if (kind === 'look') continue;
+    const wears = kind === 'look' || kind === 'json' ? lookIn(code, kind === 'look') : null; if (wears) { look = { ...look, ...wears }; continue; } if (kind === 'look') continue;
     if (/^<{5,} ?OLD/m.test(code)) { for (const e of code.matchAll(/^<{5,} ?OLD[^\n]*\n([\s\S]*?)\n?={5,}[^\n]*\n([\s\S]*?)\n?>{5,} ?NEW[^\n]*$/gm)) if (!edits.some((x) => x.name === name && x.old === e[1] && x.now === e[2])) edits.push({ name, old: e[1], now: e[2], at: m.index }); continue; }
-    if (['json', 'text', 'bash', 'sh', 'python', 'md', 'markdown'].includes(kind) || !/<[a-z!][^>]*>/i.test(code)) { says.push(kind === 'json' || (!closed && (kind === 'html' || kind === 'edit' || /^\s*</.test(code))) ? '' : code); continue; }
+    if (['json', 'text', 'bash', 'sh', 'python', 'md', 'markdown'].includes(kind) || !/<[a-z!][^>]*>/i.test(code)) { says.push(kind === 'json' ? { code } : !closed && (kind === 'html' || kind === 'edit' || /^\s*</.test(code)) ? '' : code); continue; }
     const now = { name, w: size ? +size[1] : null, h: size ? +size[2] : null, dock, align, code: head ? code.slice(head[0].length) : code, whole: closed, at: m.index };
     const twin = pieces.findIndex((x) => (name ? x.name?.toLowerCase() === name.toLowerCase() : x.code === now.code)); if (twin >= 0) pieces.splice(twin, 1); // models repeat themselves, or give a draft first: the last one counts
     pieces.push(now);
   }
   says.push(text.slice(at).replace(/(^|\n)[ \t]*(`{3,}[^\n]*|`{1,2}|<[^\n>]*)$/, '')); // not the start of a block that is still arriving
   if (!pieces.length && !edits.length && !again) { const bare = /(<!doctype html|<html[\s>]|<!--\s*piece:)[\s\S]*/i.exec(text); if (bare) return { ...readAnswer('```html\n' + bare[0] + '\n```', { open, again: true }), says: text.slice(0, bare.index).replace(/`{3,}[\w-]*\s*$/, '').trim() }; }
-  return { pieces, edits, look, says: says.join('\n').replace(/\n{2,}/g, '\n').trim().slice(0, 4000) };
+  const alone = !pieces.length && !edits.length && !look; // then an example in it belongs to what is said; beside a tool it is only how the model got there
+  return { pieces, edits, look, says: says.map((s) => (typeof s === 'string' ? s : alone ? s.code : '')).join('\n').replace(/\n{2,}/g, '\n').trim().slice(0, 4000) };
 }
 
 /** Puts edits in place. Null when one does not fit exactly one spot: then the whole piece is asked for. */

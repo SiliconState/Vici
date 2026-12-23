@@ -24,9 +24,10 @@ export async function chrome({ flags = [], extension = null, size = [1360, 860],
     await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, sessionId); await send('Runtime.enable', {}, sessionId); await send('Log.enable', {}, sessionId).catch(() => {}); const s = (m, p) => send(m, p, sessionId);
     const run = async (f, ...args) => { const r = await s('Runtime.evaluate', { expression: typeof f === 'function' ? `(${f})(...${JSON.stringify(args)})` : f, awaitPromise: true, returnByValue: true, userGesture: true }); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value; };
     const mouse = (type, x, y, more = {}) => s('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, ...more });
-    /** Runs something inside a piece, found by its name: the copy that is on screen, not one still being tried out of sight. Pieces live in processes of their own. */
-    const within = async (name, f, ...args) => {
-      const code = typeof f === 'function' ? `(${f})(...${JSON.stringify(args)})` : f, box = await s('Runtime.evaluate', { expression: `[...app.canvas.frames.values()].find((f) => f.name === ${JSON.stringify(name)} && f.seen)?.el` });
+    /** Runs something inside a piece, found by its name: the copy that is on screen, not one still being tried out of sight. Pieces live in processes of their own. On the front page
+     * the canvases are in frames themselves: { of: which frame, name }. */
+    const within = async (piece, f, ...args) => {
+      const { of = null, name = piece } = piece, code = typeof f === 'function' ? `(${f})(...${JSON.stringify(args)})` : f, box = await s('Runtime.evaluate', { expression: `[...${of ? `(document.querySelector(${JSON.stringify(of)})?.contentWindow.stage?.canvas?.frames ?? new Map())` : 'app.canvas.frames'}.values()].find((f) => f.name === ${JSON.stringify(name)} && f.seen)?.el` });
       const id = box.result?.objectId && (await s('DOM.describeNode', { objectId: box.result.objectId })).node.frameId, own = [...frames].find(([, v]) => v === id)?.[0], room = [...rooms].find(([, v]) => v === id)?.[0]; if (!id || (!own && !room)) throw Error(`No piece called ${name} answers.`);
       const r = await send('Runtime.evaluate', { expression: code, awaitPromise: true, returnByValue: true, userGesture: true, ...(!own && { contextId: room }) }, own ?? sessionId); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text); return r.result.value;
     };

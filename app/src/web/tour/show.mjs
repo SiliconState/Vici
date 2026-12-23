@@ -2,20 +2,30 @@
 // history, and whoever is on it has a copy of their own that hears from the others. Two things are played. The people: a script (plays/) moves their pointers, writes in
 // the bar, and changes things in their names. And the answers of the model, which were written beforehand. Whoever reaches in has it for themselves from then on.
 
-/** Stands in front of every tool here: while the reader has stopped the canvas, no picture follows the last one. One that is new still draws itself first. */
-const HOLD = (stop) => `<script>(()=>{const next=requestAnimationFrame.bind(window),held=[];let stop=false;const set=(on)=>{stop=on;if(!on)for(const f of held.splice(0))next(f)};window.requestAnimationFrame=(f)=>next((t)=>{if(stop)held.push(f);else f(t)});space.hear('stage',(m)=>{if('stop'in m)set(m.stop)});${stop ? 'setTimeout(set,900,true)' : ''}})()<\/script>`;
-/** Goes along into every tool here: it says where something stands in it, does what a person would do there, and tells when a real one does something. */
-const HAND = (id) => `<script>(()=>{const me=${JSON.stringify(id)},one=(q,n=0)=>{const a=document.querySelectorAll(q);return a[n<0?a.length+n:n]},box=(e)=>{if(!e)return null;const r=e.getBoundingClientRect();return[r.left+r.width/2,r.top+r.height/2,r.width,r.height]};space.hear('stage',(m)=>{if(m.to!==me)return;const e=one(m.at,m.nth);if(m.n)space.say('stage',{n:m.n,box:box(e)});if('type'in m&&e){e.value=m.type;e.dispatchEvent(new Event('input',{bubbles:true}))}if(m.press)e?.click();if(m.send)e?.requestSubmit()});for(const w of['pointerdown','keydown'])addEventListener(w,(e)=>{if(e.isTrusted)space.say('stage',{taken:true})},true)})()<\/script>`;
+/** Stands in front of every tool here: while the reader has stopped the canvas, no picture follows the last one. One that is new still draws itself first, and then does as it was told last. */
+const HOLD = (stop) => `<script>(()=>{const next=requestAnimationFrame.bind(window),held=[],born=performance.now();let stop=false,soon=0;const set=(on)=>{stop=on;if(!on)for(const f of held.splice(0))next(f)},obey=(on)=>{const left=born+900-performance.now();clearTimeout(soon);if(on&&left>0)soon=setTimeout(set,left,true);else set(on)};window.requestAnimationFrame=(f)=>next((t)=>{if(stop)held.push(f);else f(t)});space.hear('stage',(m)=>{if('stop'in m)obey(m.stop)});${stop ? 'obey(true)' : ''}})()<\/script>`;
+/** Tells when somebody reaches in, and not when they only come past: with a finger that moves the page along, or with a key that leads from one thing to the next. It runs in the
+ * tools too, so it knows nothing of what is around it. */
+function reach(run) {
+  let by = null, at = null, soon = 0; const on = (what, f) => addEventListener(what, (e) => { if (e.isTrusted) f(e); }, { capture: true, passive: true }), off = () => { by = null; clearTimeout(soon); };
+  on('pointerdown', (e) => { if (e.pointerType !== 'touch') return run('pointer'); off(); by = e.pointerId; at = [e.clientX, e.clientY]; });
+  on('pointermove', (e) => { if (e.pointerId !== by || Math.hypot(e.clientX - at[0], e.clientY - at[1]) < 12) return; by = null; soon = setTimeout(run, 120, 'pointer'); }); // the browser may still take it for scrolling, and says so
+  on('pointerup', (e) => { if (e.pointerId === by) { off(); run('pointer'); } }); on('pointercancel', off);
+  on('keydown', (e) => { if (!e.ctrlKey && !e.metaKey && !/^(Tab|Shift|Control|Alt|Meta|CapsLock|Escape|PageUp|PageDown|F[0-9]+)$/.test(e.key)) run('key'); });
+}
+/** Goes along into every tool here: it says where something stands in it, does what a person would do there, and tells when a real one does something. Until then a finger that moves
+ * over it moves the page, also over a tool that would have it for itself. */
+const HAND = (id, yours) => `<style>html:not(.yours) *{touch-action:pan-y!important}</style><script>(()=>{const me=${JSON.stringify(id)},own=()=>document.documentElement.classList.add('yours'),one=(q,n=0)=>{const a=document.querySelectorAll(q);return a[n<0?a.length+n:n]},box=(e)=>{if(!e)return null;const r=e.getBoundingClientRect();return[r.left+r.width/2,r.top+r.height/2,r.width,r.height]};${yours ? 'own();' : ''}space.hear('stage',(m)=>{if(m.yours)own();if(m.to!==me)return;const e=one(m.at,m.nth);if(m.n)space.say('stage',{n:m.n,box:box(e)});if('type'in m&&e){e.value=m.type;e.dispatchEvent(new Event('input',{bubbles:true}))}if(m.press)e?.click();if(m.send)e?.requestSubmit()});(${reach})((taken)=>space.say('stage',{taken}))})()<\/script>`;
 const ARROW = '<svg viewBox="0 0 18 20"><path d="M1 1l5.5 16 2.6-6.6L16 8z" stroke="#fff" stroke-width="1.5"/></svg><i></i>', BAR = '_piece:bar', smooth = (t) => t * t * t * (t * (6 * t - 15) + 10), clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
 export function show({ Canvas, Code, Space, memory, newKey, newSpace, tabs, SHELL, STARTERS, FILES, renewed, frameUrl, el, extra = {} }) {
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches, wakes = new Set(), copies = new Map(), pointers = new Map(), asks = new Map(), known = new Set([...STARTERS, FILES.code]); let plain = '', canvas = null, code = null, next = null, place = null, unseen = false, held = still, paused = false, over = null, reached = false, nudged = null, n = 0, going = false;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches, wakes = new Set(), copies = new Map(), pointers = new Map(), asks = new Map(), known = new Set([...STARTERS, FILES.code]); let plain = '', canvas = null, code = null, next = null, answer = null, typing = false, place = null, unseen = false, held = still, paused = false, over = null, reached = false, nudged = null, n = 0, going = false;
   // What is played never takes the keyboard from whoever reads the page.
   const focus = HTMLElement.prototype.focus; HTMLElement.prototype.focus = function (o) { if (over) focus.call(this, o); };
   const tell = (what, more = {}) => frameElement?.dispatchEvent(new CustomEvent('stage', { detail: { what, ...more } })), playing = () => !over;
 
   // --- time, which stands still while nobody can see it
-  const clock = () => { paused = (unseen || (held && !still)) && !over; if (!paused) { for (const ok of wakes) ok(); wakes.clear(); } }, stop = (on) => { for (const f of canvas?.frames.values() ?? []) f.post({ said: ['stage', { stop: on }, null] }); };
+  const clock = () => { paused = (unseen || (held && !still)) && !over; if (!paused) { for (const ok of wakes) ok(); wakes.clear(); } }, all = (m) => { for (const f of canvas ? new Set([...canvas.frames.values(), ...canvas.coming.values()]) : []) f.post({ said: ['stage', m, null] }); }, stop = (on) => all({ stop: on });
   /** For whoever wants little motion, what is played happens at once, and the tools stand still. After every change they have a moment to draw it. */
   const nudge = () => { if (!still || !held) return; clearTimeout(nudged); stop(false); nudged = setTimeout(() => stop(held), 900); };
   const awake = async () => { while (paused && !over) await new Promise((ok) => wakes.add(ok)); if (over) throw over; };
@@ -61,10 +71,10 @@ export function show({ Canvas, Code, Space, memory, newKey, newSpace, tabs, SHEL
     invite: (o) => canvas.space.invite({ name: o.name }),
     /** Somebody says what they want, and has it. says, makes: what the model answers. about: the tool it is for. */
     async wish(text, { says, makes = [], code = null, look: wears = null, about = null, mine = false, view = null, ms = 1500, pace = 27 }) {
-      canvas.focus(about ? pieceOf(about)?.id ?? null : null); await rest(about ? 420 : 160); const bar = frameOf('Bar');
+      canvas.focus(about ? pieceOf(about)?.id ?? null : null); await rest(about ? 420 : 160); const bar = frameOf('Bar'); typing = true;
       if (still) post(bar, { at: 'textarea', type: text }); else for (let i = 1; i <= text.length; i++) { post(bar, { at: 'textarea', type: text.slice(0, i) }); await rest(pace * (0.55 + Math.random() * 0.9)); } if (mine) { await rest(200); post(bar, { at: '#who input', press: true }); } await rest(460);
       for (const m of makes) known.add(m.code), canvas.starters.add(m.code); place = makes.find((m) => m.x !== undefined) ?? null; next = { ms, text: [says, ...(code ? [code] : makes.map((m) => `\`\`\`html\n<!-- piece: ${m.name} | ${m.w}x${m.h} -->\n${m.code}\`\`\``)), ...(wears ? [`\`\`\`look\n${JSON.stringify(wears)}\n\`\`\``] : [])].join('\n') };
-      const was = canvas.works[0]?.id; post(bar, { at: 'form', send: true }); if (view) look(...view); const w = await until(() => canvas.works[0]?.id !== was && !canvas.works[0].on && canvas.works[0], 30_000); next = place = null; if (!w.ok) throw Error(`The demo went wrong: ${w.says}`); if (canvas.narrow) { if (makes.length) look([makes.at(-1).name]); rest(3600).then(() => post(frameOf('Bar'), { at: '#stop', press: true }), () => {}); } return w; // on a phone what it says would stand in front of what was made
+      typing = false; const was = canvas.works[0]?.id; post(bar, { at: 'form', send: true }); if (view) look(...view); const w = await until(() => canvas.works[0]?.id !== was && !canvas.works[0].on && canvas.works[0], 30_000).finally(() => { place = null; }); if (!w.ok) throw Error(`The demo went wrong: ${w.says}`); if (canvas.narrow) { if (makes.length) look([makes.at(-1).name]); rest(3600).then(() => post(frameOf('Bar'), { at: '#stop', press: true }), () => {}); } return w; // on a phone what it says would stand in front of what was made
     },
     to, press: async (who) => { down(who, true); await rest(190); down(who, false); await rest(90); },
     /** Takes hold of something in a tool, and goes wherever it goes. */
@@ -108,17 +118,17 @@ export function show({ Canvas, Code, Space, memory, newKey, newSpace, tabs, SHEL
 
   // --- the model. Its words come as they would from a real one, and go the same way: written, tried out of sight, and put in place.
   const models = { on: () => () => {}, ready: () => true, label: () => 'played', lacking: () => '', room: () => 900_000, fits: () => true, has: () => true, all: [], first: null, choose() {}, line: () => '', look: async () => {}, free() {}, set() {},
-    async think({ signal, onText }) { const { text, ms } = next, parts = still ? 1 : Math.max(8, Math.round(ms / 60)); for (let i = 1; i <= parts; i++) { await new Promise((r) => setTimeout(r, still ? 0 : i === 1 ? 320 : 55)); signal.throwIfAborted(); onText?.('', text.slice(0, Math.ceil((text.length * i) / parts))); } return { text, model: 'played' }; } };
+    async think({ signal, onText }) { const { text, ms } = answer, parts = still ? 1 : Math.max(8, Math.round(ms / 60)); for (let i = 1; i <= parts; i++) { await new Promise((r) => setTimeout(r, still ? 0 : i === 1 ? 320 : 55)); signal.throwIfAborted(); onText?.('', text.slice(0, Math.ceil((text.length * i) / parts))); } return { text, model: 'played' }; } };
 
   function tame() {
     const on = (what, run) => addEventListener(what, run, { capture: true, passive: true }), dressed = canvas.dressed.bind(canvas), sayFor = canvas.sayFor.bind(canvas), buildFor = canvas.buildFor.bind(canvas), own = (name, run) => { const was = canvas[name].bind(canvas); canvas[name] = (...a) => (playing() ? run(...a) : was(...a)); };
-    canvas.dressed = async (f) => { const r = await dressed(f); return { ...r, code: HOLD(held) + r.code + plain + HAND(f.id) }; };
-    canvas.sayFor = (f, topic, data) => { if (topic !== 'stage') return sayFor(f, topic, data); if (data?.taken) return taken(); asks.get(data?.n)?.(data.box); asks.delete(data?.n); };
-    /** What somebody asks for here is theirs to have, on a canvas of their own: the page around this one takes them there. */
-    canvas.buildFor = (f, text, target, ...more) => { if (next) return buildFor(f, text, target, ...more); tell('wish', { text: String(text).trim(), about: canvas.piece(target)?.name ?? null }); return Promise.resolve({ ok: true, says: '', pieces: [] }); };
+    canvas.dressed = async (f) => { const r = await dressed(f); return { ...r, code: HOLD(held) + r.code + plain + HAND(f.id, reached) }; };
+    canvas.sayFor = (f, topic, data) => { if (topic !== 'stage') return sayFor(f, topic, data); if (data?.taken) return taken(data.taken); asks.get(data?.n)?.(data.box); asks.delete(data?.n); };
+    /** What somebody asks for here is theirs to have, on a canvas of their own: the page around this one takes them there. An answer that was written beforehand is for one wish, that of the script. */
+    canvas.buildFor = (f, text, target, ...more) => { if (next) { [answer, next] = [next, null]; return buildFor(f, text, target, ...more); } tell('wish', { text: String(text).trim(), about: canvas.piece(target)?.name ?? null }); return Promise.resolve({ ok: true, says: '', pieces: [] }); };
     canvas.write = () => {}; canvas.wheel = () => {}; canvas.onLost = async () => 'take'; own('reveal', (b) => { if (place) Object.assign(b, { x: place.x, y: place.y, w: place.w, h: place.h }); }); own('spot', () => (place ? [place.x, place.y] : [0, 0])); own('fit', () => {}); canvas.lookAt = canvas.look_ = () => {};
-    on('wheel', (e) => e.stopImmediatePropagation()); on('pointerdown', (e) => { if (e.isTrusted) taken(); if (e.pointerType !== 'mouse' && e.target === canvas.stage) e.stopImmediatePropagation(); }); on('keydown', (e) => { if (e.isTrusted) taken(); });
+    on('wheel', (e) => e.stopImmediatePropagation()); reach(taken); on('pointerdown', (e) => { if (e.pointerType !== 'mouse' && e.target === canvas.stage) e.stopImmediatePropagation(); });
   }
-  const taken = () => { if (!over) api.end(); if (!reached) { reached = true; tell('taken'); } };
+  const taken = (by) => { if (typing && by === 'pointer' && !over) post(frameOf('Bar'), { at: 'textarea', type: '' }); if (!over) api.end(); if (!reached) { reached = true; document.body.classList.add('yours'); all({ yours: true }); tell('taken'); } };
   window.stage = api; tell('here');
 }

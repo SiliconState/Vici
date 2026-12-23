@@ -11,6 +11,7 @@ export const globe = {
   steps: [
     { say: 'Show these on a globe', says: 'Every dot is a stone that somebody saw falling. Drag the globe to turn it.', makes: [earth()], view: [['Files', 'Globe']], secs: 12, before: (s) => s.drop('Vera', file(), SPOT), then: (s) => s.rest(3500) },
     { say: 'Let them fall, year by year', about: 'Globe', says: 'Press Play, or drag through the years.', makes: [earth('years')], view: [['Files', 'Globe']], secs: 17, async then(s) { await s.rest(500); await s.click('Vera', 'Globe', '#years button'); s.to('Vera', 0.9, 0.9).then(() => s.gone('Vera'), () => {}); await s.rest(9600); } },
-    { say: 'List the ten heaviest beside it', says: 'Press one, and the globe turns to where it fell.', makes: [list], view: [['Files', 'Globe', 'Heaviest']], secs: 15, leaves: { 'globe:main': { look: 'Allende' } }, async then(s) { await s.rest(700); for (const [who, nth] of [['Emil', 0], ['Vera', 7], ['Emil', 2]]) { await s.click(who, 'Heaviest', 'li button', { nth, dx: -40 }); await s.rest(2100); } s.gone('Emil'); s.gone('Vera'); } },
+    { say: 'List the ten heaviest beside it', says: 'Press one, and the globe turns to where it fell.', makes: [list], view: [['Files', 'Heaviest', 'Globe']], secs: 15, leaves: { 'globe:main': { look: 'Allende' } }, async then(s) {
+      const { narrow } = s.canvas; await s.rest(700); for (const [who, nth] of narrow ? [['Emil', 2]] : [['Emil', 0], ['Vera', 7], ['Emil', 2]]) { await s.click(who, 'Heaviest', 'li button', { nth, dx: -40 }); await s.rest(narrow ? 500 : 2100); } s.gone('Emil'); s.gone('Vera'); if (narrow) { s.look(['Globe']); await s.rest(4000); } } }, // there one sees either the list or the globe
   ],
 };

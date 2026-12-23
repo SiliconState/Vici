@@ -13,7 +13,7 @@ const $ = (s) => document.querySelector(s), euro = (n) => '€' + n.toFixed(2); 
 /** Who gives how much to whom, in as few payments as possible. */
 function even() {
   const all = people.filter((p) => p.name), sum = new Map(all.map((p) => [p.name, 0])); for (const p of paid) { const share = p.amount / all.length; for (const n of sum.keys()) sum.set(n, sum.get(n) - share); if (sum.has(p.who)) sum.set(p.who, sum.get(p.who) + p.amount); }
-  const out = []; for (;;) { const s = [...sum].sort((a, b) => a[1] - b[1]), [low, high] = [s[0], s.at(-1)]; if (!s.length || high[1] < .01 || low[1] > -.01) return out; const n = Math.min(-low[1], high[1]); out.push({ from: low[0], to: high[0], n }); sum.set(low[0], low[1] + n); sum.set(high[0], high[1] - n); }
+  const out = []; for (;;) { const s = [...sum].sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1)), [low, high] = [s[0], s.at(-1)]; if (!s.length || high[1] < .01 || low[1] > -.01) return out; const n = Math.min(-low[1], high[1]); out.push({ from: low[0], to: high[0], n }); sum.set(low[0], low[1] + n); sum.set(high[0], high[1] - n); }
 }
 const face = (name) => { const i = document.createElement('i'); i.textContent = name[0]; i.title = name; i.style.setProperty('--c', people.find((p) => p.name === name)?.color ?? 'var(--muted)'); return i; };
 function draw() {

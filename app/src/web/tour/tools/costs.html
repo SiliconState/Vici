@@ -11,9 +11,15 @@
 <script>
 const PRICE = { 'Outer walls': 420, 'Inner walls': 165, 'Floor and roof': 1180, Glass: 890, Terrace: 210 }, HIGH = 2.7, fmt = (n) => '€' + Math.round(n).toLocaleString('en-US'); let walls = [], openings = null, first = null, shown = null, goal = null, going = false;
 const rows = document.querySelector('#rows'), line = Object.fromEntries(Object.keys(PRICE).map((k) => { const e = document.createElement('div'); e.className = 'row'; e.innerHTML = '<div></div><span></span><u></u><i></i>'; e.firstChild.textContent = k; rows.append(e); return [k, e]; }));
+/** How wide an opening is: it keeps its distance from the wall beside it, and ends where the next one stands. */
+function wide(o, all) {
+  const w = all[o.wall], by = all[o.by], edge = (x) => (x.outer ? .18 : .07) + .12; if (!w || !by) return 0;
+  const from = o.at < 0 ? by.at + o.at - o.w : by.at + o.at, mid = from + o.w / 2, ways = walls.filter((x) => x.id === w.from || x.id === w.to || (x.dir !== w.dir && (x.from === w.id || x.to === w.id))).sort((a, b) => a.at - b.at), lo = ways.filter((x) => x.at <= mid).at(-1), hi = ways.find((x) => x.at > mid);
+  const left = lo && hi ? Math.min(from + o.w, hi.at - edge(hi)) - Math.max(from, lo.at + edge(lo)) : 0; return left > .3 ? left : 0;
+}
 function measure() {
-  const all = Object.fromEntries(walls.map((w) => [w.id, w])), long = (w) => Math.max(0, all[w.to]?.at - all[w.from]?.at || 0), v = walls.filter((w) => w.outer && w.dir === 'v').map((w) => w.at), h = walls.filter((w) => w.outer && w.dir === 'h').map((w) => w.at), wide = Math.max(...v) - Math.min(...v), deep = Math.max(...h) - Math.min(...h), glass = openings.reduce((n, o) => n + o.w * ({ glass: 2.38, window: 1.3, high: .7 }[o.kind] ?? 0), 0);
-  return { 'Outer walls': walls.filter((w) => w.outer).reduce((n, w) => n + long(w) * HIGH, 0) - glass, 'Inner walls': walls.filter((w) => !w.outer).reduce((n, w) => n + long(w) * HIGH, 0), 'Floor and roof': wide * deep, Glass: glass, Terrace: wide * 2.6 };
+  const all = Object.fromEntries(walls.map((w) => [w.id, w])), long = (w) => Math.max(0, all[w.to]?.at - all[w.from]?.at || 0), v = walls.filter((w) => w.outer && w.dir === 'v').map((w) => w.at), h = walls.filter((w) => w.outer && w.dir === 'h').map((w) => w.at), broad = Math.max(...v) - Math.min(...v), deep = Math.max(...h) - Math.min(...h), glass = openings.reduce((n, o) => n + wide(o, all) * ({ glass: 2.38, window: 1.3, high: .7 }[o.kind] ?? 0), 0);
+  return { 'Outer walls': walls.filter((w) => w.outer).reduce((n, w) => n + long(w) * HIGH, 0) - glass, 'Inner walls': walls.filter((w) => !w.outer).reduce((n, w) => n + long(w) * HIGH, 0), 'Floor and roof': broad * deep, Glass: glass, Terrace: broad * 2.6 };
 }
 function draw() {
   if (!walls.length || !openings) return; const m = measure(), sum = Object.keys(PRICE).reduce((n, k) => n + m[k] * PRICE[k], 0); first ??= sum; goal = sum; shown ??= sum; for (const [k, e] of Object.entries(line)) { e.children[1].textContent = m[k].toFixed(1) + ' m²'; e.children[2].textContent = fmt(m[k] * PRICE[k]); e.children[3].style.width = (m[k] * PRICE[k] * 100) / sum + '%'; }

@@ -273,4 +273,4 @@ html[data-look=dark] #welcome { background-color: var(--desk); }
 .narrow #cards { right: 8px; width: min(480px, calc(100vw - 16px)); bottom: var(--low, 84px); }
 .narrow #gone { left: 8px; right: 8px; translate: none; max-width: none; }
 .narrow.past::after { top: 60px; width: max-content; max-width: calc(100vw - 16px); padding: 5px 12px; font-size: 12.5px; }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+@media (prefers-reduced-motion: reduce) { :where(*), *::before, *::after { transition-property: none; } *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }

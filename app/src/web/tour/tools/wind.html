@@ -39,8 +39,14 @@ function step() {
       const wSE = wall[i - 1 - row], wSW = wall[i + 1 - row], wNW = wall[i + 1 + row], wNE = wall[i - 1 + row];
       const f0 = o[i], f1 = wE ? w[i] : e[i - 1], f2 = wS ? n[i] : s[i - row], f3 = wW ? e[i] : w[i + 1], f4 = wN ? s[i] : n[i + row];
       const f5 = wSE ? nw[i] : se[i - 1 - row], f6 = wSW ? ne[i] : sw[i + 1 - row], f7 = wNW ? se[i] : nw[i + 1 + row], f8 = wNE ? sw[i] : ne[i - 1 + row];
-      const touches = wE | wW | wSE | wSW | wNW | wNE; // and pushes at it
-      if (touches) shapes[(wE || wW || wSE || wSW || wNW || wNE) - 1].push += 2 * ((wW && f3) + (wSW && f6) + (wNW && f7) - (wE && f1) - (wSE && f5) - (wNE && f8));
+      if (wE | wW | wSE | wSW | wNW | wNE) { // and pushes at whatever it meets
+        if (wE) shapes[wE - 1].push -= 2 * f1;
+        if (wSE) shapes[wSE - 1].push -= 2 * f5;
+        if (wNE) shapes[wNE - 1].push -= 2 * f8;
+        if (wW) shapes[wW - 1].push += 2 * f3;
+        if (wSW) shapes[wSW - 1].push += 2 * f6;
+        if (wNW) shapes[wNW - 1].push += 2 * f7;
+      }
 
       const much = f0 + f1 + f2 + f3 + f4 + f5 + f6 + f7 + f8;
       let x = (f1 + f5 + f8 - f3 - f6 - f7) / much, y = (f2 + f5 + f6 - f4 - f7 - f8) / much;
@@ -71,12 +77,14 @@ function step() {
 function walls() {
   const c = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true });
   const was = solid;
+  c.lineWidth = 1.5; // so that a mere line stops the wind too
   solid = new Uint8Array(W * H);
   shapes.forEach((s, n) => {
     c.clearRect(0, 0, W, H);
     c.beginPath();
     for (const [x, y] of s.points) c.lineTo(x * W, y * W);
     c.fill();
+    c.stroke();
     const { data } = c.getImageData(0, 0, W, H);
     let top = H, low = 0;
     for (let i = 0; i < W * H; i++) {
@@ -156,22 +164,24 @@ function draw() {
   g.lineWidth = 1.25 * k;
   blow(n);
   g.fillStyle = g.strokeStyle = ink;
-  g.lineWidth = 2.5 * k;
+  g.lineWidth = 1.5 * CELL * k;
   g.lineJoin = g.lineCap = 'round';
   for (const { points, open } of [...shapes, ...lines.values()]) {
     g.beginPath();
     for (const [x, y] of points) g.lineTo(x * wide, y * wide);
-    if (open) g.stroke(); else g.fill();
+    if (!open) g.fill();
+    g.stroke();
   }
   /*[pull*/
+  const big = W > 150 ? 30 : 20;
   for (const s of shapes) { // how hard the wind pulls at each of them
     s.pull = (s.pull || 0) * 0.97 + s.push / n / (WIND * WIND * s.tall / 2) * 0.03;
     const x = Math.min(...s.points.map((p) => p[0])) * wide, y = s.points.reduce((sum, p) => sum + p[1], 0) / s.points.length * wide;
     g.textAlign = 'right';
-    g.font = `600 ${30 * k}px ${getComputedStyle(document.body).fontFamily}`;
-    g.fillText(s.pull.toFixed(1), x - 16 * k, y + 6 * k);
-    g.font = `${13 * k}px ${getComputedStyle(document.body).fontFamily}`;
-    g.fillText('drag', x - 17 * k, y + 24 * k);
+    g.font = `600 ${big * k}px ${getComputedStyle(document.body).fontFamily}`;
+    g.fillText(s.pull.toFixed(1), x - 14 * k, y + 5 * k);
+    g.font = `${(big / 5 + 7) * k}px ${getComputedStyle(document.body).fontFamily}`;
+    g.fillText('drag', x - 15 * k, y + (big / 2 + 8) * k);
   }
   /*pull]*/
 }

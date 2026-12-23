@@ -10,8 +10,8 @@
 <link rel="stylesheet" href="canvas.css">
 <style>
   #zoom, #cards > .note { display: none; }
-  /* The page around it goes on scrolling, whatever a finger or a wheel is over. */
-  #stage, #stage iframe { touch-action: pan-y; } .narrow #stage { overflow: hidden; }
+  /* The page around it goes on scrolling, whatever a finger or a wheel is over. Only a canvas that somebody has reached into scrolls by itself on a phone. */
+  #stage, #stage iframe { touch-action: pan-y; } .narrow:not(.yours) #stage { overflow: hidden; }
   .hands { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 1000002; }
   .pointer { position: absolute; left: 0; top: 0; opacity: 0; transition: opacity .3s; will-change: transform; } .pointer.on { opacity: 1; }
   .pointer svg { display: block; width: 18px; height: 20px; transition: transform .12s; transform-origin: 1px 1px; } .pointer.down svg { transform: scale(.84); }

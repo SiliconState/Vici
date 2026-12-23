@@ -1,12 +1,23 @@
 <!-- piece: Heaviest | 330x532 -->
 <style>
   body { padding: 18px 0 10px; } h2 { margin: 0 18px 2px; } body > small { display: block; margin: 0 18px 12px; } ol { margin: 0; padding: 0; list-style: none; } button { display: grid; grid-template-columns: 20px 1fr auto; gap: 0 8px; align-items: baseline; width: 100%; padding: 6px 18px 8px; border: 0; border-radius: 0; background: none; text-align: left; font-size: 14px; font-weight: 450; line-height: 1.35; } button:hover { background: var(--wash); } button[aria-pressed=true] { background: var(--wash); box-shadow: inset 2px 0 var(--ink); }
+  @media (max-height: 480px) { button { padding: 4px 18px 6px; } }
   button > small:first-child { font: 11px var(--mono); } button b { font-weight: 550; } button b + small { margin-left: 6px; } button > span { font-variant-numeric: tabular-nums; } i { grid-column: 2 / -1; height: 4px; margin-top: 5px; background: var(--line); } i::before { content: ''; display: block; height: 100%; width: var(--w); min-width: 2px; background: rgb(255, 112, 58); }
 </style>
 <h2>The ten heaviest</h2><small>A bar is as long as the stone is wide.</small><ol></ol>
 <script>
 let look = null, rows = []; const weight = (kg) => (kg >= 1000 ? `${(kg / 1000).toLocaleString('en-US')} t` : `${kg.toLocaleString('en-US')} kg`);
+/** The newest spreadsheet here that says where something is, row by row. What it says besides may be missing. */
+async function rowsOf(files) {
+  for (const f of files.filter((f) => /\.csv$/i.test(f.name)).reverse()) {
+    const text = (await (await space.openFile(f.id)).text()).trim(), top = text.split('\n', 1)[0], cut = [',', ';', '\t'].sort((a, b) => top.split(b).length - top.split(a).length)[0], all = [];
+    for (const [, sign, quoted, plain] of ('\n' + text).matchAll(new RegExp(`(${cut}|\\r?\\n) *(?:"((?:[^"]|"")*)"|([^${cut}\\r\\n]*))`, 'g'))) { if (sign !== cut) all.push([]); all.at(-1).push((quoted?.replaceAll('""', '"') ?? plain).trim()); }
+    const [names, ...rest] = all, at = (...any) => names.findIndex((n) => any.includes(n.toLowerCase())), [lat, lon, name, year, kg] = [at('lat', 'latitude'), at('lon', 'lng', 'long', 'longitude'), at('name', 'title', 'place'), at('year', 'date'), at('kg')], number = (v) => (v ? Number(cut === ';' ? v.replace(',', '.') : v) : NaN);
+    const rows = rest.map((r) => ({ name: r[name] || `${r[lat]}, ${r[lon]}`, year: Number(/^\d{1,4}$/.test(r[year]) ? r[year] : /\b\d{4}\b/.exec(r[year])?.[0]) || null, kg: Math.max(0, number(r[kg])) || null, lat: number(r[lat]), lon: number(r[lon]) })).filter((r) => Math.abs(r.lat) <= 90 && Math.abs(r.lon) <= 360); if (rows.length) return { file: f.name, rows };
+  }
+  return { file: '', rows: [] };
+}
 /** By weight itself, nine of them would hardly have a bar. */
-function draw() { const most = Math.cbrt(rows[0]?.kg ?? 1); document.querySelector('ol').replaceChildren(...rows.map((r, n) => { const li = document.createElement('li'); li.innerHTML = '<button><small></small><span><b></b><small></small></span><span></span><i></i></button>'; const b = li.firstChild; b.children[0].textContent = n + 1; b.querySelector('b').textContent = r.name; b.children[1].lastChild.textContent = r.year; b.children[2].textContent = weight(r.kg); b.children[3].style.setProperty('--w', `${(Math.cbrt(r.kg) / most) * 100}%`); b.ariaPressed = String(r.name === look); b.onclick = () => space.set('globe:main', { look: r.name }); return li; })); }
-space.watch('file', async (l) => { const f = l.filter((f) => /\.csv$/i.test(f.name)).at(-1); if (!f) return; const [top, ...all] = (await (await space.openFile(f.id)).text()).trim().split(/\r?\n/).map((l) => l.split(',')), c = Object.fromEntries(top.map((h, i) => [h.trim().toLowerCase(), i])); rows = all.map((r) => ({ name: r[c.name], year: r[c.year], kg: +r[c.kg] || 0 })).sort((a, b) => b.kg - a.kg).slice(0, 10); draw(); }); space.watch('globe:main', (m) => { look = m?.look ?? null; draw(); });
+function draw() { const most = Math.cbrt(rows[0]?.kg ?? 1); document.querySelector('ol').replaceChildren(...rows.map((r, n) => { const li = document.createElement('li'); li.innerHTML = '<button><small></small><span><b></b><small></small></span><span></span><i></i></button>'; const b = li.firstChild; b.children[0].textContent = n + 1; b.querySelector('b').textContent = r.name; b.children[1].lastChild.textContent = r.year ?? ''; b.children[2].textContent = weight(r.kg); b.children[3].style.setProperty('--w', `${(Math.cbrt(r.kg) / most) * 100}%`); b.ariaPressed = String(r.name === look); b.onclick = () => space.set('globe:main', { look: r.name }); return li; })); }
+space.watch('file', async (l) => { const { file, rows: all } = await rowsOf(l); rows = all.filter((r) => r.kg).sort((a, b) => b.kg - a.kg).slice(0, 10); document.querySelector('body > small').textContent = rows.length ? 'A bar is as long as the stone is wide.' : file ? `No column of ${file} is called kg.` : 'Nothing yet.'; draw(); }); space.watch('globe:main', (m) => { look = m?.look ?? null; draw(); });
 </script>

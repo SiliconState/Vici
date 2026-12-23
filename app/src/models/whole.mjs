@@ -1,36 +1,52 @@
 // Most models may only write so much in one answer, and a game or a drawing program is easily longer than that. Then the model is asked to go on where it stopped, as often
 // as it takes, and the parts are put together as if they had come at once. Models do not keep to the letter there: they say a line again, or open the block again.
-const PARTS = 24, LEAST = 40, LINE = 2000, TAIL = 4000;
+const PARTS = 24, LEAST = 40, LINE = 2000, TAIL = 4000, FENCE = /^[ \t]*`{3}/;
 const goOn = (text, code) => `Your answer is not finished, because one answer may only be so long. Go on exactly where it ends. These are its last words:\n${text.slice(-300)}\n\nWrite only what comes after them. Repeat nothing and explain nothing${code ? ', and do not open the code block again: you are still inside it' : ''}.`;
 const BRIEFLY = '\n\nYour last try was used up by thinking, and nothing of the answer arrived. Think only briefly this time, and begin to write soon.';
 /** The block that a text ends in the middle of: where it begins, and the line that opens it. */
 function open(text) { let b = null; for (const m of text.matchAll(/^[ \t]*`{3,}[^\n]*$/gm)) b = b ? null : { at: m.index, line: m[0] }; return b; }
-/** Whether this stands there twice because it was said once more. Rows of a picture or a table are often alike and meant to be: of those, several different ones have to come again. */
-const ROW = /^(["'`[{(]|[-+.#\d])[^;]*$/, repeated = (same, end) => { const lines = [...new Set(same.split('\n').map((l) => l.trim()).filter((l) => l.length >= 12))], code = lines.filter((l) => !ROW.test(l)); return lines.length - code.length >= 3 || code.some((l) => end.indexOf(l) === end.lastIndexOf(l)); };
+/** Rows of a picture or a table are often alike and meant to be, and so are boxes with nothing in them, as the tiles of a game. Whatever has a name of its own is there once. */
+const ROW = /^(?:["'`[{(]|[-+.#\d])[^;]*$|^(?:<(?!script)([\w-]+)(?![^>]*\sid=)[^>]*(?:\/>|>[^<]{0,3}<\/\1>)\s*)+$|^<(?:br|hr|img|input|col|wbr)\b(?![^>]*\sid=)[^>]*>$/;
+/** Whether this stands there twice because it was said once more. Of such rows, several different ones have to come again. */
+const repeated = (same, end) => { const lines = [...new Set(same.split('\n').map((l) => l.trim()).filter((l) => l.length >= 12))], code = lines.filter((l) => !ROW.test(l)); return lines.length - code.length >= 3 || code.some((l) => end.indexOf(l) === end.lastIndexOf(l)); };
 
-/** Puts the next part behind what is there. `more`: the part is not the last one. */
-export function joined(text, part, more = false) {
-  const b = open(text); let next = part;
-  if (b) {
-    // Inside a block, a line that names a language opens it once more. One that names none may do that as well, or close it: then it depends on how many follow.
-    const all = [...part.matchAll(/^[ \t]*`{3,}[ \t]*([^\n]*)$/gm)], [a, then] = all, words = a ? part.slice(0, a.index).trim() : ''; if (a && (a[1].trim() ? words.length < 400 && !/[<>{};=]/.test(words) : !words && !then?.[1].trim() && (all.length % 2 === 0) !== more)) next = part.slice(a.index + a[0].length + 1);
-    const first = text.slice(b.at + b.line.length + 1).trimStart(), anew = next.trimStart(); if (first.length > 200 && anew.slice(0, 120) === first.slice(0, 120)) return `${text.slice(0, b.at)}${b.line}\n${anew}`; // it wrote all of it again
-  }
-  const end = text.slice(-TAIL); for (const p of [next, next.trimStart()]) for (let n = Math.min(p.length, end.length); n >= 12; n--) if (end.endsWith(p.slice(0, n))) { if (repeated(p.slice(0, n), end)) return text + p.slice(n); break; }
-  return text + next;
+/** Where the next part begins to say something. Inside a block, a line that names a language opens it once more. One that names none may do that as well, or close it: then it
+ * depends on how many follow. `more`: the part is not the last one. */
+function begin(block, part, more) {
+  const all = block ? [...part.matchAll(/^[ \t]*`{3,}[ \t]*([^\n]*)$/gm)] : [], [a, then] = all; if (!a) return 0; const words = part.slice(0, a.index).trim();
+  return (a[1].trim() ? words.length < 400 && !/[<>{};=]/.test(words) : !words && !then?.[1].trim() && (all.length % 2 === 0) !== more) ? a.index + a[0].length + 1 : 0;
+}
+/** How it goes behind what is there: how much of that stays, and from where on the part is new. */
+function seam(text, block, part, more) {
+  const from = begin(block, part, more), next = part.slice(from), gap = next.length - next.trimStart().length, head = block ? block.at + block.line.length + 1 : 0, first = text.slice(head).trimStart();
+  if (block && first.length > 200 && next.slice(gap, gap + 120) === first.slice(0, 120)) return [head, from + gap]; // it wrote all of it again
+  const end = text.slice(-TAIL); for (const skip of [0, gap]) { const p = next.slice(skip); for (let n = Math.min(p.length, end.length); n >= 12; n--) if (end.endsWith(p.slice(0, n))) { if (repeated(p.slice(0, n), end)) return [text.length, from + skip + n]; break; } }
+  return [text.length, from];
+}
+/** Puts the next part behind what is there. */
+export function joined(text, part, more = false) { const [keep, skip] = seam(text, open(text), part, more); return text.slice(0, keep) + part.slice(skip); }
+
+/** Passes on what comes, as it comes. Only in code the last line waits until it is finished, because an answer that stops in the middle of one writes all of it once more. */
+function flow(out) {
+  let line = '', said = 0, code = false; const say = () => { if (line.length > said) out(line.slice(said)); if (line.length > LINE) line = line.slice(0, LINE); said = line.length; };
+  return { say, drop() { line = ''; said = 0; }, add(text) { for (const t of text.match(/[^\n]*\n|[^\n]+/g) ?? []) { line += t; if (t.endsWith('\n')) { say(); if (FENCE.test(line)) code = !code; line = ''; said = 0; } else if (line.length >= LINE || !(code || /^[ \t]*(`{1,2}$|`{3})/.test(line))) say(); } } };
 }
 
-/** `once` asks a model one time and gives { text, more }: `more` when it had not finished. What comes back asks as often as it takes, and gives { text }. */
+/** `once` asks a model one time and gives { text, more }: `more` when it had not finished. What comes back asks as often as it takes, and gives { text }. What it tells on the
+ * way, put together, is that text. */
 export function whole(model, once) {
   return async (q) => {
-    let text = '', brief = false;
+    let text = '', told = 0, brief = false; const out = flow((t) => q.onText?.(t)); // told: how far it has been passed on
     for (let n = 1; ; n++) {
-      let part = '', fits = !text; const hear = (t) => { if (fits) return q.onText?.(t); part += t; if (part.length < 300) return; fits = true; q.onText?.(joined(text, part).slice(text.length)); }; // of a later part, nothing is passed on before it is clear how it fits
-      const messages = text ? [...q.messages, { role: 'assistant', content: text }, { role: 'user', content: goOn(text, open(text)) }] : brief ? q.messages.with(-1, { ...q.messages.at(-1), content: q.messages.at(-1).content + BRIEFLY }) : q.messages;
-      const got = await once({ ...q, messages, onText: hear }), now = text ? joined(text, got.text, got.more) : got.text; if (!fits) q.onText?.(now.slice(text.length)); if (!got.more) return { text: now };
-      if (!now.trim()) { if (brief) throw Error(`${model} used up all that it may write before it said anything. Ask for something smaller, or choose another model.`); brief = true; continue; }
+      const block = open(text); let part = '', grown = 0, fits = !text; const tell = (t) => { grown += t.length; if (grown > told) { out.add(t.slice(told - grown)); told = grown; } };
+      // Of a later part, nothing is passed on before it is clear how it fits: as long as it is short, or says only what was there already.
+      const hear = (t) => { if (fits) return tell(t); part += t; const rest = part.slice(begin(block, part, true)).trimStart(); if (rest.length < 300 || text.slice(-TAIL).includes(rest)) return; const [keep, skip] = seam(text, block, part, true); fits = true; grown = keep; tell(part.slice(skip)); };
+      const messages = text ? [...q.messages, { role: 'assistant', content: text }, { role: 'user', content: goOn(text, block) }] : brief ? q.messages.with(-1, { ...q.messages.at(-1), content: q.messages.at(-1).content + BRIEFLY }) : q.messages;
+      const got = await once({ ...q, messages, onText: hear }), now = text ? joined(text, got.text, got.more) : got.text; if (now.length > told) out.add(now.slice(told)); told = now.length; if (!got.more) { out.say(); return { text: now }; }
+      if (!now.trim()) { if (brief) throw Error(`${model} used up all that it may write before it said anything. Ask for something smaller, or choose another model.`); brief = true; told = 0; out.drop(); continue; }
       if (now.length - text.length < LEAST || n >= PARTS) throw Error(`${model} reached the most it may write, and its answer is still not whole. Ask for something smaller, or choose another model.`);
-      const last = now.lastIndexOf('\n') + 1; text = open(now) && now.length - last < LINE ? now.slice(0, last) : now; // in code it goes on with a whole line, which is easier than in the middle of a word
+      // In code it goes on with a whole line, which is easier than in the middle of a word. But a line may be longer than all that a model writes at once: then it has to go on in it.
+      const last = now.lastIndexOf('\n') + 1; if (open(now) && now.length - last < LINE && last - text.length >= LEAST) { text = now.slice(0, last); told = last; out.drop(); } else text = now;
     }
   };
 }
