@@ -17,11 +17,12 @@ export const dropped = {
   all: async () => new Set((await kv.get('dropped')) ?? []), add: (address) => kv.change('dropped', (l) => [...new Set([...(l ?? []), address])].slice(-1000)),
   back: async (start) => { if ([...(await dropped.all())].some((a) => a.startsWith(start))) await kv.change('dropped', (l) => (l ?? []).filter((a) => !a.startsWith(start))); },
 };
-/** Parts of files. Which ones are here is remembered, so that asking about thousands of them is quick. */
-function partsFor(address) {
-  let known = null; const all = () => (known ??= run('parts', 'readonly', (s) => s.getAllKeys(IDBKeyRange.bound([address, ''], [address, '\uffff']))).then((keys) => new Set(keys.map((k) => k[1]))));
-  return { get: async (h) => (await run('parts', 'readonly', (s) => s.get([address, h]))) ?? null, put: async (h, bytes) => { await run('parts', 'readwrite', (s) => s.put(bytes, [address, h])); (await all()).add(h); }, has: async (list) => { const have = await all(); return list.filter((h) => have.has(h)); }, drop: async (list) => { await run('parts', 'readwrite', (s) => { for (const h of list) s.delete([address, h]); }); const have = await all(); for (const h of list) have.delete(h); } };
-}
+/** Parts of files. The disk itself is asked which ones are here, each time: other tabs bring some and throw some away too, and what one of them remembered would soon be wrong. */
+const partsFor = (address) => ({
+  get: async (h) => (await run('parts', 'readonly', (s) => s.get([address, h]))) ?? null, put: (h, bytes) => run('parts', 'readwrite', (s) => s.put(bytes, [address, h])),
+  has: async (list) => { if (!list.length) return []; const sorted = [...list].sort(), have = new Set((await run('parts', 'readonly', (s) => s.getAllKeys(IDBKeyRange.bound([address, sorted[0]], [address, sorted.at(-1)])))).map((k) => k[1])); return list.filter((h) => have.has(h)); },
+  drop: (list) => run('parts', 'readwrite', (s) => { for (const h of list) s.delete([address, h]); }),
+});
 export const storeFor = (address) => ({ parts: partsFor(address),
   load: () => run('changes', 'readonly', (s) => s.getAll(IDBKeyRange.bound([address, ''], [address, '\uffff']))),
   add: (list) => run('changes', 'readwrite', (s) => { for (const e of list) s.put(e.s, [address, e.id]); }, { durability: 'strict' }),

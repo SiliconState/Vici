@@ -107,11 +107,9 @@ export class Files {
     }
   }
   async complete() {
-    if (![...this.space.links].some((l) => (l.kind === 'holder' && l.state === 'open') || l.kind === 'direct')) return; let room = this.room, missing = false;
-    for (const r of this.list.sort((a, b) => (b.$at ?? 0) - (a.$at ?? 0))) {
-      const parts = partsOf(r), size = Number(r.size) || 0; if (size > this.small || size > room || this.over) continue; room -= size;
-      const has = new Set(await this.store.has(parts)); if (has.size < parts.length) await few(2, parts.filter((h) => !has.has(h)), async (h) => { if (!(await this.fetch(h))) missing = true; });
-    }
+    if (![...this.space.links].some((l) => (l.kind === 'holder' && l.state === 'open') || l.kind === 'direct')) return; let room = this.room, missing = false; const want = [];
+    for (const r of this.list.sort((a, b) => (b.$at ?? 0) - (a.$at ?? 0))) { const size = Number(r.size) || 0; if (size > this.small || size > room) continue; room -= size; want.push(...partsOf(r)); }
+    const has = new Set(await this.store.has(want)); await few(2, [...new Set(want)].filter((h) => !has.has(h)), async (h) => { if (!this.over && !(await this.fetch(h))) missing = true; });
     if (missing) { this.later(this.pause); this.pause = Math.min(this.pause * 2, 60_000); } // nobody who is here has it yet
   }
   /** Some were erased for good. */
