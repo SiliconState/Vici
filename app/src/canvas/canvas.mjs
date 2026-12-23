@@ -78,7 +78,7 @@ export class Canvas {
   /** Runs what somebody else made, though this browser cannot seal it completely (see mayRun). */
   letRun(id) { (this.mine.grants[id] ??= {}).all = { change: this.stale.get(id)?.change ?? this.author(id).change }; this.wake(id); }
   /** Resolves once the tools that are here have drawn themselves, or cannot. */
-  settled() { return Promise.all([...this.coming.values()].map((f) => f.shown)); }
+  settled() { this.startNext(); return Promise.all([...this.coming.values()].filter((f) => !f.later).map((f) => f.shown)); }
   /** Soon, however much else changes until then: what somebody has just typed must not wait for the view to stand still. */
   saveMine() { this.saving ??= setTimeout(() => this.saveNow(), 250); }
   /** Two tabs may show the same canvas: each writes only what it has changed itself, and takes over what the other has. */
@@ -173,8 +173,8 @@ export class Canvas {
   /** Runs a version of a piece out of sight, and puts it in place once it has drawn itself. One that fails leaves the last good one where it was. */
   async bring(p, now = null) {
     this.coming.get(p.id)?.close(); this.stale.delete(p.id);
-    const f = new Frame(this, p, { quiet: p.unsaved }); this.coming.set(p.id, f); this.stage.append(f.el); f.el.classList.add(now ? 'trying' : 'fresh'); this.lay(p, f);
-    if (!now) setTimeout(() => { if (this.coming.get(p.id) === f) this.drawHands(); }, 1500); const seen = await f.drawn(now ? 7000 : 12_000);
+    const f = new Frame(this, p, { quiet: p.unsaved, later: !now && !p.dock && !p.unsaved }), slow = () => setTimeout(() => { if (this.coming.get(p.id) === f) { this.drawHands(); this.startSoon(); } }, 1500); this.coming.set(p.id, f); if (!f.later) this.stage.append(f.el); f.el.classList.add(now ? 'trying' : 'fresh'); this.lay(p, f);
+    if (f.later) { f.slow = slow; this.startSoon(); } else if (!now) slow(); const seen = await f.drawn(now ? 7000 : 12_000); this.startSoon();
     const good = seen && (seen.things > 0 || p.dock);
     if (good && now) { const end = Date.now() + 60_000; f.ready = true; for (let told = false; this.coming.get(p.id) === f && Date.now() - Math.max(now.lastInput, now.busy) < 3500 && Date.now() < end; told = true) { if (!told) this.drawHands(); await new Promise((r) => setTimeout(r, 200)); } } // someone is in the middle of something: it changes when they pause
     if (this.coming.get(p.id) !== f) return f.close();
@@ -185,6 +185,18 @@ export class Canvas {
       for (const v of this.versions(p.id)) if (v.code !== p.code) { const old = new Frame(this, { ...p, code: v.code, libs: v.libs ?? null, from: { by: v.by, change: v.change } }); this.stage.append(old.el); this.lay(p, old); const ok = await old.drawn(5000); if (!this.piece(p.id) || this.frames.has(p.id)) { old.close(); break; } if (ok?.things > 0) { this.settle(p, old); break; } old.close(); }
     }
     this.drawHands(); this.tellAll('pieces');
+  }
+  startSoon() { if (this.nexting) return; this.nexting = true; queueMicrotask(() => { this.nexting = false; this.startNext(); }); }
+  /** Starts tools that have not run yet: at once those that are in sight, the nearest to the middle first, and the others once these are there, a few at a time. So nobody waits for what they do not see, and all of it runs in the end,
+   * whether it is ever looked at or not: it may be waiting for something, or keep the time. What is out of sight starts within the view as well, unseen (see lay): elsewhere it would take a second for every step. */
+  startNext() {
+    const all = [...this.coming.values()], left = all.filter((f) => f.later); if (!left.length) return; let busy = all.filter((f) => !f.later && !f.trial && !f.waiting).length;
+    const { x, y, k } = this.cam, held = [this.aim, this.focused, this.large.id, history.state?.large], at = (f) => {
+      const p = this.piece(f.id); if (!p || held.includes(f.id)) return [false, 0]; const r = this.narrow ? (this.cardsFor?.get(f.id)?.card ?? f.el).getBoundingClientRect() : { left: x + p.x * k, top: y + p.y * k, right: x + (p.x + p.w) * k, bottom: y + (p.y + p.h) * k };
+      return [r.right < 0 || r.left > innerWidth || r.bottom < 0 || r.top > innerHeight, Math.hypot((r.left + r.right - innerWidth) / 2, (r.top + r.bottom - innerHeight) / 2)];
+    }, rows = left.map((f) => [f, ...at(f)]).sort((a, b) => a[1] - b[1] || a[2] - b[2]), first = !rows[0][1] || all.some((f) => !f.later && !f.trial && !f.waiting && !f.el.classList.contains('trying') && Date.now() - f.made < 1400);
+    for (const [f, away] of rows) { if (busy >= 12 || (away && first)) break; busy++; if (away) f.el.classList.replace('fresh', 'trying'); this.stage.append(f.el); this.lay(this.piece(f.id) ?? { id: f.id }, f); f.go(); f.slow(); }
+    if (this.narrow) this.standIns();
   }
   /** It has started, and takes its place: the one it has now, for somebody may have moved or renamed it meanwhile. */
   settle(p, f) {
@@ -228,7 +240,7 @@ export class Canvas {
       const [top, low] = [rows.top, rows.bottom].map((r) => Math.max(m, ...r.map((x) => x.end))), s = this.stage.style; this.clear = [top, innerHeight - low]; s.setProperty('--head', `${top + 44}px`); s.setProperty('--foot', `${low + 24}px`);
       if (again) this.look_(l.id, l.born);
     } else if (again && l.born) this.look_(l.id, true);
-    this.tops = rows.top; this.paper(); this.drawHands();
+    this.tops = rows.top; this.paper(); this.drawHands(); this.startSoon();
   }
   /** The ruled paper everything lies on. It goes along with the tools, so that one sees oneself move. Seen from further away, every second line goes. */
   paper() { const { x, y, k } = this.cam, s = this.stage.style; let by = 80 * k; while (by < 44) by *= 2; while (by > 110) by /= 2; s.backgroundPosition = `${x}px ${y}px, ${x}px ${y}px, 0 0`; s.backgroundSize = `${by}px ${by}px, ${by}px ${by}px, auto`; }
@@ -247,7 +259,7 @@ export class Canvas {
   move(cam, soft = false) {
     if (!soft) this.went = Date.now(); // by hand: whatever is finished meanwhile must not pull the view away
     this.cam = { x: num(cam.x, 0), y: num(cam.y, 0), k: clamp(num(cam.k, 1), 0.1, 3) }; this.zoomed.textContent = `${Math.round(this.cam.k * 100)}%`; this.stage.classList.toggle('soft', soft); clearTimeout(this.glides); this.glides = soft ? setTimeout(() => { this.glides = null; this.stage.classList.remove('soft'); this.drawHands(); }, 420) : null;
-    if (!this.redraw) this.redraw = requestAnimationFrame(() => { this.redraw = null; for (const p of this.pieces()) if (!p.dock) { const f = this.frames.get(p.id); if (f) this.lay(p, f); const c = this.coming.get(p.id); if (c) this.lay(p, c); } this.paper(); this.drawHands(); this.tellAll('camera'); });
+    if (!this.redraw) this.redraw = requestAnimationFrame(() => { this.redraw = null; for (const p of this.pieces()) if (!p.dock) { const f = this.frames.get(p.id); if (f) this.lay(p, f); const c = this.coming.get(p.id); if (c) this.lay(p, c); } this.paper(); this.drawHands(); this.tellAll('camera'); this.startNext(); });
     this.mine.cam = this.cam; this.saveMine();
   }
   zoom(by, at = [innerWidth / 2, innerHeight / 2]) { const k = clamp(this.cam.k * by, 0.1, 3), f = k / this.cam.k; this.move({ x: at[0] - (at[0] - this.cam.x) * f, y: at[1] - (at[1] - this.cam.y) * f, k }); }
@@ -307,7 +319,7 @@ export class Canvas {
     const up = () => { pan = null; this.stage.classList.remove('panning'); }; on(this.stage, 'pointerup', up); on(this.stage, 'pointercancel', up);
     on(this.stage, 'dblclick', (e) => { if (e.target === this.stage && !this.narrow && !this.large.id) this.write(null, { x: e.clientX, y: e.clientY }, this.world(e.clientX, e.clientY)); });
     on(this.stage, 'pointerover', (e) => { const f = this.frameOf(e.target); if (f && !['back', 'over'].includes(f.dock)) this.hover(f.id); });
-    on(this.stage, 'scroll', () => { this.scrolled ??= requestAnimationFrame(() => { this.scrolled = null; this.drawHands(); }); }, { passive: true });
+    on(this.stage, 'scroll', () => { this.scrolled ??= requestAnimationFrame(() => { this.scrolled = null; this.drawHands(); this.startNext(); }); }, { passive: true });
     on(window, 'wheel', (e) => { if (this.cards.contains(e.target) || e.target.closest?.('#sheet, #chat')) return; if (this.narrow) { this.went = Date.now(); return; } e.preventDefault(); this.wheel(null, [e.deltaX, e.deltaY, e.ctrlKey || e.metaKey, e.clientX, e.clientY]); }, { passive: false });
     on(window, 'dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); }); on(window, 'drop', (e) => { if (!e.dataTransfer?.files.length) return; e.preventDefault(); this.take(e.dataTransfer.files, [e.clientX, e.clientY]); });
     on(window, 'paste', (e) => { if (e.clipboardData?.files.length) { e.preventDefault(); this.take(e.clipboardData.files); } });
@@ -341,7 +353,7 @@ export class Canvas {
    * A tool that has just been made is in front, but not aimed at: the next wish may be for something else (see `recent` in build). `after` is then the piece that the finished
    * request was about; if somebody has clicked another one since, that stays aimed at. */
   focus(id, after) { if (id) this.onTouch?.(); this.shut?.(); const f = this.frames.get(id), aim = after !== undefined ? (this.aim === after ? null : this.aim) : id && f?.dock ? this.aim : id; if (after === undefined && id && !f?.dock) this.went = Date.now(); if (this.focused === id && this.aim === aim) return; this.focused = id; this.aim = aim; if (f && !f.dock) { f.z = ++this.top + 700000; f.el.style.zIndex = 10 + f.z; } this.aimed(); }
-  aimed() { this.drawHands(); this.tellAll('pieces'); this.tellOthers(); }
+  aimed() { this.startSoon(); this.drawHands(); this.tellAll('pieces'); this.tellOthers(); }
   /** The bar says itself which tool is meant, or that none is. Only a piece at the edge may: another could turn a change into something new. */
   aimFrom(f, id) { if (!EDGES.has(f.dock)) throw Error('Only a piece at the edge can choose what is meant.'); id = id === null || !this.piece(id) || this.piece(id).dock ? null : id; if (this.aim === id) return; this.aim = id; this.aimed(); }
   /** Whoever types in the bar does not mean to change the bar itself, and has a button of the same name before them. So its handle goes at the first letter, although the pointer may still rest there, and comes when one points at it again. */
@@ -374,13 +386,13 @@ export class Canvas {
     if (this.looking) return this.refused('You are looking back. Come back to now first.'); try { return await (again ? this.space.redo() : this.space.undo(null, change)); } catch (e) { this.note(e.message); }
   }
 
-  /** What stands in the place of a piece that is not running here: slow to start, put to rest, or failing with no earlier version that works.
+  /** What stands in the place of a piece that is not running here: slow to start, or on a phone still to be started, which keeps its place in the column; put to rest, or failing with no earlier version that works.
    * Without it there would be a hole that nobody can explain or do anything about. A card stays the same one until what it says changes, so a press on it always counts. */
   standIns() {
     const want = new Map(), had = (this.cardsFor ??= new Map());
     for (const p of [...this.pieces()].filter((x) => !x.dock).sort((a, b) => a.y - b.y || a.x - b.x).map((x, order) => ({ ...x, order }))) {
       const rests = this.mine.rest?.[p.id] === p.code, runs = this.frames.has(p.id), bad = !runs && this.stale.get(p.id), slow = !runs && this.coming.get(p.id); if (rests) want.set(p.id, [p, 'rests', `${p.name} stopped answering and is at rest.`]);
-      else if (bad && bad.code === p.code) want.set(p.id, bad.refused ? [p, 'held', `${this.nameOf(bad.by)} made ${p.name}, and you have not let it run.`] : [p, bad.started ? 'fails' : 'never', `${p.name} does not work here. ${bad.problems[0]?.text ?? 'It did not draw anything.'}`]); else if (slow && !slow.trial && Date.now() - slow.made > 1400) want.set(p.id, [p, 'slow', slow.waiting ? `${p.name} waits for your answer` : `Starting ${p.name}`]);
+      else if (bad && bad.code === p.code) want.set(p.id, bad.refused ? [p, 'held', `${this.nameOf(bad.by)} made ${p.name}, and you have not let it run.`] : [p, bad.started ? 'fails' : 'never', `${p.name} does not work here. ${bad.problems[0]?.text ?? 'It did not draw anything.'}`]); else if (slow && !slow.trial && (this.narrow && (slow.later || slow.el.classList.contains('trying')) ? true : !slow.later && Date.now() - slow.made > 1400)) want.set(p.id, [p, 'slow', slow.waiting ? `${p.name} waits for your answer` : `Starting ${p.name}`]);
     }
     for (const [id, c] of had) if (String(want.get(id)?.slice(1)) !== c.says) { c.card.remove(); had.delete(id); }
     for (const f of this.coming.values()) f.el.classList.toggle('stood', want.get(f.id)?.[1] === 'slow');
@@ -600,7 +612,7 @@ export class Canvas {
     if (this.contained === null) this.contained = f.contained;
     if (f.contained || f.trial || f.poke) return true; for (const { url } of findLibraries(f.code)) { const l = await this.shelved(f, url); if (l?.by) f.lent = this.lent(f, l); }
     const { by, change } = this.whose(f); if (!by || this.space.isMe(by) || this.starters.has(f.code) || this.mine.grants[f.id]?.all?.change === change) return true;
-    f.waiting = true; const ok = await this.ask({ frame: f, title: `Run “${f.name}”?`, text: `${this.nameOf(by)} made it. This browser cannot fully seal pieces the way Chrome can, so run only what you trust.`, yes: 'Run it' }); f.waiting = false; this.drawHands(); if (ok) { (this.mine.grants[f.id] ??= {}).all = { change }; this.saveMine(); } else { f.refused = true; f.show(null); } return ok;
+    f.waiting = true; this.startSoon(); const ok = await this.ask({ frame: f, title: `Run “${f.name}”?`, text: `${this.nameOf(by)} made it. This browser cannot fully seal pieces the way Chrome can, so run only what you trust.`, yes: 'Run it' }); f.waiting = false; this.drawHands(); if (ok) { (this.mine.grants[f.id] ??= {}).all = { change }; this.saveMine(); } else { f.refused = true; f.show(null); } return ok;
   }
 
   // --- what pieces are told

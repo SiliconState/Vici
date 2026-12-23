@@ -18,17 +18,19 @@ const HOLDS = new Set([...ACTS, 'fetch', 'file', 'panel', 'show', 'aim', 'stop']
 export class Frame {
   /** `piece` is { id, name, code, libs }. A trial is a hidden copy: what it writes, asks for or tells anybody is held back until it is accepted. A quiet one stands in the tool's place but is not saved yet: what it
    * writes, asks a model or tells the others by itself is held back until somebody touches it, or every pause in writing its code would cost something.
+   * One for `later` has its place already, and starts when go() says so.
    * `from`: who wrote the code that runs in here, in which change. What somebody has allowed holds for that, and not for whoever has changed the tool since. */
-  constructor(host, piece, { trial = false, poke = false, quiet = false } = {}) {
-    Object.assign(this, { host, id: piece.id, name: piece.name, code: piece.code, libs: piece.libs ?? null, lent: null, pins: {}, from: trial ? { by: host.space?.me.pub ?? null, change: 'mine' } : piece.from ?? host.author?.(piece.id) ?? { by: null, change: null }, trial, poke, quiet, waits: trial || quiet ? [] : null, problems: [], held: [], feeds: new Set(), kinds: new Set(), doing: null, contained: null, dead: false, out: {}, timer: null, wrote: [], going: new Set(), lastInput: 0, busy: 0, pressed: 0, grabs: 0, looks: new Map(), n: 0, back: (n) => n });
+  constructor(host, piece, { trial = false, poke = false, quiet = false, later = false } = {}) {
+    Object.assign(this, { host, id: piece.id, name: piece.name, code: piece.code, libs: piece.libs ?? null, lent: null, pins: {}, from: trial ? { by: host.space?.me.pub ?? null, change: 'mine' } : piece.from ?? host.author?.(piece.id) ?? { by: null, change: null }, trial, poke, quiet, later, waits: trial || quiet ? [] : null, problems: [], held: [], feeds: new Set(), kinds: new Set(), doing: null, contained: null, dead: false, out: {}, timer: null, wrote: [], going: new Set(), lastInput: 0, busy: 0, pressed: 0, grabs: 0, looks: new Map(), n: 0, back: (n) => n });
     this.made = Date.now(); this.shown = new Promise((ok) => { this.show = ok; });
     this.el = document.createElement('iframe');
-    Object.assign(this.el, { title: piece.name, src: host.frameUrl, allow: 'autoplay *; gamepad *; clipboard-write *' + STAYS });
+    Object.assign(this.el, { title: piece.name, allow: 'autoplay *; gamepad *; clipboard-write *' + STAYS });
     if (host.boxed) this.el.setAttribute('sandbox', 'allow-scripts allow-forms');
     this.start = (e) => { if (e.source !== this.el.contentWindow || !e.data?.sealed || this.port) return; const c = new MessageChannel(); this.port = c.port1; this.heard = Date.now(); this.port.onmessage = ({ data }) => { try { this.hear(data); } catch (x) { console.error(x); } }; this.el.contentWindow.postMessage({ piece: true }, '*', [c.port2]); };
     addEventListener('message', this.start);
-    this.heard = Date.now(); this.tries = 0; this.began = new Promise((ok) => { this.begin = ok; }); this.again();
+    this.heard = Date.now(); this.tries = 0; this.began = new Promise((ok) => { this.begin = ok; }); if (!later) this.go();
   }
+  go() { this.later = false; this.made = this.heard = Date.now(); this.el.src = this.host.frameUrl; this.again(); }
   /** The page that makes frames may still be waking up, and then an error is loaded in its place: that is tried again soon. One that is still loading is
    * left alone, because starting over would throw away what has arrived. Each try is a frame of its own, so a late word from an earlier one is not taken for its. */
   again() {
