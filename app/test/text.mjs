@@ -407,4 +407,10 @@ await check('a late arrival beside a long word typed backwards does not have to 
   return `mean apply ${mean.toFixed(3)} ms`;
 });
 
+await check('an edit in very many places counts in full, as it does in every other copy, and does not take long', () => {
+  const row = (n) => Array.from({ length: n }, (_, i) => i), first = stamp(), many = stamp(), one = copy({ stamp: first, edit: { add: [['', 0, 0, 'ab']], cut: [] } }, { stamp: many, edit: { add: row(1001).map(() => [first.id, 0, 1, 'x']), cut: [] } }); assert.equal(one.toString(), `a${'x'.repeat(1001)}b`);
+  one.apply({ add: [[many.id, 1000, 1, '!']], cut: [] }, stamp()); assert.equal(one.toString(), `a${'x'.repeat(1001)}!b`, 'and what is typed after the last of them has its place');
+  const n = 50_000, order = row(n); let s = 7; for (let i = n - 1; i > 0; i--) { s = (s * 16807) % 2147483647; const j = s % (i + 1); [order[i], order[j]] = [order[j], order[i]]; } const long = stamp(), text = copy({ stamp: long, edit: { add: [['', 0, 0, 'h'.repeat(n)]], cut: [] } }), t = performance.now(); text.apply({ add: order.map((i) => [long.id, 0, i, 'x']), cut: [] }, stamp()); const ms = performance.now() - t; assert.equal(text.toString(), 'xh'.repeat(n)); assert(ms < 700, `${ms.toFixed()} ms`); return `${n} places in ${ms.toFixed()} ms`;
+});
+
 done();

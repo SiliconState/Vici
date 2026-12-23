@@ -57,7 +57,7 @@ export function holder(space, urls, { Socket = globalThis.WebSocket, wait = 400,
     if (m.behind) { // it missed a change of the lock: the cards of the admins tell it which door counts
       const first = c.cards === 1 && (await space.history.doorFor(space.history.began?.door)); if (first) { c.cards++; return knock(first); } // two changed it at once, and it took the other: every machine knows the first door, and says there what came after
       if (c.cards++) { link.no = 'This machine does not know this lock. Whoever started the canvas can put that right by opening it.'; space.tell('links'); space.stuck(); rest = 3000; return c.ws.close(); }
-      let part = [], size = 0; const go = () => { if (part.length) out(c, { cards: part }); part = []; size = 0; }; for (const x of space.history.cards()) { const n = JSON.stringify(x).length; if (size + n > 15_000) go(); part.push(x); size += n; } go(); return knock();
+      let part = [], size = 0; const go = () => { if (part.length) out(c, { cards: part }); part = []; size = 0; }, all = await space.history.cards(); if (old()) return; for (const x of all) { const n = JSON.stringify(x).length; if (size + n > 15_000) go(); part.push(x); size += n; } go(); return knock();
     }
     if (m.log) { c.log = m.log; link.no = null; }
     if (m.s) { await space.receive(m.s, link); if (Number.isSafeInteger(m.n) && !space.unsaved.length) await space.setCursor(c.log, m.n); }

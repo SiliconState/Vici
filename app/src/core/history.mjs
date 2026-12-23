@@ -2,7 +2,7 @@
 // day. A copy trusts nothing it is told; it checks each change by itself, so any copy can refill any other.
 import { b64, toBytes, toText, unb64 } from './bytes.mjs';
 import { box, boxKey, open, random, seal, sha256, sign, unbox, verify } from './crypto.mjs';
-import { addressOf, doorOf, emptied, firstLock, headOf, kidOf, makeCard, makeDrop, makeOrder, nextLock, parts, tag } from './door.mjs';
+import { addressOf, cardHolds, doorOf, emptied, firstLock, headOf, kidOf, makeCard, makeDrop, makeOrder, nextLock, parts, tag } from './door.mjs';
 import { holdsInvite, inviteKey } from './invite.mjs';
 import { pause } from './packs.mjs';
 import { State, later } from './state.mjs';
@@ -158,7 +158,7 @@ export class History {
     if (hard) for (const x of this.log.values()) if (x.do === 'erase' && !x.void && !x.done) { x.done = true; if (x.v.parts) this.freed.push(...x.v.parts); for (const id of x.v.ids) { const e = this.log.get(id); if (e && e.do === 'set' && this.before(e, x)) { if (!fresh.has(e)) { again = true; for (const k of Object.keys(e.v)) touched.add(k); } this.empty(e); } } }
     for (const e of filled) for (const id of Object.keys(e.v)) touched.add(id);
     if (again) { this.state = new State(this.log, this.who); for (const e of this.log.values()) e.touched = this.state.apply(e); } else { let n = 0; for (const e of came) { if (first && ++n % STEP === 0) await pause(); e.touched = this.state.apply(e); } }
-    if (again && came.length) came[0].touched = [...new Set([...came[0].touched, ...touched])]; this.changed.push(...filled); this.rebuilt = again;
+    const one = came[0] ?? filled[0]; if (again && one) one.touched = [...new Set([...one.touched, ...touched])]; this.changed.push(...filled);
   }
   /** Drops the content of a change for good. What stays says who made it, when, and after what, so the rest can still be checked. */
   empty(e) { e.gone = true; this.hollow.delete(e.id); if (e.bare) return; Object.assign(e, { s: emptied(e.s), v: {}, why: '', bare: true, mark: null }); this.changed.push(e); }
@@ -227,9 +227,10 @@ export class History {
 
   /** The door with this name, if one of the keys known here opens it. */
   async doorFor(pub) { for (const key of [...this.keys.values()].reverse()) { const d = this.doors.get(key) ?? (await doorOf(key)); this.doors.set(key, d); if (d.pub === pub) return d; } return null; }
-  /** What a machine that keeps this canvas has to know before it can tell who may come in: how it began, and every card since. */
+  /** What a machine that keeps this canvas has to know before it can tell who may come in: how it began, and the cards since. */
   get began() { const s = this.who.start; return s ? { root: s.by, door: s.v.door } : null; }
-  cards() { return [...this.log.values()].map((e) => e.card?.card).filter(isThing); }
+  /** Only of turns that count, and only if they hold: anybody may lay something beside a change of theirs that looks like a card, and a machine takes whoever brings it too many of those for a stranger. */
+  async cards() { const out = []; for (const t of [...this.who.valid].sort(later)) if (await cardHolds(this.address, t.card?.card)) out.push(t.card.card); return out; }
 
   /** What someone whose newest changes are `heads` does not have. The log keeps the order changes came in, so each one goes after those it follows. */
   missing(heads) {

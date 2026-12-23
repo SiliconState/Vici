@@ -52,6 +52,8 @@ const MAX_UNAUTH_CONNS: usize = 512;
 const MAX_TABS_PER_CONN: usize = 500;
 const MAX_OPEN_TRIES: u16 = 8;
 const MAX_CARD_BATCHES: u16 = 199;
+/// So many forged cards, and a visit is over.
+const MAX_FORGED: u16 = 50;
 /// Canvases it takes in from whoever is on its network, without `--open` or `--only`.
 const MAX_LOCAL_ROOMS: usize = 2000;
 const CROWDED_MSG: &[u8] = b"{\"no\":\"This machine has no more room.\"}";
@@ -105,6 +107,7 @@ struct WsConn {
     alive: bool,
     open_tries: u16,
     card_tries: u16,
+    forged: u16,
     room: Option<String>,
     me: Option<String>,
     sid: Option<String>,
@@ -675,6 +678,7 @@ impl Server {
                                 alive: true,
                                 open_tries: 0,
                                 card_tries: 0,
+                                forged: 0,
                                 room: None,
                                 me: None,
                                 sid: None,
@@ -1263,17 +1267,22 @@ impl Server {
         {
             self.flush_room(room_addr);
         }
-        let changed = match self.rooms.get_mut(room_addr) {
-            Some(room) => room.apply_cards(cards),
-            None => Some(false),
+        let had = match self.conns.get(&conn_id).map(|c| &c.state) {
+            Some(ConnState::Ws(ws)) => ws.forged,
+            _ => return,
         };
-        let Some(changed) = changed else {
-            // A signature that is not one: no member ever has such a card.
-            self.initiate_ws_close(conn_id, 1008);
-            return;
+        let (changed, forged) = match self.rooms.get_mut(room_addr) {
+            Some(room) => room.apply_cards(cards, MAX_FORGED.saturating_sub(had)),
+            None => (false, 0),
         };
+        if let Some(ConnState::Ws(ws)) = self.conns.get_mut(&conn_id).map(|c| &mut c.state) {
+            ws.forged = had + forged;
+        }
         if changed {
             self.again_room(room_addr);
+        }
+        if had + forged >= MAX_FORGED {
+            self.initiate_ws_close(conn_id, 1008);
         }
     }
 

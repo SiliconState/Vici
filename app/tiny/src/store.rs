@@ -658,22 +658,25 @@ impl Room {
         Ok(self.lock.door != old_door)
     }
 
-    /// Applies cards sent by a visitor whose door is not known here yet.
-    /// Returns `true` if `self.lock.door` changed.
-    /// Whether they changed the lock, or `None` when one of them is a forgery.
-    pub fn apply_cards(&mut self, cards: &[Card]) -> Option<bool> {
+    /// Applies cards sent by a visitor whose door is not known here yet. Cards that do not hold
+    /// are passed over, at most `most` of them: an older program also brings what somebody else
+    /// in the canvas has forged. Returns whether the lock's door changed, and how many were forged.
+    pub fn apply_cards(&mut self, cards: &[Card], most: u16) -> (bool, u16) {
         let old_door = self.lock.door.clone();
+        let mut forged = 0;
         for c in cards {
+            if forged >= most {
+                break;
+            }
             if !follows(&self.lock, c) {
                 continue;
             }
-            let next = next_lock(&self.address, &self.lock, c);
-            if next.is_none() {
-                return if self.lock.door == old_door { None } else { Some(true) };
+            match next_lock(&self.address, &self.lock, c) {
+                None => forged += 1,
+                next => self.turn(next),
             }
-            self.turn(next);
         }
-        Some(self.lock.door != old_door)
+        (self.lock.door != old_door, forged)
     }
 
     /// Drops the content of erased changes on disk too, rewriting atomically with the

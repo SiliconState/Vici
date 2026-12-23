@@ -5,7 +5,7 @@ import fs from 'node:fs'; import path from 'node:path';
 import { createHash, randomBytes, webcrypto as W } from 'node:crypto';
 import { addressOf, dropCounts, emptied, firstLock, follows, nextLock, orderCounts, parts } from '../core/door.mjs'; import { isPart } from '../core/files.mjs'; import { Shelf, replace, tight, write } from './shelf.mjs';
 
-const text = (x, most = 100) => typeof x === 'string' && x.length <= most, KEY = /^[\w-]{43}$/, MOST = 6_000_000;
+const text = (x, most = 100) => typeof x === 'string' && x.length <= most, KEY = /^[\w-]{43}$/, MOST = 6_000_000, FORGED = 50; // so many forged cards, and a visit is over
 const hash = (s) => createHash('sha256').update(s).digest('base64url'), mark = (s) => hash(s).slice(0, 12), headOf = (p) => hash(`${p.kid}.${p.head}`).slice(0, 16);
 const signed = async (pub, said, sig) => { try { return await W.subtle.verify('Ed25519', await W.subtle.importKey('raw', Buffer.from(pub, 'base64url'), 'Ed25519', false, ['verify']), Buffer.from(sig, 'base64url'), Buffer.from(said)); } catch { return false; } };
 
@@ -87,7 +87,7 @@ export class Holder {
 
   /** One visitor. They sign a number made for them alone, with the canvas's door key and with their own. */
   visit(ws, visitor = {}) {
-    const tell = (m) => ws.send(JSON.stringify(m)), v = { ws, tell, me: null, sid: null }; let r = null, busy = false, nonce, tries, late, behind = null, once = false;
+    const tell = (m) => ws.send(JSON.stringify(m)), v = { ws, tell, me: null, sid: null }; let r = null, busy = false, nonce, tries, late, behind = null, once = false, forged = 0;
     v.again = () => { r = null; busy = false; tries = 0; nonce = randomBytes(18).toString('base64url'); clearTimeout(late); late = setTimeout(() => { if (!r) ws.close(1008); }, 15_000); late.unref(); tell({ hello: { nonce, name: this.name, id: this.id } }); };
     const open = async (m) => {
       const o = m.open; if (!o || typeof o !== 'object' || ![o.room, o.me, o.door].every((x) => KEY.test(x ?? '')) || !text(o.sid, 40) || !o.sid || !text(m.door, 200) || !text(m.mine, 200) || ++tries > 8) return ws.close(1008);
@@ -109,8 +109,8 @@ export class Holder {
       while (from < n) { const part = []; let size = 0; while (from < n && (size < 500_000 || !part.length)) { part.push(room.list[from]); size += room.list[from++].length; } tell({ s: part, n: from }); }
       tell({ end: { n, have: [...room.marks] } }); room.live.set(o.sid, v);
     };
-    /** Cards from somebody this machine does not know yet. They need no trust: each is signed by an admin, or does not count. */
-    const cards = async (list) => { const room = (behind = await this.room(behind.address)), door = room.lock.door; let forged = false; await room.line; for (const c of list.slice(0, 200)) if (follows(room.lock, c)) { const next = await nextLock(room.address, room.lock, c); if (!next) { forged = true; break; } /* no member ever has such a card */ this.turn(room, next, c); } if (room.lock.door !== door) this.again(room); if (forged) ws.close(1008); };
+    /** Cards from somebody this machine does not know yet. They need no trust: each is signed by an admin, or does not count. A few that do not hold are passed over, for an older program also brings what somebody else in the canvas has forged. */
+    const cards = async (list) => { const room = (behind = await this.room(behind.address)), door = room.lock.door; await room.line; for (const c of list.slice(0, 200)) if (forged < FORGED && follows(room.lock, c)) { const next = await nextLock(room.address, room.lock, c); if (next) this.turn(room, next, c); else forged++; } if (room.lock.door !== door) this.again(room); if (forged >= FORGED) ws.close(1008); };
     const first = (run) => { busy = true; run.catch((e) => { console.error('visit:', e.message); ws.close(1011); }).finally(() => { busy = false; const m = queue.shift(); if (m) hear(m); }); }, queue = [];
     const hear = (m) => {
       if (!r) { // before the door

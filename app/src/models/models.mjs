@@ -24,14 +24,16 @@ export const whose = (base, model) => { let at = String(base); try { const u = n
 export const cloudOf = (model) => (/[:-]cloud$/.test(model) ? 'ollama.com' : null);
 
 export class Models {
-  constructor({ sources = [], keep, far = false }) { this.far = far; this.sources = sources; this.keep = keep; this.hears = new Set(); this.all = []; this.chosen = null; for (const s of sources) s.on?.(() => this.look()); }
+  constructor({ sources = [], keep, far = false }) { this.far = far; this.sources = sources; this.keep = keep; this.hears = new Set(); this.asked = new Map(); this.all = []; this.chosen = null; for (const s of sources) s.on?.(() => this.look(s)); }
   async open() { this.chosen = (await this.keep.get('model')) ?? null; await this.look(); return this; }
-  add(source) { this.sources.push(source); source.on?.(() => this.look()); return this.look(); }
+  add(source) { this.sources.push(source); source.on?.(() => this.look(source)); return this.look(source); }
   on(what, run) { this.hears.add(run); return () => this.hears.delete(run); }
-  /** Looks again at what there is. Slow or broken sources never hold up the others. Looks can overlap, when somebody joins while a model is being added:
-   * each answers with what it found itself, unless a later one was quicker. */
-  async look() {
-    const n = (this.n = (this.n ?? 0) + 1), lists = await Promise.all(this.sources.map(async (s) => { try { return await Promise.race([s.routes(), new Promise((r) => setTimeout(r, 6000, []))]); } catch { return []; } }));
+  /** Looks again at what there is: with `only`, at that one source, which has just said it has news, and what the others said last still counts. Somebody who comes or goes is
+   * news of the canvas, and no reason to ask every model server and every provider again. Slow or broken sources never hold up the others. Looks can overlap, when somebody
+   * joins while a model is being added: each answers with what it found itself, unless a later one was quicker. */
+  async look(only = null) {
+    const ask = async (s) => { try { return await Promise.race([s.routes(), new Promise((r) => setTimeout(r, 6000, []))]); } catch { return []; } };
+    for (const s of this.sources) if (!only || s === only || !this.asked.has(s)) this.asked.set(s, ask(s)); const n = (this.n = (this.n ?? 0) + 1), lists = await Promise.all(this.sources.map((s) => this.asked.get(s)));
     if (n < (this.got ?? 0)) return this.all; this.got = n; const was = JSON.stringify([this.label(), this.all.map((r) => r.id)]);
     // Found twice, it is listed once: as the first source knows it, which asked the server itself. It still answers to its other names.
     const all = []; for (const r of lists.flat()) { const twin = r.is && all.find((x) => x.is === r.is); if (twin) twin.also.push(r.id); else all.push({ ...r, i: all.length, also: [] }); }

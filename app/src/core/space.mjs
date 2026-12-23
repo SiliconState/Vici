@@ -228,12 +228,13 @@ export class Space {
     for (const e of [...entries, ...changed]) this.seen.add(tag(e.s)); const acts = entries.some((e) => ACTS.has(e.do));
     if (acts) for (const s of [...this.sessions.values()]) if (!this.inside(s.by)) this.gone(s.sid); // before anything new is passed on
     if (entries.some((e) => e.do === 'erase')) for (const list of [this.done, this.undone]) for (let i = list.length; i--;) if (Object.values(list[i].gives).some((f) => Object.values(f).some((id) => h.log.get(id)?.gone))) list.splice(i, 1); // what is erased cannot be brought back by undo either
+    const news = [...entries, ...changed.filter((e) => !e.bare)]; // what came without its content, and has it now, is as new to everybody else as it is here
     this.unsaved.push(...entries, ...changed); await this.save(); const freed = h.freed.splice(0); if (freed.length) this.files?.forget(freed);
-    const list = entries.map((e) => e.s), rest = given ? list.filter((s) => !given.has(s)) : [];
-    for (const l of this.links) if (l !== from) l.changes(list); else if (rest.length) l.changes(rest);
+    const list = news.map((e) => e.s), rest = given ? list.filter((s) => !given.has(s)) : [];
+    if (list.length) for (const l of this.links) if (l !== from) l.changes(list); else if (rest.length) l.changes(rest);
     if (entries.some((e) => h.hollow.has(e.id))) for (const l of this.links) this.refill(l);
-    const touched = new Set(entries.flatMap((e) => e.touched));
-    if (touched.size) this.tell('change', touched, entries);
+    const touched = new Set(news.flatMap((e) => e.touched));
+    if (touched.size) this.tell('change', touched, news);
     if (acts) {
       for (const [sid, [o, link]] of this.early) if (this.inside(o.by)) { this.early.delete(sid); this.met(o, link); }
       for (const [sid, g] of this.guests) if (this.inside(g.by)) { clearTimeout(g.until); this.guests.delete(sid); }

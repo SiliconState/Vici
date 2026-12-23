@@ -6,6 +6,9 @@ try {
     power.line = Promise.resolve({ say() {} }); const e = await power.engine({});
     try { const p = e.run([[0, 1]]); e.idle(); await assert.rejects(Promise.race([p, sleep(20)]), /stopped/); const next = e.run([[1, 2]]); power.all.get(power.n).hear({ b: 2, got: [[1, 2]] }); assert.deepEqual((await next).got, [[1, 2]]); } finally { e.stop(); power.line = null; }
   });
+  await check('work that took too long is said to have, so that whoever sends it is helped no more', async () => {
+    power.line = Promise.resolve({ say() {} }); const e = await power.engine({}); try { const p = e.run([[0, 1]]), q = e.run([[1, 1]]), { hear } = power.all.get(power.n); hear({ b: 1, got: [[0, null, 'It took too long.']], ms: 9, late: true }); hear({ b: 2, got: [[1, 1]], ms: 1 }); assert.deepEqual([(await p).late, (await q).late], [true, undefined]); } finally { e.stop(); power.line = null; }
+  });
   await check('a new engine arriving as the last stops keeps the browser awake', async () => {
     let ended = false; power.rest = 10; power.now = { end() { ended = true; } }; power.line = Promise.resolve({ say() {} });
     const e = await power.engine({}), next = power.engine({}); e.stop(); const other = await next; await sleep(30); other.stop(); power.now = power.line = null; assert(!ended);

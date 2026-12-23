@@ -67,9 +67,13 @@ function askedFor({ log }, id) {
 }
 /** The change that asked for a job: the first by somebody who may. What anybody else writes there, before or after, is no request. So no later one borrows the steps or permissions of
  * an earlier job, and nobody spoils a job by writing into it. Two copies can independently write the same scheduled request. */
-export function asking(state, id, a, owner) {
-  const good = (e) => { const v = e.void || e.bare ? null : e.v[id]; return !!v && v.to === a.id && typeof v.ask === 'string' && !!v.ask.trim() && v.ask.length <= 12000 && (v.by === owner ? trusted(state, owner, e.by) : a.for === 'all' && person(state, e.by) === v.by); };
-  const first = state.records.get(id)?.born; return !first || good(first) ? first ?? null : askedFor(state, id).filter(good).sort(later)[0] ?? null;
+export function asking(state, id, a, owner) { const good = mayAsk(state, id, a, owner), first = state.records.get(id)?.born; return !first || good(first) ? first ?? null : askedFor(state, id).filter(good).sort(later)[0] ?? null; }
+const mayAsk = (state, id, a, owner) => (e) => { const v = e.void || e.bare ? null : e.v[id]; return !!v && v.to === a.id && typeof v.ask === 'string' && !!v.ask.trim() && v.ask.length <= 12000 && (v.by === owner ? trusted(state, owner, e.by) : a.for === 'all' && person(state, e.by) === v.by); };
+const ownerOf = (state, home) => [...state.people.values()].find((p) => isHome(p) && homeId(p.pub) === home)?.owner;
+/** The same for people to see, whichever agent it is for, and also when that agent or its machine is gone. Without any that counts: whatever was written there first. */
+export function request(state, id) {
+  const good = (e) => { const { to, on } = e.v?.[id] ?? {}, a = typeof to === 'string' ? state.records.get(to) : null, owner = a && ownerOf(state, on); return !!owner && mayAsk(state, id, state.plain(a), owner)(e); };
+  const first = state.records.get(id)?.born; return !first || good(first) ? first ?? null : askedFor(state, id).filter(good).sort(later)[0] ?? first;
 }
 /** The job as it was asked for, or null when nobody who may has. */
 export function requested(state, j, a, owner) {
@@ -80,7 +84,7 @@ export function requested(state, j, a, owner) {
 export const mayEnd = (state, e, by, owner) => trusted(state, owner, e.by) || person(state, e.by) === by || state.who?.level(e.by, e) === LEVEL.admin;
 /** What came of a job, for people to see: only what its agent said, or somebody who may end it. */
 export function outcome(state, j) {
-  const first = state.records.get(j.id).born, { on, to } = first.v?.[j.id] ?? {}, owner = [...state.people.values()].find((p) => isHome(p) && homeId(p.pub) === on)?.owner;
+  const first = request(state, j.id), { on, to } = first.v?.[j.id] ?? {}, owner = ownerOf(state, on);
   const fair = (f) => { const e = written(state, j.id, f); return !!e && (!owner || !!signer(state, e, to, owner) || mayEnd(state, e, person(state, first.by), owner)); };
   return { over: finished(j) && fair('state'), says: typeof j.says === 'string' && fair('says') ? j.says : '' };
 }

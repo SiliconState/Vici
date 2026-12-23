@@ -61,14 +61,16 @@ export function work(space, lend, dir, { now = Date.now, web = visit } = {}) {
   };
   const theirs = (p) => isHome(p) && p.owner === owner;
   function remember(entries) {
-    // Undo, a later edit or a losing branch cannot erase a send, a stop or a promise to stand down. Whether an end counts is looked at in scan().
+    // Undo, a later edit or a losing branch cannot erase a send, a stop or a promise to stand down. Whether a stop or a promise counts is looked at when it matters: a device that was taken out may
+    // go on writing, and what it wrote may turn out only later not to count. A send is remembered in any case: nothing is ever sent twice.
+    const keep = (all, id, x) => { if (!all.has(id)) all.set(id, []); all.get(id).push(x); };
     for (const e of entries) if (e.do === 'set') for (const [id, fields] of Object.entries(e.v)) {
       if (id.startsWith('_job:')) {
         if (theirs(state.people.get(e.by))) {
-          if (fields.$giving && !giving.has(id)) giving.set(id, { from: homeId(e.by), to: fields.$giving });
-          if (fields.$passed && !passes.has(id)) passes.set(id, { from: homeId(e.by), to: fields.$passed });
+          if (fields.$giving) keep(giving, id, { e, from: homeId(e.by), to: fields.$giving });
+          if (fields.$passed) keep(passes, id, { e, from: homeId(e.by), to: fields.$passed });
         }
-        if (finished(fields) || fields.$gone === true) { if (!ends.has(id)) ends.set(id, []); ends.get(id).push(e); }
+        if (finished(fields) || fields.$gone === true) keep(ends, id, { e });
       }
       if (id.startsWith('_step:') && fields.out?.sending && fields.state === 'begun' && theirs(state.people.get(state.people.get(e.by)?.by))) sent.set(id, e);
     }
@@ -76,7 +78,7 @@ export function work(space, lend, dir, { now = Date.now, web = visit } = {}) {
   const changed = (ids, entries) => {
     state = space.state; if (owner) remember(entries); // before that everything is gone through at once
     const says = (e, b) => trusted(state, owner, e.by) || !!signer(state, e, b.agent, owner) || mayEnd(state, e, b.by, owner); // whoever has no say in it cannot make a model begin again and again
-    for (const [id, b] of busy) if (entries.some((e) => e.do === 'set' && [id, b.agent, b.step, b.yes, b.on].some((x) => x in e.v) && says(e, b))) b.stop.abort();
+    for (const [id, b] of busy) if (entries.some((e) => e.do === 'set' && !e.void && [id, b.agent, b.step, b.yes, b.on].some((x) => x in e.v) && says(e, b))) b.stop.abort();
     soon();
   };
   const offs = [space.on('change', changed), space.on('links', soon), space.on('people', soon), space.on('ready', soon)];
@@ -94,7 +96,9 @@ export function work(space, lend, dir, { now = Date.now, web = visit } = {}) {
     });
   }
   /** How a job ended, if it has: its agent said so, or somebody stopped it, or took it away, who may. Anybody else writes there in vain. */
-  const end = (j, a) => ends.get(j.id)?.find((e) => signer(state, e, a.id, owner) || mayEnd(state, e, j.by, owner));
+  const end = (j, a) => counting(ends, j.id).map((x) => x.e).find((e) => signer(state, e, a.id, owner) || mayEnd(state, e, j.by, owner)), counting = (all, id) => (all.get(id) ?? []).filter((x) => !x.e.void);
+  /** What the machine that the agent lives on now has promised, or given up. What it said first counts, and what another said while the agent lived there does not. */
+  const word = (all, id, on) => counting(all, id).find((x) => x.from === on);
   /** A wait begins when it was written down. A clock elsewhere may be ahead: then it begins when it was heard of here. */
   const begun = (e) => { if (!heard.has(e.id)) heard.set(e.id, now()); return Math.min(e.at, heard.get(e.id)); };
   function scan() {
@@ -124,16 +128,16 @@ export function work(space, lend, dir, { now = Date.now, web = visit } = {}) {
         if (gone || finished(j)) { still.set(j.id, r.last); continue; } const v = ending.v[j.id], says = v.says ?? '';
         run(j.id, a, 0, (signal) => write(space, space.me, { [j.id]: { state: finished(v) ? v.state : 'stopped', says, ended: v.ended ?? ending.at } }, says, signal)); continue;
       }
-      const pass = passes.get(j.id), holder = pass?.from === a.on ? pass.to : a.on;
+      const pass = word(passes, j.id, a.on), holder = pass ? pass.to : a.on, ours = holder === here || (mine && holder === a.on); // whoever has it now sees to it, also while the first machine is back
       const claim = signer(state, written(state, j.id, 'on'), a.id, owner), taken = !!claim && claim === j.on && claim !== a.on;
       if (holder !== a.on && holder !== here) continue;
       const fair = (e) => !e || !!signer(state, e, a.id, owner) || mayEnd(state, e, j.by, owner), put = (v) => run(j.id, a, 0, (signal) => write(space, space.me, { [j.id]: v }, v.says, signal));
-      if (j.by !== owner && !space.inside(j.by)) { if (mine) put({ state: 'stopped', says: 'Whoever asked for this is no longer here.', ended: now() }); continue; }
+      if (j.by !== owner && !space.inside(j.by)) { if (ours) put({ state: 'stopped', says: 'Whoever asked for this is no longer here.', ended: now() }); continue; }
       if (gone || !['state', 'step', 'on', 'says', 'ended'].every((f) => fair(written(state, j.id, f)))) { // somebody ended it who may not, or wrote over it
-        let step = 0; while (step < 60 && state.records.has(stepId(j.id, step + 1))) step++; if (mine) put({ state: 'waiting', says: `Goes on. Only whoever asked for it, ${a.name}’s owner or an admin can stop it.`, ended: null, step, on: a.on }); continue;
+        let step = 0; while (step < 60 && state.records.has(stepId(j.id, step + 1))) step++; if (ours) put({ state: 'waiting', says: `Goes on. Only whoever asked for it, ${a.name}’s owner or an admin can stop it.`, ended: null, step, on: holder }); continue;
       }
       if (!['waiting', 'working', 'asking'].includes(j.state)) continue;
-      const promise = giving.get(j.id);
+      const promise = word(giving, j.id, a.on);
       if ((taken || promise) && here === a.on) {
         // Other links can hear a change before our own disk has it. Give up the job first, then, on a later turn
         // when that promise is safe here, tell the other machine it can send. Never change who gets it.

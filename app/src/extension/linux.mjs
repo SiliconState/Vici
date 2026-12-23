@@ -6,13 +6,18 @@ import { objectDigest } from 'spindle/linux-workspace.mjs';
 const ROOM = 64_000_000;
 let it = null;
 function folder(session) {
-  let line = Promise.resolve(); const files = new Map(), bytes = new Map(); let links = [], folders = [];
+  let line = Promise.resolve(); const files = new Map(), bytes = new Map(); const links = new Map(), folders = new Set();
   const run = async (command) => {
-    let full = null; it ??= linuxRunner(); const r = await it.run({ session, command, timeoutS: 120, network: false, links, directories: folders, files: [...files].map(([path, f]) => ({ path, ...f })), read: (object) => bytes.get(object) ?? new Uint8Array() });
-    for (const w of r.writes ?? []) { const b = w.content instanceof Uint8Array ? w.content : new Uint8Array(w.content); if (b.length + [...files].reduce((n, [path, f]) => n + (path === w.path ? 0 : f.size), 0) > ROOM) { files.delete(w.path); full = w.path; continue; } const object = await objectDigest(b); bytes.set(object, b); files.set(w.path, { size: b.length, executable: Boolean(w.executable), object }); }
-    for (const path of r.deletes ?? []) files.delete(path); const mine = new Set([...files.values()].map((f) => f.object)); for (const o of bytes.keys()) if (!mine.has(o)) bytes.delete(o);
-    const name = (x) => (typeof x === 'string' ? x : x.path); if (r.links?.length) links = [...links.filter((l) => !r.links.some((n) => n.path === l.path)), ...r.links]; if (r.directories?.length) folders = [...new Set([...folders.map(name), ...r.directories.map(name)])];
-    return { ok: Boolean(r.success), output: (String(r.output ?? '') || (r.failure ?? '')) + (full ? `\n${full} was not kept: a tool's folder holds ${ROOM / 1e6} MB.` : ''), code: r.code ?? (r.success ? 0 : 1) };
+    const full = [], was = new Map(files); it ??= linuxRunner(); const r = await it.run({ session, command, timeoutS: 120, network: false, links: [...links.values()], directories: [...folders], files: [...files].map(([path, f]) => ({ path, ...f })), read: (object) => bytes.get(object) ?? new Uint8Array() });
+    const name = (x) => (typeof x === 'string' ? x : x.path), writes = (r.writes ?? []).map((w) => ({ ...w, b: w.content instanceof Uint8Array ? w.content : new Uint8Array(w.content) }));
+    for (const path of [...(r.deletes ?? []), ...[...writes, ...(r.links ?? []), ...(r.directories ?? [])].map(name)]) { files.delete(path); links.delete(path); folders.delete(path); } // first of all: a file that was only renamed must not take its room twice
+    const fits = (n) => n + [...files.values()].reduce((n, f) => n + f.size, 0) <= ROOM;
+    for (const w of writes.sort((a, b) => a.b.length - b.b.length)) {
+      if (!fits(w.b.length)) { full.push(w.path); const old = was.get(w.path); if (old && fits(old.size)) files.set(w.path, old); continue; } // what stood there before stays
+      const object = await objectDigest(w.b); bytes.set(object, w.b); files.set(w.path, { size: w.b.length, executable: Boolean(w.executable), object });
+    }
+    for (const l of r.links ?? []) links.set(l.path, l); for (const d of r.directories ?? []) folders.add(name(d)); const mine = new Set([...files.values()].map((f) => f.object)); for (const o of bytes.keys()) if (!mine.has(o)) bytes.delete(o);
+    return { ok: Boolean(r.success), output: (String(r.output ?? '') || (r.failure ?? '')) + (full.length ? `\n${full.join(', ')} ${full.length > 1 ? 'were' : 'was'} not kept: a tool's folder holds ${ROOM / 1e6} MB.` : ''), code: r.code ?? (r.success ? 0 : 1) };
   };
   return (command) => { const p = line.then(() => run(command)); line = p.catch(() => {}); return p; };
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'; import fs from 'node:fs'; import http f
 import { fork } from 'node:child_process'; import { once } from 'node:events';
 import { newKey } from '../src/core/crypto.mjs'; import { newSpace } from '../src/core/invite.mjs';
 import { Space } from '../src/core/space.mjs'; import { holder } from '../src/core/links.mjs'; import { handOver } from '../src/core/pair.mjs';
-import { always, due, homeId, outcome, validTime, waiting, written, stepId, yesId } from '../src/core/jobs.mjs';
+import { always, due, homeId, outcome, request, validTime, waiting, written, stepId, yesId } from '../src/core/jobs.mjs';
 import { start } from '../dist/home.mjs'; import { chat } from '../src/models/models.mjs'; import { Lend } from '../src/home/lend.mjs';
 import { work } from '../src/home/work.mjs'; import { outside, requestFor, visit as web } from '../src/home/web.mjs'; import { actionFor } from '../src/home/agent.mjs';
 import { check as each, done, freePort } from './check.mjs';
@@ -279,6 +279,15 @@ if (process.argv[2] === 'box') {
     } finally { await box.close(); await phone.close(); await s.close(); fake.close(); }
   });
 
+  await check('a device that was taken out, and goes on writing, neither stops a job nor promises anything any more', async () => {
+    const fake = await model([[/Which day.*Friday/s, end], [/.*/, action({ do: 'ask', question: 'Which day?' })]]), s = await person('Ana'); await s.join(); const phone = await person('Ana', await invite(s, 'device')); await sync(s, phone); await phone.join(); await sync(phone, s);
+    const box = await lab('Lost phone', s, fake.url), a = scout(box.on), m = box.s, was = 'Stopped from a phone that somebody found';
+    try {
+      await s.set({ '_agent:s': a, '_job:a': job(a, s) }); await sync(s, m); await wait(m, '_job:a', 'asking'); await sync(m, s); await sync(s, phone); await s.turn({ out: [phone.me.pub] }); await sync(s, m);
+      await phone.set({ '_job:a': { state: 'stopped', says: was } }); await sync(phone, m); m.work.close(); m.work = work(m, box.lend, path.join(tmp, 'Lost phone')); await sleep(60); /* a machine that starts again goes through everything there is */ assert.equal(m.state.get('_job:a').state, 'asking'); await tell(s, '_job:a', 1, box.on, 'Friday'); await sync(s, m); assert.equal((await wait(m, '_job:a', 'done')).says, 'All done.'); await sleep(60); assert.equal(m.state.get('_job:a').says, 'All done.'); assert(![...m.history.log.values()].some((e) => e.by !== phone.me.pub && JSON.stringify(e.v ?? {}).includes(was)));
+    } finally { await box.close(); await phone.close(); await s.close(); fake.close(); }
+  });
+
   await check('an agent goes when its machine goes, and is not brought back once somebody took it out', async () => {
     const fake = await model([[/.*/, end]]), s = await person('Ana'); await s.join(); const one = await lab('Goes', s, fake.url), a = scout(one.on), agents = (x) => [...x.people.values()].filter((p) => p.agent && p.role !== 'out');
     try {
@@ -341,13 +350,27 @@ if (process.argv[2] === 'box') {
     } finally { await box.close(); for (const p of [s, g, b]) await p.close(); fake.close(); }
   });
 
+  await check('a machine that was given a job sees to it from then on, also while the first one is back: it mends it, and it ends it', async () => {
+    const fake = await model([[/STEPS SO FAR[^]*pay/, action({ do: 'ask', question: 'Which day?' })], [/.*/, action({ do: 'send', url: 'https://away.example/pay' })]]), [s, g, b] = await three(); let time = Date.now(); const sent = [];
+    const one = await lab('Handed on', s, fake.url, { now: () => time, web: async () => sent.push('first') }), two = await lab('Took it', s, fake.url, { now: () => time, web: async () => sent.push('second') }), a = scout(one.on, { for: 'all' }), both = ['_job:a', '_job:g'], m = two.s;
+    try {
+      await s.set({ '_agent:s': a, '_job:a': job(a, s) }); await sync(s, g); await g.set({ '_job:g': waiting({ id: '_agent:s', ...a }, 'Pay for me', g.me.pub) }); await sync(g, s); await sync(s, one.s); for (const j of both) await wait(one.s, j, 'asking'); await sync(one.s, s); await sync(s, m);
+      m.work.scan(); await sleep(30); time += 600_001; m.work.scan(); for (const j of both) await until('takes it over', () => m.state.get(j).on === two.on); await sync(m, s); for (const j of both) await tell(s, j, 1, two.on); await sync(s, m); for (const j of both) await wait(m, j, 'waiting');
+      await sync(m, one.s); for (const j of both) await until('stood down', () => written(one.s.state, j, '$passed')); await sync(one.s, m); for (const j of both) await wait(m, j, 'asking', 2); assert.deepEqual(sent, ['second', 'second']);
+      const hear = () => m.sessions.set('one', { sid: 'one', by: one.s.me.pub, offers: {}, kind: 'holder', seen: performance.now(), met: performance.now() }); hear(); m.work.scan(); await sleep(40); // the first one is back, and can be heard
+      await round(m, s, g, b); await g.set({ '_job:a': { state: 'stopped', says: 'Ended by Gus' } }); await sync(g, m); hear(); await until('it goes on', () => { const j = m.state.get('_job:a'); return j.state === 'asking' && j.step === 2 && j.on === two.on && written(m.state, '_job:a', 'state').by !== g.me.pub; }); await sync(m, s);
+      await s.turn({ out: [g.me.pub] }); await sync(s, m); hear(); assert.match((await wait(m, '_job:g', 'stopped')).says, /no longer here/); assert.deepEqual(sent, ['second', 'second']);
+    } finally { await one.close(); await two.close(); for (const p of [s, g, b]) await p.close(); fake.close(); }
+  });
+
   await check('a job on a schedule cannot be taken away beforehand by writing under its name', async () => {
     const fake = await model([[/.*/, end]]), [s, g, b] = await three(); let time = Date.now(); const box = await lab('Beforehand', s, fake.url, { now: () => time }), a = scout(box.on, { for: 'all', every: { minutes: 10 }, task: 'Morning' }), m = box.s;
     try {
       await s.set({ '_agent:s': a }); await sync(s, g); const since = written(s.state, '_agent:s', 'every').at, at = (n) => `_job:s-${since + n * 600_000}`;
       await g.set({ [at(1)]: { state: 'stopped', says: 'No' } }); await g.set({ [at(2)]: waiting({ id: '_agent:s', ...a }, 'Something else', g.me.pub) }); await round(g, m); await round(s, m); await wait(m, at(2), 'done');
       time = since + 601_000; m.work.scan(); await wait(m, at(1), 'done'); time = since + 1_201_000; m.work.scan(); await wait(m, `${at(2)}-2`, 'done'); assert.equal(fake.asked.filter((x) => /JOB: Morning/.test(JSON.stringify(x.messages))).length, 2);
-      await sync(m, s); await s.erase([at(1)]); time = since + 601_000; await sync(s, m); m.work.scan(); await sleep(80); assert.equal(m.state.get(at(1)), null, 'what was erased for good is not done once more');
+      await sync(m, s); for (const n of [at(1), `${at(2)}-2`]) { const j = s.state.get(n); assert.deepEqual([outcome(s.state, j), request(s.state, n).v[n].ask], [{ over: true, says: 'All done.' }, 'Morning'], 'and what came of it is shown, whoever wrote there first'); }
+      await s.erase([at(1)]); time = since + 601_000; await sync(s, m); m.work.scan(); await sleep(80); assert.equal(m.state.get(at(1)), null, 'what was erased for good is not done once more');
     } finally { await box.close(); for (const p of [s, g, b]) await p.close(); fake.close(); }
   });
 

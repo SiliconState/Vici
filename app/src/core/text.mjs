@@ -12,9 +12,9 @@
 const name = (s) => typeof s === 'string' && s.length > 0 && s.length <= 43;
 const index = (n) => Number.isSafeInteger(n) && n >= 0;
 const inside = (s, i) => (s.charCodeAt(i) & 0xfc00) === 0xdc00;
-const PLACES = 1000; // nobody writes in more places than that at once: one edit has a few dozen, see kept()
+// However many places one edit has, it counts here as it does in every other copy, an older one too. That many cost little: see Pieces.
 function rows(list, adding) {
-  if (!Array.isArray(list) || (adding && list.length > PLACES)) return false;
+  if (!Array.isArray(list)) return false;
   for (let i = 0; i < list.length; i++) {
     const r = list[i];
     if (!Array.isArray(r) || r.length !== 4 || !index(r[1]) || !index(r[2])) return false;
