@@ -1,5 +1,5 @@
 // Heavy work as people meet it: what a tool asks for, who is asked to help, and what is going on right now.
-import { Crew } from '../core/crew.mjs'; import { isHere } from '../core/near.mjs'; import { Frame } from './frame.mjs';
+import { Crew } from '../core/crew.mjs'; import { hereAt } from '../core/near.mjs'; import { Frame } from './frame.mjs';
 
 /** A sealed frame with no tool in it, only workers (engine.js). The code it is given runs in those, and can reach nothing. That holds in every browser, also where a tool
  * has to be asked about first (see `contained` in runtime.js): what a page could get out by there does not exist in a worker. */
@@ -26,7 +26,7 @@ export const coresHere = (own) => { const n = navigator.hardwareConcurrency || 2
 export class Together {
   /** near: the machine that is a program on this very computer: { id, url }. Two on one computer would only be in each other's way. */
   constructor(canvas, { near = null, cores = coresHere } = {}) {
-    const { space } = canvas, here = near && URL.canParse(near.url) && isHere(new URL(near.url).hostname) ? near.id : null; this.canvas = canvas; this.cards = new Map(); this.cores = cores;
+    const { space } = canvas, here = hereAt(near?.url) ? near.id : null; this.canvas = canvas; this.cards = new Map(); this.cores = cores;
     this.crew = new Crew(space, { cores, turn: () => this.turn(), engine: (work) => new Engine(canvas, work), helps: (by) => !this.tired && (this.crew.own(by) || canvas.mine.helps === true), near: (by) => !!here && by.startsWith(here) });
     this.crew.on('ask', (x) => this.asked(x)); this.crew.on('change', (x) => this.changed(x)); this.offer();
     navigator.getBattery?.().then((b) => { const look = () => { const was = this.tired; this.tired = !b.charging && b.level < 0.3; if (was !== this.tired) this.offer(); }; for (const e of ['levelchange', 'chargingchange']) b.addEventListener(e, look); look(); }).catch(() => {});

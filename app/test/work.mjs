@@ -392,9 +392,11 @@ if (process.argv[2] === 'box') {
       await until('Scout', () => p.run(() => app.space.everyone().some((x) => x.name === 'Scout'))); await p.run(() => app.sheet.toggle(false));
       await v.say('@Scout find three venues'); await until('the question', () => p.run(() => document.querySelector('.question')?.innerText.includes('Which day?')));
       await p.run(() => { document.querySelector('.question textarea').value = 'Friday'; }); await click('Answer'); await v.idle(); assert.equal((await v.last()).says, 'All done.');
+      const { code, dock } = await p.run(() => { const { code, dock } = app.space.state.get('_piece:bar'); return { code, dock }; }); await p.run(() => app.canvas.remove('_piece:bar')); await until('no bar', () => p.run(() => app.canvas.bar === null)); const jobs = () => p.run(() => app.space.state.list('_job').length), had = await jobs();
+      await p.run(() => { app.canvas.chat.toggle(true); const { field } = app.canvas.chat; field.value = '@Scout from the chat'; app.canvas.chat.send(); }); await until('asked without a bar', async () => (await jobs()) === had + 1); await assert.rejects(p.run(() => app.canvas.work.hand(null, 'Scout', 'by nobody')), /live piece/); await p.run((bar) => { app.canvas.chat.toggle(false); return app.space.set({ '_piece:bar': bar }, 'Put the bar back'); }, { code, dock }); await until('a bar', () => p.run(() => !!app.canvas.bar)); await v.idle();
       assert(await p.run(() => ['_agent', '_job', '_yes', '_step'].every((k) => app.canvas.wrongWrite({ [k + ':x']: { ok: true } }))));
       await p.inside('Board', () => { window.first = space.hand('Scout', 'One'); }); await until('the piece asks', () => p.run(() => document.querySelector('#cards').innerText.includes('give jobs to Scout')));
-      assert.equal(await p.run(() => app.space.state.list('_job').length), 1); await click('Allow');
+      assert.equal(await jobs(), had + 1); await click('Allow');
       const first = await p.inside('Board', () => window.first); assert.match(first, /^_job:/);
       const second = await p.inside('Board', () => space.hand('Scout', 'Two')); assert.notEqual(first, second);
       await until('visible progress', () => p.inside('Board', (id) => space.get(id)?.state === 'asking', second));

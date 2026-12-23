@@ -59,16 +59,17 @@ export class Work {
       this.canvas.note(note(e)); return { ok: false, says: note(e), pieces: [] };
     }
   }
+  /** `typed`: somebody wrote it themselves, in the bar or in the chat, and not a tool for them. The bar may be closed then, so `frame` may be null. */
   async hand(frame, name, text, typed = false) {
-    const { canvas, space } = this, { state } = space;
-    if (frame.trial || frame.dead || canvas.looking || typeof name !== 'string' || typeof text !== 'string' || !text.trim() || text.length > 12000) throw Error('Give an agent and a short job from a live piece.');
+    const { canvas, space } = this, { state } = space, gone = () => (frame ? frame.trial || frame.dead || canvas.frames.get(frame.id) !== frame : !typed);
+    if (gone() || canvas.looking || typeof name !== 'string' || typeof text !== 'string' || !text.trim() || text.length > 12000) throw Error('Give an agent and a short job from a live piece.');
     const all = names(state), exact = all.find((a) => a.id === name), found = exact ? [exact] : all.filter((a) => a.name.toLowerCase() === name.toLowerCase());
     if (found.length !== 1) throw Error(found.length ? 'Two agents have that name. Use the agent id instead.' : 'No agent has that name.');
     const a = found[0], home = machine(state, a.on), problem = trouble(state, a, home?.owner), was = state.records.get(a.id).last;
     if (problem || !home || !state.get(a.on)) throw Error(problem || 'That machine is no longer here.');
     if (home.owner !== this.me && a.for !== 'all') throw Error('Only the agent’s owner may give it jobs.');
     if (!typed) await canvas.allow(frame, 'hand:' + a.id, { title: `Let “${frame.name}” give jobs to ${a.name}?`, text: `On ${home.name}, even after you leave. Everyone sees the job. First: ${text.slice(0, 400)}` });
-    if (state.records.get(a.id).last !== was || frame.dead || canvas.frames.get(frame.id) !== frame || canvas.looking) throw Error('That changed. Try again.');
+    if (state.records.get(a.id).last !== was || gone() || canvas.looking) throw Error('That changed. Try again.');
     const id = '_job:' + shortId(); await space.set({ [id]: waiting(a, text.trim(), this.me) }, `Asked ${a.name}`); return id;
   }
   homes() { return [...this.space.people.values()].filter((p) => isHome(p) && p.role !== 'out' && p.owner === this.me && this.space.state.get(homeId(p.pub))); }

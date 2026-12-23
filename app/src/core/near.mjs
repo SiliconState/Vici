@@ -12,3 +12,10 @@ export function isNear(host) {
   if (h[0] === '[') return !/^\[[23]/.test(h) || /^\[200(1:0?:|1::|2:)/.test(h); // of those with colons, what begins with 2 or 3 is out in the world, but for two ways of writing an old address inside a new one
   return !h.includes('.') || /\.(local|lan|home|internal|intranet|private|corp|home\.arpa)$/.test(h);
 }
+
+/** What stands written as an address, or null when it is none. */
+export const parse = (url) => { try { return typeof url === 'string' ? new URL(url) : null; } catch { return null; } };
+/** Whether a whole address leads to this computer. Only the name in it counts, and all of it: localhost.example.com is somewhere else. */
+export const hereAt = (url) => { const u = parse(url); return !!u?.hostname && isHere(u.hostname); };
+/** Whether that is where a machine may answer: http or https, a name, perhaps a port, and nothing behind it. */
+export const isPlace = (url) => typeof url === 'string' && url.length < 300 && /^https?:\/\/[^\s/?#@]+$/.test(url) && !!parse(url)?.hostname;

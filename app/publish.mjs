@@ -3,18 +3,16 @@
 //   node publish.mjs --go    puts it there, and then compares again
 // Only this one project and this one address are touched. The addresses it had before belong to the same project and have to stay with it: the page there hands over what people made at them.
 import { execFileSync } from 'node:child_process'; import { createHash } from 'node:crypto'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-import { FORMER, SITE, SOURCE } from './src/name.mjs';
+import { personal } from './desktop/personal.mjs'; import { FORMER, SITE } from './src/name.mjs';
 // The project at Vercel keeps this name whatever the product is called one day: a new name could be that of another project in the same account, and this would go over it.
 const PROJECT = 'burgus', from = fileURLToPath(new URL('./dist/web', import.meta.url)), go = process.argv.includes('--go'), host = new URL(SITE).host, sha = (b) => createHash('sha256').update(b).digest('hex').slice(0, 16), stop = (why) => { console.error(why); process.exit(1); };
-const run = (cmd, ...args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 240_000 }), quiet = (...a) => { try { return run(...a).trim(); } catch { return ''; } };
+const run = (cmd, ...args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 240_000 });
 
 // What goes there: a copy outside of any repository, for Vercel's command would send along who wrote the last change. `_headers` is for other hosts.
 if (!fs.existsSync(path.join(from, 'index.html'))) stop('There is nothing in dist/web yet: node build.mjs'); const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'web-')), 'web'); fs.cpSync(from, dir, { recursive: true, filter: (f) => path.basename(f) !== '_headers' });
 const files = fs.readdirSync(dir, { recursive: true }).filter((f) => fs.statSync(path.join(dir, f)).isFile()).sort(), served = files.filter((f) => f !== 'vercel.json'), pages = Object.fromEntries(served.filter((f) => f.endsWith('/index.html')).map((f) => [f.slice(0, -11), f])); // a page in a folder also answers without its last name, and that is how people get to it
 
-// Nothing of whoever builds this, and nothing that looks like a key. The address of the source may be there: it is meant to be seen.
-const owner = [os.userInfo().username, os.homedir(), os.hostname(), quiet('git', 'config', 'user.name'), quiet('git', 'config', 'user.email')].filter((w) => w.length > 2), odd = [/\bsk-[A-Za-z0-9_-]{20,}/, /-----BEGIN [A-Z ]*PRIVATE KEY/, /\bgh[pousr]_[A-Za-z0-9]{30,}/, /\bAKIA[A-Z0-9]{16}\b/, /[\w.+-]+@(gmail|outlook|hotmail|proton|icloud|yahoo)\.\w+/i];
-const found = files.flatMap((f) => { const t = fs.readFileSync(path.join(dir, f), 'utf8').replaceAll(SOURCE, ''); return [...owner.filter((w) => new RegExp(`(?<![\\w])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w])`, 'i').test(t)).map((w, i) => `${f}: something of yours (${['user name', 'home folder', 'computer', 'git name', 'git address'][owner.indexOf(w)] ?? i})`), ...odd.filter((re) => re.test(t)).map((re) => `${f}: ${re}`)]; });
+const found = files.flatMap((f) => personal(fs.readFileSync(path.join(dir, f))).map((what) => `${f}: ${what}`));
 if (found.length) stop('Not published. This does not belong on the web:\n  ' + found.join('\n  '));
 console.log(`${files.length} files, ${Math.round(files.reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0) / 1024)} KB, nothing personal in them.`);
 

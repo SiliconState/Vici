@@ -3,7 +3,7 @@
 import { FORMER, GET, HOUSE, NAME, SITE, SOURCE, VERSION } from '../name.mjs';
 import { asBefore, findLink, letIn, linkOf, newSpace, readLink, withHints } from '../core/invite.mjs';
 import { b64, unb64 } from '../core/bytes.mjs'; import { sha256 } from '../core/crypto.mjs'; import { isPart, partsOf } from '../core/files.mjs';
-import { homesOf } from '../core/connect.mjs'; import { MEET } from '../core/meet.mjs'; import { homeOf } from '../core/jobs.mjs';
+import { homesOf } from '../core/connect.mjs'; import { MEET } from '../core/meet.mjs'; import { homeOf } from '../core/jobs.mjs'; import { hereAt, isNear, parse } from '../core/near.mjs';
 import { greet, handOver, readPair } from '../core/pair.mjs';
 import { shortId } from '../core/space.mjs';
 import { later } from '../core/state.mjs';
@@ -12,7 +12,7 @@ import { Code } from './code.mjs'; import { Chat } from './chat.mjs'; import { W
 import { another } from './make.mjs'; import { SHELL } from './start.mjs'; import { TOKENS } from './theme.mjs'; import { READY } from './ready.mjs';
 const when = (at) => { const d = new Date(at), today = new Date().toDateString() === d.toDateString(); return d.toLocaleString([], today ? { hour: '2-digit', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
 /** Whether an address can be reached from anywhere, and not only at home. */
-const wide = (u) => { let { protocol, hostname: h } = new URL(u); return !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|\[)|\.(local|lan|home|internal)$|^[^.]+$/.test(h); };
+const wide = (u) => { const h = parse(u)?.hostname; return !!h && h[0] !== '[' && !isNear(h); }; // of those written with numbers and colons, routers at home let nobody in
 /** The web version this page came from, if it did: one that anybody's browser can open. */
 const own = () => (location.protocol === 'https:' && wide(location.href) && !FORMER.includes(location.origin) ? new URL('./', location.href).href.replace(/\/$/, '') : null);
 const LOOKS = { auto: 'As this device', light: 'Light', dark: 'Dark' };
@@ -110,7 +110,7 @@ export class Sheet {
   // --- letting others in
   async invite() {
     const { space } = this, homes = homesOf(space), urls = homes.flatMap((h) => h.urls), open_ = urls.find((u) => wide(u) && u.startsWith('https:')) ?? urls.find(wide) ?? null, meet = space.state.get(MEET); this.far ??= meet ? meet.on === true : true;
-    const far = this.far && !open_, web = far ? own() ?? this.site : null, base = open_ ?? web ?? urls.find((u) => !/localhost|127\./.test(u)) ?? null; // an address at home is of use there, and does no harm elsewhere: what counts comes after the #
+    const far = this.far && !open_, web = far ? own() ?? this.site : null, base = open_ ?? web ?? urls.find((u) => !hereAt(u)) ?? null; // an address at home is of use there, and does no harm elsewhere: what counts comes after the #
     if (!space.may('invite')) return this.canvas.note('Only members can let others in. Ask one of them.'); this.pass ??= 'member'; this.passes ??= new Map(Object.entries((await this.kv.get('links:' + this.address)) ?? {})); const who = this.pass, open = new Set(space.history.who.invites().map((i) => i.id)), old = this.passes.get(who);
     if (!old || !open.has(old.id)) { const link = await space.invite({ ...(who === 'device' ? { kind: 'device' } : { role: who }), hints: { name: this.title, ...(urls.length && { homes: urls.slice(0, 4) }), ...(who === 'device' && { as: { name: space.me.name, color: space.me.color ?? null } }) } }), id = space.history.who.invites().filter((i) => !open.has(i.id) && i.by === space.me.pub).at(-1)?.id; this.passes.set(who, { link, id }); await this.kv.set('links:' + this.address, Object.fromEntries(this.passes)); } // kept, so that asking again gives the same link and not one more that is open
     const kept = this.passes.get(who).link, link = far ? withHints(kept, { meet: meet?.at?.length ? meet.at : 1 }) : kept, text = base ? `${base}/#${link}` : link, message = web ? `Come to my canvas “${this.title}”. It opens in any browser.\n\n${text}` : far ? `Come to my canvas “${this.title}”. ${base ? 'If this address does not open where you are,' : 'To come in,'} open ${NAME}, press the name at the top left, then “Open one”, and paste this whole message.\n\n${text}` : text, used = () => { if (far && space.state.get(MEET)?.on !== true) space.set({ [MEET]: { on: true } }, 'Can be found from other places', false).catch((e) => this.canvas.note(e.message)); }, b = this.button('Copy', () => { used(); copy(message, b); }, 'primary'), pick = el('select', { ariaLabel: 'Whom the link is for', onchange: () => { this.pass = pick.value; this.invite(); } }, Object.entries(PASS).map(([k, [t]]) => el('option', { value: k, textContent: t, selected: k === who })));
@@ -170,7 +170,7 @@ export class Sheet {
   /** Puts a ready-made tool on the canvas. One after the other: the second finds the place of the first one taken. */
   add({ name, w, h, code }) { const { canvas, space } = this, id = '_piece:' + shortId(); return (this.adding = (this.adding ?? Promise.resolve()).catch(() => {}).then(async () => { const [x, y] = canvas.spot(w, h); if (!(await canvas.put({ [id]: { name: another(name, canvas.pieces().map((p) => p.name)), code, x, y, w, h } }, `Added ${name}`))) return; this.toggle(false); canvas.focus(id); canvas.lookAt(id, true); })); }
   async pair(line, quiet = false) {
-    if (!line.includes('#')) return this.keepAt(line); const { space, doors } = this, { url } = readPair(line), plain = doors.far && url.startsWith('http:'), own = plain || /^https?:\/\/(localhost|127\.)/.test(url), at = new URL(line.trim());
+    if (!line.includes('#')) return this.keepAt(line); const { space, doors } = this, { url } = readPair(line), plain = doors.far && url.startsWith('http:'), own = plain || hereAt(url), at = new URL(line.trim());
     if (plain) { if (!(await doors.ask())) throw Error('Your browser was not allowed to reach this computer. You can change that beside the address of this page.'); at.hostname = 'localhost'; } // a page from the web may call no plain address but that of the computer it is on, and the line has the one for the network. Whoever answers must know the secret in it
     const link = await space.invite({ kind: 'machine', hints: { name: this.title } }), got = await handOver(at.href, link).catch((e) => { throw plain ? Error(`Nothing answered on this computer, and a page from the web can reach no other one like this. On the other computer open ${NAME}, press “Open one”, and paste a link you make here: Invite, “Another device of mine”.`) : e; });
     if (own) { this.beside = { id: got.pub.slice(0, 10), url: at.origin }; await this.kv.set('near', this.beside); this.net.beside?.(this.beside); } // on this very computer: tried first, and only by this browser
@@ -178,7 +178,7 @@ export class Sheet {
   }
   /** A machine that is told nothing but where the sealed changes go. */
   async keepAt(text) {
-    let url; try { url = new URL(/^https?:\/\//.test(text) ? text : 'http://' + text).origin; } catch { throw Error('That is not an address. It looks like http://192.168.1.20:4747'); } if (this.doors.far && url.startsWith('http:') && !/^http:\/\/(localhost|127\.)/.test(url)) throw Error(`A page from the web cannot reach a plain address like this one. Add it from ${NAME} on a computer in the same network, or give it an address that begins with https.`);
+    let url; try { url = new URL(/^https?:\/\//.test(text) ? text : 'http://' + text).origin; } catch { throw Error('That is not an address. It looks like http://192.168.1.20:4747'); } if (this.doors.far && url.startsWith('http:') && !hereAt(url)) throw Error(`A page from the web cannot reach a plain address like this one. Add it from ${NAME} on a computer in the same network, or give it an address that begins with https.`);
     const got = await greet(url), id = '_canvas:home-' + got.id; await this.space.set({ [id]: { name: got.name, urls: [url] } }, `${got.name} keeps a sealed copy now`, false); this.addingMachine = null; this.canvas.note(`${got.name} keeps a sealed copy now. It cannot read it.`); this.draw();
   }
   /** Who this browser is. In a canvas that came from elsewhere it may go by another key: see restore. */

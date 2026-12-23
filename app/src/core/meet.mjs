@@ -2,14 +2,14 @@
 // has the same problem, and trackers for it: small public servers where everyone who says the same number hears of the others. We go there
 // for that only. Two copies of a canvas hear of each other, draw a line of their own, and from then on do without the place. What is said
 // there is sealed like everything else: the place sees a number that means nothing to it, and the network addresses of those who come.
-import { toBytes } from './bytes.mjs'; import { random, sha256 } from './crypto.mjs'; import { minded } from './socket.mjs';
+import { toBytes } from './bytes.mjs'; import { random, sha256 } from './crypto.mjs'; import { parse } from './near.mjs'; import { minded } from './socket.mjs';
 
 export const PLACES = ['wss://tracker.openwebtorrent.com', 'wss://tracker.webtorrent.dev', 'wss://tracker.novage.com.ua:443/announce'];
 /** Public servers that tell a browser the address it is seen from. A machine of one's own does that too, on the port it has. */
 export const MIRRORS = ['stun:stun.cloudflare.com:3478', 'stun:stun.nextcloud.com:443'];
 /** The record that says whether this canvas may be found there: { on, at }. `at`: places of one's own, which are used instead. */
 export const MEET = '_canvas:meet';
-const wss = (l) => (Array.isArray(l) ? l.filter((u) => typeof u === 'string' && /^wss?:\/\/[^\s/]+(\/[^\s]*)?$/.test(u)).slice(0, 5) : []);
+const wss = (l) => (Array.isArray(l) ? l.filter((u) => typeof u === 'string' && /^wss?:\/\/[^\s/]+(\/[^\s]*)?$/.test(u) && parse(u)?.hostname).slice(0, 5) : []);
 /** Where to go for this canvas. Somebody new knows it from the link, before they have the canvas. */
 export function placesOf(space) {
   const r = space.state.get(MEET), hint = space.link.hints.meet, own = wss(r ? r.at : hint); if (r ? r.on !== true : space.member || !hint) return { at: [], stun: [] };

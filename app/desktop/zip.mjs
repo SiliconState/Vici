@@ -1,5 +1,5 @@
 // A Mac download needs the Unix execute bit, even when built on a PC. These few files fit in a plain zip.
-import { crc32, deflateRawSync } from 'node:zlib';
+import { crc32, deflateRawSync, inflateRawSync } from 'node:zlib';
 
 export function zip(files) {
   const body = [], index = []; let offset = 0, size = 0;
@@ -17,4 +17,14 @@ export function zip(files) {
   const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
   end.writeUInt32LE(size, 12); end.writeUInt32LE(offset, 16);
   return Buffer.concat([...body, ...index, end]);
+}
+
+/** What is in such a zip again: the name of each file, with { data, mode }. It reads the zips made above, and checks that every one is whole. */
+export function unzip(zip) {
+  const end = zip.length - 22, u = (i) => zip.readUInt32LE(i), h = (i) => zip.readUInt16LE(i), files = new Map(), broken = () => Error('That zip is not whole.'); if (end < 0 || u(end) !== 0x06054b50) throw broken();
+  for (let i = u(end + 16); i < end; i += 46 + h(i + 28) + h(i + 30) + h(i + 32)) {
+    const p = u(i + 42), start = p + 30 + h(p + 26) + h(p + 28), name = zip.toString('utf8', i + 46, i + 46 + h(i + 28)); if (u(i) !== 0x02014b50 || u(p) !== 0x04034b50 || zip.toString('utf8', p + 30, p + 30 + h(p + 26)) !== name) throw broken();
+    const data = inflateRawSync(zip.subarray(start, start + u(i + 20))); if (data.length !== u(i + 24) || crc32(data) !== u(i + 16)) throw broken(); files.set(name, { data, mode: h(i + 40) });
+  }
+  if (files.size !== h(end + 10)) throw broken(); return files;
 }

@@ -16,6 +16,10 @@ try {
   await check('closing during the first clean up starts no browser afterwards', async () => {
     power.found = [process.execPath]; const opening = power.open().catch(() => {}); await power.close(); await opening; await power.swept; assert.equal(power.found.length, 1); assert(!fs.existsSync(power.dir));
   });
+  await check('how it was started, which everybody on this computer can read, does not give away the key to it', async () => {
+    const p = new power.constructor({ dir: path.join(dir, 'told') }); if (!p.there || process.platform !== 'linux') return 'not looked at here'; const { pid } = await p.open(), told = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split(/[\0 ]/); assert(told.some((a) => a.endsWith('start.html')), told.join(' ')); assert(!told.some((a) => /127\.0\.0\.1|#/.test(a)), told.join(' '));
+    const page = path.join(told.find((a) => a.startsWith('--user-data-dir=')).slice(16), 'start.html'); assert.equal(fs.statSync(page).mode & 0o77, 0); assert.equal(fs.statSync(path.dirname(page)).mode & 0o77, 0); await p.close();
+  });
   await check('a browser that starts while the last one is still going away keeps its files', async () => {
     const two = path.join(dir, 'two'), p = new power.constructor({ dir: two }); if (!p.there) return 'no browser that may be used here'; const first = await p.open(), sweep = p.sweep.bind(p); p.sweep = async (...x) => { await sleep(500); return sweep(...x); }; // its last parts are still writing
     first.end(); await p.open(); await p.swept; assert.equal(fs.readdirSync(two).length, 1); await p.close(); assert(!fs.existsSync(two), 'and nothing is left behind');

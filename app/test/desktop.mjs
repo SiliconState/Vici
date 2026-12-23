@@ -4,7 +4,7 @@ import { crc32, inflateRawSync } from 'node:zlib'; import { spawn, execFile } fr
 import { check, done, freePort } from './check.mjs'; import { until } from './chrome.mjs';
 import { layout, log, windowsMenu, windowsCleanup } from '../src/home/install.mjs'; import { EARLIER, NAME, VERSION } from '../src/name.mjs';
 import { browsers, openWindow } from '../src/home/window.mjs'; import { DOWNLOADS } from '../src/web/downloads.mjs';
-import { holder } from '../src/core/links.mjs'; import { handOver } from '../src/core/pair.mjs'; import { begin } from './crowd.mjs';
+import { holder } from '../src/core/links.mjs'; import { handOver } from '../src/core/pair.mjs'; import { begin } from './crowd.mjs'; import { unzip as unpacked } from '../desktop/zip.mjs';
 
 const dist = path.join(import.meta.dirname, '../dist'), dir = path.join(dist, 'desktop'), short = NAME.toLowerCase();
 const file = (target) => path.join(dir, `${short}-${target}`), built = (target) => fs.existsSync(file(target));
@@ -149,7 +149,7 @@ const macID = `local.${short}.home`;
 for (const [arch, cpu] of [['arm64', 0x100000c], ['x64', 0x1000007]]) {
   const name = `macos-${arch}.zip`;
   if (built(name)) await check(`the Mac ${arch} zip opens as an application and the signature covers the bundle and every page`, () => {
-    const files = unzip(fs.readFileSync(file(name))), get = (key) => files.get(`${NAME}.app/Contents/${key}`);
+    const zip = fs.readFileSync(file(name)), files = unzip(zip), again = unpacked(zip); assert.deepEqual([...again].map(([f, { data }]) => [f, data.length]), [...files].map(([f, data]) => [f, data.length])); const get = (key) => files.get(`${NAME}.app/Contents/${key}`);
     const info = get('Info.plist'), icon = get(`Resources/${NAME}.icns`), resources = get('_CodeSignature/CodeResources'), b = get(`MacOS/${NAME}`);
     for (const [k, v] of Object.entries({ CFBundleExecutable: NAME, CFBundleIdentifier: macID, CFBundleIconFile: `${NAME}.icns`, CFBundleVersion: VERSION, CFBundlePackageType: 'APPL' })) assert(info.includes(`<key>${k}</key><string>${v}</string>`));
     assert.equal(icon.toString('ascii', 0, 4), 'icns'); assert.equal(icon.toString('ascii', 8, 12), 'ic07'); assert.equal(icon.readUInt32BE(4), icon.length); assert.deepEqual(icon.subarray(16), png(128));
@@ -255,7 +255,7 @@ async function linuxTests(download) {
     }, 10_000);
     await check('what goes wrong after a double-click is said in a window, for nobody sees a console then', async () => {
       const other = at('broken'); fs.mkdirSync(path.join(other, '.' + short), { recursive: true }); script('chromium', 'echo "$@" >> "$HOME/windows"'); fs.writeFileSync(path.join(other, '.' + short, 'home.json'), 'x<y'); fs.chmodSync(at('bin', 'chromium'), 0o644); await assert.rejects(promisify(execFile)(download, [], { env: { ...env, HOME: other }, cwd: home, timeout: 4000 }), /cannot be read/);
-      const page = await until('a page that says so', () => fs.existsSync(path.join(other, 'pages')) && read(path.join(other, 'pages')).trim(), 2000); assert.match(page, /^file:\/\/.*-problem\.html$/, 'the browser there cannot be run'); fs.chmodSync(at('bin', 'chromium'), 0o755); await assert.rejects(promisify(execFile)(download, [], { env: { ...env, HOME: other }, cwd: home, timeout: 4000 }), /cannot be read/);
+      const page = await until('a page that says so', () => fs.existsSync(path.join(other, 'pages')) && read(path.join(other, 'pages')).trim(), 2000); assert.match(page, /^file:\/\/.*\/problem\.html$/, 'the browser there cannot be run'); fs.chmodSync(at('bin', 'chromium'), 0o755); await assert.rejects(promisify(execFile)(download, [], { env: { ...env, HOME: other }, cwd: home, timeout: 4000 }), /cannot be read/);
       await until('a window that says so', () => fs.existsSync(path.join(other, 'windows')), 2000); const said = decodeURIComponent(read(path.join(other, 'windows')).split('utf-8,')[1]); assert.match(said, /could not start/); assert.match(said, /home\.json cannot be read/); await assert.rejects(promisify(execFile)(download, ['--quiet'], { env: { ...env, HOME: other }, cwd: home, timeout: 4000 }), /cannot be read/); assert.equal(read(path.join(other, 'windows')).trim().split('\n').length, 1, 'at a console, words are enough');
     });
     await check('a newer file that is opened takes the place of the older one that still runs, with the same options, and never the other way round', async () => {

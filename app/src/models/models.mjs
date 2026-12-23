@@ -1,6 +1,6 @@
 // Which model answers. Anything that can turn words into words will do, wherever it runs. The nearest that is ready goes first:
 // this device, then your own machines, then ones others lend you, then the internet. If one cannot be reached, the next takes over.
-import { asked, isClaude, nameOf, pass, rowsOf, titleOf } from './providers.mjs'; import { whole } from './whole.mjs';
+import { asked, isClaude, nameOf, pass, rowsOf, titleOf } from './providers.mjs'; import { whole } from './whole.mjs'; import { hereAt } from '../core/near.mjs';
 const PLACE = ['this computer', 'your machine', 'lent to you', 'the internet'];
 
 /** A route: { id, name, where, near: 0 to 3, free, room (characters it can take), is (see `whose`), think({ system, messages, signal, onText, talk }) -> { text } }.
@@ -10,7 +10,7 @@ export const billions = (name, size) => { const t = /^[\d.]+[BM]$/i.test(size ??
 /** The smallest ones answer, but cannot write a tool: a better one on another machine of one's own goes first. */
 const place = (r) => (r.near < 1.5 && (r.tiny ?? billions(r.name) < 3) ? 1.5 : r.near);
 
-export const isHere = (url) => { try { return /^(localhost|127\.[\d.]+|\[::1\])$/.test(new URL(url).hostname); } catch { return false; } };
+export const isHere = hereAt;
 /** An address inside one's own network: a computer in the house, or one reached through a private net like Tailscale. */
 export const isHome = (url) => {
   let h; try { h = new URL(url).hostname.replace(/^\[|\]$/g, ''); } catch { return false; } const ip = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);

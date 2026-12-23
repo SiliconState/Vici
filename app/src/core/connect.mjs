@@ -1,5 +1,5 @@
 // Finds the other copies of a workspace: tabs of this browser, machines that hold it, and members' computers directly.
-import { direct, holder, tabs } from './links.mjs'; import { MEET, meeting, onDuty, placesOf, stunAt } from './meet.mjs';
+import { direct, holder, tabs } from './links.mjs'; import { MEET, meeting, onDuty, placesOf, stunAt } from './meet.mjs'; import { hereAt, isPlace } from './near.mjs';
 export const wsOf = (url) => url.replace(/^http/, 'ws').replace(/\/+$/, '') + '/';
 /** Machines that were taken out, by the name of the record that says where they are. */
 const former = (space) => new Set([...space.people.values()].filter((p) => p.role === 'out' && p.machine).map((p) => '_canvas:home-' + p.pub.slice(0, 10)));
@@ -8,10 +8,10 @@ const former = (space) => new Set([...space.people.values()].filter((p) => p.rol
  * same address: one that we know as another is not taken for it. One that nobody knows is: it may stand in the place of the old one, and is
  * filled again. */
 export const theOne = (space, id, is, others) => id === is || id === 'link' || (!others.has(is) && ![...space.people.values()].some((p) => p.machine && '_canvas:home-' + p.pub.slice(0, 10) === is));
-export const homesOf = (space, gone = former(space)) => space.state.list('_canvas').filter((r) => r.id.startsWith('_canvas:home-') && Array.isArray(r.urls) && !gone.has(r.id) && space.inside(space.state.records.get(r.id).fields.get('urls')[0].e.by)).map((r) => ({ id: r.id, name: String(r.name ?? 'Machine').slice(0, 60), urls: r.urls.filter((u) => typeof u === 'string' && /^https?:\/\/[^\s/]+$/.test(u)).slice(0, 6) }));
+export const homesOf = (space, gone = former(space)) => space.state.list('_canvas').filter((r) => r.id.startsWith('_canvas:home-') && Array.isArray(r.urls) && !gone.has(r.id) && space.inside(space.state.records.get(r.id).fields.get('urls')[0].e.by)).map((r) => ({ id: r.id, name: String(r.name ?? 'Machine').slice(0, 60), urls: r.urls.filter(isPlace).slice(0, 6) }));
 
 /** Addresses that came with the link. Only a few: a stranger's link must not send this browser knocking at every door in the house. */
-export const hinted = ({ homes }, shut = new Set()) => (Array.isArray(homes) ? homes.filter((u) => typeof u === 'string' && /^https?:\/\/[^\s/]+$/.test(u) && !shut.has(u)).slice(0, 6) : []);
+export const hinted = ({ homes }, shut = new Set()) => (Array.isArray(homes) ? homes.filter((u) => isPlace(u) && !shut.has(u)).slice(0, 6) : []);
 
 /** In the extension a hidden page holds the connections, so they outlive the tab. The tab hears from it how they are. */
 function mirror(space, near) {
@@ -26,7 +26,7 @@ const apart = (space) => ['left', 'copy'].includes(space.outside);
 /** What reaches further than machines whose address one knows: a line of one's own to everybody who is there, and the places to find them.
  * `urls`: machines known at the moment, which can tell the address one is seen from. */
 export function outside(space, { Peer, urls = () => [] } = {}) {
-  const places = new Map(), stun = () => [...urls().filter((u) => !/\/\/(localhost|127\.|\[::1\])/.test(u)).slice(0, 4).map(stunAt), ...placesOf(space).stun] /* this computer itself knows nothing of how it looks from outside */, lines = direct(space, { stun, ...(Peer && { Peer }) }); let over = false, clock = null; const born = Date.now(), near = space.link.hints.homes?.length > 0;
+  const places = new Map(), stun = () => [...urls().filter((u) => !hereAt(u)).slice(0, 4).map(stunAt), ...placesOf(space).stun] /* this computer itself knows nothing of how it looks from outside */, lines = direct(space, { stun, ...(Peer && { Peer }) }); let over = false, clock = null; const born = Date.now(), near = space.link.hints.homes?.length > 0;
   const look = () => {
     if (over) return; if (near && !space.member && Date.now() - born < 1200) return soon(1300); // a machine at home answers sooner, if one is at home
     const off = !onDuty(space); if (off && places.size && lines.busy()) return soon(1000); // a call that began there is finished there
@@ -42,7 +42,7 @@ export function outside(space, { Peer, urls = () => [] } = {}) {
 export function connect(space, { here = null, network = true, secure = false, local = !secure } = {}) {
   const near = tabs(space), homes = new Map(); let far = null;
   if (!network) return mirror(space, near);
-  const fine = (u) => !secure || u.startsWith('https:') || (local && /^http:\/\/(localhost|127\.)/.test(u)); // a page that came over https may not call a plain address, nor this computer unless somebody said so (`local`)
+  const fine = (u) => !secure || u.startsWith('https:') || (local && hereAt(u)); // a page that came over https may not call a plain address, nor this computer unless somebody said so (`local`)
   const look = () => {
     if (apart(space)) { far?.close(); far = null; for (const l of homes.values()) l.close(); homes.clear(); return; }
     const want = new Map(), gone = former(space), shut = new Set([...gone].flatMap((id) => space.state.records.get(id)?.fields.get('urls')?.[0].v ?? [])); if (here && !gone.has('_canvas:home-' + here.id)) want.set('_canvas:home-' + here.id, [here.url]);
