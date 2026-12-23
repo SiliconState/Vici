@@ -83,7 +83,7 @@ export const mistaken = (was, code) => !!was.dock && ((['back', 'over'].includes
 export const another = (name, taken) => { let n = 1, own = name; while (taken.some((t) => same(t, own))) own = `${name} ${++n}`; return own; };
 /** A name for a tool whose model gave it none of its own: its heading, or the first words of what was asked for. */
 export function nameFor(code, text, taken) {
-  const head = /<(h[1-3]|title)\b[^>]*>\s*([^<]{2,40}?)\s*<\/\1>/i.exec(code)?.[2], words = text.replace(/^\W*(please\s+)?((make|add|build|create|give)\s+(me\s+|us\s+)?)?((an?|the)\s+)?/i, '').split(/\s+/).slice(0, 4).join(' ').replace(/\W+$/u, '').slice(0, 40), name = head ?? (words ? words[0].toUpperCase() + words.slice(1) : 'New piece'); return another(name, taken);
+  const head = /<(h[1-3]|title)\b[^>]*>\s*([^<]{2,40}?)\s*<\/\1>/i.exec(code)?.[2], words = text.replace(/^[^\p{L}\p{N}]*(please\s+)?((make|add|build|create|give)\s+(me\s+|us\s+)?)?((an?|the)\s+)?/iu, '').split(/\s+/).slice(0, 4).join(' ').slice(0, 40).replace(/[^\p{L}\p{M}\p{N}]+$/u, ''), name = head ?? (words ? words.replace(/^./u, (c) => c.toUpperCase()) : 'New piece'); return another(name, taken);
 }
 /** A model that reaches for a piece whose code it was not given can only invent it anew. So it gets to see it first. */
 const LOOK = (p) => `You have not seen the code of ${p.name} yet. This is it:\n\`\`\`html\n${p.code}\n\`\`\`\nNow answer the request again. Change this piece where it has to change and keep everything else in it. If you meant a new piece, give that a name of its own.`;

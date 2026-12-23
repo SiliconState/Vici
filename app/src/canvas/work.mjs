@@ -37,11 +37,11 @@ export class Work {
   }
   /** Who this is as a person, also on a phone of theirs. */
   get me() { return this.space.self(this.space.me.pub); }
-  stop(id) { return this.space.set({ [id]: { state: 'stopped', says: 'Stopped.', ended: Date.now() } }, 'Stopped a job'); }
+  stop(id) { return this.canvas.put({ [id]: { state: 'stopped', says: 'Stopped.', ended: Date.now() } }, 'Stopped a job'); }
 
-  /** The bar itself is a piece. Only the original bar gets to pass on what the person just typed without asking twice. */
   /** Which agent the words are for, and what is left of them then. */
   meant(text) { const rest = text.slice(1), a = names(this.space.state).filter((a) => rest.toLowerCase().startsWith(a.name.toLowerCase()) && /^\s/.test(rest.slice(a.name.length))).sort((a, b) => b.name.length - a.name.length)[0]; return a ? { name: a.name, text: rest.slice(a.name.length).trim() } : null; }
+  /** The bar itself is a piece. Only the original bar gets to pass on what the person just typed without asking twice. */
   async request(frame, text) {
     try {
       const match = this.meant(text);
@@ -79,8 +79,8 @@ export class Work {
     for (const a of agents) {
       const home = machine(state, a.on), mine = edit && home?.owner === this.me, problem = trouble(state, a, home?.owner);
       list.append(el('div', { className: 'item' }, el('div', { className: 'grow' }, el('b', { textContent: a.name ? '@' + a.name : 'Unnamed agent' }), small(problem || `On ${home?.name}, for ${a.for === 'all' ? 'everyone' : home?.owner === this.me ? 'you' : canvas.nameOf(home?.owner)}.${a.every ? ' Has a schedule.' : ''}`), mine && s.row(
-        s.button('Change', () => this.edit(a)), s.button(a.off ? 'Resume' : 'Pause', () => space.set({ [a.id]: { off: !a.off } }, `${a.off ? 'Resumed' : 'Paused'} ${a.name}`)),
-        s.button('Remove', () => space.set({ [a.id]: { $gone: true } }, `Removed ${a.name}`))))));
+        s.button('Change', () => this.edit(a)), s.button(a.off ? 'Resume' : 'Pause', () => canvas.put({ [a.id]: { off: !a.off } }, `${a.off ? 'Resumed' : 'Paused'} ${a.name}`)),
+        s.button('Remove', () => canvas.put({ [a.id]: { $gone: true } }, `Removed ${a.name}`))))));
     }
     const recent = jobs.filter(finished).slice(0, 6), rows = [...jobs.filter((j) => !finished(j)), ...recent].map((j) => {
       const a = agents.find((v) => v.id === j.to), mine = j.by === this.me || machine(state, a?.on)?.owner === this.me;
@@ -145,7 +145,7 @@ export class Work {
   }
   questions() {
     const { sheet: s, canvas, space } = this;
-    const ask = space.state.list('_job').filter((j) => j.state === 'asking').map((j) => this.question(j)).find(Boolean);
+    const asking = space.state.list('_job').filter((j) => j.state === 'asking').map((j) => this.question(j)).filter(Boolean), ask = asking.find((q) => q.step.last === this.shown) ?? asking[0]; // the one that is being answered stays, though an older job asks too by now
     if (this.card && ask?.step.last === this.shown) return;
     this.card?.remove(); this.card = null; if (!ask) return;
     const { j, a, step } = ask, { row } = step, unknown = row.state === 'unknown', free = row.do === 'ask';

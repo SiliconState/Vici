@@ -12,14 +12,15 @@
 const $ = (s) => document.querySelector(s), euro = (n) => '€' + n.toFixed(2); let people = [], paid = [], seen = null;
 /** Who gives how much to whom, in as few payments as possible. */
 function even() {
-  const all = people.filter((p) => p.name), sum = new Map(all.map((p) => [p.name, 0])); for (const p of paid) { const share = p.amount / all.length; for (const n of sum.keys()) sum.set(n, sum.get(n) - share); if (sum.has(p.who)) sum.set(p.who, sum.get(p.who) + p.amount); }
-  const out = []; for (;;) { const s = [...sum].sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1)), [low, high] = [s[0], s.at(-1)]; if (!s.length || high[1] < .01 || low[1] > -.01) return out; const n = Math.min(-low[1], high[1]); out.push({ from: low[0], to: high[0], n }); sum.set(low[0], low[1] + n); sum.set(high[0], high[1] - n); }
+  const all = people.filter((p) => p.name), sum = new Map(all.map((p) => [p.name, 0])); for (const p of paid) if (Number.isFinite(p.amount)) { const share = p.amount / all.length; for (const n of sum.keys()) sum.set(n, sum.get(n) - share); if (sum.has(p.who)) sum.set(p.who, sum.get(p.who) + p.amount); }
+  const out = []; for (;;) { // each payment makes somebody even
+    const s = [...sum].sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1)), [low, high] = [s[0], s.at(-1)]; if (!s.length || high[1] < .01 || low[1] > -.01) return out; const n = Math.min(-low[1], high[1]); out.push({ from: low[0], to: high[0], n }); sum.set(low[0], low[1] + n); sum.set(high[0], high[1] - n); }
 }
 const face = (name) => { const i = document.createElement('i'); i.textContent = name[0]; i.title = name; i.style.setProperty('--c', people.find((p) => p.name === name)?.color ?? 'var(--muted)'); return i; };
 function draw() {
   $('#owe div').replaceChildren(...even().map(({ from, to, n }) => { const e = document.createElement('div'), b = document.createElement('b'); e.className = 'line'; b.textContent = euro(n); e.append(face(from), 'gives', face(to), b); return e; })); if (!$('#owe div').children.length) $('#owe div').textContent = paid.length ? 'Everybody is even.' : 'Nobody has paid anything yet.';
   $('#list').replaceChildren(...paid.toReversed().map((p) => { const e = document.createElement('div'), s = document.createElement('span'), u = document.createElement('u'), x = document.createElement('button'); e.className = 'paid' + (seen && !seen.has(p.id) ? ' new' : ''); e.dataset.record = p.id; s.textContent = p.what; u.textContent = euro(p.amount); x.textContent = '×'; x.title = 'Take it out'; x.onclick = () => space.remove(p.id); e.append(face(p.who), s, u, x); return e; })); seen = new Set(paid.map((p) => p.id));
 }
-$('form').onsubmit = (e) => { e.preventDefault(); const what = $('#what').value.trim(), amount = parseFloat($('#much').value.replace(',', '.')); if (!what) return $('#what').focus(); if (!(amount > 0)) return $('#much').focus(); space.add('paid', { what, amount, who: space.me.name }); e.target.reset(); };
+$('form').onsubmit = (e) => { e.preventDefault(); const what = $('#what').value.trim(), amount = parseFloat($('#much').value.replace(',', '.')); if (!what) return $('#what').focus(); if (!(amount > 0 && amount < 1e9)) return $('#much').focus(); space.add('paid', { what, amount, who: space.me.name }); e.target.reset(); };
 space.people((l) => { people = l.filter((p) => !p.machine); draw(); }); space.watch('paid', (l) => { paid = l; draw(); });
 </script>

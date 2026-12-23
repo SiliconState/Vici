@@ -17,7 +17,7 @@ export class Choice {
   }
   route(id, name, where) {
     const { models } = this.sheet, on = (models.picked?.id ?? null) === id, box = el('label', { className: 'pick' + (on ? ' on' : '') }, el('input', { type: 'radio', name: 'model', checked: on, onchange: () => models.choose(id).then(() => this.sheet.draw()) }), el('span', { textContent: name }), el('small', { textContent: where }));
-    if (id?.startsWith('url:')) this.saved().then((all) => { const s = all.find((s) => this.is(s, id)); if (s) box.append(el('button', { className: 'plain', textContent: '×', title: s.key ? 'Forget it, and its key' : 'Forget it', onclick: (e) => { e.preventDefault(); this.forget(s); } })); }); return box;
+    if (id?.startsWith('url:')) this.saved().then((all) => { const s = all.find((s) => this.is(s, id)); if (s) box.append(el('button', { className: 'plain', textContent: '×', title: s.key ? 'Forget it, and its key' : 'Forget it', ariaLabel: `Forget ${s.name ?? 'it'}`, onclick: (e) => { e.preventDefault(); this.forget(s); } })); }); return box;
   }
   saved = async () => (await this.sheet.kv.get('servers')) ?? [];
   is(s, id) { return id === `url:${s.base}|${s.model}` || (!s.model && id.startsWith(`url:${s.base}|`)); }

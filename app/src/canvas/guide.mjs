@@ -106,15 +106,21 @@ function saidText(before, room) {
   return out.join('\n');
 }
 /** Whether the person asks something instead of asking for something. */
-export const isQuestion = (text) => /\?\s*$/.test(text) && !/^\s*(can|could|would|will) (you|we)\b/i.test(text);
+export const isQuestion = (text) => /[?？؟]\s*$/.test(text) && !/^\s*(can|could|would|will) (you|we)\b/i.test(text);
 
 /** How much each piece has to do with what was said: the words they share, those that few pieces have counting more. */
 function about_(text, pieces) {
   const has = pieces.map((p) => `${p.name} ${p.code}`.toLowerCase()), score = new Map(pieces.map((p) => [p, 0])); for (const w of new Set((text.toLowerCase().match(/\p{L}{3,}/gu) ?? []).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w)))) { const at = pieces.filter((_, i) => has[i].includes(w)); for (const p of at) score.set(p, score.get(p) + (at.length < pieces.length ? 1 / at.length : 0)); } return score;
 }
+/** Whether a text has this name in it: as a word of its own, in any language, and anywhere in one that puts no spaces between words or adds endings to them. */
+const RUNS_ON = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+export function speaksOf(text, name) {
+  const word = name.trim(); if (!word) return false; if (RUNS_ON.test(word)) return text.toLowerCase().includes(word.toLowerCase());
+  return new RegExp(`(?<![\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(text);
+}
 /** The request as a model gets it: what is on the canvas, what is in it, the code it may change, and what the person said. */
 export function brief({ text, pieces, kinds, people, target, recent = null, before = [], look = null, budget = 60_000 }) {
-  const usable = pieces.filter((p) => p.code), named = usable.filter((p) => p.id === target?.id || new RegExp(`\\b${p.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text));
+  const usable = pieces.filter((p) => p.code), named = usable.filter((p) => p.id === target?.id || speaksOf(text, p.name));
   // Without a name in the request it may still be about something here. So the tools go along that have most of its words in them, then the room around them, as far as is
   // cheap: a model that needs another one is shown it when it reaches for it.
   let left = named.length ? budget : Math.min(budget, Math.max(16_000, budget / 5)); const full = [], like = named.length ? null : about_(text, usable);

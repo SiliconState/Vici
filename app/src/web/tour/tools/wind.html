@@ -75,6 +75,7 @@ function step() {
 
 /** Which cells are solid, and whose they are. */
 function walls() {
+  if (!W || !H) return;
   const c = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true });
   const was = solid;
   c.lineWidth = 1.5; // so that a mere line stops the wind too
@@ -152,7 +153,7 @@ function blow(steps) {
 
 function draw() {
   requestAnimationFrame(draw);
-  if (!W) return;
+  if (!W || !H) return;
   const began = performance.now();
   for (const s of shapes) s.push = 0;
   let n = 0;
@@ -189,15 +190,18 @@ function draw() {
 // Drawing. The others see the line while it is being drawn, and the shape when it is finished.
 let mine = null;
 const place = (e) => [e.offsetX / canvas.clientWidth, e.offsetY / canvas.clientWidth];
-canvas.onpointerdown = (e) => { canvas.setPointerCapture(e.pointerId); mine = [place(e)]; };
-canvas.onpointermove = (e) => { if (mine) { mine.push(place(e)); lines.set('me', { points: mine, open: true }); space.say('line', mine); } };
-canvas.onpointerup = canvas.onpointercancel = () => {
-  if (mine?.length > 6) space.add('shape', { points: mine.map((p) => p.map((v) => Math.round(v * 1000) / 1000)) });
+let finger = null;
+canvas.onpointerdown = (e) => { if (mine) return; canvas.setPointerCapture(e.pointerId); finger = e.pointerId; mine = [place(e)]; };
+canvas.onpointermove = (e) => { if (mine && e.pointerId === finger) { mine.push(place(e)); lines.set('me', { points: mine, open: true }); space.say('line', mine); } };
+canvas.onpointerup = canvas.onpointercancel = (e) => {
+  if (!mine || e.pointerId !== finger) return;
+  if (mine.length > 6) space.add('shape', { points: mine.map((p) => p.map((v) => Math.round(v * 1000) / 1000)) });
+  else space.say('line', []); // too short to be anything: it goes from the others' screens too
   mine = null;
   lines.delete('me');
 };
-space.hear('line', (points, who) => { lines.set(who.name, { points, open: true }); }); // the others, while they draw
-space.watch('shape', (all) => { shapes = all.map((s) => ({ ...s, pull: shapes.find((x) => x.id === s.id)?.pull })); lines.clear(); document.querySelector('p').textContent = shapes.length ? '' : 'Draw something into the wind'; if (W) walls(); });
+space.hear('line', (points, who) => { if (points.length) lines.set(who.name, { points, open: true }); else lines.delete(who.name); }); // the others, while they draw
+space.watch('shape', (all) => { shapes = all.map((s) => ({ ...s, pull: shapes.find((x) => x.id === s.id)?.pull })); lines.clear(); document.querySelector('p').textContent = shapes.length ? '' : 'Draw something into the wind'; walls(); });
 document.querySelector('button').onclick = () => { for (const s of shapes) space.remove(s.id); };
 
 new ResizeObserver(size).observe(canvas);

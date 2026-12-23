@@ -119,7 +119,7 @@ export class Space {
   remember(v, back, before, e, why, more = {}) {
     this.untype(back, v, e); for (const id of Object.keys(back)) if (kindOf(id) === '_said') delete back[id]; if (!Object.keys(back).length) return; // what was said stays said: an undo takes back only what came of it
     const needs = Object.fromEntries(Object.entries(back).map(([id, fields]) => [id, Object.fromEntries(Object.keys(fields).map((f) => [f, f in v[id] ? e.id : before[id][f]]))]));
-    this.done.push({ v: back, why, t: e.t, needs, gives: before, ...more }); if (this.done.length > 500) this.done.shift(); this.undone.length = 0;
+    this.done.push({ id: e.id, v: back, why, t: e.t, needs, gives: before, ...more }); if (this.done.length > 500) this.done.shift(); this.undone.length = 0;
   }
   /** Says at once what the others would not let count. */
   check(v) { if (!this.may('set', v)) throw Error(!this.member ? this.why ?? 'This canvas has not let you in yet.' : this.role === 'viewer' ? 'You can look at this canvas, but not change it.' : 'You are a guest here: you can use the tools, but not change them.'); }
@@ -153,12 +153,12 @@ export class Space {
   }
 
   // --- taking back. The history only ever grows: an undo is a new change that writes the old values again.
-  /** `typing`: only what was typed in this one field, as "id|field". */
-  undo(typing = null) { return this.step(this.done, this.undone, 'Undo', typing); }
+  /** `typing`: only what was typed in this one field, as "id|field". `change`: only this one, whatever came after it. */
+  undo(typing = null, change = null) { return this.step(this.done, this.undone, 'Undo', typing, change); }
   redo(typing = null) { return this.step(this.undone, this.done, 'Redo', typing); }
-  step(from, to, word, typing = null) {
+  step(from, to, word, typing = null, change = null) {
     return this.next(async () => {
-      const i = typing ? from.findLastIndex((x) => x.typing === typing) : from.length - 1, last = from[i]; if (!last) return null;
+      const i = change ? from.findLastIndex((x) => x.id === change) : typing ? from.findLastIndex((x) => x.typing === typing) : from.length - 1, last = from[i]; if (!last) return null;
       const v = this.state.shape(this.still(last)), pick = (o) => Object.fromEntries(Object.entries(v).map(([id, fields]) => [id, Object.fromEntries(Object.keys(fields).map((f) => [f, o[id][f]]))]));
       if (!Object.keys(v).length) { from.splice(i, 1); this.tell('note', `Someone has changed that since, so it stays as it is${last.why ? `: ${last.why}` : '.'}`); return null; }
       this.check(v); const back = this.now(v); let t = 0;
@@ -166,7 +166,7 @@ export class Space {
         const [e] = await this.put('set', part, `${word}: ${last.why || 'a change'}`); if (!e) throw Error('This could not be taken back.');
         t ||= e.t; this.untype(back, part, e); for (const [id, fields] of Object.entries(part)) for (const [f, x] of Object.entries(fields)) if (!typedIn(x)) this.stands.set(`${e.id}|${id}|${f}`, last.gives[id][f]);
       }
-      from.splice(i, 1); to.push({ v: back, why: last.why, t, needs: pick(last.gives), gives: pick(last.needs), typing: last.typing }); return last;
+      from.splice(i, 1); to.push({ id: last.id, v: back, why: last.why, t, needs: pick(last.gives), gives: pick(last.needs), typing: last.typing }); return last;
     });
   }
   /** Which change a value comes from. One that an undo wrote again still counts as the change that first wrote it. */

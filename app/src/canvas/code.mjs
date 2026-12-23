@@ -106,7 +106,7 @@ export class Code {
   /** An earlier version becomes the tool again. What stands here unsaved gives way to it, and the editor can bring that back. */
   async use(v) {
     const { canvas, id } = this, p = canvas.piece(id), all = canvas.shapes && !p.mine; this.look(''); if (this.text !== this.base) { this.text = this.base; this.ed?.put(this.base, true); canvas.undraft(id); } this.forget();
-    if (all) await this.space.set({ [id]: { code: v.code, ...(v.libs && { libs: v.libs }) } }, `Back to an earlier ${p.name}`); else { canvas.wear(id, v.code); this.follow(); } if (this.id !== id) return; this.saved = all ? 'all' : 'me'; this.tell();
+    if (all) { if (!(await canvas.put({ [id]: { code: v.code, ...(v.libs && { libs: v.libs }) } }, `Back to an earlier ${p.name}`))) return; } else { canvas.wear(id, v.code); this.follow(); } if (this.id !== id) return; this.saved = all ? 'all' : 'me'; this.tell();
   }
 
   // --- beside the tool

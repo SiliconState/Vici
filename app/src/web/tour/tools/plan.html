@@ -62,9 +62,9 @@ space.watch('wall', (l) => { for (const w of l) { const was = walls.find((x) => 
 new ResizeObserver(soon).observe(document.documentElement);
 
 svg.addEventListener('pointerdown', (e) => {
-  const g = e.target.closest('[data-wall]'), w = g && now.list.find((x) => x.id === 'wall:' + g.dataset.wall); if (!w) return; e.preventDefault(); svg.setPointerCapture(e.pointerId); let lo = -5, hi = 23; for (const o of now.list) if (o.id !== w.id && o.dir === w.dir && o.a < w.b - .1 && w.a < o.b - .1) { if (o.at < w.at) lo = Math.max(lo, o.at + 1.7); else hi = Math.min(hi, o.at - 1.7); }
+  const g = e.target.closest('[data-wall]'), w = g && now.list.find((x) => x.id === 'wall:' + g.dataset.wall); if (!w || held) return; e.preventDefault(); svg.setPointerCapture(e.pointerId); let lo = -5, hi = 23; for (const o of now.list) if (o.id !== w.id && o.dir === w.dir && o.a < w.b - .1 && w.a < o.b - .1) { if (o.at < w.at) lo = Math.max(lo, o.at + 1.7); else hi = Math.min(hi, o.at - 1.7); }
   const p = (e) => (w.dir === 'v' ? (e.clientX - ox) / S : (e.clientY - oy) / S), off = p(e) - w.at, scale = S, mid = w.dir === 'v' ? ox : oy; held = { id: w.id, at: w.at };
-  const move = (e) => { held.at = clamp(Math.round((((w.dir === 'v' ? e.clientX : e.clientY) - mid) / scale - off) * 20) / 20, lo, hi); space.set(w.id, { at: held.at }); soon(); }, end = () => { svg.removeEventListener('pointermove', move); for (const x of ['pointerup', 'pointercancel']) svg.removeEventListener(x, end); const r = walls.find((x) => x.id === w.id); if (r) r.at = held.at; held = null; soon(); };
+  const { pointerId } = e, move = (e) => { if (e.pointerId !== pointerId) return; held.at = clamp(Math.round((((w.dir === 'v' ? e.clientX : e.clientY) - mid) / scale - off) * 20) / 20, lo, hi); space.set(w.id, { at: held.at }); soon(); }, end = (e) => { if (e.pointerId !== pointerId) return; svg.removeEventListener('pointermove', move); for (const x of ['pointerup', 'pointercancel']) svg.removeEventListener(x, end); const r = walls.find((x) => x.id === w.id); if (r) r.at = held.at; held = null; soon(); };
   svg.addEventListener('pointermove', move); for (const x of ['pointerup', 'pointercancel']) svg.addEventListener(x, end); soon();
 });
 </script>

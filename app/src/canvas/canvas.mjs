@@ -13,7 +13,7 @@ import { ownKind } from '../core/jobs.mjs';
 import { weave } from '../core/text.mjs'; import { Together } from './crew.mjs'; import { Large } from './large.mjs';
 
 const SYSTEM = new Set(['_piece', '_theme', '_lib', '_canvas']), EDGES = new Set(['top', 'bottom', 'left', 'right']), DOCKS = new Set([...EDGES, 'back', 'over']), ENDS = new Set(['start', 'middle', 'end']);
-const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), num = (x, or) => (Number.isFinite(x) ? x : or), kindOf = (id) => (id.indexOf(':') < 0 ? id : id.slice(0, id.indexOf(':')));
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), step8 = (v, was, least = -Infinity, most = Infinity) => (Math.abs(v - was) < 4 ? was : clamp(Math.round(v / 8) * 8, least, most)), num = (x, or) => (Number.isFinite(x) ? x : or), kindOf = (id) => (id.indexOf(':') < 0 ? id : id.slice(0, id.indexOf(':')));
 /** How large a picture is, made to fit. */
 async function extent(file, kind) {
   if (kind === 'audio') return [340, 100]; if (kind === 'video') return [560, 330]; const i = new Image(), url = URL.createObjectURL(file); i.src = url;
@@ -34,7 +34,7 @@ export class Canvas {
   constructor({ space, root, keep, models, starters = [], shell = {}, renewed = (code) => code, frameUrl = 'frame.html', boxed = false, web = null, linux = null, contained = null, kit = null, near = null }) {
     this.near = near; this.kit = kit; // the pieces the canvas puts files in: { files, picture }
     Object.assign(this, { space, root, keep, models, shell, renewed, frameUrl, boxed, web, linux, starters: new Set(starters), frames: new Map(), coming: new Map(), stale: new Map(), works: [], looking: null, others: new Map(), carets: new Map(), asking: [], cam: { x: 0, y: 0, k: 1 }, focused: null, aim: null, went: 0, looked: null, clear: [0, innerHeight], hovered: null, top: 10, contained, written: new Map(), mine: { grants: {}, kept: {}, lens: {}, drafts: {}, asked: {}, cam: null } });
-    this.stage = el('div', { id: 'stage' }); this.hand = el('div', { id: 'hand' }); this.cards = el('div', { id: 'cards' }); this.voice = el('div', { className: 'voice', role: 'status' }); // notices, for whoever hears the page instead of seeing it
+    this.stage = el('div', { id: 'stage' }); this.hand = el('div', { id: 'hand' }); this.cards = el('div', { id: 'cards' }); this.signs = el('div'); this.hand.append(this.signs); this.boxes = new Map(); this.handle = this.naming = this.pressed = null; this.voice = el('div', { className: 'voice', role: 'status' }); // notices, for whoever hears the page instead of seeing it
     const press = (textContent, title, onclick, className = '') => el('button', { textContent, title, ariaLabel: title, onclick, className }); this.zoomed = press('100%', 'Show everything', () => { this.went = Date.now(); this.fit(); }, 'now'); this.zoomBox = el('div', { id: 'zoom' }, press('−', 'Further away', () => this.zoom(1 / 1.25)), this.zoomed, press('+', 'Closer', () => this.zoom(1.25)));
     root.append(this.stage, this.hand, this.zoomBox, this.cards, this.voice); this.home = root.querySelector('#home'); this.large = new Large(this);
   }
@@ -280,7 +280,7 @@ export class Canvas {
     on(this.stage, 'dblclick', (e) => { if (e.target === this.stage && !this.narrow && !this.large.id) this.write(null, { x: e.clientX, y: e.clientY }, this.world(e.clientX, e.clientY)); });
     on(this.stage, 'pointerover', (e) => { const f = this.frameOf(e.target); if (f && !['back', 'over'].includes(f.dock)) this.hover(f.id); });
     on(this.stage, 'scroll', () => { this.scrolled ??= requestAnimationFrame(() => { this.scrolled = null; this.drawHands(); }); }, { passive: true });
-    on(window, 'wheel', (e) => { if (this.cards.contains(e.target) || e.target.closest?.('#sheet')) return; if (this.narrow) { this.went = Date.now(); return; } e.preventDefault(); this.wheel(null, [e.deltaX, e.deltaY, e.ctrlKey || e.metaKey, e.clientX, e.clientY]); }, { passive: false });
+    on(window, 'wheel', (e) => { if (this.cards.contains(e.target) || e.target.closest?.('#sheet, #chat')) return; if (this.narrow) { this.went = Date.now(); return; } e.preventDefault(); this.wheel(null, [e.deltaX, e.deltaY, e.ctrlKey || e.metaKey, e.clientX, e.clientY]); }, { passive: false });
     on(window, 'dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); }); on(window, 'drop', (e) => { if (!e.dataTransfer?.files.length) return; e.preventDefault(); this.take(e.dataTransfer.files, [e.clientX, e.clientY]); });
     on(window, 'paste', (e) => { if (e.clipboardData?.files.length) { e.preventDefault(); this.take(e.clipboardData.files); } });
     on(window, 'resize', () => { this.layAll(); this.tellAll('camera'); }); if (this.home) { const watch = new ResizeObserver(() => this.layAll()); watch.observe(this.home); this.offs.push(() => watch.disconnect()); } this.offs.push(onLook(() => this.dress()));
@@ -305,7 +305,7 @@ export class Canvas {
   get bar() { return [...this.frames.values()].find((f) => EDGES.has(f.dock) && f.code.includes('space.build')) ?? null; }
   key({ key, shift, held, up }) {
     if (key === 'escape') { if (up) { clearTimeout(this.escape); this.escape = null; return; } if (held || this.escape) return; this.escape = setTimeout(() => this.onDot?.(), 700); if (this.shut || this.box) { this.shut?.(); this.box?.close(); } else if (this.large.id && !this.cards.querySelector('.dialog')) this.large.close(); else this.onEscape?.(); return; }
-    if (key === 'z') return shift ? this.space.redo() : this.space.undo();
+    if (key === 'z') return this.undo({ again: shift });
     if (key === 'k') { if (this.large.id) return this.write(this.piece(this.large.id), this.large.change.getBoundingClientRect()); const f = this.bar; if (f) { f.el.focus(); f.post({ said: ['focus', null, null] }); } else this.write(null); }
   }
   /** `focused` is the piece that was pressed last. `aim` is the tool a request is about: it stays while somebody goes to the bar, or to another piece at the edge, to say what they want.
@@ -320,14 +320,30 @@ export class Canvas {
   hover(id) { const f = this.frames.get(id); if (f?.dock && Date.now() - Math.max(f.lastInput, this.large.left) < 800) return; /* nor what appears under a pointer that has not moved */ clearTimeout(this.leaving); if (this.hovered !== id) { this.hovered = id; this.drawHands(); } this.leaving = setTimeout(() => { if (!this.hand.matches(':hover') && !this.menu) { this.hovered = null; this.drawHands(); } else this.hover(id); }, 1600); }
   tellOthers() { const all = this.works.filter((x) => x.on && !x.just), asks = all.filter((x) => !x.job).slice(0, 4).map((x) => ({ id: x.id, text: x.title.slice(0, 500), state: x.state, at: x.at })), [hand] = this.written.keys(), [w] = all; if (this.company()) this.space.say('on', { piece: this.aim ?? this.focused, ...(w ? { work: w.title ?? w.text, id: w.piece, at: w.at, asks } : hand && { work: 'by hand', id: hand }) }).catch(() => {}); }
 
-  /** Dragging, from the handle above a piece or from inside it ([data-grab]). Saved once, when let go. */
+  /** Dragging, from the handle above a piece or from inside it ([data-grab]). Saved once, when let go. A hand that only trembles moves nothing, and a side it was not moved along stays as it was. */
   grab(frame, m) {
-    const p = this.piece(frame.id); if (!p || p.dock || this.narrow || this.large.id || this.looking || !this.shapes) return;
-    if (m.grab) { frame.from = { x: p.x, y: p.y }; frame.lastInput = Date.now(); this.focus(p.id); }
-    if (m.drag && frame.from) { const snap = (n) => Math.round(n / 8) * 8; frame.at = { x: snap(frame.from.x + num(m.drag[0], 0) / this.cam.k), y: snap(frame.from.y + num(m.drag[1], 0) / this.cam.k) }; this.lay(p, frame); this.drawHands(); }
-    if (m.drop && frame.from) { const at = frame.at; frame.from = null; if (at && (at.x !== p.x || at.y !== p.y)) this.space.set({ [p.id]: { x: at.x, y: at.y } }, `Moved ${p.name}`).then(() => { frame.at = null; }); else frame.at = null; }
+    const p = this.piece(frame.id); if (m.drop) { if (!frame.from) return; frame.from = null; return this.putDown(frame, `Moved ${p?.name}`); }
+    if (!p || p.dock || this.narrow || this.large.id || this.looking || !this.shapes) return; frame.lastInput = Date.now();
+    if (m.grab) { frame.from = { x: p.x, y: p.y }; this.focus(p.id); }
+    if (m.drag && frame.from) { const by = m.drag.map((d) => num(d, 0)), { from } = frame; if (!frame.at && Math.hypot(...by) <= 3) return; frame.at = { x: step8(from.x + by[0] / this.cam.k, from.x), y: step8(from.y + by[1] / this.cam.k, from.y) }; this.lay(p, frame); this.drawHands(); }
   }
-  size(frame, w, h, done = false) { const p = this.piece(frame.id); if (!p) return; frame.at = { w: clamp(Math.round(w / 8) * 8, 160, 3000), h: clamp(Math.round(h / 8) * 8, 80, 3000) }; this.lay(p, frame); this.drawHands(); if (done) { const at = frame.at; this.space.set({ [p.id]: at }, `Resized ${p.name}`).then(() => { frame.at = null; }); } }
+  size(frame, w, h) { const p = this.piece(frame.id); if (!p) return; frame.lastInput = Date.now(); frame.at = { w: step8(w, p.w, 160, 3000), h: step8(h, p.h, 80, 3000) }; this.lay(p, frame); this.drawHands(); }
+  /** Where somebody has put it, and how large, is so for everybody from now on. If that may not be, it goes back to where it was. */
+  putDown(frame, why) {
+    const { id, at } = frame, was = this.piece(id), end = () => { if (frame.at === at) frame.at = null; const p = this.piece(id); if (p) this.lay(p, frame); this.drawHands(); }; if (!at) return;
+    if (!was || Object.keys(at).every((k) => at[k] === was[k])) return end(); this.put({ [id]: at }, why).then(end);
+  }
+  /** Goes with the pointer until it is let go, over the tools too. */
+  follow(e, move, end) {
+    const { pointerId, clientX, clientY } = e, quit = new AbortController(), on = (what, run) => addEventListener(what, (x) => { if (x.pointerId === pointerId) run(x); }, { signal: quit.signal }); let far = false; e.preventDefault(); this.grabbing(true);
+    on('pointermove', (x) => { const by = [x.clientX - clientX, x.clientY - clientY]; far ||= Math.hypot(...by) > 3; if (far) move(...by); }); for (const what of ['pointerup', 'pointercancel']) on(what, () => { quit.abort(); this.grabbing(false); end(far); });
+  }
+  /** Changes something for everybody, for somebody who has just pressed a button: if it may not be, they are told why. Gives the change, or null. */
+  put(v, why, undoable) { return this.space.set(v, why, undoable).catch((e) => { this.note(e.message); return null; }); }
+  /** Takes back what this person did last, or just that one change, or does it again. */
+  async undo({ again = false, change = null } = {}) {
+    if (this.looking) return this.refused('You are looking back. Come back to now first.'); try { return await (again ? this.space.redo() : this.space.undo(null, change)); } catch (e) { this.note(e.message); }
+  }
 
   /** What stands in the place of a piece that is not running here: slow to start, put to rest, or failing with no earlier version that works.
    * Without it there would be a hole that nobody can explain or do anything about. A card stays the same one until what it says changes, so a press on it always counts. */
@@ -349,34 +365,50 @@ export class Canvas {
   }
 
   // --- the handle over the piece in hand: its name to drag it by, and what can be done with it
+  /** While a model writes, this is called many times a second. So whatever can be pressed stays the same element for as long as it says the same: otherwise it would be gone between the press and the letting go. */
   drawHands() {
-    const { hand } = this; if (this.sizing) return; hand.replaceChildren(); for (const f of this.frames.values()) f.el.classList.toggle('aimed', !!this.aim && f.id === this.aim);
+    for (const f of this.frames.values()) f.el.classList.toggle('aimed', !!this.aim && f.id === this.aim);
     const chips = new Map(); if (!this.glides) for (const [sid, o] of this.others) { const id = o.work ? o.id : o.piece; if (id && this.frames.has(id) && o.by !== this.space.me.pub) chips.set(id, [...(chips.get(id) ?? []), { ...o, sid }]); }
     const clear = (top, h) => !this.narrow || (top >= this.clear[0] && top + h <= this.clear[1]); // on a phone things scroll past under what stands at the top and at the bottom
     const edges = chips.size && !this.narrow ? [...this.frames.values()].filter((f) => EDGES.has(f.dock)).map((f) => f.el.getBoundingClientRect()) : [], under = (r) => edges.some((e) => r.left < e.right && r.left + 90 > e.left && r.bottom < e.bottom && r.bottom + 26 > e.top); // where the bar is, they stand above the piece instead
-    for (const [id, list] of chips) { const r = this.frames.get(id).el.getBoundingClientRect(); if (clear(r.bottom + 5, 20)) hand.append(el('div', { className: 'who', style: under(r) ? `right:${innerWidth - r.right}px;top:${r.top - 25}px` : `left:${r.left}px;top:${r.bottom + 5}px` }, list.map((o) => { const p = this.space.people.get(o.by), c = el('span', { textContent: `${p?.name ?? 'Someone'}${o.work ? ' is changing this' : ''}` }); c.style.setProperty('--c', p?.color ?? 'var(--accent)'); return c; }))); }
-    for (const w of this.works) if (w.on && w.box) { const [x, y] = [this.cam.x + w.box.x * this.cam.k, this.cam.y + w.box.y * this.cam.k]; if (!this.narrow) hand.append(el('div', { className: 'making', style: `left:${x}px;top:${y}px;width:${w.box.w * this.cam.k}px;height:${w.box.h * this.cam.k}px` }, el('span', { textContent: w.state }))); }
-    this.standIns(); if (this.large.id) return this.large.draw(); if (this.looking || this.glides || this.large.motion) return; // what is over cannot be changed, and what is on its way has its handles once it is there
-    const id = this.hovered ?? this.focused, f = this.frames.get(id), p = f && this.piece(id); if (!p || p.dock === 'back' || p.dock === 'over') return;
-    const r = f.el.getBoundingClientRect(), tab = el('div', { className: 'tab', style: p.dock ? `right:${innerWidth - r.right}px;top:${r.top < 40 ? r.bottom + 5 : r.top - 32}px` : '' }); if (!p.dock && !clear(r.top - 33, 27)) return;
-    const name = el('span', { className: 'name', textContent: p.name, title: 'Drag to move. Double-click to rename.' }), change = el('button', { textContent: 'Change', title: `Say what ${p.name} should do differently`, onclick: () => this.write(p, tab.getBoundingClientRect()) }), more = el('button', { textContent: '⋯', title: 'More', onclick: () => this.openMenu(p, more) });
-    tab.append(...(p.dock ? [] : [name]), ...this.marks(p, f), change, more, ...(p.dock || this.narrow ? [] : [el('button', { className: 'fill', title: 'As large as the screen', ariaLabel: `${p.name}, as large as the screen`, onclick: () => this.large.open(id) })])); // on a phone that is always there: see doors()
-    if (p.dock && !this.hovered && !tab.querySelector('.warn') && matchMedia('(hover: hover)').matches) return; hand.append(tab); // see typing()
-    if (!p.dock) { const w = tab.offsetWidth, at = Math.max(r.left, Math.min(8, r.right - w)), x = r.left < innerWidth - 40 ? Math.min(at, innerWidth - w - 8) : at, under = (this.tops ?? []).filter((t) => t.from < x + w && x < t.to).map((t) => t.end + 5); Object.assign(tab.style, { left: `${x}px`, top: `${Math.max(4, r.top - 33, ...(this.narrow ? [] : under))}px` }); } // where the edge of the tool is out of sight, it stays in sight
-    if (!this.shapes) { name.title = ''; name.style.cursor = 'default'; } if (p.dock || !this.shapes) return;
-    let at = null; name.onpointerdown = (e) => { at = [e.clientX, e.clientY]; this.grabbing(true); this.grab(f, { grab: true }); const mv = (x) => this.grab(f, { drag: [x.clientX - at[0], x.clientY - at[1]] }), up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); this.grabbing(false); this.grab(f, { drop: true }); this.drawHands(); }; addEventListener('pointermove', mv); addEventListener('pointerup', up); e.preventDefault(); };
-    name.ondblclick = () => { const i = el('input', { value: p.name, maxLength: 60 }), end = (save) => { if (!i.isConnected) return; const v = i.value.trim(); this.sizing = false; i.remove(); if (save && v && v !== p.name) this.space.set({ [id]: { name: v } }, `Renamed ${p.name} to ${v}`); this.drawHands(); }; this.sizing = true; name.replaceChildren(i); i.select(); i.onblur = () => end(true); i.onkeydown = (e) => { if (e.key === 'Enter') end(true); if (e.key === 'Escape') end(false); }; };
-    const grip = el('div', { className: 'grip', title: 'Drag to resize', style: `left:${r.right - 15}px;top:${r.bottom - 15}px` }); hand.append(grip);
-    grip.onpointerdown = (e) => { const s = { x: e.clientX, y: e.clientY, w: p.w, h: p.h }; let now = [p.w, p.h]; this.grabbing(true); const mv = (x) => { now = [s.w + (x.clientX - s.x) / this.cam.k, s.h + (x.clientY - s.y) / this.cam.k]; this.size(f, ...now); }, up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); this.grabbing(false); this.size(f, ...now, true); }; addEventListener('pointermove', mv); addEventListener('pointerup', up); e.preventDefault(); };
+    this.signs.replaceChildren(...[...chips].map(([id, list]) => { const r = this.frames.get(id).el.getBoundingClientRect(); if (!clear(r.bottom + 5, 20)) return ''; return el('div', { className: 'who', style: under(r) ? `right:${innerWidth - r.right}px;top:${r.top - 25}px` : `left:${r.left}px;top:${r.bottom + 5}px` }, list.map((o) => { const p = this.space.people.get(o.by), c = el('span', { textContent: `${p?.name ?? 'Someone'}${o.work ? ' is changing this' : ''}` }); c.style.setProperty('--c', p?.color ?? 'var(--accent)'); return c; })); }));
+    const { boxes } = this, going = new Map(this.narrow ? [] : this.works.filter((w) => w.on && w.box).map((w) => [w.id, w])); for (const [id, b] of boxes) if (!going.has(id)) { b.remove(); boxes.delete(id); }
+    for (const [id, { box, state }] of going) { let b = boxes.get(id); if (!b) { boxes.set(id, (b = el('div', { className: 'making' }, el('span')))); this.signs.after(b); } const { x, y, k } = this.cam; b.style.cssText = `left:${x + box.x * k}px;top:${y + box.y * k}px;width:${box.w * k}px;height:${box.h * k}px`; b.firstChild.textContent = state; }
+    this.standIns(); if (this.large.id) { this.unhand(); return this.large.draw(); } if (!this.naming && (this.looking || this.glides || this.large.motion)) return this.unhand(); // what is over cannot be changed, and what is on its way has its handles once it is there
+    const id = this.naming?.id ?? this.hovered ?? this.focused, f = this.frames.get(id), p = f && this.piece(id); if (!p || p.dock === 'back' || p.dock === 'over') return this.unhand();
+    const r = f.el.getBoundingClientRect(), marks = this.marks(p, f); if (!p.dock && !this.naming && !clear(r.top - 33, 27)) return this.unhand(); if (p.dock && !this.hovered && !marks.some((m) => m.className === 'warn') && matchMedia('(hover: hover)').matches) return this.unhand(); // see typing()
+    const key = JSON.stringify([id, p.name, p.dock, this.narrow, this.shapes, marks.map((m) => [m.textContent, m.title])]); if (this.handle?.key !== key && !(this.naming && this.handle)) { this.unhand(); this.handle = { key, ...this.handleOf(p, marks) }; this.hand.append(this.handle.tab, this.handle.grip ?? ''); }
+    const { tab, grip } = this.handle; if (p.dock) tab.style.cssText = `right:${innerWidth - r.right}px;top:${r.top < 40 ? r.bottom + 5 : r.top - 32}px`;
+    else { const w = tab.offsetWidth, at = Math.max(r.left, Math.min(8, r.right - w)), x = r.left < innerWidth - 40 ? Math.min(at, innerWidth - w - 8) : at, under = (this.tops ?? []).filter((t) => t.from < x + w && x < t.to).map((t) => t.end + 5); tab.style.cssText = `left:${x}px;top:${Math.max(4, r.top - 33, ...(this.narrow ? [] : under))}px`; } // where the edge of the tool is out of sight, it stays in sight
+    if (grip) grip.style.cssText = `left:${r.right - 15}px;top:${r.bottom - 15}px`;
   }
-  /** What there is to say about a tool beside its name, each with what can be done about it. */
+  unhand() { const { handle: h } = this; if (!h) return; if (this.naming && h.tab.contains(this.naming.i)) this.naming = null; h.tab.remove(); h.grip?.remove(); this.handle = null; }
+  /** Whoever presses something here means the tool as it is then, not as it was when this was drawn. */
+  handleOf(p, marks) {
+    const { id } = p, now = () => this.piece(id), frame = () => this.frames.get(id), tab = el('div', { className: 'tab' }), free = !p.dock && this.shapes;
+    const change = el('button', { textContent: 'Change', title: `Say what ${p.name} should do differently`, onclick: () => this.write(now(), tab.getBoundingClientRect()) }), more = el('button', { textContent: '⋯', title: 'More', ariaLabel: `More about ${p.name}`, onclick: () => this.openMenu(now(), more) });
+    const name = p.dock ? null : el('span', { className: 'name', textContent: p.name, title: !free ? '' : this.narrow ? 'Double-click to rename.' : 'Drag to move. Double-click to rename.' }), grip = free && !this.narrow ? el('div', { className: 'grip', title: 'Drag to resize' }) : null;
+    tab.append(...(name ? [name] : []), ...marks, change, more, ...(p.dock || this.narrow ? [] : [el('button', { className: 'fill', title: 'As large as the screen', ariaLabel: `${p.name}, as large as the screen`, onclick: () => this.large.open(id) })])); if (!free) { if (name) name.style.cursor = 'default'; return { id, tab, grip, name }; } // on a phone that is always there: see doors()
+    name.onpointerdown = (e) => {
+      if (e.button || this.naming) return; const twice = this.pressed?.id === id && e.timeStamp - this.pressed.at < 500, f = frame(); this.grab(f, { grab: true });
+      this.follow(e, (x, y) => this.grab(f, { drag: [x, y] }), (far) => { this.grab(f, { drop: true }); this.pressed = far || twice ? null : { id, at: e.timeStamp }; if (twice && !far) this.rename(id); });
+    };
+    if (grip) grip.onpointerdown = (e) => { if (e.button) return; const f = frame(), { w, h } = now(), { k } = this.cam; this.follow(e, (x, y) => this.size(f, w + x / k, h + y / k), () => this.putDown(f, `Resized ${now()?.name}`)); }; return { id, tab, grip, name };
+  }
+  /** Its name turns into a field to write another in, right where it stands: in its handle, or in the line over it while it is as large as the screen. */
+  rename(id) {
+    const p = this.piece(id), large = this.large.id === id; if (!p || p.dock || !this.shapes || this.looking) return; if (!large) { this.focus(id); this.hovered = null; this.drawHands(); } const at = large ? this.large.name : this.handle?.id === id ? this.handle.name : null; if (!at) return;
+    const i = el('input', { value: p.name, maxLength: 60, ariaLabel: `Another name for ${p.name}` }), end = (save) => { if (this.naming?.i !== i) return; this.naming = null; const name = i.value.trim(), was = this.piece(id)?.name; at.textContent = was ?? ''; if (save && name && was && name !== was) this.put({ [id]: { name } }, `Renamed ${was} to ${name}`); this.drawHands(); };
+    this.naming = { id, i }; at.replaceChildren(i); i.focus(); i.select(); i.onblur = () => end(true); i.onkeydown = (e) => { if (e.key === 'Enter') end(true); if (e.key === 'Escape') { e.stopPropagation(); end(false); } };
+  }
+  /** What there is to say about a tool beside its name, each with what can be done about it. Whoever has a version of their own does not see the two that others made at once, and need not choose. */
   marks(p, f) {
-    const { id } = p, old = this.stale.get(id), both = this.state.others(id, 'code'), mark = (textContent, title, onclick, className = 'warn') => el('button', { textContent, title, onclick, className }), out = [];
+    const { id } = p, old = this.stale.get(id), both = p.mine || !this.shapes ? 0 : this.state.others(id, 'code').length, mark = (textContent, title, onclick, className = 'warn') => el('button', { textContent, title, onclick, className }), out = [];
     if (old?.refused) out.push(mark('Newer version', `${this.nameOf(old.by)} changed it, and you have not let that run. Click to run it.`, () => this.letRun(id)));
-    else if (old) out.push(mark('Newer version fails here', old.problems[0]?.text ?? 'It did not draw anything.', () => this.build(`The newest version of this piece does not work. ${old.problems.map((x) => x.text).join(' ')} Mend it.`, id, null, false, false, false, `Mend the newest ${p.name}`)));
-    if (both.length) out.push(mark(`${both.length + 1} versions`, 'Two people changed this at the same time', () => this.onBoth?.(p, both))); if (this.coming.get(id)?.ready) out.push(mark('New version: switch now', '', () => { f.lastInput = 0; }));
-    if (p.unsaved || this.mine.drafts?.[id]) out.push(mark('Not saved', p.unsaved ? 'Only you see this version. Save it where you wrote it.' : 'You changed its code and have not saved that. Press to go on with it.', () => this.onCode?.(p)));
-    else if (p.mine) out.push(mark('Yours', 'Only you see this version. Click for more.', (e) => this.openMenu(p, e.currentTarget), '')); return out;
+    else if (old) out.push(mark('Newer version fails here', old.problems[0]?.text ?? 'It did not draw anything.', () => this.build(`The newest version of this piece does not work. ${(this.stale.get(id) ?? old).problems.map((x) => x.text).join(' ')} Mend it.`, id, null, false, false, false, `Mend the newest ${p.name}`)));
+    if (both) out.push(mark(`${both + 1} versions`, 'Two people changed this at the same time', () => this.onBoth?.(this.piece(id), this.state.others(id, 'code')))); if (this.coming.get(id)?.ready) out.push(mark('New version: switch now', '', () => { const now = this.frames.get(id); if (now) now.lastInput = 0; }));
+    if (p.unsaved || this.mine.drafts?.[id]) out.push(mark('Not saved', p.unsaved ? 'Only you see this version. Save it where you wrote it.' : 'You changed its code and have not saved that. Press to go on with it.', () => this.onCode?.(this.piece(id))));
+    else if (p.mine) out.push(mark('Yours', 'Only you see this version. Click for more.', (e) => this.openMenu(this.piece(id), e.currentTarget), '')); return out;
   }
   /** Who else has this tool in hand, or is changing it. */
   withIt(id) { return [...this.others.values()].filter((o) => o.by !== this.space.me.pub && (o.work ? o.id : o.piece) === id).map((o) => { const p = this.space.people.get(o.by); return { name: p?.name ?? 'Someone', color: p?.color ?? 'var(--accent)', busy: !!o.work }; }); }
@@ -387,10 +419,12 @@ export class Canvas {
     e.style.left = keep(at.left ?? at.x, innerWidth - w); e.style.top = keep(under + h > innerHeight - 8 && over >= 8 ? over : under, innerHeight - h);
   }
   openMenu(p, by) {
-    this.shut?.(); const r = by.getBoundingClientRect(), item = (text, run, cls = '') => el('button', { textContent: text, className: cls, onclick: () => { shut(); run(); } }), out = (e) => { if (!this.menu?.contains(e.target)) shut(); }, shut = (this.shut = () => { this.menu?.remove(); this.menu = this.shut = null; removeEventListener('pointerdown', out, true); });
-    this.menu = el('div', { className: 'menu' }, item('Versions', () => this.onVersions?.(p)), item('See its code', () => this.onCode?.(p)), ...(p.mine ? [this.shapes && item('Give everyone my version', () => { this.space.set({ [p.id]: { code: p.code } }, `Shared a version of ${p.name}`).then(() => this.wear(p.id, null)); }), item('Back to everyone’s version', () => this.wear(p.id, null))] : [item('Change it only for me', () => this.write(p, r, null, true))]), this.shapes && !p.dock && this.pieces().some((o) => !o.dock && o.id !== p.id) && item('Combine with…', () => { this.large.close(); this.combine(p, r); }), this.shapes && !p.dock && item('Make a copy', () => { this.large.close(); const [x, y] = this.spot(p.w, p.h); this.space.set({ ['_piece:' + shortId()]: { name: another(p.name + ' copy', this.pieces().map((o) => o.name)), code: p.code, libs: p.libs, x, y, w: p.w, h: p.h } }, `Copied ${p.name}`); }), this.shapes && item('Remove', () => this.remove(p.id), 'bad')); this.cards.append(this.menu); this.beside(this.menu, r); setTimeout(() => { if (this.shut === shut) addEventListener('pointerdown', out, true); });
+    this.shut?.(); const { id } = p, r = by.getBoundingClientRect(), item = (text, run, cls = '') => el('button', { textContent: text, className: cls, onclick: () => { shut(); const now = this.piece(id); if (now) run(now); } }), out = (e) => { if (!this.menu?.contains(e.target)) shut(); }, shut = (this.shut = () => { this.menu?.remove(); this.menu = this.shut = null; removeEventListener('pointerdown', out, true); });
+    this.menu = el('div', { className: 'menu' }, item('Versions', (p) => this.onVersions?.(p)), item('See its code', (p) => this.onCode?.(p)), ...(p.mine ? [this.shapes && item('Give everyone my version', (p) => { this.put({ [id]: { code: p.code } }, `Shared a version of ${p.name}`).then((done) => done && this.wear(id, null)); }), item('Back to everyone’s version', () => this.wear(id, null))] : [item('Change it only for me', (p) => this.write(p, r, null, true))]), this.shapes && !p.dock && item('Rename', () => this.rename(id)),
+      this.shapes && !p.dock && this.pieces().some((o) => !o.dock && o.id !== id) && item('Combine with…', (p) => { this.large.close(); this.combine(p, r); }), this.shapes && !p.dock && item('Make a copy', (p) => { this.large.close(); const [x, y] = this.spot(p.w, p.h); this.put({ ['_piece:' + shortId()]: { name: another(p.name + ' copy', this.pieces().map((o) => o.name)), code: p.code, libs: p.libs, x, y, w: p.w, h: p.h } }, `Copied ${p.name}`); }), this.shapes && item('Remove', () => this.remove(id), 'bad')); this.cards.append(this.menu); this.beside(this.menu, r); setTimeout(() => { if (this.shut === shut) addEventListener('pointerdown', out, true); });
   }
-  remove(id) { const p = this.piece(id); if (!p) return; this.space.set({ [id]: { $gone: true } }, `Removed ${p.name}`); this.note(`Removed ${p.name}.`, 'Undo', () => this.space.undo()); }
+  /** One press brings it back: that, and not whatever this person has done since. */
+  async remove(id) { const p = this.piece(id), change = p && (await this.put({ [id]: { $gone: true } }, `Removed ${p.name}`)); if (change) this.note(`Removed ${p.name}.`, 'Undo', () => this.undo({ change })); }
 
   // --- saying what you want
   /** A small box to type in, beside a piece or on the empty canvas. It is the host's own, so it works whatever happens to the bar. */
