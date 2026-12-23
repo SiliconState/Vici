@@ -58,7 +58,7 @@
     const end = (save, back) => {
       if (placing || !input.isConnected) return;
       input.onblur = null; input.replaceWith(words); const title = input.value.trim();
-      if (save && title && title !== t.title && space.get(id)) space.set(id, { title });
+      if (save && title && title !== t.title && space.get(id)) space.set(id, { title, ...(space.get(id).guide && { guide: false }) }); // an example with other words is one of theirs
       if (back) el.lastChild.focus({ preventScroll: true });
     };
     input.onblur = () => end(true, false); input.onkeydown = (e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); end(e.key === 'Enter', true); } };

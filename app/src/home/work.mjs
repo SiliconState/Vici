@@ -120,7 +120,7 @@ export function work(space, lend, dir, { now = Date.now, web = visit } = {}) {
       const away = state.records.get(id)?.fields.get('$gone')?.[0]; if (away?.v === true && mayEnd(state, away.e, owner, owner)) continue; // taken away, or erased for good
       if (!asked && !busy.has(id)) run(id, a, 0, (signal) => write(space, space.me, { [id]: waiting(a, a.task, owner) }, `Time for ${a.name}`, signal));
     }
-    const jobs = []; for (const r of state.records.values()) if (r.id.startsWith('_job:') && !busy.has(r.id) && still.get(r.id) !== r.last) jobs.push(r);
+    const jobs = []; for (const r of state.ever('_job')) if (!busy.has(r.id) && still.get(r.id) !== r.last) jobs.push(r);
     for (const r of jobs.sort((x, y) => later(x.born, y.born) || x.nth - y.nth)) {
       const row = state.plain(r), gone = r.fields.get('$gone')?.[0].v === true; let j = null, item = null; for (const x of agents.values()) if ((j = requested(state, row, x.a, owner))) { item = x; break; } if (!j) continue;
       const { a, reason, mine } = item, route = j.by === owner ? item.route : lend.pick(a.model, true), ending = end(j, a);

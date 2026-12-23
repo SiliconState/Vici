@@ -26,10 +26,12 @@ const named = (keeps, code, run, topics = true) => code.replace(new RegExp(`(['"
 export const apart = (r, n, code = r.code) => named(r.keeps, code, () => (n > 1 ? n : ''));
 /** Which number the records have that this code works on, if they are of the kind that counts for this tool; else 0. */
 export const numberOf = (r, code) => { let is = 0; if (r.keeps) named([r.keeps[0]], code, (n) => { is ||= +n || 1; return n; }, false); return is; };
-/** What is here of the same sort: [{ n, names of the tools that work on it, count of records }]. */
-export function alike(r, pieces, count) {
-  if (!r.keeps) return []; const all = new Map(), of = (n) => all.get(n) ?? all.set(n, { n, names: [], count: 0 }).get(n), kind = r.keeps[0].replace(':', '');
-  for (const p of pieces) { const n = p.dock ? 0 : numberOf(r, p.code); if (n) of(n).names.push(p.name); } for (const [k, c] of count) { const [, m] = new RegExp(`^${kind}(\\d*)$`).exec(k) ?? []; if (c && m !== undefined) of(+m || 1).count = c; }
+/** What is here of the same sort: [{ n, names of the tools that work on it, count of records of the kind that counts }]. `gone`: the code of tools that were removed. What only one of those worked on is
+ * here as well, even if there is nothing of the kind that counts, such as a whiteboard with notes and not one line. */
+export function alike(r, pieces, count, gone = []) {
+  if (!r.keeps) return []; const all = new Map(), of = (n) => all.get(n) ?? all.set(n, { n, names: [], count: 0 }).get(n), here = (n, k) => count.get(k.replace(':', '') + (n > 1 ? n : '')) ?? 0;
+  for (const p of pieces) { const n = p.dock ? 0 : numberOf(r, p.code); if (n) of(n).names.push(p.name); } for (const code of gone) { const n = numberOf(r, code); if (n && r.keeps.some((k) => here(n, k))) of(n); }
+  for (const k of count.keys()) { const [, m] = new RegExp(`^${r.keeps[0].replace(':', '')}(\\d*)$`).exec(k) ?? []; if (m !== undefined) of(+m || 1); } for (const x of all.values()) x.count = here(x.n, r.keeps[0]);
   return [...all.values()].sort((a, b) => a.n - b.n);
 }
 /** The first number that none of its names has yet, neither in the records nor in the code of any tool. */

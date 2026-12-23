@@ -103,8 +103,10 @@ export class Canvas {
   shape(r) { const { born, nth } = this.state.records.get(r.id), { key, parts, step, ...plain } = r; return { ...(r.id.startsWith('file:') ? plain : r), $by: this.nameOf(r.$by), $n: born.t + nth / 1e5 }; } // how a file is kept is nothing a tool needs to know
   rows(kind) { return this.state.list(kind).map((r) => this.shape(r)); }
   row(id) { if (this.hidden(kindOf(id))) return null; const r = this.state.get(id); return r ? this.shape(r) : null; }
-  pieces(state = this.state) { return state.list('_piece').filter((p) => typeof p.code === 'string').map((p) => ({ id: p.id, name: typeof p.name === 'string' ? p.name : 'Piece', code: (state === this.space.state && (this.written.get(p.id) ?? this.mine.lens[p.id]?.code)) || this.renewed(p.code), saved: (state === this.space.state && this.mine.lens[p.id]?.code) || this.renewed(p.code), unsaved: state === this.space.state && this.written.has(p.id), mine: state === this.space.state && !!this.mine.lens[p.id], shared: this.renewed(p.code), libs: (state === this.space.state && this.mine.lens[p.id]?.libs) || this.pins(p.id, state), dock: DOCKS.has(p.dock) ? p.dock : null, align: ENDS.has(p.align) ? p.align : this.shell[p.id]?.align ?? 'middle', x: num(p.x, 0), y: num(p.y, 0), w: clamp(num(p.w, 440), 80, 4000), h: clamp(num(p.h, 520), 40, 4000), z: num(p.z, 0), $by: p.$by, $at: p.$at })); }
-  piece(id) { return this.pieces().find((p) => p.id === id) ?? null; }
+  pieces(state = this.state) { return state.list('_piece').filter((p) => typeof p.code === 'string').map((p) => this.tool(p, state)); }
+  /** One of them. This is asked at every step of the pointer, so it does not go through all that is here. */
+  piece(id) { const p = typeof id === 'string' && kindOf(id) === '_piece' ? this.state.get(id) : null; return typeof p?.code === 'string' ? this.tool(p, this.state) : null; }
+  tool(p, state) { return { id: p.id, name: typeof p.name === 'string' ? p.name : 'Piece', code: (state === this.space.state && (this.written.get(p.id) ?? this.mine.lens[p.id]?.code)) || this.renewed(p.code), saved: (state === this.space.state && this.mine.lens[p.id]?.code) || this.renewed(p.code), unsaved: state === this.space.state && this.written.has(p.id), mine: state === this.space.state && !!this.mine.lens[p.id], shared: this.renewed(p.code), libs: (state === this.space.state && this.mine.lens[p.id]?.libs) || this.pins(p.id, state), dock: DOCKS.has(p.dock) ? p.dock : null, align: ENDS.has(p.align) ? p.align : this.shell[p.id]?.align ?? 'middle', x: num(p.x, 0), y: num(p.y, 0), w: clamp(num(p.w, 440), 80, 4000), h: clamp(num(p.h, 520), 40, 4000), z: num(p.z, 0), $by: p.$by, $at: p.$at }; }
   /** Who wrote the code that is there now, in which change. What runs may be another version still: see whose(). */
   author(id, shared = false) { if (!shared && !this.looking && (this.written.has(id) || this.mine.lens[id])) return { by: this.space.me.pub, change: 'mine' }; const w = this.state.records.get(id)?.fields.get('code')?.[0]; return w ? { by: w.e.by, change: w.e.id } : { by: null, change: null }; }
   /** Which text of each library belongs to a tool, by its fingerprint: { url: hash }. It is noted in the very change that brought the code, and only there it counts: otherwise others could put something else into a tool that is trusted. */
@@ -194,7 +196,7 @@ export class Canvas {
   /** Starts tools that have not run yet: at once those that are in sight, the nearest to the middle first, and the others once these are there, a few at a time. So nobody waits for what they do not see, and all of it runs in the end,
    * whether it is ever looked at or not: it may be waiting for something, or keep the time. What is out of sight starts within the view as well, unseen (see lay): elsewhere it would take a second for every step. */
   startNext() {
-    const all = [...this.coming.values()], left = all.filter((f) => f.later); if (!left.length) return; let busy = all.filter((f) => !f.later && !f.trial && !f.waiting).length;
+    const all = [...this.coming.values()], left = all.filter((f) => f.later); if (!left.length) return; let busy = all.filter((f) => !f.later && !f.trial && !f.waiting).length; if (busy >= 12) return void (this.narrow && this.standIns());
     const { x, y, k } = this.cam, held = [this.aim, this.focused, this.large.id, history.state?.large], at = (f) => {
       const p = this.piece(f.id); if (!p || held.includes(f.id)) return [false, 0]; const r = this.narrow ? (this.cardsFor?.get(f.id)?.card ?? f.el).getBoundingClientRect() : { left: x + p.x * k, top: y + p.y * k, right: x + (p.x + p.w) * k, bottom: y + (p.y + p.h) * k };
       return [r.right < 0 || r.left > innerWidth || r.bottom < 0 || r.top > innerHeight, Math.hypot((r.left + r.right - innerWidth) / 2, (r.top + r.bottom - innerHeight) / 2)];
@@ -337,7 +339,7 @@ export class Canvas {
     on(this.stage, 'pointerover', (e) => { const f = this.frameOf(e.target); if (f && !['back', 'over'].includes(f.dock)) this.hover(f.id); });
     on(this.hand, 'focusin', () => { const id = this.hovered ?? this.focused; if (this.narrow || this.large.id || !id || this.inView(id)) return; const r = this.frames.get(id)?.el.getBoundingClientRect(); if (r) this.nudge(r.left, r.top, r.right, r.bottom); }); // Tab has gone to the handles of a tool that is out of sight
     on(this.stage, 'scroll', () => { if (!this.narrow) return this.scrolls(); this.scrolled ??= requestAnimationFrame(() => { this.scrolled = null; this.drawHands(); this.startNext(); }); }, { passive: true });
-    on(window, 'wheel', (e) => { if (this.cards.contains(e.target) || e.target.closest?.('#sheet, #chat')) return; if (this.narrow) { this.went = Date.now(); return; } e.preventDefault(); this.wheel(null, [e.deltaX, e.deltaY, e.ctrlKey || e.metaKey, e.clientX, e.clientY]); }, { passive: false });
+    on(window, 'wheel', (e) => { if (this.cards.contains(e.target) || e.target.closest?.('#sheet, #chat, #finder')) return; if (this.narrow) { this.went = Date.now(); return; } e.preventDefault(); this.wheel(null, [e.deltaX, e.deltaY, e.ctrlKey || e.metaKey, e.clientX, e.clientY]); }, { passive: false });
     on(window, 'dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); }); on(window, 'drop', (e) => { if (!e.dataTransfer?.files.length) return; e.preventDefault(); this.take(e.dataTransfer.files, [e.clientX, e.clientY]); });
     on(window, 'paste', (e) => { if (e.clipboardData?.files.length) { e.preventDefault(); this.take(e.clipboardData.files); } });
     on(window, 'resize', () => { this.layAll(); this.tellAll('camera'); }); if (this.home) new ResizeObserver(() => this.layAll()).observe(this.home); onLook(() => this.dress());
@@ -390,10 +392,10 @@ export class Canvas {
 
   /** Dragging, from the handle above a piece or from inside it ([data-grab]). Saved once, when let go. A hand that only trembles moves nothing, and a side it was not moved along stays as it was. */
   grab(frame, m) {
-    const p = this.piece(frame.id); if (m.drop) { if (!frame.from) return; frame.from = null; return this.putDown(frame, `Moved ${p?.name}`); }
+    const p = this.piece(frame.id); if (m.drop) { if (!frame.lifted) return; frame.lifted = null; return this.putDown(frame, `Moved ${p?.name}`); }
     if (!p || p.dock || this.narrow || this.large.id || this.looking || !this.shapes) return; frame.lastInput = Date.now();
-    if (m.grab) { frame.from = { x: p.x, y: p.y }; this.focus(p.id); }
-    if (m.drag && frame.from) { const by = m.drag.map((d) => num(d, 0)), { from } = frame; if (!frame.at && Math.hypot(...by) <= 3) return; frame.at = { x: step8(from.x + by[0] / this.cam.k, from.x), y: step8(from.y + by[1] / this.cam.k, from.y) }; this.lay(p, frame); this.drawHands(); }
+    if (m.grab) { frame.lifted = { x: p.x, y: p.y }; this.focus(p.id); }
+    if (m.drag && frame.lifted) { const by = m.drag.map((d) => num(d, 0)), from = frame.lifted; if (!frame.at && Math.hypot(...by) <= 3) return; frame.at = { x: step8(from.x + by[0] / this.cam.k, from.x), y: step8(from.y + by[1] / this.cam.k, from.y) }; this.lay(p, frame); this.drawHands(); }
   }
   size(frame, w, h) { const p = this.piece(frame.id); if (!p) return; frame.lastInput = Date.now(); frame.at = { w: step8(w, p.w, 160, 3000), h: step8(h, p.h, 80, 3000) }; this.lay(p, frame); this.drawHands(); }
   /** Where somebody has put it, and how large, is so for everybody from now on. If that may not be, it goes back to where it was. */

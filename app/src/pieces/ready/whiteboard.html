@@ -89,7 +89,7 @@ const delta=e=>({ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0
 const endKeys=()=>{if(point){if(cur)finish();point=null;go()}};
 cvs.onblur=endKeys;cvs.onfocus=()=>{if(cvs.matches(':focus-visible')){point=[R(W/2),R(H/2)];go()}};
 cvs.onkeydown=e=>{
-  const d=delta(e);if(pt.size||(!d&&e.key!=='Enter'&&e.key!=='Escape'))return;
+  const d=delta(e);if(pt.size||(!d&&e.key!=='Enter'&&!(e.key==='Escape'&&cur)))return; // with no line begun, Escape is not for the pen: it leads out of here
   e.preventDefault();e.stopPropagation();point??=[R(W/2),R(H/2)];
   if(e.key==='Escape'){cur=0;S.say('wl',{cid,done:1});return go()}
   if(d&&(tl==='pan'||sp)){vx-=d[0];vy-=d[1];P.keep({vx,vy});dr=1;return go()}

@@ -91,4 +91,8 @@ await check('someone who asks twice at once to come in comes in once', async () 
 await check('records that came into being together keep the order they were given in, on every copy', async () => {
   const { a } = await begin(), b = await welcome(a); await a.set(Object.fromEntries(['q', 'c', 'z', 'a', 'm', 'b'].map((x, n) => ['row:' + x, { n }]))); await a.set({ 'row:0': { n: 6 }, 'row:c': { n: 1, note: 'again' } }); await give(a, b); for (const s of [a, b]) assert.deepEqual(s.state.list('row').map((r) => r.n), [0, 1, 2, 3, 4, 5, 6]); await a.close(); await b.close();
 });
+await check('one kind is listed without going through everything else that was ever written', async () => {
+  const { a } = await begin(); await a.set({ 'one:a': { n: 1 }, 'one:b': { n: 2 } }); for (let i = 0; i < 20; i++) await a.set(Object.fromEntries(Array.from({ length: 1000 }, (_, k) => [`row:${i}-${k}`, { n: k }]))); await a.set({ 'one:a': { $gone: true } }); const t = performance.now(); let n = 0; for (let i = 0; i < 5000; i++) n += a.state.list('one').length; const ms = performance.now() - t; assert.equal(n, 5000);
+  assert.deepEqual([a.state.kinds().get('one'), a.state.kinds().get('row'), a.state.ever('one').length, a.state.list('none')], [1, 20_000, 2, []]); assert(ms < 400, `${ms.toFixed()} ms`); return `5000 times in ${ms.toFixed()} ms`;
+});
 done();

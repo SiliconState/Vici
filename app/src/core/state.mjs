@@ -34,7 +34,7 @@ class Typed {
 
 export class State {
   /** `log` finds a change by its name: needed to tell whether one write knew of another. */
-  constructor(log, who = null) { this.log = log; this.who = who; this.records = new Map(); this.heads = new Set(); }
+  constructor(log, who = null) { this.log = log; this.who = who; this.records = new Map(); this.sorts = new Map(); this.heads = new Set(); }
   /** Everyone who ever came in, as things stand now. */
   get people() { return this.who?.people ?? new Map(); }
 
@@ -53,7 +53,7 @@ export class State {
    * thing at the same moment neither's work is lost. */
   put(e, id, fields, all, nth = 0) {
     let r = this.records.get(id);
-    if (!r) this.records.set(id, r = { id, fields: new Map(), born: e, nth, last: e });
+    if (!r) { this.records.set(id, r = { id, fields: new Map(), born: e, nth, last: e }); const kind = kindOf(id), all = this.sorts.get(kind); if (all) all.push(r); else this.sorts.set(kind, [r]); }
     if (later(e, r.born) < 0) Object.assign(r, { born: e, nth }); // nth: its place among those that came into being with it
     if (later(e, r.last) > 0) r.last = e;
     let i = 0;
@@ -109,15 +109,15 @@ export class State {
     for (const [id, fields] of Object.entries(v)) { out[id] = {}; for (const [f, x] of Object.entries(fields)) { const live = this.records.get(id)?.fields.get(f), edit = typeof x === 'string' && live?.typed ? live.typed.now().edit(x) : null; out[id][f] = edit ? { $text: edit } : x; } }
     return out;
   }
+  /** All that was ever written of a kind, with what was removed, as it is kept here. */
+  ever(kind) { return this.sorts.get(kind) ?? []; }
   /** Every record of a kind, oldest first. */
   list(kind) {
-    const out = [];
-    for (const [id, r] of this.records) if (kindOf(id) === kind && r.fields.get('$gone')?.[0].v !== true) out.push(r);
-    return out.sort((a, b) => later(a.born, b.born) || a.nth - b.nth).map((r) => this.plain(r));
+    return this.ever(kind).filter((r) => r.fields.get('$gone')?.[0].v !== true).sort((a, b) => later(a.born, b.born) || a.nth - b.nth).map((r) => this.plain(r));
   }
   kinds() {
     const out = new Map();
-    for (const [id, r] of this.records) if (r.fields.get('$gone')?.[0].v !== true) out.set(kindOf(id), (out.get(kindOf(id)) ?? 0) + 1);
+    for (const [kind, all] of this.sorts) { let n = 0; for (const r of all) if (r.fields.get('$gone')?.[0].v !== true) n++; if (n) out.set(kind, n); }
     return out;
   }
   /** The other values people gave a field without knowing of the one shown: [{v, by, at}]. */

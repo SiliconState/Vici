@@ -65,7 +65,7 @@
     viewer = space.me.role === 'viewer';
     for (const b of document.querySelectorAll('button,input')) b.disabled = viewer;
     for (const b of presets) b.ariaPressed = String(+b.textContent * minute === duration);
-    if (document.activeElement !== custom) custom.value = duration % minute ? `${Math.floor(duration / minute)}:${pad(duration / 1000 % 60)}` : duration / minute;
+    if (document.activeElement !== custom) custom.setCustomValidity(''), custom.value = duration % minute ? `${Math.floor(duration / minute)}:${pad(duration / 1000 % 60)}` : duration / minute;
     tick();
   }
   for (const b of presets) {
@@ -80,7 +80,7 @@
   };
   custom.oninput = () => custom.setCustomValidity('');
   custom.onkeydown = (e) => { if (e.key === 'Enter') custom.blur(); };
-  start.onclick = () => { const ms = remaining(); if (end && ms) set(duration, 0, ms); else set(duration, Date.now() + (ms || duration)); };
+  start.onclick = () => { const ms = remaining(); if (end && ms) set(duration, 0, ms); else if (custom.reportValidity()) set(duration, Date.now() + (ms || duration)); };
   $('#reset').onclick = () => set(duration);
   $('#more').onclick = () => {
     const ms = remaining();

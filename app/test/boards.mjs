@@ -54,6 +54,11 @@ await check('examples do not count, and clear together without touching our card
   await click(a, 'Board', '#clear'); await until('ours alone', () => p.run(() => app.space.state.list('task').length === 1)); assert.equal((await get('task:ice')).who, 'Ana');
   assert(await board(() => document.querySelector('#clear').hidden)); await click(a, 'Board', '#notice button'); await until('both back', () => p.run(() => app.space.state.list('task').length === 3));
 });
+await check('an example that is given other words is one of ours: it counts, and stays when the examples are cleared; one that is only moved does not', async () => {
+  const wide = async (w) => { await set({ '_piece:board': { w } }); await until('width', () => board((w) => innerWidth === w, w)); await fit(a, 'Board'); }; await wide(1020); await sleep(350); await p.click(...await p.find('Board', '[data-record="task:g"] b'), 2); await p.type('Call the plumber'); await keys('Enter'); await until('renamed', async () => (await get('task:g')).title === 'Call the plumber'); assert.match(await a.seen('Board'), /1 of 2 done/);
+  await click(a, 'Board', '[data-record="task:h"] .more'); await click(a, 'Board', '#menu button', 'Move to Doing'); await until('moved', async () => (await get('task:h')).state === 'doing'); await sleep(250);
+  await click(a, 'Board', '#clear'); await until('one gone', () => p.run(() => app.space.state.list('task').length === 2)); assert.deepEqual(await p.run(() => app.space.state.list('task').map((t) => t.title).sort()), ['Buy more ice', 'Call the plumber']); await set({ 'task:g': { $gone: true } }); await wide(340); await until('ours alone', () => board(() => document.querySelectorAll('.task').length === 1));
+});
 await check('copy includes columns, owners and cards, and a refusal is visible', async () => {
   await board(() => navigator.clipboard.writeText = async (t) => { globalThis.message = t; }); await click(a, 'Board', '#copy');
   assert.match(await board(() => message), /Ideas[\s\S]*Next[\s\S]*Buy more ice \(Ana\)[\s\S]*Doing[\s\S]*Done/);
@@ -147,6 +152,10 @@ await check('one person pauses and the other adds a minute; reset returns to the
   await click(b, 'Timer', '#start'); await state('Paused'); const [left] = await times(); await sleep(1200); assert.deepEqual(await times(), [left, left]);
   await click(a, 'Timer', '#more'); await until('one minute more', async () => (await times()).every((s) => s === left + 60));
   await click(b, 'Timer', '#start'); await state('Running'); await click(a, 'Timer', '#reset'); await state('Ready'); assert.deepEqual(await times(), [60, 60]);
+});
+await check('what is no time starts nothing, for nobody, and a press on a length puts it right', async () => {
+  await click(a, 'Timer', '#custom'); await p.type('1:60'); await click(a, 'Timer', '#start'); await sleep(500); assert.deepEqual(await times(), [60, 60]); await state('Ready'); assert.equal((await get('timer:main')).end || 0, 0);
+  await click(a, 'Timer', '#lengths button'); await until('a minute stands there', () => timer(a, () => document.querySelector('#custom').value === '1')); await click(a, 'Timer', '#start'); await state('Running'); await click(a, 'Timer', '#reset'); await state('Ready');
 });
 await check('the end sounds once for both, not again on a redraw or reload', async () => {
   await Promise.all(both.map(watchSound)); await click(a, 'Timer', '#custom'); await p.type('0:02'); await p.key('Enter'); await until('two seconds', async () => (await times()).every((s) => s === 2));
