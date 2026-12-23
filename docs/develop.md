@@ -38,12 +38,12 @@ There is no framework and no bundler configuration to learn. [esbuild](https://e
 ## Test it
 
 ```sh
-node test/all.mjs          # everything, about three minutes; needs Chrome
+node test/all.mjs          # everything, about five minutes; needs Chrome
 node test/all.mjs quick    # what needs no browser
 node test/canvas.mjs ice   # one part of one suite
 ```
 
-More than 800 checks run the real thing: several people in real browsers, machines that are killed in the middle of a change, simulated home routers, hostile tools that try to get out. A bug that is fixed gets a check that fails without the fix.
+More than 1,000 checks run the real thing: several people in real browsers, machines that are killed in the middle of a change, simulated home routers, hostile tools that try to get out. A bug that is fixed gets a check that fails without the fix.
 
 - `SHOTS=folder` keeps pictures of what the browsers showed.
 - `node test/hunt.mjs 60` makes up random stories for a minute, of people who write, leave and come back, and reports any that ends differently for two of them.

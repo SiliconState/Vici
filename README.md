@@ -112,7 +112,7 @@ You never have to write one. If you like to, this is a complete one, shared and 
 
 ## Where it stands
 
-This is an early version, for everybody to try, and it does what this page says. More than 800 automatic checks run it in real browsers with several people at once, cut connections, kill machines in the middle of a change, and let hostile tools try to get out. The [changelog](CHANGELOG.md) says what is new.
+This is an early version, for everybody to try, and it does what this page says. More than 1,000 automatic checks run it in real browsers with several people at once, cut connections, kill machines in the middle of a change, and let hostile tools try to get out. The [changelog](CHANGELOG.md) says what is new.
 
 What has not happened yet:
 
