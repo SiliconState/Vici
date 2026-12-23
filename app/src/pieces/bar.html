@@ -11,12 +11,12 @@
   #about button { align-self: stretch; padding: 0 11px; border: 0; background: none; color: var(--muted); font-size: 15px; } #about button:hover { color: var(--ink); }
   #who { flex: none; display: flex; align-items: center; gap: 7px; height: 46px; padding: 0 12px; font-size: 12.5px; color: var(--muted); white-space: nowrap; cursor: pointer; } #who:has(:checked) { color: var(--ink); } #who input { width: 13px; height: 13px; }
   form > button { flex: none; height: 36px; margin: 5px 5px 5px 0; padding: 0 17px; }
-  #ideas { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line); border-top: 1px solid var(--line); } #ideas button { border: 0; border-radius: 0; padding: 11px 14px; text-align: left; font-size: 12.5px; font-weight: 450; line-height: 1.4; color: var(--muted); } #ideas button:hover { background: var(--wash); color: var(--ink); } #ideas button:focus-visible { outline-offset: -2px; }
-  @media (max-width: 520px) { #says { flex-wrap: wrap; row-gap: 3px; } #says p { min-width: 55%; } #says small { order: 1; flex: 1 0 100%; max-width: none; } #says small:empty { display: none; } #ideas { grid-template-columns: 1fr 1fr; } form.aimed { flex-wrap: wrap; } .aimed textarea { flex: 1 0 100%; } .aimed #about { order: 1; height: 46px; border-right: 0; margin-right: auto; } .aimed #who { order: 2; } .aimed > button { order: 3; } }
+  #ideas { display: grid; grid-template-columns: repeat(var(--n, 4), 1fr); gap: 1px; background: var(--line); border-top: 1px solid var(--line); } #ideas button { border: 0; border-radius: 0; padding: 11px 14px; text-align: left; font-size: 12.5px; font-weight: 450; line-height: 1.4; color: var(--muted); } #ideas button:hover { background: var(--wash); color: var(--ink); } #ideas b { display: block; font-size: 13.5px; font-weight: 550; color: var(--ink); } #ideas button:focus-visible { outline-offset: -2px; }
+  @media (max-width: 520px) { #says { flex-wrap: wrap; row-gap: 3px; } #says p { min-width: 45%; } #says small { order: 1; flex: 1 0 100%; max-width: none; } #says small:empty { display: none; } #ideas { grid-template-columns: repeat(min(var(--n, 4), 2), 1fr); } form.aimed { flex-wrap: wrap; } .aimed textarea { flex: 1 0 100%; } .aimed #about { order: 1; height: 46px; border-right: 0; margin-right: auto; } .aimed #who { order: 2; } .aimed > button { order: 3; } }
   [hidden] { display: none !important; }
 </style>
 <div id="bar">
-  <div id="says" hidden><p></p><button id="show" hidden>Show it</button><small></small><button id="stop" hidden>Stop</button></div>
+  <div id="says" hidden><p></p><button id="show" hidden>Show it</button><small></small><button id="stop" hidden>Stop</button><button id="off" aria-label="Close" hidden>×</button></div>
   <form>
     <div id="about" hidden><span></span><button type="button" title="Ask for something new instead" aria-label="Ask for something new instead">×</button></div>
     <textarea rows="1" placeholder="What do you want here?" aria-label="What do you want here?"></textarea>
@@ -27,38 +27,58 @@
 </div>
 <script>
   const $ = (s) => document.querySelector(s), text = $('textarea'), says = $('#says'), about = $('#about'), ideas = $('#ideas'), who = $('#who');
-  let target = null, work = { list: [] }, shut = 0, found = null, bare = false, near = false, meant = null, lost = null, whole = false, wanted = Date.now() - piece.kept.wanted?.at < 1_800_000 ? piece.kept.wanted : null; text.value = piece.kept.draft ?? '';
+  let target = null, all = [], work = { list: [] }, shut = 0, found = null, bare = false, near = false, meant = null, lost = null, whole = false, wanted = Date.now() - piece.kept.wanted?.at < 1_800_000 ? piece.kept.wanted : null; text.value = piece.kept.draft ?? '';
   const fit = () => { text.style.height = '46px'; text.style.height = Math.min(Math.max(text.scrollHeight, 46), 150) + 'px'; };
   new ResizeObserver(() => piece.size(660, Math.ceil($('#bar').getBoundingClientRect().height))).observe($('#bar')); // rounded up: at 150 % a line is less than a pixel, and must not be cut off
 
-  space.pieces((list) => {
-    const was = target, only = who.firstChild, guest = !['admin', 'member'].includes(space.me.role); target = list.find((p) => p.focused && !p.dock) ?? null;
-    if (target?.id !== was?.id || target?.mine !== was?.mine) only.checked = !!target && (guest || target.mine || (meant?.piece === target.id && meant.mine)); only.disabled = guest; // whoever has a version of their own goes on with that one
+  space.pieces((list) => { all = list; bare = !list.some((p) => !p.dock); point(); });
+  /** Which tool the words in the box are for: the one that was pressed last. While they wait for a model it is the one that was meant when the button was pressed, whatever is pressed meanwhile. */
+  function point() {
+    const was = target, only = who.firstChild, guest = !['admin', 'member'].includes(space.me.role); target = (wanted ? all.find((p) => p.id === wanted.what.piece) : all.find((p) => p.focused && !p.dock)) ?? null;
+    if (wanted) only.checked = wanted.what.mine; else if (target?.id !== was?.id || target?.mine !== was?.mine) only.checked = !!target && (guest || target.mine || (meant?.piece === target.id && meant.mine)); only.disabled = guest; // whoever has a version of their own goes on with that one
     about.hidden = who.hidden = !target; if (target) about.querySelector('span').textContent = target.name; $('form').classList.toggle('aimed', !!target);
     $('form > .primary').textContent = target ? 'Change' : 'Make'; // that one, and not another button that somebody has put into the bar
     text.placeholder = target ? `What should ${target.name} do differently?` : 'What do you want here?';
-    bare = !list.some((p) => !p.dock); ideas.hidden = !bare || text.value !== ''; tell();
-  });
-  about.querySelector('button:last-child').onclick = () => { space.aim(null); text.focus(); };
+    tell();
+  }
+  about.querySelector('button:last-child').onclick = () => { rest(); space.aim(null); text.focus(); };
+  /** The words no longer wait for a model. They stay where they are. */
+  function rest() { if (!wanted) return; wanted = null; piece.keep({ draft: text.value, wanted }); point(); }
+
+  /** What can be pressed below the box: with a model, and nothing here yet, a few things to ask for. Without one, tools that are made already: the first ones, or those that do what the words say. */
+  const IDEAS = ['A list for tonight’s dinner', 'A timer we all see', 'A whiteboard to draw on together', 'A tiny game for two'].map((idea) => ({ idea })); let offers = [];
+  function offer() {
+    const words = text.value.trim().toLowerCase(), tools = target || work.ready !== false || work.list.some((x) => x.on) ? [] : work.tools ?? [], was = JSON.stringify(offers);
+    offers = words ? tools.filter((t) => new RegExp(`(?:^|[^\\p{L}\\p{N}])(?:${t.asked.join('|')})`, 'u').test(words)).slice(0, 2) : !(bare || near) ? [] : tools.length ? tools.filter((t) => !t.here).slice(0, 4) : bare && work.ready ? IDEAS : [];
+    ideas.hidden = !offers.length; if (JSON.stringify(offers) === was) return; ideas.style.setProperty('--n', offers.length);
+    ideas.replaceChildren(...offers.map((x) => { const b = Object.assign(document.createElement('button'), { type: 'button' }); if (x.idea) b.textContent = x.idea; else b.append(Object.assign(document.createElement('b'), { textContent: words ? `Use ${x.name}` : x.name }), x.does); b.onclick = () => (x.idea ? ((text.value = x.idea), go()) : use(x)); return b; }));
+  }
+  /** Puts that tool here as it is. If it was what the words asked for, they have done their work. */
+  async function use(x) { const words = text.value; try { if (!(await space.use(x.name))) return; } catch { return space.panel('ready'); } if (words && text.value === words) { text.value = ''; wanted = null; piece.keep({ draft: '', wanted }); } near = false; point(); fit(); }
 
   // That there is no model is said when somebody is about to ask for something, when that was why nothing came of it, or when there is nothing else to look at: whoever only uses the tools here needs none.
   text.onfocus = () => { near = true; tell(); mark(); };
+  for (const e of [says, ideas]) e.onmousedown = (m) => { if (document.activeElement === text) m.preventDefault(); }; // pressing something there is no way out of the box, which would take it away from under the pointer
+  $('#bar').addEventListener('focusout', (e) => { if (!$('#bar').contains(e.relatedTarget) && !text.value) setTimeout(() => { if (!document.hasFocus() || document.activeElement === document.body) { near = false; tell(); } }, 150); });
   space.work((w) => {
     work = w; if (w.put) take(w.put); const now = w.list.filter((x) => x.lost), x = lost && now.find((x) => !lost.has(x.id)); lost = new Set(now.map((x) => x.id)); if (x) again(x);
     if (x?.waits) go({ piece: x.piece, mine: x.mine }); else if (wanted && w.ready) go(wanted.what, wanted.at); else tell(); // they have pressed the button already, and now there is a model
   });
   function tell() {
-    const w = work, now = w.list.find((x) => x.on) ?? w.list[0], line = says.querySelector('p'), side = says.querySelector('small'), stop = $('#stop'), show = $('#show'); line.title = ''; line.onclick = null; show.hidden = !!now?.on || !now?.away || now.away === found; show.onclick = () => { found = now.away; show.hidden = true; space.show(now.away); };
+    offer(); const off = $('#off'); off.hidden = true; const w = work, now = w.list.find((x) => x.on) ?? w.list[0], line = says.querySelector('p'), side = says.querySelector('small'), stop = $('#stop'), show = $('#show'); line.title = ''; line.onclick = null; show.hidden = !!now?.on || !now?.away || now.away === found; show.onclick = () => { found = now.away; show.hidden = true; space.show(now.away); };
     if (w.ready === false && !now?.on && !(now?.text?.startsWith('@') && !now.ok && now.id !== shut)) { // what was written to somebody needs none, and went wrong for another reason
-      const c = w.ended ? null : w.could, ask = c?.here && !c.asked; line.textContent = !c ? (wanted ? 'As soon as there is a model, this goes on by itself.' : w.lack) : c.asked ? `${c.name} has been asked. If they agree, ${wanted ? 'this goes on by itself' : 'you can go on right here'}.` : `No model yet. ${c.name} has one, and could let you use it${c.here ? '' : ' when they are back'}.`;
-      says.hidden = !(bare || near || text.value || c?.asked || (now && !now.ok)); says.className = ''; side.textContent = ''; stop.hidden = false; stop.textContent = ask ? `Ask ${c.name}` : w.ended ? 'Sign in again' : 'Choose a model'; stop.onclick = () => space.panel(ask ? 'borrow' : w.ended ? 'plan' : 'model'); return fit();
+      const c = w.ended ? null : w.could, ask = c?.here && !c.asked, ready = offers.map((x) => x.name).filter(Boolean), now_ = text.value.trim() && ready.length ? `${ready.join(' and ')} ${ready.length > 1 ? 'are' : 'is'} ready to use.` : '';
+      line.textContent = c?.asked ? `${c.name} has been asked. If they agree, ${wanted ? 'this goes on by itself' : 'you can go on right here'}.` : wanted ? `${target ? `The change to ${target.name}` : 'This'} waits for a model. ${now_}` : c ? `No model yet. ${c.name} has one, and could let you use it${c.here ? '' : ' when they are back'}.` : now_ ? `${now_} One of your own needs a model.` : ready.length && !w.ended ? 'The tools below work right away. One of your own needs a model.' : w.lack;
+      off.hidden = !wanted; off.title = off.ariaLabel = 'Do not wait for a model'; off.onclick = () => { rest(); text.focus(); }; says.hidden = !(bare || near || text.value || c?.asked || (now && !now.ok)); says.className = ''; side.textContent = ''; stop.hidden = false; stop.textContent = ask ? `Ask ${c.name}` : w.ended ? 'Sign in again' : 'Choose a model'; stop.onclick = () => space.panel(ask ? 'borrow' : w.ended ? 'plan' : 'model'); return fit();
     }
     says.hidden = !now || (!now.on && (now.id === shut || (w.chat && now.ok))); if (!now) return fit(); // what came of it stands in the chat, where that is open
     says.className = `told${now.on || now.ok ? '' : ' bad'}`; line.title = 'Everything that was asked for here'; line.onclick = () => { if (!String(getSelection())) space.panel('chat'); };
-    line.replaceChildren(...(now.on ? [Object.assign(document.createElement('span'), { id: 'live' })] : []), now.on ? `${now.state}…` : now.says || now.state);
-    side.textContent = now.on ? (now.words ? `${now.words.toLocaleString()} characters` : now.model) : `${now.took ? (now.took / 1000).toFixed(now.took < 10000 ? 1 : 0) + ' s · ' : ''}${now.model}`;
-    const way = now.on ? null : { limit: 'Manage usage', ended: 'Sign in again' }[now.why]; // there is something to be done about it
-    stop.hidden = false; stop.textContent = now.on ? 'Stop' : way ?? '×'; stop.onclick = () => { if (now.on) space.stop(now.id); else { if (way) space.panel('plan'); shut = now.id; says.hidden = true; fit(); } };
+    const of = now.on && now.name && !now.state.includes(now.name) ? `${now.name}: ${now.state[0].toLowerCase()}${now.state.slice(1)}` : now.state, many = w.list.filter((x) => x.on).length; // which tool it is about, as long as that is known
+    line.replaceChildren(...(now.on ? [Object.assign(document.createElement('span'), { id: 'live' })] : []), now.on ? `${of}…` : now.says || now.state);
+    side.textContent = now.on ? (many > 1 ? `${many} at once` : now.words ? `${now.words.toLocaleString()} characters` : now.model) : `${now.took ? (now.took / 1000).toFixed(now.took < 10000 ? 1 : 0) + ' s · ' : ''}${now.model}`;
+    const way = now.on || now.ok ? null : { limit: ['Manage usage', 'plan'], ended: ['Sign in again', 'plan'], away: ['Another model', 'model'], model: ['Another model', 'model'] }[now.why], close = () => { shut = now.id; says.hidden = true; fit(); }; // there is something to be done about it
+    stop.hidden = !now.on && !way; stop.textContent = now.on ? 'Stop' : way?.[0]; stop.onclick = () => { if (now.on) return space.stop(now.id); space.panel(way[1]); close(); };
+    off.hidden = now.on; off.title = off.ariaLabel = 'Close'; off.onclick = close;
     fit();
   }
 
@@ -66,22 +86,21 @@
    * leads away from this page and back, so that is kept like the words themselves. */
   const go = (what = { piece: target?.id ?? null, mine: !!target && who.firstChild.checked }, once = null) => {
     const v = text.value.trim(); wanted = meant = null; if (!v) return;
-    if (work.ready === false && !v.startsWith('@')) { wanted = { what, at: Date.now() }; near = true; ideas.hidden = true; piece.keep({ draft: text.value, wanted }); tell(); if (!work.could?.asked) space.panel('model'); return; }
-    text.value = ''; piece.keep({ draft: '', wanted }); fit(); space.build(v, { ...what, once }).catch(() => again({ text: v, ...what }));
+    if (work.ready === false && !v.startsWith('@')) { wanted = { what, at: Date.now() }; near = true; piece.keep({ draft: text.value, wanted }); point(); if (!work.could?.asked && !offers.length) space.panel('model'); return; } // where a tool that is there already may do, nobody is sent to choose a model first
+    text.value = ''; piece.keep({ draft: '', wanted }); point(); fit(); space.build(v, { ...what, once }).catch(() => again({ text: v, ...what }));
   };
   /** Which tool the words are for, and for whom. The bar shows it, and pressing the button means it. */
   const aim = (x) => { meant = x; if (x.piece !== (target?.id ?? null)) space.aim(x.piece); else if (target && x.mine) who.firstChild.checked = true; };
   /** Nothing came of it. What they wrote stands here again, for the same tool, unless they have written something else meanwhile. */
-  const again = (x) => { if (text.value) return; text.value = x.text; piece.keep({ draft: x.text }); ideas.hidden = true; aim(x); whole = true; mark(); fit(); };
+  const again = (x) => { if (text.value) return; text.value = x.text; piece.keep({ draft: x.text }); aim(x); whole = true; mark(); tell(); };
   /** From the chat: words that were used before, for the same tool as then. Whatever stood here comes back with Ctrl+Z. */
-  const take = ({ text: v, piece: id, mine }) => { text.focus(); text.select(); if (!document.execCommand('insertText', false, v)) text.value = v; piece.keep({ draft: text.value }); aim({ piece: id, mine }); fit(); };
+  const take = ({ text: v, piece: id, mine }) => { text.focus(); text.select(); if (!document.execCommand('insertText', false, v)) text.value = v; piece.keep({ draft: text.value }); aim({ piece: id, mine }); tell(); };
   /** Until they are touched they are taken as a whole, as in an address bar: typing goes over them, and a second click goes into them. */
   const mark = () => { if (whole && document.activeElement === text && text.selectionStart === text.selectionEnd) text.select(); };
   text.onclick = () => setTimeout(() => { mark(); whole = false; }); // not at once: a browser puts the cursor into marked words only after this
   if (wanted) aim(wanted.what);
   $('form').onsubmit = (e) => { e.preventDefault(); go(); };
   text.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } };
-  text.oninput = () => { whole = false; wanted = null; piece.keep({ draft: text.value, wanted }); ideas.hidden = !bare || text.value !== ''; fit(); };
-  for (const idea of ['A list for tonight’s dinner', 'A timer we all see', 'A whiteboard to draw on together', 'A tiny game for two']) ideas.append(Object.assign(document.createElement('button'), { type: 'button', textContent: idea, onclick: () => { text.value = idea; go(); } }));
+  text.oninput = () => { whole = false; wanted = null; piece.keep({ draft: text.value, wanted }); point(); fit(); };
   space.hear('focus', () => text.focus()); addEventListener('resize', fit); document.fonts?.ready.then(fit); fit(); // a phone that is turned breaks the lines elsewhere, and so does the typeface when it comes
 </script>

@@ -221,5 +221,6 @@
   }
 
   mine.onclick = () => { piece.keep({ mine: !piece.kept.mine }); schedule(); };
+  addEventListener('sought', (e) => { if (piece.kept.mine && !cards.has(e.detail) && space.get(e.detail)) { piece.keep({ mine: false }); schedule(); } }); // somebody looks for a card that is not theirs
   space.people((list) => { people = list; schedule(); }); space.watch('task', schedule);
 </script>

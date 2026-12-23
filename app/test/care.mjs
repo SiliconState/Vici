@@ -94,7 +94,7 @@ sections.mine = async () => {
   });
   await check('of two tools with one name, the one that was clicked is changed', async () => {
     await set(p, { '_piece:one': { name: 'Twin', code: '<p>first</p>', x: 0, y: 700, w: 200, h: 120 } }); await set(p, { '_piece:two': { name: 'Twin', code: '<p>second</p>', x: 300, y: 700, w: 200, h: 120 } }); await runs(p, '_piece:two', 'second'); assert((await a.build('change the second', '_piece:two')).ok); assert.deepEqual([await shared('_piece:one'), await shared('_piece:two')], ['<p>first</p>', '<p>second, changed</p>']);
-    await p.run(() => app.sheet.toggle(true)); await press(p, 'Board'); await until('another one', () => p.run(() => app.canvas.pieces().some((x) => x.name === 'Board 2'))); // and the panel no longer gives two of them one name
+    await p.run(() => app.sheet.toggle(true)); await press(p, 'Board'); await until('it is asked', () => p.run(() => !!document.querySelector('.dialog'))); await press(p, 'Show the same', '#cards'); await until('another one', () => p.run(() => app.canvas.pieces().some((x) => x.name === 'Board 2'))); // and the panel no longer gives two of them one name
   });
   await a.end(); model.close();
 };

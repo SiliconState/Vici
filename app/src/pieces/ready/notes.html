@@ -204,6 +204,7 @@ $('#delPg').onclick=()=>{
 setInterval(()=>{focId&&sayAt(focId);pres.size&&drawAll()},2600);
 S.hear('na',d=>{if(!d||d.cid===cid)return;pres.set(d.cid,{by:d.by,pg:d.pg,p:d.p,at:Date.now()});drawAll()});
 S.people(l=>{ppl=l;drawAll()});
+addEventListener('sought',e=>{const r=S.get(e.detail),id=r?.page??(pages.some(p=>p.id===e.detail)?e.detail:0);id&&id!==curPg&&openPage(id)});
 S.watch('page',l=>{pages=l.sort((a,b)=>(a.rank??0)-(b.rank??0));drawAll()});
 S.watch('para',l=>{paras=l;drawParas()});
 </script>

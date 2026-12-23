@@ -66,6 +66,8 @@ export class Chat {
   }
   /** Where one goes on reading: at the first that is new, or at the end. */
   place() { const m = this.list.querySelector('.new'); this.body.scrollTop = m ? m.offsetTop - this.body.offsetTop - 14 : this.body.scrollHeight; this.below.hidden = this.end = this.atEnd; this.scrolled(); }
+  /** Opens it at one thing that was said there, however long ago, and marks that. */
+  to(key) { const all = this.items(), n = all.length - all.findIndex((i) => i.key === key); this.toggle(true); if (n > all.length) return; this.most = Math.max(this.most, n + 10); this.draw(); const e = this.rows.get(key)?.el; if (!e) return; e.scrollIntoView({ block: 'center' }); this.end = this.atEnd; /* it has just opened, and must not go to its end once its height is settled */ this.scrolled(); e.animate([{ background: 'var(--wash)' }, { background: 'transparent' }], { duration: 2200, easing: 'ease-in' }); }
   /** In sight again: what has come meanwhile is marked, and whoever was at the end goes on at its beginning. */
   back() { const n = this.open && this.news(this.items())[0]; if (!n) return this.soon(); const { end } = this; this.mark = n.key; this.draw(); if (end) this.place(); }
   /** Its place at the bottom: beside what stands in the middle there, or above that where they do not fit side by side. `put` gives the row for something so wide and so tall. */

@@ -33,11 +33,11 @@ export async function make(host, { text, words = text, target = null, recent = n
       if (wears && just) throw Error('The canvas looks the same for everyone, so it was left as it is. Ask again without “Only for me”.');
       if (read.look && plan === null && !tried) { const whole = read.says || 'The canvas has another look.'; await host.space.set({ '_theme:main': wears, ...tells(whole, []) }, words); return { ok: true, says: brief_(whole), whole, pieces: [], kept: true }; }
       if (plan === null) { // words only: right for a question, and otherwise asked about once, because small models forget
-        if (tried && !isQuestion(text)) throw Error('The model stopped answering with a piece.'); if (asked || isQuestion(text) || !again(NO_PIECE)) { const whole = read.says || 'The model gave no answer.'; return { ok: true, says: whole.length > 1200 ? `${whole.slice(0, 1200)}…` : whole, whole, pieces: [] }; }
+        if (tried && !isQuestion(text)) throw weak('The model stopped answering with a piece.'); if (asked || isQuestion(text) || !again(NO_PIECE)) { const whole = read.says || 'The model gave no answer.'; return { ok: true, says: whole.length > 1200 ? `${whole.slice(0, 1200)}…` : whole, whole, pieces: [] }; }
         asked = true; continue;
       }
       tried = true; told ||= read.says; // what it is for is said with the first version; later ones speak of what was mended
-      if (plan.why) { if (!again(plan.why)) throw Error(plan.tell); continue; }
+      if (plan.why) { if (!again(plan.why)) throw weak(plan.tell); continue; }
       if (just && plan.some((p) => !p.was)) { // a new tool would be everyone's
         if (target && again(ALONE(target), 2)) continue; throw Error(host.shapes ? 'That would be a new tool, and a new tool is there for everyone, so it was not made. Ask again without “Only for me”.' : 'You are a guest here: you can change the tools for yourself, but not add new ones.');
       }
@@ -46,7 +46,7 @@ export async function make(host, { text, words = text, target = null, recent = n
         live = await Promise.all(plan.map((p) => tryOut(host, p, signal, { first: round === 1, pieces }))); signal.throwIfAborted();
         const bad = live.filter((t) => t.problems.length), broken = live.filter((t) => t.broken);
         if (bad.length && again(`I ran it. This went wrong:\n${bad.map((t) => `In ${t.name}:\n${complaint(t.problems, t.code)}`).join('\n')}\n${DECIDE_REPAIR}`)) { drop(); continue rounds; }
-        if (broken.length) throw Error(`It did not work${round > 1 ? ` after ${round} tries` : ''}. ${ended(broken[0].problems[0]?.text ?? 'It drew nothing.')}${broken[0].was ? ` ${broken[0].name} is as it was.` : ''}`);
+        if (broken.length) throw weak(`It did not work${round > 1 ? ` after ${round} tries` : ''}. ${ended(broken[0].problems[0]?.text ?? 'It drew nothing.')}${broken[0].was ? ` ${broken[0].name} is as it was.` : ''}`);
         // Changing a tool must not quietly lose what it showed.
         const lost = live.flatMap((t) => (t.lost?.length ? [t] : []));
         if (lost.length) {
@@ -86,6 +86,8 @@ export async function make(host, { text, words = text, target = null, recent = n
 
 /** The look that somebody gave this canvas, if anybody did. */
 const worn_ = (state) => { const l = Object.entries(state.get('_theme:main') ?? {}).filter(([k, v]) => TOKENS.includes(k) && typeof v === 'string'); return l.length ? Object.fromEntries(l) : null; };
+/** It went wrong because of what the model wrote. Another one may do better, and the bar offers that. */
+const weak = (text) => Object.assign(Error(text), { why: 'model' });
 const usedBy = (pieces, kind) => pieces.filter((p) => ['\'', '"', '`'].some((q) => p.code.includes(q + kind + q) || p.code.includes(q + kind + ':'))).map((p) => p.name);
 function spotFor(host, near) { const w = 440, h = 520, [x, y] = host.spot(w, h, near); return { x, y, w, h }; }
 

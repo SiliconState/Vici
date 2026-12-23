@@ -45,7 +45,7 @@ export class Work {
   async request(frame, text) {
     try {
       const match = this.meant(text);
-      const stock = frame.id === '_piece:bar' && this.canvas.starters.has(frame.code) && Date.now() - frame.lastInput < 5000;
+      const stock = frame.id === '_piece:bar' && this.canvas.ours(frame.code) && Date.now() - frame.lastInput < 5000;
       if (!match) { // not an agent: then it may be for the people here
         if (!stock) await this.canvas.allow(frame, 'say', { title: `Let “${frame.name}” write to everyone in your name?`, text: text.slice(0, 400) });
         if (await this.canvas.chat?.speak(text)) return { ok: true, says: '', pieces: [] }; throw Error('Nobody here is called that. Start with @everyone, or with @ and the name of a person or an agent.');

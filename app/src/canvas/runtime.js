@@ -195,7 +195,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     build: (text, { piece: target = null, mine = false, once = null } = {}) => call('build', [String(text), target, mine === true, once]),
     stop: (id) => send({ do: 'stop', args: [id] }), panel: (what) => send({ do: 'panel', args: [String(what)] }), // opens the canvas's own settings: people, model, machines, back
     work: (run) => feed('work', run), pieces: (run) => feed('pieces', run), camera: (run) => feed('camera', run), theme: (run) => feed('theme', run),
-    place: (id, where) => call('place', [String(id), clone(where)]), close: (id) => call('close', [String(id)]), show: (id) => call('show', [String(id)]), aim: (id = null) => call('aim', [id === null ? null : String(id)]),
+    place: (id, where) => call('place', [String(id), clone(where)]), close: (id) => call('close', [String(id)]), show: (id) => call('show', [String(id)]), aim: (id = null) => call('aim', [id === null ? null : String(id)]), use: (name) => call('use', [String(name)]),
     style: (tokens) => call('style', [clone(tokens)]),
   };
   function feed(what, run) { if (!told.has(what)) { told.set(what, { now: undefined, runs: new Set() }); send({ do: 'feed', args: [what] }); } const f = told.get(what); f.runs.add(run); if (f.now !== undefined) safely(() => run(clone(f.now))); return () => f.runs.delete(run); }
@@ -240,7 +240,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     on('pointerdown', (e) => { if (e.pointerType === 'touch') { send({ finger: true }); clearTimeout(soon); soon = setTimeout(down, 300); } else down(); if (e.target.closest?.('[data-grab]') && !e.target.closest('button,a,input,textarea,select,[contenteditable]')) { grab = [e.screenX, e.screenY]; e.target.setPointerCapture?.(e.pointerId); send({ grab: true }); } }, true);
     const drop = () => { if (grab) { grab = null; send({ drop: true }); } }; on('pointerup', () => { if (soon) down(); drop(); }, true); on('pointercancel', () => { clearTimeout(soon); soon = 0; drop(); }, true);
     on('wheel', (e) => { if (e.defaultPrevented) return; if (e.ctrlKey || e.metaKey) { e.preventDefault(); return send({ wheel: [e.deltaX, e.deltaY, true, e.clientX, e.clientY] }); } for (let x = e.target; x instanceof Element; x = x.parentElement) { const s = getComputedStyle(x), y = Math.abs(e.deltaY) >= Math.abs(e.deltaX); if (y ? x.scrollHeight > x.clientHeight + 1 && /auto|scroll/.test(s.overflowY + (x === D.documentElement ? 'auto' : '')) : x.scrollWidth > x.clientWidth + 1 && /auto|scroll/.test(s.overflowX)) return; } send({ wheel: [e.deltaX, e.deltaY, false, e.clientX, e.clientY] }); }, { passive: false });
-    on('keydown', (e) => { const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable, key = keyOf(e).toLowerCase(); if (key === 'escape' || ((ctrlOf(e) || metaOf(e)) && (key === 'k' || (!typing && key === 'z')))) { if (key !== 'escape') e.preventDefault(); send({ key: { key, shift: shiftOf(e), held: e.repeat } }); } });
+    on('keydown', (e) => { const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable, key = keyOf(e).toLowerCase(); if (key === 'escape' || ((ctrlOf(e) || metaOf(e)) && (key === 'k' || (key === 'f' && info?.finds && !shiftOf(e) && !e.altKey && !e.defaultPrevented) || (!typing && key === 'z')))) { if (key !== 'escape') e.preventDefault(); send({ key: { key, shift: shiftOf(e), held: e.repeat } }); } });
     on('keyup', (e) => { if (keyOf(e) === 'Escape') send({ key: { key: 'escape', up: true } }); });
   }
   /** A picture from the web comes through the host, which asks the person once for each site. */
@@ -361,12 +361,18 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     if (m.back && penned?.e.isConnected) { asked = clock(); penned.e.focus({ preventScroll: true }); } // another tool had taken the keyboard from somebody who was writing here
     if (m.said?.[0] === 'focus' && m.said[2] === null) asked = clock(); // the canvas itself, for the person
     if (m.said) for (const run of ears.get(m.said[0]) ?? []) safely(() => run(m.said[1], m.said[2]));
+    if (m.seek) seek(m.seek);
     if (m.feed) { const f = told.get(m.feed[0]); if (f) { f.now = m.feed[1]; for (const run of f.runs) safely(() => run(clone(f.now))); } }
     if (m.theme) { info.theme = m.theme; dress(m.theme); } if ('column' in m) { info.column = m.column; dress(info.theme); } // one tool under another, as on a phone
     if ('large' in m && m.large !== large) { large = m.large; D.dispatchEvent(new Event('fullscreenchange')); }
     if (m.me) info.me = m.me; if (m.real) info.trial = false; // it was tried out, and is the tool itself now
     if (m.look) send({ answer: m.look, value: seen() }); if (m.thing) sized(m.size).then(() => thing(m.at)).catch(() => null).then((value) => send({ answer: m.thing, value: value ?? false })); // no answer at all is something else than that there is nothing of the kind
     if (m.poke) poke().then((did) => send({ answer: m.poke, value: did }));
+  }
+  /** Somebody looks for one of the records that this tool shows. It hears of it first, so that it can turn to the page that it is on. */
+  function seek(id, n = 0) {
+    if (!n) W.dispatchEvent(new CustomEvent('sought', { detail: id })); const e = [...D.querySelectorAll('[data-record]')].find((x) => x.dataset.record === id && x.getClientRects().length); if (!e) return void (n < 12 && late(() => seek(id, n + 1), 60));
+    e.scrollIntoView({ block: 'center', inline: 'nearest' }); const line = (c) => ({ outline: `2px solid ${c}`, outlineOffset: '2px' }), ink = getComputedStyle(D.documentElement).getPropertyValue('--ink') || 'CanvasText'; e.animate([line(ink), { ...line(ink), offset: 0.6 }, line('transparent')], 2000);
   }
   /** Records have come as a whole. What the canvas has of a text is in them, and not in the records here: those also have what is typed and not sent yet. */
   const reread = (all) => { for (const b of [...texts.values()]) { const rows = all[kindOf(b.id)], r = rows?.find((x) => x.id === b.id); if (!rows || (!r && !b.said)) continue; const v = arrived(b, typeof r?.[b.f] === 'string' ? r[b.f] : ''), mine = shelf(kindOf(b.id)).get(b.id); if (mine) mine[b.f] = v; } };

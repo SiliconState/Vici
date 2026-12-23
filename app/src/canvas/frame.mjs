@@ -11,7 +11,7 @@ const pressed = () => globalThis.navigator?.userActivation?.isActive !== false;
 const reads = (m) => m.do === 'fetch' && /^(get|head)$/i.test(m.args?.[1]?.method ?? 'get') && !m.args?.[1]?.body;
 
 /** What reaches others, or costs something. */
-const ACTS = new Set(['say', 'ask', 'run', 'open', 'save', 'build', 'hand', 'place', 'close', 'style', 'rename', 'large']);
+const ACTS = new Set(['say', 'ask', 'run', 'open', 'save', 'build', 'hand', 'place', 'close', 'style', 'rename', 'large', 'use']);
 /** What a copy that is only being tried out does not do either: a version that fails must not have asked, fetched, kept or shown anything. */
 const HOLDS = new Set([...ACTS, 'fetch', 'file', 'panel', 'show', 'aim', 'stop']);
 
@@ -56,7 +56,7 @@ export class Frame {
     for (const p of ready.problems) this.trouble(p);
     const records = {};
     for (const kind of host.state.kinds().keys()) if (!host.hidden(kind) && this.names(kind)) { records[kind] = host.rows(kind); this.kinds.add(kind); }
-    this.post({ become: { code: ready.code, base: BASE, id: this.id, name: this.name, me: host.meFor(), records, kept: host.keptFor(this.id), theme: host.theme, column: host.narrow || host.large.id === this.id, trial: this.trial } }); if (host.large.id === this.id) this.post({ large: true });
+    this.post({ become: { code: ready.code, base: BASE, id: this.id, name: this.name, me: host.meFor(), records, kept: host.keptFor(this.id), theme: host.theme, column: host.narrow || host.large.id === this.id, trial: this.trial, finds: !!host.onFind } }); if (host.large.id === this.id) this.post({ large: true });
   }
   /** Whether the code speaks of this kind: then its records are there from the first line. Others come when asked for. */
   names(kind) { return ["'", '"', '`'].some((q) => this.code.includes(q + kind)); }
@@ -72,7 +72,7 @@ export class Frame {
     if (m.at) return host.pointer(this, m.at);
     if (m.finger) { this.pressed = Date.now(); if (!this.dock) host.went = this.pressed; return; } // it may only scroll past, but the view is theirs now
     if (m.left) return host.backTo(this.el, this);
-    if (m.down) { this.pressed = Date.now(); this.touched(); if (this.quiet) this.free(); host.suspect = this.id; return host.focus(this.id); }
+    if (m.down) { this.pressed = Date.now(); this.touched(); if (this.quiet) this.free(); host.suspect = this.id; host.onHand?.(); return host.focus(this.id); }
     if ('typing' in m) { this.busy = Date.now(); host.typing(this); if (m.typing !== true) return; this.touched(); if (this.quiet) this.free(); return; } // not true: letters came, and nobody has pressed anything
     if (m.wheel) return host.wheel(this, m.wheel);
     if (m.key) return host.key(m.key, this);
@@ -124,6 +124,7 @@ export class Frame {
       case 'close': return answer(() => host.closeFor(this, String(a[0])));
       case 'show': return answer(() => host.show(String(a[0])));
       case 'aim': return answer(() => host.aimFrom(this, a[0]));
+      case 'use': return answer(() => host.useFor(this, String(a[0])));
       case 'style': return answer(() => host.styleFor(this, a[0]));
       case 'rename': return answer(() => host.renameFor(this, String(a[0])));
     }

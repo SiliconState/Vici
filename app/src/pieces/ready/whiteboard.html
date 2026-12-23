@@ -138,6 +138,7 @@ S.hear('wl',d=>{if(!d||d.cid===cid)return;d.done?live.delete(d.cid):live.set(d.c
 S.people(l=>{ppl=l;go()});
 S.watch('stroke',l=>{stks=l;const s=new Set(l.map(x=>x.id));for(const id of pc.keys())s.has(id)||pc.delete(id);dr=1;emp();go()});
 S.watch('note',l=>{nts=l;syncN();emp()});
+addEventListener('sought',e=>{const r=S.get(e.detail);if(r?.x!==undefined){vx=R(W/2-r.x-82);vy=R(H/2-r.y-50);dr=1;go()}});
 new MutationObserver(rPal).observe(D.documentElement,{attributes:true,attributeFilter:['style']});
 rPal();
 </script>

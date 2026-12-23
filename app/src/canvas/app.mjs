@@ -9,7 +9,7 @@ import { Models, machines, servers } from '../models/models.mjs'; import { Plans
 import { Canvas, el } from './canvas.mjs';
 import { Sheet } from './sheet.mjs';
 import { SHELL, STARTERS, firstBoard } from './start.mjs';
-import { FILES, READY } from './ready.mjs'; import { renewed } from './former.mjs'; import { reach } from './reach.mjs'; import { signedIn } from '../models/signin.mjs'; import PICTURE from '../pieces/picture.html';
+import { FILES, READY } from './ready.mjs'; import { isOurs, renewed } from './former.mjs'; import { reach } from './reach.mjs'; import { signedIn } from '../models/signin.mjs'; import PICTURE from '../pieces/picture.html';
 import { settle } from './look.mjs'; import { Front } from './front.mjs'; import { given } from './nearby.mjs';
 /** The canvas itself is black on white: colour belongs to the people on it. White can be read on each of these. */
 const COLORS = ['#2f7d3b', '#c84a12', '#0a66d0', '#8a43d3', '#946100', '#0b7a75', '#c22a68', '#4a55c8'], sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -52,7 +52,7 @@ export async function boot({ root = document.body, frameUrl, boxed = false, sour
   const lent = machines(space), plans = new Plans(space, lent.think, extras.plan), models = await new Models({ sources: [servers({ saved: async () => (await kv.get('servers')) ?? [], knock: doors.may, ...(web && { typed: web }) }), ...sources(space), lent, plans], keep: kv, far: doors.far }).open();
   const bar_ = space.state.get('_piece:bar'), takes = typeof bar_?.code === 'string' && renewed(bar_.code).includes('piece.kept.draft'); // somebody may have made another bar of it, or none
   if (brings?.make && takes) await notesFor(address).change((n) => { const bar = n?.kept?.['_piece:bar'], had = bar?.draft ?? ''; return { ...n, kept: { ...n?.kept, '_piece:bar': { ...bar, wanted: null, draft: `\n${had}\n`.includes(`\n${brings.make}\n`) ? had : [had, brings.make].filter(Boolean).join('\n') } } }; }); // it stands in the bar, after what they had begun there: they press the button themselves
-  const canvas = new Canvas({ space, root, keep: notesFor(address), models, starters: [...STARTERS, ...READY.map((r) => r.code)], shell: SHELL, renewed, frameUrl, boxed, web, linux, near, kit: { files: FILES, picture: PICTURE } }); await canvas.open();
+  const canvas = new Canvas({ space, root, keep: notesFor(address), models, starters: [...STARTERS, ...READY.map((r) => r.code)], shell: SHELL, renewed, isOurs, frameUrl, boxed, web, linux, near, kit: { files: FILES, picture: PICTURE } }); await canvas.open();
   const sheet = new Sheet({ canvas, space, net, models, plans, root, kv, spaces, address, here, beside: here ? (extras.pair ? here : null) : near, extras, doors, site, page: guest, open: go });
   if (fresh && extras.pair) sheet.pair(extras.pair, true).catch(() => {}); // started on the very computer that runs the program: it holds the canvas and lends its models without being asked
   if (joins) sheet.pair(joins.line).then(() => { if (joins.then === 'chatgpt') sheet.choice.gpt.soon(); }, (e) => canvas.note(e.message, null, null, 20_000));
