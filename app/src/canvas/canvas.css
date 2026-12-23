@@ -49,7 +49,7 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 18px; border: 0; bord
 .grabbing { cursor: grabbing; -webkit-user-select: none; user-select: none; }
 
 /* --- the handle over a tool: its name, and what can be done with it */
-#hand { position: fixed; inset: 0; pointer-events: none; z-index: 1000000; overflow: hidden; }
+#hand { position: fixed; inset: 0; pointer-events: none; z-index: 1000000; overflow: hidden; overflow: clip; }
 .tab { position: absolute; display: flex; height: 27px; pointer-events: auto; background: var(--card); border: 1px solid var(--line); border-radius: var(--round); overflow: hidden; }
 .tab .name { -webkit-user-select: none; user-select: none; display: grid; align-items: center; padding: 0 11px; cursor: grab; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; font-weight: 550; touch-action: none; max-width: 260px; }
 :is(.tab .name, #large b) input { font: inherit; letter-spacing: inherit; width: 170px; padding: 0 2px; border: 0; border-radius: 0; background: none; -webkit-user-select: text; user-select: text; }
@@ -189,7 +189,7 @@ html:not(.entering) body:not(.ready) #home { visibility: hidden; }
 .dialog { position: fixed; left: 50%; top: 50%; translate: -50% -50%; width: min(600px, 94vw); max-height: 82vh; overflow: auto; padding: 18px 20px; }
 .dialog header { display: flex; align-items: center; margin: -4px -6px 8px 0; } .dialog header b { flex: 1; font-size: 16px; font-weight: 600; letter-spacing: -.02em; } .dialog header .plain { font-size: 17px; line-height: 1; padding: 5px 9px; }
 .voice { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-:is(#sheet, .dialog):focus { outline: none; }
+:is(#sheet, .dialog, .asks):focus { outline: none; } .asks:focus { border-color: var(--ink); }
 .menu { position: fixed; min-width: 188px; display: flex; flex-direction: column; padding: 5px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 14px 40px -12px var(--shade); }
 .menu button { text-align: left; border: 0; background: none; padding: 6px 10px; border-radius: 4px; font-weight: 450; } .menu button:hover { background: var(--wash); }
 .row { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; } .row > small { flex: 1; } .grow { flex: 1; min-width: 0; }

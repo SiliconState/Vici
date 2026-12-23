@@ -58,7 +58,7 @@
 
   // That there is no model is said when somebody is about to ask for something, when that was why nothing came of it, or when there is nothing else to look at: whoever only uses the tools here needs none.
   text.onfocus = () => { near = true; tell(); mark(); };
-  for (const e of [says, ideas]) e.onmousedown = (m) => { if (document.activeElement === text) m.preventDefault(); }; // pressing something there is no way out of the box, which would take it away from under the pointer
+  for (const e of [says, ideas]) e.onmousedown = (m) => { if (document.activeElement === text && m.target.closest('button')) m.preventDefault(); }; // pressing a button there is no way out of the box, which would take it away from under the pointer
   $('#bar').addEventListener('focusout', (e) => { if (!$('#bar').contains(e.relatedTarget) && !text.value) setTimeout(() => { if (!document.hasFocus() || document.activeElement === document.body) { near = false; tell(); } }, 150); });
   space.work((w) => {
     work = w; if (w.put) take(w.put); const now = w.list.filter((x) => x.lost), x = lost && now.find((x) => !lost.has(x.id)); lost = new Set(now.map((x) => x.id)); if (x) again(x);
@@ -72,7 +72,7 @@
       off.hidden = !wanted; off.title = off.ariaLabel = 'Do not wait for a model'; off.onclick = () => { rest(); text.focus(); }; says.hidden = !(bare || near || text.value || c?.asked || (now && !now.ok)); says.className = ''; side.textContent = ''; stop.hidden = false; stop.textContent = ask ? `Ask ${c.name}` : w.ended ? 'Sign in again' : 'Choose a model'; stop.onclick = () => space.panel(ask ? 'borrow' : w.ended ? 'plan' : 'model'); return fit();
     }
     says.hidden = !now || (!now.on && (now.id === shut || (w.chat && now.ok))); if (!now) return fit(); // what came of it stands in the chat, where that is open
-    says.className = `told${now.on || now.ok ? '' : ' bad'}`; line.title = 'Everything that was asked for here'; line.onclick = () => { if (!String(getSelection())) space.panel('chat'); };
+    says.className = `told${now.on || now.ok ? '' : ' bad'}`; line.title = 'Everything that was asked for here'; line.onclick = () => { const s = getSelection(); if (s.isCollapsed || !line.contains(s.anchorNode)) space.panel('chat'); }; // unless they are marking some of its words
     const of = now.on && now.name && !now.state.includes(now.name) ? `${now.name}: ${now.state[0].toLowerCase()}${now.state.slice(1)}` : now.state, many = w.list.filter((x) => x.on).length; // which tool it is about, as long as that is known
     line.replaceChildren(...(now.on ? [Object.assign(document.createElement('span'), { id: 'live' })] : []), now.on ? `${of}…` : now.says || now.state);
     side.textContent = now.on ? (many > 1 ? `${many} at once` : now.words ? `${now.words.toLocaleString()} characters` : now.model) : `${now.took ? (now.took / 1000).toFixed(now.took < 10000 ? 1 : 0) + ' s · ' : ''}${now.model}`;

@@ -226,7 +226,7 @@ export class Canvas {
     const all = this.pieces(), m = this.rim, was = this.root.classList.contains('narrow'); this.root.classList.toggle('narrow', this.narrow);
     if (!this.narrow && (!this.mine.cam || (was && !all.some((p) => !p.dock && this.inView(p.id))))) this.fit(false); // the first time there is a floor to look at, or back on it where nothing is
     if (this.narrow) [...all].filter((p) => !p.dock).sort((a, b) => a.y - b.y || a.x - b.x).forEach((p, i) => { p.order = i; for (const f of [this.frames.get(p.id), this.coming.get(p.id)]) if (f) f.el.style.order = i; });
-    if (this.narrow !== was) for (const f of this.running()) f.post({ column: this.narrow }); // there nothing is dragged about, and a swipe on a tool scrolls
+    if (this.narrow !== was) { this.turned = Date.now(); if (was) this.stage.scrollTo(0, 0); for (const f of this.running()) f.post({ column: this.narrow }); } // there nothing is dragged about, and a swipe on a tool scrolls
     if (this.narrow && !was) { for (const sid of this.space.sessions.keys()) this.hearAll('cursor', { sid, gone: true }); if (this.company()) this.space.say('cursor', null).catch(() => {}); } // see cursor()
     // Whatever is in another's way at an edge goes a row further in. At the top the corners come first, and the name of the canvas before all; at the bottom the middle does, where the bar is.
     const rows = { top: [], bottom: [], left: [], right: [] }, above = (edge, from, to) => Math.max(m, ...rows[edge].filter((r) => r.from < to + 10 && from < r.to + 10).map((r) => r.end + 10)), put = (edge, from, to, deep) => { const off = above(edge, from, to); rows[edge].push({ from, to, end: off + deep }); return off; };
@@ -265,6 +265,18 @@ export class Canvas {
     this.cam = { x: num(cam.x, 0), y: num(cam.y, 0), k: clamp(num(cam.k, 1), 0.1, 3) }; this.zoomed.textContent = `${Math.round(this.cam.k * 100)}%`; this.stage.classList.toggle('soft', soft); clearTimeout(this.glides); this.glides = soft ? setTimeout(() => { this.glides = null; this.stage.classList.remove('soft'); this.drawHands(); }, 420) : null;
     if (!this.redraw) this.redraw = requestAnimationFrame(() => { this.redraw = null; for (const p of this.pieces()) if (!p.dock) { const f = this.frames.get(p.id); if (f) this.lay(p, f); const c = this.coming.get(p.id); if (c) this.lay(p, c); } this.paper(); this.drawHands(); this.tellAll('camera'); this.startNext(); });
     this.mine.cam = this.cam; this.saveMine();
+  }
+  /** The floor does not scroll, only the camera moves. But a browser scrolls by itself, to show the field that Tab has gone to or the line somebody types in: then the camera takes that over, or whatever is placed and
+   * drawn from here on would be off by as much. What is left of the scrolling in the column means nothing here. */
+  scrolls() { const { stage, cam } = this, x = stage.scrollLeft, y = stage.scrollTop; if (!x && !y) return; stage.scrollTo(0, 0); if (!this.large.id && Date.now() - (this.turned ?? 0) > 1000) this.move({ x: cam.x - x, y: cam.y - y - (y ? this.foot : 0), k: cam.k }); }
+  /** The keyboard has gone to this spot in a tool, which has to be seen then. The browser alone would leave it under the bar, and cannot scroll to what lies above or to the left. */
+  leadTo(f, at) {
+    const p = this.piece(f.id); if (this.narrow || this.large.id || !p || p.dock || document.activeElement !== f.el || !Array.isArray(at)) return; this.scrolls();
+    const { x, y, k } = this.cam, [l, t, r, b] = [0, 1, 2, 3].map((i) => (i % 2 ? y + (p.y + clamp(num(at[i], 0), 0, p.h)) * k : x + (p.x + clamp(num(at[i], 0), 0, p.w)) * k)); this.nudge(l, t, r, b);
+  }
+  /** Moves the view just enough for this box on the screen to be in the clear, at once and no closer than it is. */
+  nudge(l, t, r, b) {
+    const { x, y, k } = this.cam, near = (a, z, from, to) => (a < from && z < to ? Math.min(from - a, to - z) : a > from && z > to ? Math.max(from - a, to - z) : 0), dx = near(l, r, 24 + this.side, innerWidth - 24), dy = near(t, b, 90, innerHeight - this.foot); if (dx || dy) this.move({ x: x + dx, y: y + dy, k });
   }
   zoom(by, at = [innerWidth / 2, innerHeight / 2]) { const k = clamp(this.cam.k * by, 0.1, 3), f = k / this.cam.k; this.move({ x: at[0] - (at[0] - this.cam.x) * f, y: at[1] - (at[1] - this.cam.y) * f, k }); }
   /** Brings pieces into view: one, or all of them. The room kept free at the top is for the people who are here and a piece's own name. */
@@ -323,7 +335,8 @@ export class Canvas {
     const up = () => { pan = null; this.stage.classList.remove('panning'); }; on(this.stage, 'pointerup', up); on(this.stage, 'pointercancel', up);
     on(this.stage, 'dblclick', (e) => { if (e.target === this.stage && !this.narrow && !this.large.id) this.write(null, { x: e.clientX, y: e.clientY }, this.world(e.clientX, e.clientY)); });
     on(this.stage, 'pointerover', (e) => { const f = this.frameOf(e.target); if (f && !['back', 'over'].includes(f.dock)) this.hover(f.id); });
-    on(this.stage, 'scroll', () => { this.scrolled ??= requestAnimationFrame(() => { this.scrolled = null; this.drawHands(); this.startNext(); }); }, { passive: true });
+    on(this.hand, 'focusin', () => { const id = this.hovered ?? this.focused; if (this.narrow || this.large.id || !id || this.inView(id)) return; const r = this.frames.get(id)?.el.getBoundingClientRect(); if (r) this.nudge(r.left, r.top, r.right, r.bottom); }); // Tab has gone to the handles of a tool that is out of sight
+    on(this.stage, 'scroll', () => { if (!this.narrow) return this.scrolls(); this.scrolled ??= requestAnimationFrame(() => { this.scrolled = null; this.drawHands(); this.startNext(); }); }, { passive: true });
     on(window, 'wheel', (e) => { if (this.cards.contains(e.target) || e.target.closest?.('#sheet, #chat')) return; if (this.narrow) { this.went = Date.now(); return; } e.preventDefault(); this.wheel(null, [e.deltaX, e.deltaY, e.ctrlKey || e.metaKey, e.clientX, e.clientY]); }, { passive: false });
     on(window, 'dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); }); on(window, 'drop', (e) => { if (!e.dataTransfer?.files.length) return; e.preventDefault(); this.take(e.dataTransfer.files, [e.clientX, e.clientY]); });
     on(window, 'paste', (e) => { if (e.clipboardData?.files.length) { e.preventDefault(); this.take(e.clipboardData.files); } });
@@ -357,7 +370,7 @@ export class Canvas {
   /** Where one says what one wants, as long as somebody has not taken it away. */
   get bar() { return [...this.frames.values()].find((f) => EDGES.has(f.dock) && f.code.includes('space.build')) ?? null; }
   key({ key, shift, held, up }) {
-    if (key === 'escape') { if (up) { clearTimeout(this.escape); this.escape = null; return; } if (held || this.escape) return; this.escape = setTimeout(() => this.onDot?.(), 700); if (this.shut || this.box) { this.shut?.(); this.box?.close(); } else if (this.large.id && !this.cards.querySelector('.dialog')) this.large.close(); else this.onEscape?.(); return; }
+    if (key === 'escape') { if (up) { clearTimeout(this.escape); this.escape = null; return; } if (held || this.escape) return; this.escape = setTimeout(() => this.onDot?.(), 700); const at = document.activeElement, q = [...this.cards.querySelectorAll('.asks')].at(-1); if (this.shut || this.box) { this.shut?.(); this.box?.close(); } else if (q && !at?.closest('.dialog, #sheet, #chat, #finder')) { if (q.contains(at)) q.no(); else q.focus({ preventScroll: true }); } else if (this.large.id && !this.cards.querySelector('.dialog')) this.large.close(); else this.onEscape?.(); return; }
     if (key === 'z') return this.undo({ again: shift }); if (key === 'f') return void (!held && this.onFind?.());
     if (key === 'k') { if (this.large.id) return this.write(this.piece(this.large.id), this.large.change.getBoundingClientRect()); const f = this.bar; if (f) { f.give(); f.post({ said: ['focus', null, null] }); } else this.write(null); }
   }
@@ -539,8 +552,15 @@ export class Canvas {
     const key = `${frame.id}|${power}|${change}`, asked = (this.askingFor ??= new Map()); if (!asked.has(key)) asked.set(key, this.ask({ ...ask, who: own ? null : this.nameOf(by) }).finally(() => asked.delete(key)));
     const ok = await asked.get(key); (this.mine.grants[frame.id] ??= {})[power] = { ok, change }; this.saveMine(); if (!ok) throw Error('This was not allowed.'); return true;
   }
-  /** Asks the person, in the host's own card. With the frame it is about, if there is one: when that goes, so does the question. */
-  ask({ title, text = '', yes = 'Allow', no = 'Not now', who = null, frame = null }) { return new Promise((ok) => { const end = (v) => { card.remove(); ok(v); }; if (frame) frame.unask = () => end(false); const card = el('div', { className: 'card' }, el('b', { textContent: title }), text && el('p', { textContent: text }), who && el('p', { className: 'small', textContent: `This piece was last changed by ${who}.` }), el('div', { className: 'row' }, el('button', { textContent: no, onclick: () => end(false) }), el('button', { className: 'primary', textContent: yes, onclick: () => end(true) }))); this.cards.append(card); }); }
+  /** Asks the person, in the host's own card. With the frame it is about, if there is one: when that goes, so does the question. It takes the keyboard from nobody who is in a tool or in a field, and
+   * never puts a yes under anybody's fingers: Escape leads to it from anywhere, and once more says no. Whoever has answered is back where they were. */
+  ask({ title, text = '', yes = 'Allow', no = 'Not now', who = null, frame = null }) {
+    return new Promise((ok) => {
+      const from = document.activeElement, more = who ? `This piece was last changed by ${who}.` : '', end = (v) => { const inside = card.contains(document.activeElement); card.remove(); if (inside && from?.isConnected) from.focus({ preventScroll: true }); ok(v); }; if (frame) frame.unask = () => end(false);
+      const card = el('div', { className: 'card asks', role: 'alertdialog', ariaLabel: title, tabIndex: -1 }, el('b', { textContent: title }), text && el('p', { textContent: text }), more && el('p', { className: 'small', textContent: more }), el('div', { className: 'row' }, el('button', { textContent: no, onclick: () => end(false) }), el('button', { className: 'primary', textContent: yes, onclick: () => end(true) }))); card.no = () => end(false);
+      this.cards.append(card); this.voice.textContent = [title, text, more, 'Press Escape to answer.'].filter(Boolean).join(' '); if (!/^(IFRAME|INPUT|TEXTAREA|SELECT)$/.test(from?.tagName) && !from?.isContentEditable) card.focus({ preventScroll: true });
+    });
+  }
   note(text, act = null, run = null, ms = 7000) { const n = el('div', { className: 'card note' }, el('span', { textContent: text }), act && el('button', { textContent: act, onclick: () => { n.remove(); run(); } })); this.cards.append(n); this.voice.textContent = text; setTimeout(() => n.remove(), ms); return n; }
 
   // --- typing in a text that others may be typing in at the same moment
