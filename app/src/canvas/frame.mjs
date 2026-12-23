@@ -160,7 +160,7 @@ export class Frame {
     const { host } = this; if (typeof id !== 'string' || typeof f !== 'string' || typeof text !== 'string') return; const bad = f[0] === '$' || f === 'id' ? 'That is not a field.' : host.wrongWrite({ [id]: { [f]: text } });
     if (this.trial && !bad) { this.held.push({ [id]: { [f]: text } }); return this.post({ answer: n, value: { text, wait: 300 } }); }
     if (this.out[id]) this.flush(); // what it wrote before that comes first: it may be the record itself
-    try { if (bad) throw Error(bad); if (!this.calm()) throw Error('stuck'); if (!host.looking) await host.space.type(id, f, text, { was: typeof was === 'string' ? was : null, caret: Number.isInteger(caret) ? caret : null, why: this.name }); this.post({ answer: n, value: { text: host.textOf(id, f), wait: host.company() ? 300 : 900 } }); }
+    try { if (bad) throw Error(bad); if (!this.calm()) throw Error('stuck'); if (!host.looking) await host.space.type(id, f, text, { was: typeof was === 'string' ? was : null, caret: Number.isInteger(caret) ? caret : null, why: this.name }); this.post({ answer: n, value: { text: host.textOf(id, f), wait: !host.company() ? 900 : [...host.carets.values()].some((c) => c.id === id && c.f === f) ? 300 : 700 } }); }
     catch (e) { if (e.message !== 'stuck') this.trouble('Not saved: ' + e.message); if (!host.space.may('set', { [id]: {} })) host.refused(e.message); this.post({ records: [[id, host.row(id)]] }); this.post({ answer: n, error: e.message }); }
   }
   /** Records changed, by anyone. */

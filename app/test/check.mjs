@@ -1,6 +1,7 @@
 // A tiny test runner: each check says what must be true, in words.
 import dgram from 'node:dgram'; import net from 'node:net';
 let bad = 0, good = 0;
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(1)); // so that a run that is broken off tidies up after itself, too
 export async function check(what, run, most = 15_000) {
   const t = performance.now();
   let clock; const late = new Promise((_, no) => { clock = setTimeout(() => no(Error('took too long')), most); });

@@ -2,13 +2,16 @@
 // day. A copy trusts nothing it is told; it checks each change by itself, so any copy can refill any other.
 import { b64, toBytes, toText, unb64 } from './bytes.mjs';
 import { box, boxKey, open, random, seal, sha256, sign, unbox, verify } from './crypto.mjs';
-import { addressOf, doorOf, emptied, firstLock, headOf, kidOf, makeCard, makeDrop, makeOrder, nextLock, parts } from './door.mjs';
+import { addressOf, doorOf, emptied, firstLock, headOf, kidOf, makeCard, makeDrop, makeOrder, nextLock, parts, tag } from './door.mjs';
 import { holdsInvite, inviteKey } from './invite.mjs';
+import { pause } from './packs.mjs';
 import { State, later } from './state.mjs';
 import { ACTS, LEVEL, Who, needs } from './who.mjs';
 
 /** The most characters one sealed change may have. */
 export const MOST = 6_000_000;
+/** So many are opened in one go, and so many let in. Then others have their turn. */
+const LOT = 250, STEP = 1500;
 const isText = (x) => typeof x === 'string', isThing = (x) => x !== null && typeof x === 'object' && !Array.isArray(x), texts = (x) => Array.isArray(x) && x.every(isText), NOTHING = new Set();
 const boxed = (v) => isText(v.kid) && isText(v.from) && isThing(v.boxes) && Object.values(v.boxes).every(isText);
 
@@ -75,10 +78,11 @@ export class History {
     } catch (x) { this.refuse(x.message, p.s); return null; }
   }
   /** Opens sealed changes side by side: the slow part, and it needs no order. `checked` when this machine checked them before it saved
-   * them. Keys come first: an older one is sealed under the newer, and a newer one waits in a box for each who may have it. */
-  async read(list, checked = false) {
+   * them, `opened` what it still has of them from the last time (see packs.mjs). Keys come first: an older one is sealed under the newer, and a newer one waits in a box for each who may have it. */
+  async read(list, checked = false, opened = null) {
     await this.ready(); const out = []; let left = [];
     for (const s of list) {
+      const had = opened?.get(tag(s)); if (had) { had.s = s; out.push(had); continue; }
       const p = isText(s) && s.length <= MOST ? parts(s) : null; if (!p) { this.refuse(isText(s) && s.length > MOST ? 'too large' : 'malformed', s); continue; }
       if (p.open) try { p.card = JSON.parse(toText(unb64(p.open))); } catch { /* not for us */ } left.push(p);
     }
@@ -86,7 +90,7 @@ export class History {
       while (await this.older(left)); // what a newer key opens
       for (const [kid, set] of [...this.locked]) if (this.keys.has(kid)) { this.locked.delete(kid); left.push(...set.values()); }
       const able = left.filter((p) => this.keys.has(p.kid)), keyed = able.filter((p) => p.open), now = new Set(keyed.length ? keyed : able); if (!now.size) break;
-      left = left.filter((p) => !now.has(p)); const read = (await Promise.all([...now].map((p) => this.openOne(p, checked && !p.waited)))).filter(Boolean); for (const e of read) out.push(e);
+      left = left.filter((p) => !now.has(p)); const read = [], all = [...now]; for (let i = 0; i < all.length; i += LOT) { if (i) await pause(); for (const e of await Promise.all(all.slice(i, i + LOT).map((p) => this.openOne(p, checked && !p.waited)))) if (e) read.push(e); } for (const e of read) out.push(e);
       for (const e of read) if (e.do === 'turn' || e.do === 'give') for (const [name, seed] of this.mine) if (!this.keys.has(e.v.kid) && e.v.boxes[name]) { const key = await unbox(seed, e.v.from, e.v.boxes[name]); if (key && (await kidOf(key)) === e.v.kid) { this.keys.set(e.v.kid, key); this.learned = true; } }
     }
     for (const p of left) { p.waited = true; if (!this.locked.has(p.kid)) this.locked.set(p.kid, new Map()); this.locked.get(p.kid).set(p.head + p.body.slice(0, 16), p); } // sealed with a key we were not given, or not yet
@@ -101,8 +105,9 @@ export class History {
   // --- letting changes in
   /** Lets in every change whose past is here, and then those that waited for it. Returns what came in, in order. One call at a time. */
   async take(entries) {
-    const came = [], filled = [], todo = entries.length > 1 ? [...entries].sort((a, b) => b.t - a.t) : [...entries];
+    const came = [], filled = [], todo = entries.length > 1 ? [...entries].sort((a, b) => b.t - a.t) : [...entries], first = !this.log.size; let n = 0; if (first && todo.length > STEP) await pause(); // when it is only being opened, nobody asks anything of it yet
     while (todo.length) {
+      if (first && ++n % STEP === 0) await pause();
       const e = todo.pop(), old = this.log.get(e.id);
       if (old) { if (old.bare && !e.bare && !old.gone) { Object.assign(old, { s: e.s, v: e.v, why: e.why, bare: false, mark: null }); this.hollow.delete(old.id); filled.push(old); } continue; } // somebody still had what was missing here
       const missing = e.after.find((a) => !this.log.has(a));
@@ -115,7 +120,7 @@ export class History {
       for (const id of this.waiting.get(e.id) ?? []) { todo.push(this.held.get(id)); this.held.delete(id); }
       this.waiting.delete(e.id);
     }
-    if (came.length || filled.length) await this.settle(came, filled); if (this.learned) { this.learned = false; await this.choose(); }
+    if (came.length || filled.length) await this.settle(came, filled, first); if (this.learned) { this.learned = false; await this.choose(); }
     return came;
   }
 
@@ -144,15 +149,15 @@ export class History {
   }
 
   /** After changes came in: who is in now, what no longer counts, what is to be erased, and what it all adds up to. */
-  async settle(came, filled = []) {
+  async settle(came, filled = [], first = false) {
     const acts = came.filter((e) => ACTS.has(e.do)), hard = came.some((e) => e.do === 'turn' || e.do === 'leave' || e.do === 'erase') || filled.length > 0, touched = new Set(); this.changed = [];
-    if (acts.length) { this.who.settle((id) => this.log.get(id)); await this.choose(); }
+    if (acts.length) { this.who.settle((id) => this.log.get(id)); await this.choose(); } if (first && came.length > STEP) await pause();
     if (hard) this.knowers.clear(); for (const e of hard ? this.log.values() : came) this.knower(e); // what counts may be another matter now
     let again = filled.length > 0; const fresh = new Set(came);
     for (const e of hard ? this.log.values() : came) { const off = !this.who.counts(e); if (!fresh.has(e) && !!e.void !== off && (e.do === 'set' || e.do === 'erase')) { again = true; for (const id of Object.keys(e.v)) touched.add(id); } e.void = off; }
     if (hard) for (const x of this.log.values()) if (x.do === 'erase' && !x.void && !x.done) { x.done = true; if (x.v.parts) this.freed.push(...x.v.parts); for (const id of x.v.ids) { const e = this.log.get(id); if (e && e.do === 'set' && this.before(e, x)) { if (!fresh.has(e)) { again = true; for (const k of Object.keys(e.v)) touched.add(k); } this.empty(e); } } }
     for (const e of filled) for (const id of Object.keys(e.v)) touched.add(id);
-    if (again) { this.state = new State(this.log, this.who); for (const e of this.log.values()) e.touched = this.state.apply(e); } else for (const e of came) e.touched = this.state.apply(e);
+    if (again) { this.state = new State(this.log, this.who); for (const e of this.log.values()) e.touched = this.state.apply(e); } else { let n = 0; for (const e of came) { if (first && ++n % STEP === 0) await pause(); e.touched = this.state.apply(e); } }
     if (again && came.length) came[0].touched = [...new Set([...came[0].touched, ...touched])]; this.changed.push(...filled); this.rebuilt = again;
   }
   /** Drops the content of a change for good. What stays says who made it, when, and after what, so the rest can still be checked. */

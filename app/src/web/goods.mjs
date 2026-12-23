@@ -2,14 +2,14 @@
 import { kv, shelves } from '../core/store-web.mjs';
 /** Files come first and the list of canvases last, so that one that stands in the list is whole. */
 export const STORES = ['parts', 'changes', 'kv', 'spaces'];
-/** Notes about the move itself stay where they are. */
+/** Notes about the move itself stay where they are, and so do the pieces that only make a long history open faster (core/packs.mjs). */
 const OURS = new Set(['moved', 'gave', 'giving', 'left', 'carrying', 'carried', 'dropped']), name = ([store, key]) => `${store} ${key}`;
 /** Which canvas it belongs to, if to any. */
 export const about = ([store, key]) => (store === 'spaces' ? key : Array.isArray(key) ? key[0] : /^(notes|links):/.test(key) ? key.slice(6) : null);
 /** All that is here, as [store, key]; or only what has not been handed over yet. Of what is only a setting, everything counts as handed over. With something new in a canvas goes once more what it takes
  * to have it there: its place on the list, and who they were, for only that person can let in who they are now. */
 export async function goods({ left = false } = {}) {
-  const all = []; for (const store of STORES) for (const key of await shelves.keys(store)) if (!OURS.has(key)) all.push([store, key]); if (!left) return all;
+  const all = []; for (const store of STORES) for (const key of await shelves.keys(store)) if (!OURS.has(key) && !/^pack:/.test(key)) all.push([store, key]); if (!left) return all;
   const gave = new Set(await kv.get('gave')), fresh = (x) => !gave.has(name(x)), on = new Set(all.filter((x) => x[0] !== 'kv' && fresh(x)).map(about));
   return all.filter((x) => fresh(x) || (on.size > 0 && (x[0] === 'spaces' ? on.has(x[1]) : x[0] === 'kv' && x[1] === 'me')));
 }

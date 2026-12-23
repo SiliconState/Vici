@@ -25,6 +25,15 @@ try {
   await check('a worker can give back nothing, a missing number and an array in one batch', async () => {
     await p.run(() => batch('i => [undefined, null, NaN, new Uint16Array([256])][i]', [[1, 0], [2, 1], [3, 2], [4, 3]])); await answer(); assert(await p.run(() => { const [a, b, c, d] = messages.find((m) => m.did).did.got; return a[1] === undefined && b[1] === null && Number.isNaN(c[1]) && d[1] instanceof Uint16Array && d[1][0] === 256; }));
   });
+  await check('the browser’s own base64 and the one written out here take the same texts, give the same, and refuse the same', async () => {
+    const [n, wrong, ms] = await p.run((code) => {
+      const make = () => new Function(code.replaceAll('export ', '') + ';return { b64, unb64 };')(), own = make(), { fromBase64, prototype: { toBase64 } } = Uint8Array; delete Uint8Array.fromBase64; delete Uint8Array.prototype.toBase64; const plain = make(); Object.defineProperty(Uint8Array, 'fromBase64', { value: fromBase64, configurable: true, writable: true }); Object.defineProperty(Uint8Array.prototype, 'toBase64', { value: toBase64, configurable: true, writable: true });
+      const wrong = [], signs = 'AQgw9z+/-_= \\n\\t!é', of = (f, x) => { try { const r = f(x); return typeof r === 'string' ? r : [...r].join(); } catch { return 'refused'; } }, any = (k) => Math.floor(Math.random() * k); let n = 0;
+      for (let i = 0; i < 60000; i++) { const x = Array.from({ length: any(10) }, () => (any(8) ? 'ABCDwxyz0189-_'[any(14)] : signs[any(signs.length)])).join(''), a = of(own.unb64, x), b = of(plain.unb64, x); if (a !== 'refused') n++; if (a !== b) wrong.push([x, a, b]); }
+      for (let i = 0; i < 300; i++) { const x = crypto.getRandomValues(new Uint8Array(i)); if (own.b64(x) !== plain.b64(x) || of(own.unb64, own.b64(x)) !== [...x].join()) wrong.push(i); const part = new Uint8Array(x.buffer, i >> 1); if (own.b64(part) !== plain.b64(part)) wrong.push('part ' + i); }
+      const big = new Uint8Array(12_000_000).fill(7), t = performance.now(); own.unb64(own.b64(big)); return [n, wrong.slice(0, 5), Math.round(performance.now() - t)];
+    }, fs.readFileSync(new URL('../src/core/bytes.mjs', import.meta.url), 'utf8')); assert.deepEqual(wrong, []); assert(n > 10_000, `${n} were taken`); return `12 MB there and back in ${ms} ms`;
+  });
   const said = '<textarea data-text="note:x.body"></textarea>', plain = `<textarea>one</textarea><script>const t = document.querySelector('textarea'); t.oninput = () => space.set('note:x', { body: t.value });</script>`;
   const type = (code, text) => p.run(async (code, text) => {
     await frame(code); window.t = box.document.querySelector('textarea'); t.focus(); window.put = (x) => { t.dispatchEvent(new box.Event('beforeinput', { bubbles: true })); t.value = x; t.dispatchEvent(new box.Event('input', { bubbles: true })); }; put(text);

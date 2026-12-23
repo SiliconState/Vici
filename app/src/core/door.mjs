@@ -48,4 +48,6 @@ export async function dropCounts(address, lock, o) {
  * a part that machines may read. */
 const SHAPE = /^([\w-]{12})\.([\w-]{40,})\.([\w-]*)(?:\.([\w-]+))?$/;
 export function parts(s) { const m = typeof s === 'string' ? SHAPE.exec(s) : null; return m && { s, kid: m[1], head: m[2], body: m[3], open: m[4] ?? '' }; }
+/** A sealed change by its first characters, which are random. One whose content is gone is not the same as the whole one. */
+export const tag = (s) => { const i = s.indexOf('.', 13); return s.slice(13, 29) + (i < 0 || s[i + 1] === undefined || s[i + 1] === '.' ? '-' : ''); };
 export const emptied = (s) => { const p = parts(s); return `${p.kid}.${p.head}.${p.open ? '.' + p.open : ''}`; };

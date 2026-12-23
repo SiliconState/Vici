@@ -1,6 +1,6 @@
 // The ways two copies find each other. Each is a link: something messages go through. The space does not care which.
 import { sign } from './crypto.mjs';
-import { b64, toBytes, unb64 } from './bytes.mjs'; import { minded } from './socket.mjs';
+import { b64, toBytes, unb64 } from './bytes.mjs'; import { pause as breath } from './packs.mjs'; import { minded } from './socket.mjs';
 
 /** The tabs of one browser, and its hidden page, talk straight to each other. */
 export function tabs(space, Channel = globalThis.BroadcastChannel) {
@@ -63,7 +63,7 @@ export function holder(space, urls, { Socket = globalThis.WebSocket, wait = 400,
     if (m.s) { await space.receive(m.s, link); if (Number.isSafeInteger(m.n) && !space.unsaved.length) await space.setCursor(c.log, m.n); }
     if (m.end) { // it has told us everything; now it gets what only we have, which also refills a machine that lost its disk
       const known = new Set(m.end.have), mine = [], all = [...space.history.log.values()]; let shared = await space.useless(known); c.unsaved = 0; c.taking = true; // whatever is written from here on goes straight out
-      for (const e of all) if (known.has(await space.mark(e))) shared++; else mine.push(e.s);
+      let n = 0; for (const e of all) { if (known.has(await space.mark(e))) shared++; else mine.push(e.s); if (++n % 500 === 0) await breath(); }
       if (old()) return;
       if (shared < known.size && !reread) { reread = true; await space.setCursor(c.log, 0); return c.ws.close(); } // it has something we lost: start from its beginning, once
       if (shared === known.size) reread = false;

@@ -3,17 +3,16 @@
 import { Files, partsInMemory, partsOf } from './files.mjs';
 import { b64, toBytes, unb64 } from './bytes.mjs';
 import { boxKey, newKey, random, sha256, sign, verify } from './crypto.mjs';
-import { addressOf, doorOf } from './door.mjs';
+import { addressOf, doorOf, tag } from './door.mjs';
 import { History } from './history.mjs';
 import { holdsInvite, letIn, linkOf, newInvite, proveInvite, readLink } from './invite.mjs';
 import { Mesh, reachOf } from './mesh.mjs';
+import { pack, unpacked } from './packs.mjs';
 import { kindOf, typedIn } from './state.mjs';
 import { weave } from './text.mjs';
 import { ACTS, LEVEL, needs } from './who.mjs';
 
 export const memory = (saved = []) => { const at = new Map(); return { saved, parts: partsInMemory(), load: async () => saved, add: async (list) => { for (const e of list) if (at.has(e.id)) saved[at.get(e.id)] = e.s; else { at.set(e.id, saved.length); saved.push(e.s); } }, at: {}, async cursors() { return this.at; }, async setCursor(log, n) { this.at[log] = n; } }; };
-/** A sealed change by its first characters, which are random. One whose content is gone is not the same as the whole one. */
-const tag = (s) => { const i = s.indexOf('.', 13); return s.slice(13, 29) + (i < 0 || s[i + 1] === undefined || s[i + 1] === '.' ? '-' : ''); };
 const NEWEST = new Set(['here', 'cursor', 'on', 'caret']); // of these only the last one counts
 const MANY = new Set(['cursor', 'caret']); // and these come by the dozen, so they go without the proof of whose they are: they mean something only to who has met that session
 const DOOR = new Set(['here', 'bye', 'knock', 'call', 'ended']); // all that somebody who is not in has to say
@@ -35,9 +34,10 @@ export class Space {
     Object.assign(it, { cursors: { ...(await store.cursors()) } }); // read before the changes are, so it never claims more than this copy knows
     Object.assign(it, { link: l, me, store, offers, sid: as, mask, proof: [mask.pub, b64(await sign(unb64(mask.seed), whose(l.address, as, me.pub)))], own: new Set(), stands: new Map(), address: l.address, history, starts: (await addressOf(me.pub, (await doorOf(l.key)).pub)) === l.address,
       links: new Set(), sessions: new Map(), asked: new Set(), early: new Map(), calls: [], guests: new Map(), late: new Map(), coming: new Set(), heard: new Map(), hearing: Promise.resolve(), said: Promise.resolve(), hears: new Map(), done: [], undone: [], shut: false, n: Date.now() * 1000, line: Promise.resolve(), seen: new Set(), pulling: null, unsaved: [] });
-    const mine = await it.history.take(await it.history.read(await store.load(), true));
+    const { packs } = store, [saved, kept] = await Promise.all([store.load(), packs && unpacked(history, packs).catch(() => new Map())]), mine = await history.take(await history.read(saved, true, kept));
     for (const e of mine) it.seen.add(tag(e.s)); if (history.changed.length) await store.add(history.changed.splice(0)).catch(() => {}); // erased just before it was closed
     it.files = store.parts ? new Files(it, store.parts, store.limits) : null; const freed = history.freed.splice(0); if (freed.length) it.files?.forget(freed);
+    if (packs) { const all = [...kept.values()], had = new Set(kept.keys()); if (all.some((e) => e.s === null)) { had.clear(); await packs.drop().catch(() => {}); } it.packing = setTimeout(() => { if (!it.over) it.packed = pack(history, packs, had, (e) => it.mark(e)).catch(() => 0); }, 4000); it.packing.unref?.(); } // one that is not on the disk as it was: its content is gone for good
     it.beat = setInterval(() => it.here(), 20_000); it.beat.unref?.(); it.tend();
     return it;
   }
@@ -400,7 +400,7 @@ export class Space {
   async mark(e) { return (e.mark ??= b64(await sha256(toBytes(e.s))).slice(0, 12)); }
 
   async close() {
-    this.over = true; this.files?.close(); clearInterval(this.beat); clearTimeout(this.tending); clearTimeout(this.telling); await Promise.allSettled([...this.coming]); await this.next(() => this.save()); clearTimeout(this.later);
+    this.over = true; this.files?.close(); clearInterval(this.beat); clearTimeout(this.tending); clearTimeout(this.packing); clearTimeout(this.telling); await Promise.allSettled([...this.coming]); await this.next(() => this.save()); clearTimeout(this.later);
     if (this.links.size) await this.say('bye').catch(() => {});
     for (const l of [...this.links]) l.close();
   }

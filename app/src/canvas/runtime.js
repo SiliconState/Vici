@@ -96,9 +96,9 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   /** Somebody goes into a box that shows a field of the record it stands in: what others type there appears in it from now on. */
   function settle(el) { const id = box(el) && !texts.has(el) && !drafts.has(el) && el.value && el.closest('[data-record]')?.dataset.record, r = id && kinds.get(kindOf(id))?.get(id); if (!r) return; const all = Object.keys(r).filter((f) => f !== 'id' && f[0] !== '$' && typeof r[f] === 'string' && fit(el, r[f]) === el.value); if (all.length === 1) bind(el, id, all[0], r[all[0]]); }
   /** Sends what was typed: soon, and not for every letter. */
-  function soon(b, first = false) { // with others there, a few times a second. Alone, at a pause, or after four seconds without one
-    const now = clock(), calm = b.wait > 300; b.since ??= now; if (b.sent !== null || (b.timer !== null && !calm)) return; if (b.timer !== null) clearTimeout(b.timer);
-    b.timer = late(() => { b.timer = null; pass(b); }, first && !b.wait ? 30 : calm ? Math.max(0, Math.min(b.wait, b.since + 4000 - now)) : 300);
+  function soon(b, first = false) { // with others in the same text, a few times a second; with others elsewhere, less often: each time is one more change that stays. Alone, at a pause, or after four seconds without one
+    const now = clock(), calm = b.wait > 700; b.since ??= now; if (b.sent !== null || (b.timer !== null && !calm)) return; if (b.timer !== null) clearTimeout(b.timer);
+    b.timer = late(() => { b.timer = null; pass(b); }, first && !b.wait ? 30 : calm ? Math.max(0, Math.min(b.wait, b.since + 4000 - now)) : b.wait ?? 300);
   }
   function pass(b) {
     const { el } = b; if (!b.said && el.value !== b.local) return release(b); // the piece has put something else there: that is not typed
