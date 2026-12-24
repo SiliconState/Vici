@@ -19,6 +19,7 @@ All that has been new since 0.0.6 was read once more, line by line, and tried in
 - In Safari, what goes wrong in a tool is told in words again, so that a model can mend it. Work in many small steps is no longer stopped as if it would never end
 - In Safari, a click into the minutes of the timer marks them, so that you can write over them. Until now a new number was added to the one that stood there. The same goes for a link you want to copy
 - In Safari, a canvas that you had deleted, and then went on with at an old address of Vici, comes along whole. Until now it could not be opened
+- If Vici stands at a web host of yours that shortens addresses, as Cloudflare Pages does, it opens there without a network too. Until now the tools stayed empty then
 
 **Only for me**
 - What you ask for only for yourself stays only for you: when you load the page again, when you press another tool, and when the tool it was for is gone. Until now it could turn into a request for everyone
@@ -53,6 +54,7 @@ All that has been new since 0.0.6 was read once more, line by line, and tried in
 - In **Notes**, deleting a page no longer gives its title to another one, and **Sure?** is about the page where you pressed it
 - **Show everything** shows everything, however far apart it lies
 - `Ctrl+Z` in a tool with an undo of its own takes back one thing, not two
+- A tool that wants to load something too large is told so at once. Until now 25 MB of it were loaded first
 - If two people have changed a tool at the same moment, the version you take keeps the libraries it was tried with
 
 **The desktop program**

@@ -5,9 +5,9 @@ const SHELF = 'canvas-' + STAMP, NAMES = new Set(FILES.map((f) => new URL(f, loc
 const keep = async (c, f) => { const r = await fetch(f, { cache: 'no-cache' }); if (!r.ok) throw Error(`${f}: ${r.status}`); await c.put(f, r.redirected ? new Response(r.body, { headers: r.headers }) : r); };
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(SHELF).then((c) => Promise.all(FILES.map((f) => keep(c, f)))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((all) => Promise.all(all.filter((k) => k.startsWith('canvas-') && k !== SHELF).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
-/** The machine first, so a newer canvas is never missed; what was kept, when it does not answer soon. */
+/** The machine first, so a newer canvas is never missed; what was kept, when it does not answer soon. Browsers remember such a detour, and may take it without asking the host again: then they come for frame, and mean frame.html. */
 self.addEventListener('fetch', (e) => {
-  const u = new URL(e.request.url); u.hash = ''; const page = e.request.mode === 'navigate' && u.pathname === new URL('./', location.href).pathname, name = page ? new URL('./', location.href).href : u.href; if (e.request.method !== 'GET' || !NAMES.has(name)) return;
+  const u = new URL(e.request.url); u.hash = ''; const page = e.request.mode === 'navigate' && u.pathname === new URL('./', location.href).pathname, name = page ? new URL('./', location.href).href : NAMES.has(u.href) ? u.href : `${u.origin}${u.pathname}.html${u.search}`; if (e.request.method !== 'GET' || !NAMES.has(name)) return;
   const kept = () => caches.match(name), late = new Promise((r) => setTimeout(r, 2500)).then(kept).then((r) => r ?? new Promise(() => {}));
   e.respondWith(Promise.race([fetch(e.request).catch(async (x) => { const r = await kept(); if (r) return r; throw x; }), late]));
 });

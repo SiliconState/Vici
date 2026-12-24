@@ -59,6 +59,7 @@ const sealed = (x) => x.p.run(() => app.canvas.frames.size > 0 && [...app.canvas
 /** The host goes away: the page still opens, and both go on. */
 async function gone({ a, b, web, place }) {
   await until('it is kept', () => b.p.run(async () => { await navigator.serviceWorker.ready; for (const n of await caches.keys()) if ((await (await caches.open(n)).keys()).some((r) => r.url.includes('/frame.html?'))) return true; return false; })); await web.stop(); await b.p.run(() => { globalThis.old = true; }); await b.p.send('Page.reload'); await until('it opens again', () => b.p.run(() => !globalThis.old && globalThis.app?.canvas.frames.size >= 4 && [...app.canvas.frames.values()].every((f) => f.seen)).catch(() => false), 15_000);
+  if (web.asked.some((u) => /^\/frame\?/.test(u))) assert.equal(await b.p.run(() => fetch(document.querySelector('#stage iframe').src.replace('/frame.html', '/frame'), { cache: 'reload' }).then((r) => r.status, () => 0)), 200, 'also by the name it has at this host, for Firefox and Safari remember that one');
   await reads(b, 'from Ana'); await write(a, 'without the host'); await reads(b, 'without the host'); await a.end(); await b.end(); await place.stop();
 }
 test('Ana has the program at home and Bo only a browser: her link opens the web version for him, he comes in through her program, his page knocks on nothing of his own meanwhile, and what he does while her browser is closed is there when she is back', async () => {
