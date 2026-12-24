@@ -52,10 +52,10 @@ test('twelve people: all are connected, and only five of them wait at the place.
   const said = place.count(), p = await at(net, link, 'Zoe'); await inside(p); them.push(p); await until('everyone knows Zoe, and has a line', () => them.every((s) => alone(s).length === 12), 20_000); await until('five are enough', () => place.there() <= 5, 6000); const cost = place.count() - said; await Promise.all(them.map((s) => s.end())); await place.stop(); return `${cost} words at the place for the last one`;
 }, 40_000);
 test('a word that gets lost at a crowded place is not waited for: as soon as there is another way to somebody, they are called by that one', async () => {
-  const took = await Promise.all(ways.flatMap(([x, y]) => ['answer', 'where they are'].map(async (what) => {
+  const took = await Promise.all(ways.flatMap(([x, y]) => ['answer', 'where they are', 'what counts of it'].map(async (what) => {
     const place = await tracker(), net = lines(), { a, link } = await begin(net, place), b = await at(net, link, 'Bo', { sid: x }); await inside(b); await all(a, b); const slow = a.say.bind(a); a.say = async (topic, ...more) => { if (topic === 'call') await sleep(700); return slow(topic, ...more); }; // so Bo calls first, and nothing but the place leads to Cy
-    const c = await at(net, link, 'Cy', { sid: y }), say = c.say.bind(c); let lost = 0; c.say = (topic, d, to) => (topic === 'call' && to === b.sid && !c.way(to) && (what === 'answer' ? d.d : d.c) ? (lost++, Promise.resolve()) : say(topic, d, to)); await inside(c); await all(a, b, c); const t = Date.now();
-    await until(`a line between Bo and Cy, with ${what} lost, where ${x < y ? 'Bo' : 'Cy'} calls`, () => alone(b).includes(c.sid) && alone(c).includes(b.sid), 7000); assert.equal(lost, 1); await Promise.all([a, b, c].map((s) => s.end())); await place.stop(); return Date.now() - t;
+    const c = await at(net, link, 'Cy', { sid: y }), say = c.say.bind(c); let lost = 0; c.say = (topic, d, to) => (topic === 'call' && to === b.sid && !c.way(to) && (what === 'answer' ? d.d : d.c) ? (lost++, what === 'what counts of it' ? say(topic, { ...d, c: [{ nothing: 'that leads to him' }] }, to) : Promise.resolve()) : say(topic, d, to)); await inside(c); await all(a, b, c); const t = Date.now();
+    await until(`a line between Bo and Cy, with ${what} lost, where ${x < y ? 'Bo' : 'Cy'} calls`, () => alone(b).includes(c.sid) && alone(c).includes(b.sid), what === 'what counts of it' ? 12_000 : 7000); assert.equal(lost, 1); await Promise.all([a, b, c].map((s) => s.end())); await place.stop(); return Date.now() - t;
   }))); return `lines after ${took.join(', ')} ms`;
 }, 30_000);
 test('two behind routers that let nobody through hear each other by way of a third, and work together', async () => {
