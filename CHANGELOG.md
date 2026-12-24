@@ -55,6 +55,9 @@ All that has been new since 0.0.6 was read once more, line by line, and nearly e
 - What you mark, to copy it, stays marked while others go on, in every tool and in the panel. In the bar, such as with a message that says what went wrong, it could hardly be marked at all
 - On a canvas with many tools, now and then one of them did not start. Each of them does now
 - Others see your cursor where it is once you pause. Until now it stood a few letters before your last one
+- Two people can press **Start** in the timer at the same moment, or **Play** in Jam, and it runs. Until now the second press often stopped it again
+- On a computer with a lot to do, now and then a click into a tool got lost, and the cursor went back to where it had been. It counts now
+- A tool that takes the keyboard while you are in another window gives it back when you return, always
 - In **Notes**, deleting a page no longer gives its title to another one, and **Sure?** is about the page where you pressed it
 - **Show everything** shows everything, however far apart it lies
 - `Ctrl+Z` in a tool with an undo of its own takes back one thing, not two

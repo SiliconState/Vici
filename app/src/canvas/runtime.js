@@ -604,11 +604,10 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     const alone = (h) => Math.max(outside, laterAt) < h.at;
     /** What the tool has done by itself for this very press is left as it is. That is asked before anybody is told that a field was left, for what comes of that is another matter. */
     const judge = (h = hand) => { if (!h || h.judged) return; h.judged = true; const calm = alone(h); if (((h.gone || !h.el.isConnected) && calm) || (h.key && h.e.defaultPrevented)) { h.own = true; if (hand === h) hand = null; } else if (h.el.isConnected && calm) h.spot = h.el.getBoundingClientRect(); };
+    /** The cursor goes to the letter that was pressed. */
+    const toLetter = (b, x, y) => { try { const p = D.caretPositionFromPoint?.(x, y); if (p && b.contains(p.offsetNode)) { if (b.isContentEditable) W.getSelection().collapse(p.offsetNode, p.offset); else place(b, p.offset, p.offset); } } catch { /* no letters in it */ } };
     /** The cursor goes into the field that somebody was on the way to when the tool drew it anew: to the letter they have pressed on or, if they came with the Tab key, with all of it marked, as browsers do. */
-    const arrive = (r, e) => {
-      const b = r && (r.sure || isText(r.e)) ? r.e : null, on = D.activeElement; if (!b || (on && on !== D.body)) return; b.focus({ preventScroll: true }); if (D.activeElement !== b) return; if (e.type === 'keydown') return b.select?.();
-      try { const p = D.caretPositionFromPoint?.(e.clientX, e.clientY); if (p && b.contains(p.offsetNode)) { if (b.isContentEditable) W.getSelection().collapse(p.offsetNode, p.offset); else place(b, p.offset, p.offset); } } catch { /* no letters in it */ }
-    };
+    const arrive = (r, e) => { const b = r && (r.sure || isText(r.e)) ? r.e : null, on = D.activeElement; if (!b || (on && on !== D.body)) return; b.focus({ preventScroll: true }); if (D.activeElement !== b) return; if (e.type === 'keydown') b.select?.(); else toLetter(b, e.clientX, e.clientY); };
     const goes = (e, more) => {
       const el = e.target, see = eyes(), find = recall(el, see), was = full(el), now = () => find?.(eyes(see.names)), h = hand = { ...more, e, el, at: clock(), gone: false, spot: el.getBoundingClientRect(), again: () => { // what this is by now. Null: it is gone, or it says something else
         if (el.isConnected && (!find || alone(h))) return el; const s = eyes(see.names), r = find?.(s), right = r?.sure === 2 && full(r.e) === was ? r.e : null; if (!el.isConnected) return right;
@@ -616,7 +615,12 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
       } };
       late(() => { judge(h); if (!h.own && !h.key && !el.isConnected && (isText(el) || el.isContentEditable)) arrive(now(), e); }, 0);
     };
-    const comes = (e) => { const h = hand; hand = null; if (!h || (!h.key && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 5)) return; up_ = h; late(() => { if (up_ !== h) return; up_ = null; const el = h.again(); if ((h.gone || el !== h.el) && !(h.key && e.defaultPrevented)) press(el, e); }, 0); };
+    const comes = (e) => { const h = hand; hand = null; if (!h || (!h.key && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 5)) return; up_ = h; late(() => { if (up_ !== h) return; up_ = null; const el = h.again(); if ((h.lost || h.gone || el !== h.el) && !(h.key && e.defaultPrevented)) press(el, e); }, 0); };
+    /** A press here of which only the page around has heard: on a computer with a lot to do, the browser does not know for a moment that this tool stands there. That it was let go (`up`) may be heard here again, or there as well. */
+    struck = ([x, y], up) => {
+      if (up) return comes({ type: 'mouseup', clientX: x, clientY: y }); const e = D.elementFromPoint(x, y), b = e?.closest('a[href], button, input, select, textarea, summary, [tabindex], [contenteditable]');
+      send({ down: true }); asked = press_ = used = clock(); caret = null; if (b) b.focus({ preventScroll: true }); else D.activeElement?.blur?.(); if (b && (isText(b) || b.isContentEditable)) toLetter(b, x, y); else if (e) goes({ type: 'mousedown', target: e, clientX: x, clientY: y }, { x, y, lost: true });
+    };
     on('pointerdown', (e) => { hand = up_ = null; fingers = e.pointerType !== 'mouse'; if (!fingers && !e.button) goes(e, { x: e.clientX, y: e.clientY }); }, true); on('pointerup', (e) => { if (fingers) return; if (hand?.key) hand = null; comes(e); }, true);
     on('mousedown', (e) => { if (fingers && !e.button) goes(e, { x: e.clientX, y: e.clientY }); }, true); on('mouseup', (e) => { if (fingers) comes(e); }, true); // a finger leaves a field only with these, which come together when it goes up again
     on('keydown', (e) => { if (e.repeat) return; hand = up_ = null; if (keyOf(e) === ' ' && e.target.matches?.('button, summary, input:is([type=button], [type=submit], [type=reset], [type=image], [type=checkbox], [type=radio])')) goes(e, { key: true }); }, true); on('keyup', (e) => { if (hand?.key && keyOf(e) === ' ') comes(e); }, true);
@@ -676,7 +680,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
 
   // --- things pages expect that a sealed page does not have
   const stored = new Map(), restore = () => { stored.clear(); for (const [k, v] of Object.entries(info.kept?.$box ?? {})) stored.set(k, v); }; // what it has in localStorage
-  let large = false, fills = null, penned = null, stood = null, caret = null, barred = false; // penned: what lost the keyboard last. stood: the same, if it lost it because the keyboard has left this tool. caret: where in there the cursor was, in the version before this one. barred: this browser has not let it back there so far
+  let large = false, fills = null, penned = null, stood = null, caret = null, barred = false, struck = () => {}; // penned: what lost the keyboard last. stood: the same, if it lost it because the keyboard has left this tool. caret: where in there the cursor was, in the version before this one. barred: this browser has not let it back there so far
   function furnish() {
     const put = (name, value) => { try { Object.defineProperty(W, name, { value, writable: true, configurable: true, enumerable: true }); } catch { /* this browser will not have it */ } };
     Object.defineProperty(W, '__go', { value: go }); put('space', space); put('piece', Object.assign(piece, { id: info.id, name: info.name })); Object.defineProperty(piece, 'kept', { get: () => clone(info.kept) ?? {} });
@@ -777,7 +781,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
       for (const kind of new Set([...had.keys(), ...kinds.keys()])) { const old = had.get(kind), now = kinds.get(kind); if (!old) stir(kind); for (const id of new Set([...(old?.keys() ?? []), ...(now?.keys() ?? [])])) if (is(old?.get(id)) !== is(now?.get(id))) stir(id); } reread(m.whole);
     }
     if (m.marks) { for (const b of texts.values()) if (b.id === m.marks[0] && b.f === m.marks[1]) { b.marks = m.marks[2]; paint(b); } }
-    if (m.over) { let value = null; try { value = begun(m.quiet === true); } catch { /* the tool has broken what this relies on */ } send({ answer: m.over, value }); } if (m.kept) { info.kept = m.kept; restore(); } if (m.takes) try { goOn(m.takes); } catch { /* one of the two versions has broken what this relies on */ } if (m.back) resume(); // Firefox forgets where in here the keyboard was, and a new version never knew
+    if (m.over) { let value = null; try { value = begun(m.quiet === true); } catch { /* the tool has broken what this relies on */ } send({ answer: m.over, value }); } if (m.kept) { info.kept = m.kept; restore(); } if (m.takes) try { goOn(m.takes); } catch { /* one of the two versions has broken what this relies on */ } if (m.at) struck(m.at, m.up); else if (m.back) resume(); // Firefox forgets where in here the keyboard was, and a new version never knew
     if (m.said?.[0] === 'focus' && m.said[2] === null) asked = clock(); // the canvas itself, for the person
     if (m.said) for (const run of ears.get(m.said[0]) ?? []) safely(() => run(m.said[1], m.said[2]));
     if (m.seek) seek(m.seek);
