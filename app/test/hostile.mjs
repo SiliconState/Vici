@@ -77,7 +77,7 @@ sections.libraries = async () => {
 sections.web = async () => {
   const listen = async (say) => { const heard = [], s = http.createServer((q, r) => { heard.push(`${q.method} ${q.url}`); r.setHeader('access-control-allow-origin', '*'); r.setHeader('access-control-allow-headers', '*'); say(q, r); }); await new Promise((ok) => s.listen(0, ok)); return { heard, port: s.address().port, close: () => { s.closeAllConnections(); s.close(); } }; };
   let gone = 0; const two = await listen((q, r) => r.end('secret')), one = await listen((q, r) => {
-    if (q.method === 'OPTIONS') return r.end(); if (q.url === '/flood') { const more = () => { while (r.write(Buffer.alloc(200_000))); }; r.on('drain', more); r.on('close', () => { gone++; }); return more(); }
+    if (q.method === 'OPTIONS') return r.end(); if (q.url === '/film') { r.setHeader('content-length', 3e9); return q.method === 'HEAD' ? r.end() : r.write('the first of it'); } if (q.url === '/flood') { const more = () => { while (r.write(Buffer.alloc(200_000))); }; r.on('drain', more); r.on('close', () => { gone++; }); return more(); }
     const to = { '/on': `http://other.example:${two.port}/told`, '/home': `http://127.0.0.1:${two.port}/told`, '/keep': `http://other.example:${two.port}/sent` }[q.url]; if (to) { r.statusCode = q.url === '/keep' ? 307 : 302; r.setHeader('location', to); } r.end('plain');
   });
   const a = await visit('web', { ...size, flags: flagsFor(['MAP site.example 127.0.0.1', 'MAP other.example 127.0.0.1']) }), at = `http://site.example:${one.port}`, load = async (url, o = {}) => { await a.p.inside('Puppet', (url, o) => { go(() => space.fetch(url, o).then((r) => r.text())); }, url, o); };
@@ -88,6 +88,7 @@ sections.web = async () => {
   await check('nor what a device at home says', async () => { await load(at + '/home'); const s = await said(a); assert.match(s, /^no .*your own network/); assert.doesNotMatch(s, /secret/); });
   await check('what a tool sends goes only where it was meant for', async () => { two.heard.length = 0; await load(at + '/keep', { method: 'POST', body: 'a word' }); assert.match(await said(a), /^no .*sends this on/); assert.deepEqual(two.heard.filter((h) => h.startsWith('POST')), []); });
   await check('an answer without end is not waited for, and does not fill the memory', async () => { await load(at + '/flood'); assert.match(await said(a), /too large/); await until('it is let go', () => gone === 1); });
+  await check('one that says beforehand that it is too large is not begun with, but how large it is can be asked', async () => { const t = Date.now(); await load(at + '/film'); assert.match(await said(a), /too large/); assert(Date.now() - t < 3000); await a.p.inside('Puppet', (url) => { go(() => space.fetch(url, { method: 'HEAD' }).then((r) => r.headers.get('content-length'))); }, at + '/film'); assert.equal(await said(a), 'yes 3000000000'); });
   await check('the canvas’s own address is not for tools', async () => { await load(`${a.url}pair`); assert.match(await said(a), /^no .*canvas itself/); });
   await a.end(); one.close(); two.close();
 };

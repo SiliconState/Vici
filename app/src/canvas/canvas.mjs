@@ -38,9 +38,9 @@ const works = (code, kind) => new RegExp(`(?:\\b(?:watch|list|get|add|set|remove
 
 /** Where libraries come from, and how large one, or an answer from the web, may be. */
 const LIBRARIES = new Set(['cdn.jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com']), LIBRARY = 3_500_000, ANSWER = 25_000_000;
-/** All of an answer, or none of it once it has become too large: a site that sends without end must not fill the memory first. */
-async function whole(r, most) {
-  const parts = [], from = r.body?.getReader(); let n = 0; if (!from) return new Uint8Array(0);
+/** All of an answer, or none of it once it has become too large: a site that sends without end must not fill the memory first. Most say beforehand how much it will be, and then nobody has to wait for that. `head`: only that was asked for. */
+async function whole(r, most, head = false) {
+  const parts = [], from = r.body?.getReader(); let n = 0; if (!from) return new Uint8Array(0); if (!head && +r.headers.get('content-length') > most) { from.cancel().catch(() => {}); throw Error('it is too large'); }
   for (;;) { const { done, value } = await from.read(); if (done) break; n += value.length; if (n > most) { from.cancel().catch(() => {}); throw Error('it is too large'); } parts.push(value); }
   const all = new Uint8Array(n); let at = 0; for (const p of parts) { all.set(p, at); at += p.length; } return all;
 }
@@ -725,7 +725,7 @@ export class Canvas {
     const along = /^(GET|HEAD)$/.test(method) && !Object.keys(o.headers ?? {}).length, r = await (this.web ?? fetch)(u.href, { method, headers: o.headers, body: o.body, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: along ? 'follow' : 'manual' });
     if (r.type === 'opaqueredirect') throw Error(`${u.host} sends this on to another address, and what a tool sends goes only where it was meant for. Ask for that address itself.`);
     const to = r.url ? new URL(r.url) : u; if (to.origin !== u.origin) { if (isNear(to.hostname) && !near) { r.body?.cancel().catch(() => {}); throw Error(`${u.host} sent this on to a device on your own network. The tool was not told what that said.`); } await may(to); }
-    const body = await whole(r, ANSWER).catch((e) => { throw e.message === 'it is too large' ? Error('That is too large to load.') : e; }); return { status: r.status, headers: Object.fromEntries(r.headers), body: body.buffer };
+    const body = await whole(r, ANSWER, method === 'HEAD').catch((e) => { throw e.message === 'it is too large' ? Error('That is too large to load.') : e; }); return { status: r.status, headers: Object.fromEntries(r.headers), body: body.buffer };
   }
   /** A tool that asks for the whole screen gets it here, with the way back in sight, once somebody has pressed something in it. */
   largeFor(f, on) { if (!on) { if (this.large.id === f.id) this.large.close(); return true; } if (Date.now() - f.lastInput > 5000) throw Error('Somebody has to press a button for that.'); this.large.open(f.id); if (this.large.id !== f.id) throw Error('Not now.'); return true; }
