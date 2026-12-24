@@ -83,7 +83,10 @@ const shapeText = (rows) => Object.entries(shapeOf(rows)).map(([f, s]) => `${f} 
 /** Where a piece writes a field as something other than what it is in the records that exist: other tools would stumble over it. */
 export function drift(writes, rowsOf, usedBy) {
   const out = [], said = new Set();
-  for (const v of writes) for (const [id, fields] of Object.entries(v)) { const kind = id.split(':')[0], rows = rowsOf(kind); if (rows.length < 2) continue; const shape = shapeOf(rows); for (const [f, x] of Object.entries(fields)) { const was = shape[f]; if (!was || was.types.size > 1 || x === null || f[0] === '$' || typeOf(x) === was.type || said.has(kind + f)) continue; said.add(kind + f); const by = usedBy(kind); out.push(`It writes ${kind}.${f} as ${typeOf(x)} (${JSON.stringify(x).slice(0, 40)}), but it is ${was.type} in the ${rows.length} records that exist${by.length ? `, which ${by.join(' and ')} use${by.length > 1 ? '' : 's'}` : ''}. Keep it ${was.type}, or use another field.`); } }
+  for (const v of writes) for (const [id, fields] of Object.entries(v)) {
+    if (/^(undefined|null|NaN)(:|$)|:(undefined|null|NaN|\[object \w+\])$/.test(id)) { if (!said.has('')) out.push(`It calls space.${fields.$gone ? 'remove' : 'set'} with the id “${id}”: at that moment it has none. Take the id from the record that is meant, and do nothing as long as there is no such record.`); said.add(''); continue; }
+    const kind = id.split(':')[0], rows = rowsOf(kind); if (rows.length < 2) continue; const shape = shapeOf(rows); for (const [f, x] of Object.entries(fields)) { const was = shape[f]; if (!was || was.types.size > 1 || x === null || f[0] === '$' || typeOf(x) === was.type || said.has(kind + f)) continue; said.add(kind + f); const by = usedBy(kind); out.push(`It writes ${kind}.${f} as ${typeOf(x)} (${JSON.stringify(x).slice(0, 40)}), but it is ${was.type} in the ${rows.length} records that exist${by.length ? `, which ${by.join(' and ')} use${by.length > 1 ? '' : 's'}` : ''}. Keep it ${was.type}, or use another field.`); }
+  }
   return out;
 }
 

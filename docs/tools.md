@@ -80,7 +80,7 @@ space.set(id, { done: true })
 | `space.list(kind)` | all records of a kind, oldest first |
 | `space.get(id)` | one record, or `null` |
 
-A record as you get it: `{ id, …your fields, $by: 'Ana', $at: 1760000000000 }`. `$by` is who made it, and `$at` is when.
+A record as you get it: `{ id, …your fields, $by: 'Ana', $at: 1760000000000 }`. `$by` is who made it, and `$at` is when. Where an id is asked for, the whole record will do as well.
 
 **For a single thing**, such as settings or a score, choose the id yourself: `space.set('game:main', { turn: 1 })`.
 

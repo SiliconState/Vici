@@ -499,14 +499,16 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     W.addEventListener('keydown', (e) => { if (!e.isTrusted) return; const k = keyOf(e).toLowerCase(), b = texts.get(e.target); if (!b?.live || e.defaultPrevented || !(ctrlOf(e) || metaOf(e)) || e.altKey || (k !== 'z' && k !== 'y')) return; e.preventDefault(); if (b.el.value === b.local) b.given = b.local; pass(b); send({ do: 'untype', args: [b.id, b.f, k === 'y' || e.shiftKey] }); }); // only what was typed here, by this person
   }
 
+  /** Which record is meant. Whoever gives a whole one, as it is in a list, means that one. */
+  const idOf = (x) => String(typeof x?.id === 'string' ? x.id : x);
   const space = {
     /** Every record of a kind, oldest first: [{ id, ...fields, $by, $at }]. */
-    list, get: look,
+    list, get: (id) => look(idOf(id)),
     /** Runs now, and again after every change by anyone. `what` is a kind ("task") or one record's id ("task:x1"). */
-    watch(what, run) { const key = String(what), one = key.includes(':'), go = () => run(one ? look(key) : list(key)); shelf(kindOf(key)); if (!watchers.has(key)) watchers.set(key, new Set()); watchers.get(key).add(go); after(go); return () => watchers.get(key)?.delete(go); },
+    watch(what, run) { const key = idOf(what), one = key.includes(':'), go = () => run(one ? look(key) : list(key)); shelf(kindOf(key)); if (!watchers.has(key)) watchers.set(key, new Set()); watchers.get(key).add(go); after(go); return () => watchers.get(key)?.delete(go); },
     add(kind, fields = {}) { const id = `${kind}:${Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => (b % 36).toString(36)).join('')}`; change({ [id]: fieldsOf(fields) }, true); return id; },
-    set(id, fields) { if (id && typeof id === 'object') return change(Object.fromEntries(Object.entries(id).map(([k, v]) => [k, fieldsOf(v)]))); change({ [String(id)]: fieldsOf(fields) }); },
-    remove(id) { change({ [String(id)]: { $gone: true } }); },
+    set(id, fields) { if (id && typeof id === 'object' && typeof id.id !== 'string') return change(Object.fromEntries(Object.entries(id).map(([k, v]) => [k, fieldsOf(v)]))); change({ [idOf(id)]: fieldsOf(fields ?? (typeof id === 'object' ? id : null)) }); },
+    remove(id) { change({ [idOf(id)]: { $gone: true } }); },
     /** Who is here: [{ name, color, me, here, machine }]. */
     people(run) { return feed('people', run); },
     /** What was asked for and said here, from the first day on, and what came of it: [{ id, by, me, color, at, text, says, made, talk, to, state }]. */
@@ -527,7 +529,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     open: (url) => send({ do: 'open', args: [String(url)] }),
     /** Files stay with the canvas. Each is a record too: { id: 'file:…', name, type, size }. */
     addFile: (file, name) => { const b = file instanceof Blob ? file : new Blob([typeof file === 'string' || ArrayBuffer.isView(file) || file instanceof ArrayBuffer ? file : JSON.stringify(file)]); return call('file', [b, String(name ?? b.name ?? 'file')]); },
-    openFile: (id) => call('bytes', [String(id)]), saveFile: (id) => send({ do: 'save', args: [String(id)] }),
+    openFile: (id) => call('bytes', [idOf(id)]), saveFile: (id) => send({ do: 'save', args: [idOf(id)] }),
     // the canvas itself
     build: (text, { piece: target = null, mine = false, once = null } = {}) => call('build', [String(text), target, mine === true, once]),
     stop: (id) => send({ do: 'stop', args: [id] }), panel: (what) => send({ do: 'panel', args: [String(what)] }), // opens the canvas's own settings: people, model, machines, back

@@ -43,11 +43,13 @@ All that has been new since 0.0.6 was read once more, line by line, and nearly e
 **What you ask for**
 - No other tab makes a request again when the one that made it was closed, and one that takes long is not forgotten over all that is asked meanwhile
 - A message in the chat that could not be saved is back in its field, and you read why
+- A new tool that does not know which record it should change is mended while it is tried out. Until now its button did nothing, or left something in the canvas that was called “undefined”
 
 **People and links**
 - You can change your name: press it in the panel. All your devices go by it, and your cards and votes stay yours
 - Whoever comes with a link of which a piece got lost, or with what stood in somebody's address bar, reads what is wrong with it. Until now they simply had an empty canvas of their own
 - Whoever has lost the device they began with is still in the list of people, for all to see
+- Where a dozen people or more come in at the same moment, everybody has a direct line to everybody within seconds. For some it could take half a minute, and until then they were heard by way of others
 
 **On the canvas**
 - What you mark, to copy it, stays marked while others go on, in every tool and in the panel. In the bar, such as with a message that says what went wrong, it could hardly be marked at all
