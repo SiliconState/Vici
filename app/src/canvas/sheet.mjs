@@ -58,8 +58,8 @@ export class Sheet {
   /** Several of one kind, in one box. `on` is the one that is chosen, where one is. */
   cells(n, list, on) { const e = el('div', { className: 'cells' }, list.filter(Boolean).map(([text, run]) => { const b = this.button(text, run); if (on !== undefined) b.ariaPressed = String(text === on); return b; })); e.style.setProperty('--n', n); return e; }
   button(text, run, cls = '') { const says = { '×': 'Close', '⋯': 'More' }[text]; return el('button', { textContent: text, className: cls, ...(says && { title: says, ariaLabel: says }), onclick: (e) => run(e.currentTarget) }); }
-  /** Somebody is writing in here, or has just hold of something: until they are done, nothing is drawn anew under their hands. */
-  get busy() { const at = document.activeElement; return !!this.pressed || (this.el.contains(at) && at.matches('select, textarea, input:not([type=checkbox], [type=radio], [type=range])')); }
+  /** Somebody is writing in here, or is marking something to copy it, or has just hold of something: until they are done, nothing is drawn anew under their hands. */
+  get busy() { const at = document.activeElement, s = getSelection(); return !!this.pressed || (this.el.contains(at) && (at.matches('select, textarea, input:not([type=checkbox], [type=radio], [type=range])') || (!s.isCollapsed && this.body.contains(s.anchorNode)))); }
   /** Shows what has changed by itself, as soon as nobody is in the middle of something here. After what somebody has pressed it is `draw`, at once. */
   renew() { this.light(); if (this.el.hidden) return; if (this.busy) this.missed = true; else this.draw(); }
   /** A field that asks for one thing and says what went wrong in words. */

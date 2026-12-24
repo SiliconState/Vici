@@ -90,16 +90,28 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     const s = W.getSelection(); s.selectAllChildren(e); if (!at) return s.collapseToEnd(); const g = D.createRange(), all = D.createTreeWalker(e, NodeFilter.SHOW_TEXT), ends = []; let n = 0;
     while (ends.length < 2 && all.nextNode()) { const t = all.currentNode, l = t.data.length; while (ends.length < 2 && at[ends.length] <= n + l) ends.push([t, at[ends.length] - n]); n += l; } if (ends.length < 2) return s.collapseToEnd(); g.setStart(...ends[0]); g.setEnd(...ends[1]); s.removeAllRanges(); s.addRange(g);
   };
+  /** What somebody has marked in here, to copy it. Others go on meanwhile, and the tool draws itself anew: what this gives back marks the same words again then, those that stand nearest to where they were. Not while a
+   * button is held down, nor for what the person does here right now: many a tool that things are dragged in marks words by accident, and is rid of them when it draws itself anew. */
+  let held_ = false; function marks() {
+    const s = W.getSelection(), g = !held_ && D.hasFocus() && !/^(pointer|mouse|touch|click|dblclick|drag|drop)/.test(W.event?.type) && s.rangeCount ? s.getRangeAt(0) : null, words = g && !g.collapsed ? g.toString() : '', on = D.activeElement; if (!words.trim() || words.length > 100_000) return null;
+    const from = spot(D.body)?.[0] ?? 0, turned = s.anchorNode !== g.startContainer || s.anchorOffset !== g.startOffset; return () => {
+      const now = D.activeElement; if (g.toString() === words || (now !== on && now !== D.body)) return; // it is as it was, or the tool has led them somewhere else
+      const all = D.body.textContent, walk = D.createTreeWalker(D.body, NodeFilter.SHOW_TEXT), ends = []; let i = -1, n = 0; for (let x = all.indexOf(words); x >= 0; x = all.indexOf(words, x + 1)) if (i < 0 || Math.abs(x - from) < Math.abs(i - from)) i = x;
+      while (i >= 0 && ends.length < 2 && walk.nextNode()) { const t = walk.currentNode, l = t.data.length; if (!ends.length && i < n + l) ends.push([t, i - n]); if (ends.length && i + words.length <= n + l) ends.push([t, i + words.length - n]); n += l; }
+      if (ends.length === 2) s.setBaseAndExtent(...(turned ? ends.reverse() : ends).flat());
+    };
+  }
   function safely(run) {
     const a = D.activeElement, typing = a && a !== D.body && ('value' in a || a.isContentEditable) ? { path: pathTo(a), tag: a.tagName, value: a.value, from: null, to: null } : null, rolls = [...scrolled].filter((e) => e.isConnected && (e.scrollTop || e.scrollLeft)).map((e) => ({ e, path: pathTo(e), top: e.scrollTop, left: e.scrollLeft }));
     const free = !!typing && a.isContentEditable && typeof a.value !== 'string', stood_ = free && unsaved.has(a) ? unsaved.get(a) : null; if (typing) try { typing.from = free ? spot(a) : a.selectionStart; typing.to = a.selectionEnd; typing.direction = a.selectionDirection; } catch { /* not a text field */ }
     for (const [e, d] of drafts) if (!e.isConnected || e.value !== d.now || drafts.size > 200) drafts.delete(e); else d.path = pathTo(e);
     const held = [...texts.values()].filter((b) => b.el.isConnected).map((b) => ({ b, value: b.el.value, path: pathTo(b.el), on: b.el === a }));
-    try { run(); } catch (e) { trouble(e); }
+    const again = typing ? null : marks(); try { run(); } catch (e) { trouble(e); }
     for (const [e, d] of drafts) if (!e.isConnected) { drafts.delete(e); const b = at(d.path); if (b?.tagName === e.tagName && (b.value === d.was || e === a)) { b.value = d.now; drafts.set(b, d); } }
     for (const r of rolls) if (!r.e.isConnected) { const e = at(r.path); if (e) { e.scrollTop = r.top; e.scrollLeft = r.left; scrolled.add(e); } scrolled.delete(r.e); }
     if (typing && !a.isConnected) { const b = at(typing.path); if (b && b.tagName === typing.tag && b !== D.activeElement) { if (before.has(a) && !before.has(b)) before.set(b, before.get(a)); if (typeof typing.value === 'string' && isText(b)) b.value = typing.value; if (stood_ !== null && b.isContentEditable && flat(a.innerText) && flat(b.innerText) === flat(stood_)) { b.replaceChildren(...a.childNodes); unsaved.set(b, stood_); } const back = () => { if (!b.isConnected) return; b.focus({ preventScroll: true }); try { if (free) toSpot(b, typing.from); else if (typing.from !== null) b.setSelectionRange(typing.from, typing.to, typing.direction); } catch { /* no selection there */ } }; if (D.hasFocus()) back(); else W.addEventListener('focus', back, { once: true }); } } // never out of the hands of someone who has gone on to another piece
     for (const { b, value, path, on } of held) { if (b.el.isConnected || texts.get(b.el) !== b) continue; const next = at(path); if (next?.tagName === b.el.tagName && !texts.has(next) && (b.said || on || value !== b.base)) { texts.delete(b.el); b.el = next; texts.set(next, b); if (next.value !== value) next.value = value; b.local = value; } else release(b); }
+    again?.();
   }
 
   // --- a new version of this tool takes the place of this one, and somebody is in the middle of something here
@@ -327,7 +339,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     // Enter and Escape that only end a letter made of several keys, as in Japanese or Chinese, reach no tool: many would send what is half written, or throw it away. Safari tells it by the old number alone.
     W.addEventListener('keydown', (e) => { if ((e.isComposing || e.keyCode === 229) && /^(Enter|Escape|Tab|Arrow)/.test(e.key)) e.stopImmediatePropagation(); }, true);
     let tab = -1e9, key_ = -1e9, press_ = -1e9, used = -1e9, heard = false; for (const what of ['pointerdown', 'mousedown', 'keydown', 'input']) on(what, () => { used = clock(); }, true); // the last time that somebody did something in here
-    on('keydown', (e) => { if (caret) resume(); key_ = clock(); if (keyOf(e) === 'Tab' && !ctrlOf(e) && !metaOf(e) && !e.altKey) tab = key_; }, true); on('pointerdown', () => { press_ = clock(); heard = true; caret = null; }, true); on('pointercancel', () => { heard = false; }, true);
+    on('keydown', (e) => { if (caret) resume(); key_ = clock(); if (keyOf(e) === 'Tab' && !ctrlOf(e) && !metaOf(e) && !e.altKey) tab = key_; }, true); on('pointerdown', () => { press_ = clock(); heard = held_ = true; caret = null; }, true); on('pointerup', () => { held_ = false; }, true); on('pointercancel', () => { heard = held_ = false; }, true);
     on('mousedown', () => { if (!heard) { press_ = clock(); down(); } heard = false; }, true); // the only word of a press, where a browser tells the see-through layer on top of a finger instead of this tool
     // whoever goes about with the keyboard is led to where they are. The browser may have scrolled by then
     on('focusin', ({ target: e }) => { if (e !== stood) caret = null; if ((gone ? clock() - asked > 500 : clock() - key_ < 500) && clock() - press_ > 700) setTimeout(() => { if (D.activeElement !== e) return; const r = e.getBoundingClientRect(); send({ lead: [r.left, r.top, r.right, r.bottom] }); }, 30); tab = -1e9; /* it has led here, and not out of here */ }, true); on('focusout', ({ target: e }) => { penned = { e, at: clock() }; }, true);

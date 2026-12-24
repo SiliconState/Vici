@@ -30,6 +30,7 @@ All that has been new since 0.0.6 was read once more, line by line. This is what
 - Whoever has lost the device they began with is still in the list of people, for all to see
 
 **On the canvas**
+- What you mark, to copy it, stays marked while others go on, in every tool and in the panel. In the bar, such as with a message that says what went wrong, it could hardly be marked at all
 - On a canvas with many tools, now and then one of them did not start. Each of them does now
 - **Show everything** shows everything, however far apart it lies
 - `Ctrl+Z` in a tool with an undo of its own takes back one thing, not two

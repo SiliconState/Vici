@@ -52,6 +52,34 @@ sections.ticks = async () => {
   await a.end();
 };
 
+/** Somebody marks words, to copy them, while others go on. */
+sections.marks = async () => {
+  const LIST = `<p>list</p><ul></ul><script>space.watch('row', (rows) => { document.querySelector('ul').innerHTML = [...rows].sort((a, b) => a.t < b.t ? -1 : 1).map((r) => '<li>' + r.t + '</li>').join(''); });</script>`, DRAG = `<p>drag</p><div id="at" style="touch-action:none"></div><script>const at = document.querySelector('#at'); let on = false; space.watch('spot', (all) => { at.innerHTML = '<div>take this card along</div><div>' + (all[0]?.x ?? 0) + '</div>'; }); at.onpointerdown = () => { on = true; }; onpointerup = () => { on = false; }; onpointermove = (e) => { if (on) space.set('spot:a', { x: Math.round(e.clientX) }); };</script>`;
+  const model = await fakeModel([[/clock/i, html('Clock', '<p>12:00</p>')]]), a = await canvas('over-marks', { List: LIST, Drag: DRAG }, { model }), { p } = a, marked = (n) => p.inside(n, () => String(getSelection())), add = (t) => a.set({ ['row:' + t[0]]: { t } });
+  /** Marks with the mouse, from one part of a line to another: 0 is where it begins, and 1 where it ends. */
+  const mark = async (n, what, from, to, i = 0) => {
+    const [x, y, w] = await p.inside(n, (s, i) => { const g = document.createRange(); g.selectNodeContents(document.querySelectorAll(s)[i]); const r = g.getBoundingClientRect(); return [r.x, r.y + r.height / 2, r.width]; }, what, i), f = await p.run((n) => { const r = [...app.canvas.frames.values()].find((f) => f.name === n).el.getBoundingClientRect(); return [r.x, r.y, r.width]; }, n), k = f[2] / (await p.inside(n, () => innerWidth)), at = (part) => ({ x: f[0] + (x + w * part + (part > 0.5 ? 3 : part < 0.5 ? -1 : 0)) * k, y: f[1] + y * k });
+    await p.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at(from), button: 'left', clickCount: 1 }); await sleep(250); /* as long as a hand takes */ for (let j = 1; j <= 4; j++) await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at(from + ((to - from) * j) / 4), button: 'left', buttons: 1 }); await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at(to), button: 'left', clickCount: 1 }); await sleep(150);
+  };
+  await add('bread and butter'); await add('milk'); await until('both are there', () => p.inside('List', () => document.querySelectorAll('li').length === 2));
+  await check('in a list it stays marked when somebody puts something above or below it, whichever way it was marked', async () => {
+    await mark('List', 'li', 0, 1); assert.equal(await marked('List'), 'bread and butter'); await add('apples'); await until('it is above', () => p.inside('List', () => document.querySelector('li').textContent === 'apples')); assert.equal(await marked('List'), 'bread and butter'); assert.equal(await p.inside('List', () => getSelection().anchorNode.parentElement.textContent), 'bread and butter');
+    await mark('List', 'li', 1, 0, 2); assert.equal(await marked('List'), 'milk'); await add('zucchini'); await sleep(300); assert.equal(await marked('List'), 'milk'); assert.equal(await p.inside('List', () => getSelection().anchorOffset), 4, 'and one can go on from where one was');
+  });
+  await check('and it is no longer marked when it is gone', async () => { await a.set({ 'row:m': { $gone: true } }); await sleep(300); assert.equal(await marked('List'), ''); });
+  await check('a tool in which things are dragged about does not mark what one drags', async () => { await mark('Drag', '#at div', 0.1, 1); assert.equal(await marked('Drag'), ''); await a.set({ 'spot:a': { x: 1 } }); await sleep(200); assert.equal(await marked('Drag'), ''); });
+  await check('what stands in the bar can be marked from where one presses, and stays marked', async () => {
+    await p.run(() => app.canvas.build('a clock', null, null, false, true)); await until('it says so', async () => /clock|here/i.test(await a.text('Bar', '#says p'))); await sleep(300); const all = await a.text('Bar', '#says p'); await mark('Bar', '#says p', 0.5, 1); const part = await marked('Bar'); assert(part && part.length < all.length && all.endsWith(part), `“${part}” of “${all}”`);
+    await a.set({ [a.id('List')]: { x: 720 }, 'row:c': { t: 'cheese' } }); await p.run(() => { app.canvas.tellAll('work'); app.canvas.tellAll('pieces'); }); await sleep(300); assert.equal(await marked('Bar'), part);
+  });
+  await check('the panel waits with what is new as long as something is marked in it, and no longer', async () => {
+    const foot = () => p.run(() => document.querySelector('#sheet footer small').textContent), own = () => p.run(() => String(getSelection())); await p.run(() => { app.sheet.toggle(true); app.sheet.float.put({ x: 60, y: 80 }); }); await sleep(300);
+    const [x, y, w] = await p.run(() => { const e = document.querySelector('#sheet .body p.small'), g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect(); return [r.x, r.y + r.height / 2, r.width]; }); await p.drag([x - 1, y], [x + w + 3, y]); const words = await own(), was = await foot(); assert(words.length > 5); await a.set({ [a.id('List')]: { y: 20 } }); await sleep(500); assert.equal(await own(), words); assert.equal(await foot(), was);
+    await a.press('List', 'p'); await until('it has caught up', async () => (await foot()) !== was);
+  });
+  await a.end(); model.close();
+};
+
 /** What a tool keeps for one person, as a high score, while a new version of it is on its way and they go on. */
 sections.kept = async () => {
   const COUNT = (n) => `<p>${n}</p><button>Count</button><b></b><script>let n = Number(localStorage.getItem('n') ?? 0), k = piece.kept.k ?? 0; const show = () => { document.querySelector('b').textContent = n + ' and ' + k; }; show(); document.querySelector('button').onclick = () => { localStorage.setItem('n', ++n); piece.keep({ k: ++k }); show(); };</script>`;
