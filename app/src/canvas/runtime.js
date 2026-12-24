@@ -11,9 +11,10 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   const touched = navigator.userActivation, isActive = touched && read(UserActivation, 'isActive'), active = () => !touched || isActive(touched); // somebody has pressed something in here, a few seconds ago at most
   const calls = new Map(), kinds = new Map(), watchers = new Map(), pending = new Map(), ears = new Map(), told = new Map();
   /** Asked before each round of a loop (see loops.mjs). One that has gone on for seconds without a pause will not end. Word of a pause must not
-   * queue behind the messages and timers that are due already, or many short pieces of work would pass for one that never ends (see also hear). */
-  let began = 0, rounds = 0; const { scheduler } = W, ended = () => { began = 0; }, atPause = scheduler?.postTask ? () => scheduler.postTask(ended, { priority: 'user-blocking' }) : () => late(ended, 0);
-  const go = () => { if (++rounds & 127) return true; const now = clock(); if (!began) { began = now; atPause(); } else if (now - began > (info?.trial ? 1500 : 5000)) { began = 0; throw Error('A loop here never ends: it went on for seconds without a pause, so it was stopped.'); } return true; };
+   * queue behind the messages and timers that are due already, or many short pieces of work would pass for one that never ends. Safari has only a queue of that kind, so each message and each timer says it too (see hear, and manners). */
+  let began = 0, rounds = 0, hushed = null; const hush = (e) => { hushed = { e, at: clock() }; return e; }, { scheduler } = W, // `hushed`: see speakUp
+     ended = () => { began = 0; }, atPause = scheduler?.postTask ? () => scheduler.postTask(ended, { priority: 'user-blocking' }) : () => late(ended, 0);
+  const go = () => { if (++rounds & 127) return true; const now = clock(); if (!began) { began = now; atPause(); } else if (now - began > (info?.trial ? 1500 : 5000)) { began = 0; throw hush(Error('A loop here never ends: it went on for seconds without a pause, so it was stopped.')); } return true; };
   /** Whether this browser holds the page to its connection list: then nothing can leave it, whatever it tries. (The check is Wasm Spindle's.) */
   const contained = (() => { try { const p = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:9' }] }), held = p.getConfiguration().iceServers.length === 0; p.close(); return held; } catch { return typeof RTCPeerConnection === 'undefined'; } })();
   const lasts = (what, args) => /^(ask|run|build|hand|file|close|style|rename|use)$/.test(what) || (what === 'fetch' && !/^(get|head)$/i.test(args[1]?.method ?? 'get')); // it costs something, or changes something: to do it twice is not the same as once
@@ -532,7 +533,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   };
   function feed(what, run) { if (!told.has(what)) { told.set(what, { now: undefined, runs: new Set() }); send({ do: 'feed', args: [what] }); } const f = told.get(what); f.runs.add(run); if (f.now !== undefined) safely(() => run(clone(f.now))); return () => f.runs.delete(run); }
   /** The canvas is told only what is different. All the rest may be newer there: this may be a version that has begun while somebody was still busy in the one before. */
-  const hold = (all, more) => { if (JSON.stringify(all).length >= 500_000) throw new DOMException('This is too much to keep for one person (500 KB at most). What is for everyone goes into space.set, and files into space.addFile.', 'QuotaExceededError'); info.kept = all; send({ do: 'keep', args: [more] }); };
+  const hold = (all, more) => { if (JSON.stringify(all).length >= 500_000) throw hush(new DOMException('This is too much to keep for one person (500 KB at most). What is for everyone goes into space.set, and files into space.addFile.', 'QuotaExceededError')); info.kept = all; send({ do: 'keep', args: [more] }); };
   const piece = {
     keep(state) { const more = clone(state) ?? {}; hold({ ...info.kept, ...more }, more); },
     change: (text) => call('build', [String(text), info.id]),
@@ -540,10 +541,19 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   };
 
   // --- trouble: said to the host in words, so a person can read it and a model can fix it
-  function trouble(e, more = '') { if (notes++ > 40) return; send({ trouble: `${e?.name && e?.message ? `${e.name}: ${e.message}` : String(e?.message ?? e)}${more}`, line: where(e) }); }
+  const wordsOf = (e) => (e?.name && e?.message ? `${e.name}: ${e.message}` : String(e?.message ?? e)).replace("Failed to execute 'write' on 'Document': ", '');
+  function trouble(e, more = '') { if (notes++ > 40) return; send({ trouble: wordsOf(e) + more, line: where(e) }); }
   /** Where in the tool it went wrong: the innermost place in its own code. Its scripts are told from this one by a name (Chrome), by having been written into the page (Firefox) or by their address (Safari). */
   let page = placed(''), top = 0; // `top`: how many lines this browser counts above the tool
   const where = (e, n = 0) => { const { stack = '' } = Object(e), own = /(?:tool\.js|injectedScript|blob:null\/[\w-]+):(\d+)/.exec(stack); return own ? page.line(own[1] - top) : n && (!stack || e?.name === 'SyntaxError') ? page.line(n - top) : null; };
+  /** Safari says no more than “Script error.” about what goes wrong outside the tool's own scripts: in an onclick="…", and in the functions it has from here, when it asks something of them that they cannot do. No model could mend that.
+   * So whatever leaves one of these is written down on its way out, and said when the browser has only that to say. */
+  function speakUp(code) {
+    for (const o of [space, piece]) for (const [name, { value: f }] of Object.entries(Object.getOwnPropertyDescriptors(o))) if (typeof f === 'function') o[name] = function (...a) { try { return f.apply(this, a); } catch (e) { throw hush(e); } };
+    const done = new WeakSet(); for (const what of new Set([...code.matchAll(/\bon([a-z]{3,24})\s*=/gi)].map(([, x]) => x.toLowerCase()))) W.addEventListener(what, (e) => {
+      for (const el of e.composedPath()) { const name = 'on' + what, js = el.nodeType === 1 && el.getAttribute(name); if (!js) continue; hush(SyntaxError(`${name}="${js.slice(0, 100)}" cannot be read as JavaScript.`)); const f = el[name]; hushed = null; if (done.has(f)) continue; if (typeof f !== 'function') { el[name] = null; /* or it would be read, and fail, once more */ continue; } const g = function (e) { try { return f.call(this, e); } catch (x) { throw hush(x); } }; done.add(g); el[name] = g; }
+    }, true);
+  }
   const REACH = { 'script-src-elem': 'Libraries must be classic <script src="https://cdn.jsdelivr.net/..."></script> tags in the HTML of the piece, not added later and not modules.', 'connect-src': 'Use await space.fetch(url) to reach the web.', 'form-action': 'A form cannot send anywhere: handle its submit event and call event.preventDefault().' };
   // --- a tool may move the cursor within itself while the person is in it, and may not fetch them over from where they are typing: not when it starts, not while it is
   // tried out unseen, and not when somebody else changes something in it. Newer browsers can forbid that to a frame by themselves; see frame.mjs.
@@ -553,7 +563,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     for (const K of [W.HTMLElement, W.SVGElement, W.MathMLElement]) only(K?.prototype, 'focus'); only(W, 'focus'); for (const K of [W.HTMLInputElement, W.HTMLTextAreaElement]) only(K.prototype, 'select', function () { try { this.setSelectionRange(0, this.value.length); } catch { /* has no text to select */ } });
     // A clock in a tool draws it anew without being asked. But a timer that a letter has set going is the answer to that letter, as the search that begins once somebody has stopped typing. And one that it has set when it was told of a change
     // draws that change, however late it comes: a slow computer takes its time.
-    for (const name of ['setTimeout', 'setInterval', 'requestAnimationFrame']) { const real = W[name].bind(W); W[name] = (run, ...more) => { if (typeof run !== 'function') return real(run, ...more); const by = letter || echo, from = !by && leaving && name !== 'setInterval' ? clock() : -1e9; return real((...x) => { beat = !by; echo = by; if (from > -1e9) laterAt = clock(); if (from > steps) due = clock(); try { run.apply(W, x); } finally { later_(() => { echo = false; }); } }, ...more); }; }
+    for (const name of ['setTimeout', 'setInterval', 'requestAnimationFrame']) { const real = W[name].bind(W); W[name] = (run, ...more) => { if (typeof run !== 'function') return real(run, ...more); const by = letter || echo, from = !by && leaving && name !== 'setInterval' ? clock() : -1e9; return real((...x) => { began = 0; /* what ran before has ended */ beat = !by; echo = by; if (from > -1e9) laterAt = clock(); if (from > steps) due = clock(); try { run.apply(W, x); } finally { later_(() => { echo = false; }); } }, ...more); }; }
     for (const name of ['show', 'showModal']) only(W.HTMLDialogElement?.prototype, name, quietly); for (const name of ['showPopover', 'togglePopover']) only(W.HTMLElement.prototype, name, quietly);
   })();
 
@@ -624,7 +634,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     // whoever goes about with the keyboard is led to where they are. The browser may have scrolled by then
     on('focusin', ({ target: e }) => { if (e !== stood) caret = null; if ((gone ? clock() - asked > 500 : clock() - key_ < 500) && clock() - press_ > 700) late(() => { if (D.activeElement !== e) return; const r = e.getBoundingClientRect(); send({ lead: [r.left, r.top, r.right, r.bottom] }); }, 30); tab = -1e9; /* it has led here, and not out of here */ }, true); on('focusout', ({ target: e }) => { penned = { e, at: clock() }; }, true);
     on('blur', (e) => { if (e.target !== W) return; leftIt(); gone = true; const { e: at, at: when } = penned ?? {}; stood = at && clock() - when < 100 ? at : null; if (stood && (at.isContentEditable || /^(INPUT|TEXTAREA)$/.test(at.tagName)) && clock() - tab > 1000) send({ left: clock() - used, key: at.type === 'password' }); }); on('focus', (e) => { if (e.target === W) send({ has: true }); }); for (const what of ['pointerdown', 'keydown', 'focusin']) on(what, () => { gone = false; }, true); D.addEventListener('invalid', (e) => { if (!inIt()) e.preventDefault(); }, true); // which would put the cursor there
-    W.addEventListener('error', (e) => { if (e.target && e.target !== W && e.target.tagName) return void picture(e.target); send({ trouble: e.error ? `${e.error.name}: ${String(e.error.message).replace("Failed to execute 'write' on 'Document': ", '')}` : String(e.message), line: where(e.error, e.lineno) }); }, true);
+    W.addEventListener('error', (e) => { if (e.target && e.target !== W && e.target.tagName) return void picture(e.target); const x = e.error || (hushed && clock() - hushed.at < 100 ? hushed.e : null); hushed = null; send({ trouble: x ? wordsOf(x) : String(e.message), line: where(x, e.lineno) }); }, true);
     W.addEventListener('unhandledrejection', (e) => { if (!e.reason?.told) trouble(e.reason, ' (in a promise)'); });
     D.addEventListener('securitypolicyviolation', (e) => { const why = REACH[e.effectiveDirective]; if (why && e.blockedURI !== 'inline') send({ trouble: `${e.blockedURI} was not reached. ${why}`, line: e.lineNumber ? page.line(e.lineNumber - top) : null }); });
     let last_ = -1e9; for (const what of ['input', 'keydown']) on(what, () => { const now = clock(); if (now - last_ > 700) { last_ = now; send({ typing: what === 'keydown' || active() }); } }, true); // so nobody's tool changes under their hands. A script can type too: then nobody has pressed anything
@@ -743,7 +753,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     info = m; for (const [kind, rows] of Object.entries(m.records)) kinds.set(kind, new Map(rows.map((r) => [r.id, r])));
     D.open(); let mute = false; W.addEventListener('error', (e) => { e.preventDefault(); e.stopImmediatePropagation(); mute = !e.lineno; top = Math.max(0, e.lineno - 1); }, { capture: true, once: true }); listen(); files(); shared(); furnish(); dress(m.theme);
     D.write(`<!doctype html><meta charset="utf-8"><style>${FACES}${m.base}</style>\n<script>throw 0</script>`); D.scripts[0]?.remove(); dress(m.theme); // which shows how this browser counts, and whether it says anything
-    page = placed(m.code, { whole: top > 0, away: mute ? (js) => URL.createObjectURL(new Blob([js], { type: 'text/javascript;charset=utf-8' })) : null }); D.write(page.html); D.close();
+    if (mute) speakUp(m.code); page = placed(m.code, { whole: top > 0, away: mute ? (js) => URL.createObjectURL(new Blob([js], { type: 'text/javascript;charset=utf-8' })) : null }); D.write(page.html); D.close();
     const shown = () => late(() => { dress(info.theme); send({ shown: seen() }); }, 60);
     if (D.readyState === 'complete') shown(); else W.addEventListener('load', shown, { once: true });
   }

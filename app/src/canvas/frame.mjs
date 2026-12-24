@@ -53,7 +53,7 @@ export class Frame {
   give() { this.host.goTo(this.el); }
   trouble(text, line = null) { const p = { text: String(text).slice(0, 500), line: line ? this.back(line) : null, doing: this.doing }; if (this.problems.length < 30) this.problems.push(p); this.host.trouble(this, p); }
   /** `linger`: what it shows stays that long under what takes its place, so that nothing blinks. */
-  close(linger = 0) { clearTimeout(this.timer); this.timer = -1; if (!this.trial && !this.dead) this.flush(); this.dead = true; // what it wrote last is still saved
+  close(linger = 0) { this.host.starting?.(this, false); clearTimeout(this.timer); this.timer = -1; if (!this.trial && !this.dead) this.flush(); this.dead = true; // what it wrote last is still saved
     clearTimeout(this.watch); this.unask?.(); removeEventListener('message', this.start); for (const job of this.spreads ?? []) job.stop(); this.port?.close(); if (linger) { this.el.style.pointerEvents = 'none'; /* a press is meant for the one that takes its place */ setTimeout(() => this.el.remove(), linger); } else this.el.remove(); this.show(null); }
 
   async become() {
@@ -62,7 +62,7 @@ export class Frame {
     for (const p of ready.problems) this.trouble(p);
     const records = {};
     for (const kind of host.state.kinds().keys()) if (!host.hidden(kind) && this.names(kind)) { records[kind] = host.rows(kind); this.kinds.add(kind); }
-    this.post({ become: { code: ready.code, base: BASE, id: this.id, name: this.name, me: host.meFor(), records, kept: host.keptFor(this.id), theme: host.theme, column: host.narrow || host.large.id === this.id, trial: this.trial, finds: !!host.onFind } }); if (host.large.id === this.id) this.post({ large: true });
+    if (!this.trial && !this.quiet) host.starting(this, true); this.post({ become: { code: ready.code, base: BASE, id: this.id, name: this.name, me: host.meFor(), records, kept: host.keptFor(this.id), theme: host.theme, column: host.narrow || host.large.id === this.id, trial: this.trial, finds: !!host.onFind } }); if (host.large.id === this.id) this.post({ large: true });
   }
   /** Whether the code speaks of this kind: then its records are there from the first line. Others come when asked for. */
   names(kind) { return ["'", '"', '`'].some((q) => this.code.includes(q + kind)); }
@@ -70,7 +70,7 @@ export class Frame {
   hear(m) {
     const { host } = this; this.heard = Date.now(); if (m.pong) return;
     if (m.hello) { if (this.contained !== null) return; this.contained = m.hello.contained === true; return host.mayRun(this).then((yes) => { if (yes) this.become(); }); }
-    if (m.shown) { this.seen = m.shown; if (!this.trial) host.suspect = this.id; return this.show(m.shown); }
+    if (m.shown) { host.starting(this, false); this.seen = m.shown; if (!this.trial) host.suspect = this.id; return this.show(m.shown); }
     if ('doing' in m) { this.doing = m.doing; return; }
     if (m.trouble) return this.trouble(m.trouble, m.line);
     if (m.answer) { this.looks.get(m.answer)?.(m.value); return this.looks.delete(m.answer); }

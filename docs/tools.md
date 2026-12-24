@@ -202,7 +202,7 @@ Every tool runs in a sealed frame. It cannot see other tools, your files or the 
 - **No `alert`, `confirm` or `prompt`,** and no modules or imports.
 - **Libraries** come as a classic script tag from cdn.jsdelivr.net, unpkg.com or cdnjs.cloudflare.com. They are fetched once and stay with the tool: `<script src="https://cdn.jsdelivr.net/npm/…"></script>`.
 - **WebAssembly works.** Drop the `.wasm` file on the canvas and read it with `space.openFile`.
-- **Loops that never end** are stopped, and a tool that freezes is put to rest. Neither can take the canvas with it.
+- **Loops that never end** are stopped, and a tool that freezes is put to rest. In Chrome neither can take the canvas with it. In Firefox and Safari a tool that freezes without a loop, for instance in a library, holds up the page until you close it. If it froze as it started, it is at rest once you open the canvas again, the second time at the latest.
 
 ## Tools that run the canvas
 

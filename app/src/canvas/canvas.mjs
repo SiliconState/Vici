@@ -57,13 +57,13 @@ export class Canvas {
    * shell: how the tools every canvas begins with lie at its edges. renewed: today's code for one of our own tools as it was before. */
   constructor({ space, root, keep, models, starters = [], shell = {}, renewed = (code) => code, isOurs = () => false, frameUrl = 'frame.html', boxed = false, web = null, linux = null, contained = null, kit = null, near = null }) {
     this.near = near; this.kit = kit; // the pieces the canvas puts files in: { files, picture }
-    Object.assign(this, { space, root, keep, models, shell, renewed, isOurs, frameUrl, boxed, web, linux, starters: new Set(starters), frames: new Map(), coming: new Map(), stale: new Map(), aside: new Map(), works: [], looking: null, others: new Map(), carets: new Map(), asking: [], cam: { x: 0, y: 0, k: 1 }, focused: null, aim: null, went: 0, looked: null, clear: [0, innerHeight], hovered: null, top: 10, contained, written: new Map(), mine: { grants: {}, kept: {}, lens: {}, drafts: {}, asked: {}, cam: null } });
+    Object.assign(this, { space, root, keep, models, shell, renewed, isOurs, frameUrl, boxed, web, linux, starters: new Set(starters), frames: new Map(), coming: new Map(), stale: new Map(), aside: new Map(), starts: new Set(), doubt: new Set(), page: shortId(), works: [], looking: null, others: new Map(), carets: new Map(), asking: [], cam: { x: 0, y: 0, k: 1 }, focused: null, aim: null, went: 0, looked: null, clear: [0, innerHeight], hovered: null, top: 10, contained, written: new Map(), mine: { grants: {}, kept: {}, lens: {}, drafts: {}, asked: {}, cam: null } });
     this.stage = el('div', { id: 'stage' }); this.hand = el('div', { id: 'hand' }); this.cards = el('div', { id: 'cards' }); this.signs = el('div'); this.hand.append(this.signs); this.boxes = new Map(); this.handle = this.naming = this.pressed = null; this.voice = el('div', { className: 'voice', role: 'status' }); // notices, for whoever hears the page instead of seeing it
     const press = (textContent, title, onclick, className = '') => el('button', { textContent, title, ariaLabel: title, onclick, className }); this.zoomed = press('100%', 'Show everything', () => { this.went = Date.now(); this.fit(); }, 'now'); this.zoomBox = el('div', { id: 'zoom' }, press('−', 'Further away', () => this.zoom(1 / 1.25)), this.zoomed, press('+', 'Closer', () => this.zoom(1.25)));
     root.append(this.stage, this.hand, this.zoomBox, this.cards, this.voice); this.home = root.querySelector('#home'); this.large = new Large(this);
   }
   async open() {
-    this.saved = await this.keep.get(); this.mine = { ...this.mine, ...structuredClone(this.saved) }; if (this.mine.cam) this.cam = { ...this.mine.cam };
+    this.saved = await this.keep.get(); this.mine = { ...this.mine, ...structuredClone(this.saved) }; if (this.mine.cam) this.cam = { ...this.mine.cam }; await this.remains(); document.addEventListener('visibilitychange', () => this.starting());
     const { space } = this;
     space.on('change', (ids) => this.changed([...ids])); space.on('people', () => this.tellAll('people')); this.models.on('change', () => this.tellAll('work'));
     space.on('say:p', (d, f) => { if (typeof d?.topic === 'string') this.hearAll(d.topic, d.data, f.by); });
@@ -88,6 +88,20 @@ export class Canvas {
     const p = id && this.piece(id); this.suspect = null; if (p?.unsaved) { this.written.delete(id); this.tellOthers(); this.onDraft?.(id, { text: 'It stopped answering, so the saved one is back.', line: null }); } else if (p) { (this.mine.rest ??= {})[id] = p.code; this.saveMine(); this.note(`${p.name} stopped answering, so it was put to rest. Everything else goes on.`, 'Run it again', () => this.wake(id), 20_000); }
     this.drawHands(); if (gone.length > 1) await new Promise((r) => setTimeout(r, 1600)); this.refresh(); // the browser lets go of a stuck process only once nothing is left in it
   }
+  /** A tool that never lets go, as a library can when it is to draw a chart of a wrong number, takes the whole page with it where the browser runs both in one process: in Firefox and in Safari, and so on every iPhone. Nothing here can
+   * help then, and the canvas could never be opened again, because the tool would start again too. So what starts is written down where that is done at once, and struck out when it has drawn. A page that goes away, or that nobody
+   * looks at, which a phone may end at any time, leaves nothing there. What still stands there after a page is gone was at it when that page stopped: see remains(). */
+  starting(f = null, on = false) {
+    if (!this.keep.starts || (f && (on ? this.starts.has(f) : !this.starts.delete(f)))) return; if (on) this.starts.add(f); const ids = this.gone || document.hidden ? [] : [...new Set([...this.starts].map((f) => f.id))], now = ids.join(); if (now === (this.told ?? '')) return;
+    if (ids.length) this.awake ??= hold(this.turnOf(this.page)); else { this.awake?.(); this.awake = null; } this.told = now; this.keep.starts.set(this.page, ids);
+  }
+  /** If it was one tool, that is put to rest. If they were several, these start last this time, and one by one: should it happen again, it is one. What another tab is starting at this very moment is none of this: that is there for a second or so,
+   * while a page that hangs may be there for as long as the browser lets it, also when its tab is closed. */
+  async remains() {
+    const { starts } = this.keep, all = starts?.all() ?? {}; if (!Object.keys(all).length) return; const there = await navigator.locks?.query().then((q) => new Set([...q.held, ...q.pending].map((l) => l.name))).catch(() => null);
+    const lists = Object.entries(all).filter(([page, { at }]) => !there?.has(this.turnOf(page)) || Math.abs(Date.now() - at) > 3000).map(([page, { ids }]) => { starts.set(page, []); return ids; }), p = this.piece(lists.find((ids) => ids.length === 1)?.[0]); if (!p) return void (this.doubt = new Set(lists.flat()));
+    (this.mine.rest ??= {})[p.id] = p.code; this.saveMine(); this.note(`${p.name} held up the whole page when it was started last, so it was put to rest. Everything else goes on.`, 'Run it again', () => this.wake(p.id), 60_000);
+  }
   /** Runs a piece again that had been put to rest, or that did not work. A new version of it runs by itself. */
   wake(id) { delete this.mine.rest?.[id]; this.stale.delete(id); this.saveMine(); this.refresh(); }
   /** Runs what somebody else made, though this browser cannot seal it completely (see mayRun). */
@@ -101,7 +115,7 @@ export class Canvas {
     clearTimeout(this.saving); this.saving = null; if (this.forgotten) return; const mine = structuredClone(this.mine), d = news(this.saved, mine, PARTS), now = await this.keep.change((there) => noted(there, d)); this.saved = structuredClone(now); follow(this.mine, mine, now, PARTS);
   }
   /** The page goes away. What was changed last is not left to a disk that wants to be asked first. */
-  leave() { const d = news(this.saved, this.mine, PARTS); if (!this.forgotten && Object.values(d.parts).some((x) => Object.keys(x).length)) this.keep.leave?.(d); return this.saveNow(); }
+  leave() { this.gone = true; this.starting(); const d = news(this.saved, this.mine, PARTS); if (!this.forgotten && Object.values(d.parts).some((x) => Object.keys(x).length)) this.keep.leave?.(d); return this.saveNow(); }
 
   // --- what there is
   /** Whether this person may change the tools for everyone. Guests may still change them for themselves. */
@@ -214,8 +228,8 @@ export class Canvas {
   /** Runs a version of a piece out of sight, and puts it in place once it has drawn itself. One that fails leaves the last good one where it was. */
   async bring(p, now = null, { pause = 3500, most = 60_000, again = 2 } = {}) {
     this.coming.get(p.id)?.close(); this.stale.delete(p.id); const past = !!this.looking, back = past || !!now?.past;
-    const f = new Frame(this, p, { quiet: p.unsaved || past, later: !now && !p.dock && !p.unsaved, past }), slow = () => setTimeout(() => { if (this.coming.get(p.id) === f) { this.drawHands(); this.startSoon(); } }, 1500); this.coming.set(p.id, f); if (!f.later) this.stage.append(f.el); f.el.classList.add(now ? 'trying' : 'fresh'); this.lay(p, f);
-    if (f.later) { f.slow = slow; this.startSoon(); } else if (!now) slow(); const seen = await f.drawn(now ? 7000 : 12_000); this.startSoon();
+    const f = new Frame(this, p, { quiet: p.unsaved || past, later: !now && (!p.dock || this.doubt.has(p.id)) && !p.unsaved, past }), slow = () => setTimeout(() => { if (this.coming.get(p.id) === f) { this.drawHands(); this.startSoon(); } }, 1500); this.coming.set(p.id, f); if (!f.later) this.stage.append(f.el); f.el.classList.add(now ? 'trying' : 'fresh'); this.lay(p, f);
+    if (f.later) { f.slow = slow; this.startSoon(); } else if (!now) slow(); const seen = await f.drawn(now ? 7000 : 12_000); if (!f.later) this.doubt.delete(p.id); this.startSoon();
     const good = seen && (seen.things > 0 || p.dock);
     if (good && now && !back) { const end = Date.now() + most; f.ready = true; for (let told = false; this.coming.get(p.id) === f && !f.dead && Date.now() - Math.max(now.lastInput, now.busy) < pause && Date.now() < end; told = true) { if (!told) this.drawHands(); await new Promise((r) => setTimeout(r, 200)); } } // someone is in the middle of something: it changes when they pause
     let begun = good && now && !f.dead ? await this.begunIn(p.id) : null; if (this.coming.get(p.id) !== f) return f.close(); if (begun && back) begun = { ...begun, words: [], ticks: [], on: null }; // between now and then nothing goes but how far they have scrolled
@@ -232,12 +246,12 @@ export class Canvas {
   /** Starts tools that have not run yet: at once those that are in sight, the nearest to the middle first, and the others once these are there, a few at a time. So nobody waits for what they do not see, and all of it runs in the end,
    * whether it is ever looked at or not: it may be waiting for something, or keep the time. What is out of sight starts within the view as well, unseen (see lay): elsewhere it would take a second for every step. */
   startNext() {
-    const all = [...this.coming.values()], left = all.filter((f) => f.later); if (!left.length) return; let busy = all.filter((f) => !f.later && !f.trial && !f.waiting).length; if (busy >= 12) return void (this.narrow && this.standIns());
+    const all = [...this.coming.values()], left = all.filter((f) => f.later); if (!left.length) return; const odd = (f) => this.doubt.has(f.id), at_ = all.filter((f) => !f.later && !f.trial && !f.waiting); let busy = at_.length; if (busy >= 12 || at_.some(odd)) return void (this.narrow && this.standIns());
     const { x, y, k } = this.cam, held = [this.aim, this.focused, this.large.id, history.state?.large], at = (f) => {
       const p = this.piece(f.id); if (!p || held.includes(f.id)) return [false, 0]; const r = this.narrow ? (this.cardsFor?.get(f.id)?.card ?? f.el).getBoundingClientRect() : { left: x + p.x * k, top: y + p.y * k, right: x + (p.x + p.w) * k, bottom: y + (p.y + p.h) * k };
       return [r.right < 0 || r.left > innerWidth || r.bottom < 0 || r.top > innerHeight, Math.hypot((r.left + r.right - innerWidth) / 2, (r.top + r.bottom - innerHeight) / 2)];
-    }, rows = left.map((f) => [f, ...at(f)]).sort((a, b) => a[1] - b[1] || a[2] - b[2]), first = !rows[0][1] || all.some((f) => !f.later && !f.trial && !f.waiting && !f.el.classList.contains('trying') && Date.now() - f.made < 1400);
-    for (const [f, away] of rows) { if (busy >= 12 || (away && first)) break; busy++; if (away) f.el.classList.replace('fresh', 'trying'); this.stage.append(f.el); this.lay(this.piece(f.id) ?? { id: f.id }, f); f.go(); f.slow(); }
+    }, rows = left.map((f) => [f, ...at(f), odd(f)]).sort((a, b) => a[3] - b[3] || a[1] - b[1] || a[2] - b[2]), first = !rows[0][1] || all.some((f) => !f.later && !f.trial && !f.waiting && !f.el.classList.contains('trying') && Date.now() - f.made < 1400);
+    for (const [f, away, , alone] of rows) { if (busy >= 12 || (away && first) || (alone && busy)) break; busy++; if (away) f.el.classList.replace('fresh', 'trying'); this.stage.append(f.el); this.lay(this.piece(f.id) ?? { id: f.id }, f); f.go(); f.slow(); if (alone) break; }
     if (this.narrow) this.standIns();
   }
   /** What somebody has begun to write in this tool, where their cursor is and how far they have scrolled: a new version goes on from there. Whoever is busy in it is not interrupted: it waits for a `pause`, but no longer than `most`.

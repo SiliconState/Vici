@@ -22,7 +22,7 @@ export const spaces = {
   get: (address) => run('spaces', 'readonly', (s) => s.get(address)), all: () => run('spaces', 'readonly', (s) => s.getAll()),
   /** Changes a record in one step, so two tabs never undo each other. */
   update: (address, change) => run('spaces', 'readwrite', (s) => { const r = s.get(address); r.onsuccess = () => { const next = change(r.result ?? null); if (next) s.put(next, address); }; return r; }),
-  remove: async (address) => { for (const store of ['changes', 'parts']) await run(store, 'readwrite', (s) => s.delete(IDBKeyRange.bound([address, ''], [address, '\uffff']))); await packsFor(address).drop(); await run('spaces', 'readwrite', (s) => s.delete(address)); try { localStorage.removeItem('notes:' + address); } catch { /* it may not */ } await dropped.add(address); },
+  remove: async (address) => { for (const store of ['changes', 'parts']) await run(store, 'readwrite', (s) => s.delete(IDBKeyRange.bound([address, ''], [address, '\uffff']))); await packsFor(address).drop(); await run('spaces', 'readwrite', (s) => s.delete(address)); try { for (const k of ['notes:', 'starts:']) localStorage.removeItem(k + address); } catch { /* it may not */ } await dropped.add(address); },
 };
 /** Canvases that somebody has deleted here. What comes along by itself from another address (web/moved.mjs) leaves them out, until they are wanted again: `back` is given the address, or how it begins. */
 export const dropped = {
@@ -54,5 +54,6 @@ export const shelves = { keys: (store) => run(store, 'readonly', (s) => s.getAll
 export const notesFor = (address) => {
   const key = 'notes:' + address, aside = () => { try { return localStorage.getItem(key); } catch { return null; } };
   const up = async () => { const left = aside(); if (!left) return; const d = JSON.parse(left); await kv.change(key, (n) => noted(n, d)); if (aside() === left) localStorage.removeItem(key); };
-  return { get: async () => { await up(); return (await kv.get(key)) ?? {}; }, change: async (how) => { await up(); return kv.change(key, how); }, leave: (d) => { try { localStorage.setItem(key, JSON.stringify(both(JSON.parse(aside()), d))); } catch { /* there is no room for it, or none at all */ } } }; // another tab may have laid something there just before, when a whole window is closed
+  const going = 'starts:' + address, starts = { all: () => { try { return JSON.parse(localStorage.getItem(going)) ?? {}; } catch { return {}; } }, set: (page, ids) => { const { [page]: _, ...rest } = starts.all(), all = ids.length ? { ...rest, [page]: { ids, at: Date.now() } } : rest; try { if (Object.keys(all).length) localStorage.setItem(going, JSON.stringify(all)); else localStorage.removeItem(going); } catch { /* there is no room for it, or none at all */ } } }; // { page: the tools it is starting, and since when }: see Canvas.starting
+  return { starts, get: async () => { await up(); return (await kv.get(key)) ?? {}; }, change: async (how) => { await up(); return kv.change(key, how); }, leave: (d) => { try { localStorage.setItem(key, JSON.stringify(both(JSON.parse(aside()), d))); } catch { /* there is no room for it, or none at all */ } } }; // another tab may have laid something there just before, when a whole window is closed
 };

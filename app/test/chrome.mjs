@@ -4,7 +4,14 @@ const live = new Set(); process.on('exit', () => { for (const end of live) end()
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const until = async (what, test, ms = 10_000) => { const end = Date.now() + ms; for (;;) { const v = await test(); if (v) return v; if (Date.now() > end) throw Error('never happened: ' + what); await sleep(25); } };
 /** Two seconds after it starts, Chrome minds its own business and takes the focus from whatever has it, in the middle of a test's typing. */
-const QUIET = ['--no-default-browser-check', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-default-apps', '--disable-features=Translate,PrivacySandboxSettings4,OptimizationHints,MediaRouter'];
+const SHY = 'Translate,PrivacySandboxSettings4,OptimizationHints,MediaRouter', QUIET = ['--no-default-browser-check', '--disable-sync', '--disable-background-networking', '--disable-component-update', '--disable-default-apps', `--disable-features=${SHY}`];
+/** With these, Chrome runs a page and all the frames in it in one process, as Firefox and Safari do: whatever hangs in one of them holds up everything. */
+export const ONE = ['--disable-site-isolation-trials', `--disable-features=${SHY},IsolateSandboxedIframes,IsolateOrigins,site-per-process`];
+/** To run before anything else in every page and frame of such a Chrome: it keeps as quiet as Safari does. That has one queue for all that waits, and says no more than “Script error.” of what goes wrong outside the scripts that a tool brings along. */
+export const safari = () => {
+  Object.defineProperty(globalThis, 'scheduler', { value: undefined, configurable: true }); const add = EventTarget.prototype.addEventListener;
+  EventTarget.prototype.addEventListener = function (what, run, o) { return add.call(this, what, what === 'error' && this === globalThis && typeof run === 'function' ? (e) => run.call(this, e instanceof ErrorEvent && !e.filename.startsWith('blob:') ? { message: 'Script error.', filename: '', lineno: 0, colno: 0, error: null, target: globalThis, preventDefault: () => e.preventDefault(), stopImmediatePropagation: () => e.stopImmediatePropagation() } : e) : run, o); };
+};
 /** Where a browser under test may go: this computer and the networks a test makes up, and nowhere else. The usual doors of model servers are shut as well: one that really runs here is none of a test's business.
  * The first MAP that fits counts, and an EXCLUDE before any of them. */
 export const NOBODY = HERE.map(([, port]) => `MAP *:${port} ~NOTFOUND`), NOWHERE = [...NOBODY, 'MAP localhost localhost', 'MAP 127.0.0.1 127.0.0.1', 'MAP * ~NOTFOUND', ...['*.local', '192.168.*', '203.0.113.*', '172.*', '10.*'].map((h) => `EXCLUDE ${h}`)].join(' , ');

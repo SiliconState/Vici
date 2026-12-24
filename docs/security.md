@@ -40,12 +40,12 @@ Other people write tools, and so do models. That is why every tool runs in a fra
 - It has no network. It can reach a website only through the canvas, and you allow each site once for each tool.
 - It cannot see other tools, the page around it, your files, or anything stored in your browser.
 - Your model, commands, agents, files that it adds by itself, and changes to the canvas each need your yes the first time. If somebody else changes the tool, it has to ask you again.
-- A loop that never ends is stopped, and a tool that freezes is put to rest.
+- A loop that never ends is stopped, and a tool that freezes is put to rest. Firefox and Safari need your help with that, see below.
 - It cannot take your keyboard while you type somewhere else: you get it back at once, and a tool that keeps trying is put to rest. A new version that is still being tried out of sight loses it at once too, whether you are typing or not, and is turned away if it goes on. A field for a key keeps the keyboard until you leave it yourself, also while you copy the key in another window. In any other field, once you have paused for a second, a tool that was made to do harm could take it. To the page that looks the same as a screen reader moving on.
 
 We tried 32 ways to get data out of such a frame in Chrome, and four ways to look up a name. None worked, and these attempts are part of [the automatic checks](develop.md#test-it).
 
-**Firefox and Safari** cannot seal a frame that completely. There, a tool that somebody else wrote does not start before you say so.
+**Firefox and Safari** cannot seal a frame that completely. There, a tool that somebody else wrote does not start before you say so. They also run the page and its tools as one program, so a tool that freezes without a loop holds up the whole page. Close the tab and open the canvas again, twice if need be: a tool that froze as it started is then at rest, and everything else works.
 
 **Linux in the extension** runs inside the browser, in WebAssembly. It is not your computer, and sees none of its files.
 
