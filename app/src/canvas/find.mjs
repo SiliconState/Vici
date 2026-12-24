@@ -43,7 +43,7 @@ export class Find {
     for (const kind of canvas.state.kinds().keys()) { if (ownKind(kind)) continue; for (const r of canvas.state.list(kind)) { const texts = textsOf(r); if (!has(...texts)) continue; const at = where(kind); if (!at) break; found.push({ r, at, text: texts.find((t) => words.some((w) => plain(t).includes(w))) ?? texts[0] }); } } // what no tool here shows cannot be gone to
     add('In the tools', MOST.records, found.map(({ r, at, text }) => ({ text: around(text, raw), note: at.name, run: () => go(at.id, r.id) })));
     add('Asked for', MOST.said, sheet.chat.items().filter((i) => i.text && has(i.text, i.says ?? '')).reverse().map((i) => ({ text: around(has(i.text) || !i.says ? i.text : i.says, raw), note: sheet.chat.name(i.by), run: () => sheet.chat.to(i.key) })));
-    add('People and machines', MOST.people, space.everyone().filter((p) => !p.device && !p.agent && has(p.name)).map((p) => ({ text: around(p.name, raw), note: p.me ? 'you' : p.here ? 'here now' : 'away', run: () => canvas.panel(p.machine ? 'machines' : 'who') })));
+    add('People and machines', MOST.people, space.everyone().filter((p) => !p.device && !p.agent && has(p.name)).map((p) => ({ text: around(p.name, raw), note: space.isMe(p.pub) ? 'you' : p.there ? 'here now' : 'away', run: () => canvas.panel(p.machine ? 'machines' : 'who') })));
     if (canvas.shapes) add('Ready to add', MOST.ready, READY.filter((r) => !tools.some((p) => numberOf(r, p.code) || p.code === r.code) && (has(r.name) || words.some((w) => w.length > 2 && r.asked.some((a) => w.startsWith(a) || a.startsWith(w))))).map((r) => ({ text: around(r.name, raw), note: r.does, run: () => sheet.add(r) })));
     return out;
   }

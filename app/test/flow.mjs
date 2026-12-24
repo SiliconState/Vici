@@ -18,6 +18,20 @@ sections.front = async () => {
   await check('the program for a computer is not what a phone is offered first', async () => { const link = () => p.run(() => { const e = document.querySelector('#welcome nav .get'); return [!!e, !!e?.getClientRects().length]; }); assert.deepEqual(await link(), [true, false]); await p.send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 844, deviceScaleFactor: 1, mobile: false }); await until('it is on a computer', async () => (await link())[1]); });
   await x.end();
 };
+/** Addresses that lead nowhere: a link that lost a piece on its way, and what stands in the address bar while a canvas is open, which many take for a link. */
+sections.lost = async () => {
+  const cut = '#' + 'Ab3_-xYz'.repeat(12), only_ = '#Ab3_-xYz9Kk2', head = (x) => x.p.run(() => document.querySelector('#welcome h1').textContent), lede = (x) => x.p.run(() => document.querySelector('#welcome .lede').textContent), notes = (x) => x.p.run(() => document.querySelector('#cards').innerText), mine = (x) => x.p.run(() => app.sheet.spaces.all().then((l) => l.length));
+  await check('whoever comes with a part of a link, or with an address that was copied from the address bar, reads what is wrong before they begin', async () => {
+    const [a, b, c] = await Promise.all([from('lost-part', cut + '~eyJuYW1'), from('lost-bar', only_), from('lost-half', cut + '%7')]); for (const x of [a, b, c]) await asked(x.p); assert.equal(await head(a), 'This link is not whole.'); assert.equal(await head(c), 'This link is not whole.'); assert.match(await lede(a), /Ask whoever sent it to send it once more\. Or begin a canvas of your own/); assert.equal(await head(b), 'This is not an invitation yet.'); assert.match(await lede(b), /presses “Invite someone”/); await a.shot('lost-part'); await b.shot('lost-bar');
+    await enter(a.p, 'Ana'); await sleep(300); assert(!/not whole/.test(await notes(a)), 'and not once more on the canvas they begin'); assert.equal(await mine(a), 1); await Promise.all([a, b, c].map((x) => x.end()));
+  }, 40_000);
+  await check('a link of which only what comes after the key is missing still leads in', async () => { const x = await from('lost-hints', '#' + 'A'.repeat(128)); await asked(x.p); assert.equal(await head(x), 'You are invited to a canvas.'); await x.end(); });
+  const x = await from('lost-known', ''), { p } = x; await asked(p); await enter(p, 'Ana'); const at = await p.run(() => location.hash);
+  await check('whoever has canvases already gets the one they had open last, and not a new one each time', async () => { for (const [h, says] of [[cut + '~eyJ', /That link is not whole.+you had open last/s], [only_, /That canvas is not in this browser.+you had open last/s]]) { await again(p, h); assert.equal(await p.run(() => location.hash), at); assert.match(await notes(x), says); assert.equal(await mine(x), 1); } await x.shot('lost-known'); });
+  await check('in a page that is open already, such an address changes nothing: the canvas stays as it is', async () => { await p.run((h) => { document.querySelector('#cards').replaceChildren(); globalThis.same = true; location.hash = h; }, cut); await until('it is said', async () => /not whole/.test(await notes(x))); await sleep(300); assert.deepEqual(await p.run(() => [globalThis.same, location.hash]), [true, at]); assert(!/open last/.test(await notes(x))); });
+  await check('what other sites and programs hang behind an address is no link, and nothing is said of it', async () => { for (const h of ['#_=_', '#examples', '#tool=no-such-tool', '#access_token=abcdefghijklmnop&state=1']) { await again(p, h); assert.equal(await notes(x), '', h); assert.equal(await p.run(() => location.hash), at); } });
+  await x.end();
+};
 sections.look = async () => {
   const x = await from('look', '?theme=dark', { before: colours }), { p } = x;
   await check('the look of the page that led here comes along, from the first moment on, and leaves no trace in the address', async () => {

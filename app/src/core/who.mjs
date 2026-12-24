@@ -66,12 +66,16 @@ export class Who {
       const i = typeof e.v.via === 'string' ? find(e.v.via) : null, comes = e !== start && !!i?.open && this.level(e.by, e) === 0 && !this.shut(i, e); if (comes) put(on, e.by, e, LEVEL[i.v.role]);
       const p = all.get(e.by); if (p && this.level(e.by, e) === 0) continue; const kind = i?.v.kind ?? null, host = i && all.get(i.by);
       // Name and colour come from the newest. Whose machine or device it is comes from the invite it first came with, never from what it says itself.
-      all.set(e.by, { pub: e.by, since: e.at, ...(!p || (comes && !p.in) ? { ...p, machine: kind === 'machine' || kind === 'agent', agent: kind === 'agent' && (i.v.name ?? true), device: kind === 'device' && (i.v.name === 'copy' ? 'copy' : true), owner: kind ? host?.owner ?? i.by : null, by: i?.by ?? null } : p), in: comes || e === start || p?.in === true, name: e.v.name.slice(0, 60), color: hue(e.v.color), box: e.v.box });
+      all.set(e.by, { pub: e.by, since: e.at, ...(!p || (comes && !p.in) ? { ...p, machine: kind === 'machine' || kind === 'agent', agent: kind === 'agent' && (i.v.name ?? true), device: kind === 'device' && (i.v.name === 'copy' ? 'copy' : true), owner: kind ? host?.owner ?? i.by : null, by: i?.by ?? null } : p), in: comes || e === start || p?.in === true, name: e.v.name.slice(0, 60), color: hue(e.v.color), box: e.v.box, named: comes && kind === 'device' ? null : e }); // named: when they last chose their name. A new device only says what its link told it
     }
     this.people = new Map(); this.waiting = new Map(); // waiting: came with a link that had just stopped working. An admin may still let them in
     for (const p of all.values()) { const now = newest(on.get(p.pub) ?? [], this.known); if (!now.length) { this.waiting.set(p.pub, p); continue; } p.role = ROLES[Math.min(...now.map((x) => x.level))]; this.people.set(p.pub, p); }
     // Two may have chosen one name, and the tools know people by theirs: whoever came later is shown with a number, the same in every copy. It stays theirs when the other one leaves.
-    const taken = new Set(); for (const p of this.people.values()) { p.said = p.name; if (p.machine || p.device) continue; for (let n = 2; taken.has(p.name.toLowerCase()); n++) p.name = `${p.said} ${n}`; taken.add(p.name.toLowerCase()); }
+    // All devices of one person go by one name, the one that was chosen last on any of them. Whoever has lost the device they began with, and has taken it out, is still here: another one stands for them in the list then.
+    const taken = new Set(), those = [...this.people.values()], firstOf = (p) => (p.device ? this.people.get(p.owner) : null); for (const p of those) p.said = p.name;
+    for (const p of those) { const first = firstOf(p); if (first && p.named && later(p.named, first.named) > 0) Object.assign(first, { name: p.said, color: p.color, named: p.named }); }
+    for (const copy of [false, true]) for (const p of those) { const first = firstOf(p); if (p.role !== 'out' && first?.role === 'out' && !first.speaks && (p.device === 'copy') === copy) first.speaks = p.pub; }
+    for (const p of those) { if (p.machine || p.device) continue; p.called = p.name; for (let n = 2; taken.has(p.name.toLowerCase()); n++) p.name = `${p.called} ${n}`; taken.add(p.name.toLowerCase()); } for (const p of those) { const first = firstOf(p); if (first) Object.assign(p, { name: first.name, color: first.color, called: first.called }); }
   }
 
   /** What someone may do at change `e`: by the newest that `e` knew of, the strictest when several are newest. What happened at the same

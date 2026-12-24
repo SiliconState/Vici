@@ -1,7 +1,7 @@
 // The one part of the canvas that cannot be rewritten from inside it. It holds the keys and the history, runs every piece in a
 // sealed frame, asks the person before a piece reaches outside, and always keeps the last version that worked.
 // Everything else on screen, the bar you type in and the background too, is a piece that anyone can have changed.
-import { Frame, keeps } from './frame.mjs';
+import { Frame, addKept } from './frame.mjs';
 import { dressOf } from './theme.mjs'; import { isDark, onLook } from './look.mjs';
 import { another, make } from './make.mjs';
 import { findLibraries, putIn } from './libraries.mjs';
@@ -646,7 +646,7 @@ export class Canvas {
     for (const x of this.running()) if (x.kinds.has(kindOf(id))) x.post({ marks: [id, f, marks] });
   }
   sayFor(f, topic, data) { const now = Date.now(); f.said = (f.said ?? []).filter((t) => now - t < 1000); if (f.trial || f.said.length > 60 || typeof topic !== 'string' || JSON.stringify(data ?? null).length > 60_000) return; f.said.push(now); this.space.say('p', { topic: topic.slice(0, 80), data: data ?? null }).catch(() => {}); }
-  hearAll(topic, data, by = null) { const p = by && this.space.people.get(by), from = p ? { name: p.name, color: p.color, id: by } : null; for (const f of this.frames.values()) f.post({ said: [topic, data, from] }); }
+  hearAll(topic, data, by = null) { const p = by && this.space.people.get(by), from = p ? { name: p.name, color: p.color, id: this.space.self(by) } : null; for (const f of this.frames.values()) f.post({ said: [topic, data, from] }); }
   // --- files
   /** A file somebody dropped or pasted, or a piece made. */
   async keepFile(file, name = file.name) { const slow = file.size > 8_000_000 ? this.note(`Adding ${name}…`, null, null, 600_000) : null; try { return await this.space.files.add(file, { name }); } finally { slow?.remove(); } }
@@ -715,7 +715,7 @@ export class Canvas {
   keptFor(id) { return this.mine.kept[id] ?? {}; }
   /** `v`: what is different. Another version of the same tool may be starting just now, and does not know of it (see bring). */
   keepFor(id, v, from = null) {
-    const was = this.mine.kept[id], now = keeps(was, v), box = now.$box ?? {}; for (const k of Object.keys(box)) if (box[k] === null) delete box[k]; const text = JSON.stringify(now); if (text.length >= 500_000 || text === JSON.stringify(was)) return;
+    const was = this.mine.kept[id], now = addKept(was, v), box = now.$box ?? {}; for (const k of Object.keys(box)) if (box[k] === null) delete box[k]; const text = JSON.stringify(now); if (text.length >= 500_000 || text === JSON.stringify(was)) return;
     this.mine.kept[id] = now; this.saveMine(); for (const f of this.running()) if (f.id === id && f !== from) f.behind = true;
   }
   /** Where the browser cannot seal a page completely, code that someone else wrote waits for a yes. Until then, and after a no, what ran before stays where it is. */
@@ -728,7 +728,7 @@ export class Canvas {
 
   // --- what pieces are told
   feedOf(what) {
-    if (what === 'people') { const all = this.space.everyone(); return all.filter((p) => !p.device).map((p) => ({ id: p.pub, name: p.name, color: p.color, role: p.role, me: this.space.isMe(p.pub) && !p.machine, here: p.here || all.some((d) => d.here && (p.agent ? d.pub === p.by : d.device && d.owner === p.pub)), machine: p.machine, agent: !!p.agent, owner: p.machine && p.owner ? this.nameOf(p.owner) : null })); } // someone's laptop and phone are one person
+    if (what === 'people') { return this.space.everyone().filter((p) => !p.device).map((p) => ({ id: this.space.self(p.pub), name: p.name, color: p.color, role: p.role, me: this.space.isMe(p.pub) && !p.machine, here: p.there, machine: p.machine, agent: !!p.agent, owner: p.machine && p.owner ? this.nameOf(p.owner) : null })); } // someone's laptop and phone are one person
     if (what === 'pieces') return this.pieces().map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, w: p.w, h: p.h, dock: p.dock, align: p.dock ? p.align : null, by: this.nameOf(p.$by), mine: p.mine, focused: p.id === (p.dock ? this.focused : this.aim), fails: this.stale.has(p.id) }));
     if (what === 'camera') return { ...this.cam, w: innerWidth, h: innerHeight };
     if (what === 'theme') return this.theme; if (what === 'chat') return this.chat?.told() ?? [];

@@ -56,10 +56,10 @@ export class Space {
 
   // --- writing
   /** Comes in: the first time with the link's proof, later just to change name or colour. */
-  async join() {
+  async join(anew = false) {
     const h = this.history, done = await this.next(async () => { // looked at and written in one go, so that two who ask at once write it once
       const looks = { name: this.me.name, ...(this.me.color && { color: this.me.color }) }, p = this.people.get(this.me.pub);
-      if (this.member) return p.said === this.me.name && p.color === (this.me.color ?? null) ? null : this.put('join', { ...looks, box: p.box });
+      if (this.member) return !anew && p.said === this.me.name && p.color === (this.me.color ?? null) ? null : this.put('join', { ...looks, box: p.box });
       if (this.starts && !h.log.size) return this.came(await h.start(this.me, looks), null);
       const open = h.who.invites(), pass = h.passes.find((x) => open.some((i) => i.v.p === x.pub)); if (!pass) return null; // not heard of yet, or it no longer works
       return this.put('join', { ...looks, box: await boxKey(this.me.seed), via: open.find((i) => i.v.p === pass.pub).id, proof: await proveInvite(this.address, pass.seed, this.me) });
@@ -102,7 +102,7 @@ export class Space {
   /** Who that is as a person: someone may be here with a laptop and a phone, each with a key of its own, so that one can be taken out when it is lost. */
   self(pub) { const p = this.people.get(pub); return p?.device ? p.owner : pub; }
   /** Whether they do more here than look on. Only for those does anybody else's computer work, or answer. */
-  takesPart(pub) { return this.inside(pub) && LEVEL[this.people.get(this.self(pub))?.role] >= LEVEL.guest; }
+  takesPart(pub) { const p = this.people.get(pub), first = this.people.get(this.self(pub)); return this.inside(pub) && LEVEL[(first?.role === 'out' ? p : first)?.role] >= LEVEL.guest; }
   isMe(pub) { return this.self(pub) === this.self(this.me.pub); }
   /** Whoever belongs to a person: their other devices, their machines and agents. */
   belongings(pub) { const top = this.self(pub); return [...this.people.values()].filter((p) => (p.owner === top || p.pub === top) && p.pub !== pub && p.role !== 'out').map((p) => p.pub); }
@@ -387,11 +387,12 @@ export class Space {
   }
   gone(sid) { this.late.delete(sid); if (this.sessions.delete(sid)) { this.meshed = null; this.lost(); this.tell('left', sid); this.tell('people'); } }
 
-  /** Everyone who is in: who they are, what they may do, and whether they are here now. */
+  /** Everyone who is in: who they are, what they may do, and whether they are here now, with this device (`here`) or with any of theirs (`there`). */
   everyone() {
     const here = new Map([[this.me.pub, [this.sid]]]);
     for (const s of this.present) here.set(s.by, [...(here.get(s.by) ?? []), s.sid]); const cut = new Set([...this.sessions.values()].filter((s) => !here.has(s.by) && clock() - s.met > 15_000).map((s) => s.by)); // they are there, and no line to them comes about
-    return [...this.people.values()].filter((p) => p.role !== 'out').map((p) => ({ pub: p.pub, name: p.name, color: p.color, role: p.role, machine: p.machine, agent: p.agent, device: p.device, owner: p.owner, by: p.by, me: p.pub === this.me.pub, here: here.has(p.pub), cut: cut.has(p.pub), sids: here.get(p.pub) ?? [] }));
+    const all = [...this.people.values()].filter((p) => p.role !== 'out').map((p) => { const speaks = p.device ? this.people.get(p.owner)?.speaks : null, itself = speaks === p.pub; return { pub: p.pub, name: p.name, called: p.called, color: p.color, role: p.role, machine: p.machine, agent: p.agent, device: itself ? false : p.device, owner: itself ? null : speaks ?? p.owner, by: p.by, me: p.pub === this.me.pub, here: here.has(p.pub), cut: cut.has(p.pub), sids: here.get(p.pub) ?? [] }; });
+    const with_ = new Set(all.filter((p) => p.here && p.device).map((p) => p.owner)); for (const p of all) p.there = p.here || with_.has(p.pub) || (!!p.agent && here.has(p.by)); return all;
   }
   /** How many of what a machine has are things this copy was given and could not use. They are no sign that something was lost here. */
   async useless(known) { let n = 0; for (const s of [...this.history.junk, ...[...this.history.locked.values()].flatMap((m) => [...m.values()].map((p) => p.s)), ...[...this.history.held.values()].map((e) => e.s)]) if (known.has(b64(await sha256(toBytes(s))).slice(0, 12))) n++; return n; }

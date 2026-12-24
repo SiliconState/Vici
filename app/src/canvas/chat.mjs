@@ -163,7 +163,7 @@ export class Chat {
   // --- saying something to the people here: in the field below, or in the bar with “@everyone …” or “@Bo …”. No model reads it.
   grow() { const { field } = this, end = this.atEnd; this.foot.classList.toggle('some', !!field.value.trim()); field.style.height = ''; field.style.height = `${Math.min(field.scrollHeight, 128)}px`; if (end) this.toEnd(); }
   send() {
-    const { field } = this, text = field.value.trim(), back = (e) => { this.canvas.note(e.message); if (!field.value) { field.value = text; this.grow(); this.keepDraft(); } }; if (!text) return; field.value = ''; this.grow(); this.keepDraft();
+    const { field } = this, text = field.value.trim(), back = (e) => { this.canvas.note(e.message); field.value = [text, field.value].filter(Boolean).join('\n'); this.grow(); this.keepDraft(); }; if (!text) return; field.value = ''; this.grow(); this.keepDraft();
     const at = text[0] === '@' ? this.meant(text) : null, job = text[0] === '@' && !at ? this.canvas.work.meant(text) : null; (job ? this.canvas.work.hand(this.canvas.bar, job.name, job.text, true) : this.tell(at?.words ?? text, at?.to)).then(() => this.toEnd(), back);
   }
   /** One that is too long is not cut off: it stays where it was written, and one reads why. */

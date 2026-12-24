@@ -11,7 +11,7 @@ const pressed = () => globalThis.navigator?.userActivation?.isActive !== false;
 const reads = (m) => m.do === 'fetch' && /^(get|head)$/i.test(m.args?.[1]?.method ?? 'get') && !m.args?.[1]?.body;
 
 /** What a tool keeps for one person, with what it has just said of it. What it had in localStorage goes by the single name, and null means that it is gone. */
-export const keeps = (was, v) => ({ ...was, ...v, ...((was?.$box || v?.$box) && { $box: { ...was?.$box, ...v?.$box } }) });
+export const addKept = (was, v) => ({ ...was, ...v, ...((was?.$box || v?.$box) && { $box: { ...was?.$box, ...v?.$box } }) });
 /** What reaches others, or costs something. */
 const ACTS = new Set(['say', 'ask', 'run', 'open', 'save', 'build', 'hand', 'place', 'close', 'style', 'rename', 'large', 'use']);
 /** What a copy that is only being tried out does not do either: a version that fails must not have asked, fetched, kept or shown anything. */
@@ -110,7 +110,7 @@ export class Frame {
       case 'untype': return this.trial ? null : host.untypeFor(this, String(a[0]), String(a[1]), a[2] === true);
       case 'need': return this.need(a[0]);
       case 'feed': return this.feed(a[0]);
-      case 'keep': return void (this.trial ? (this.keptHere = keeps(this.keptHere, a[0])) : host.keepFor(this.id, a[0], this));
+      case 'keep': return void (this.trial ? (this.keptHere = addKept(this.keptHere, a[0])) : host.keepFor(this.id, a[0], this));
       case 'say': return host.sayFor(this, a[0], a[1]);
       case 'ask': return answer(() => host.askFor(this, String(a[0]), a[1] ?? {}, (part) => this.post({ answer: m.id, part })));
       case 'run': return answer(() => host.runFor(this, String(a[0])));
