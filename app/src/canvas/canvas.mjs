@@ -44,11 +44,11 @@ async function whole(r, most) {
 }
 
 /** What a person's own notes about a canvas are made of. Two tabs may write them, so each part goes by itself. */
-const PARTS = ['grants', 'kept', 'lens', 'rest', 'drafts', 'asked'];
+const PARTS = ['grants', 'kept', 'lens', 'rest', 'drafts', 'asked', 'once'];
 /** How many of the requests that only this person knows of are remembered. */
 const OWN = 40;
 /** How long a request may be, and how much of it people read in the chat and in the history. */
-const MOST = 100_000, SAID = 4000;
+const MOST = 100_000, SAID = 4000, tooLong = (text) => `That is ${text.length.toLocaleString()} characters long. A request can have ${MOST.toLocaleString()}.`;
 /** What becomes of a request whose page goes away before it is done. */
 const CUT = 'The page was closed or loaded again before this was done.';
 
@@ -426,8 +426,8 @@ export class Canvas {
   }
   /** `focused` is the piece that was pressed last. `aim` is the tool a request is about: it stays while somebody goes to the bar, or to another piece at the edge, to say what they want.
    * A tool that has just been made is in front, but not aimed at: the next wish may be for something else (see `recent` in build). `after` is then the piece that the finished
-   * request was about; if somebody has clicked another one since, that stays aimed at. */
-  focus(id, after) { if (id) this.onTouch?.(); this.shut?.(); const f = this.frames.get(id), aim = after !== undefined ? (this.aim === after ? null : this.aim) : id && f?.dock ? this.aim : id; if (after === undefined && id && !f?.dock) this.went = Date.now(); if (this.focused === id && this.aim === aim) return; this.focused = id; this.aim = aim; if (f && !f.dock) { f.z = ++this.top + 700000; f.el.style.zIndex = 10 + f.z; } this.aimed(); }
+   * request was about; if somebody has clicked another one since, or is writing the next wish for this one already, that stays aimed at. */
+  focus(id, after) { if (id) this.onTouch?.(); this.shut?.(); const f = this.frames.get(id), aim = after !== undefined ? (this.aim === after && !this.keptFor('_piece:bar').draft ? null : this.aim) : id && f?.dock ? this.aim : id; if (after === undefined && id && !f?.dock) this.went = Date.now(); if (this.focused === id && this.aim === aim) return; this.focused = id; this.aim = aim; if (f && !f.dock) { f.z = ++this.top + 700000; f.el.style.zIndex = 10 + f.z; } this.aimed(); }
   aimed() { this.startSoon(); this.drawHands(); this.tellAll('pieces'); this.tellOthers(); }
   /** Puts a ready-made tool here, by its name. The bar offers some where there is no model, and somebody has just pressed one. */
   useFor(f, name) { if (!EDGES.has(f.dock)) throw Error('Only a piece at the edge can offer the ready-made tools.'); if (Date.now() - f.lastInput > 5000) throw Error('Somebody has to press it.'); return this.onUse?.(name) ?? null; }
@@ -548,12 +548,12 @@ export class Canvas {
   /** A small box to type in, beside a piece or on the empty canvas. It is the host's own, so it works whatever happens to the bar. */
   write(p, at = null, where = null, just = false, said = '') {
     this.box?.close(); const t = el('textarea', { rows: 2, value: said, placeholder: p ? `What should ${p.name} do differently${just ? ', only for you' : ''}?` : 'What should be here?' }), only = el('input', { type: 'checkbox', checked: just || !!p?.mine || !this.shapes, disabled: !this.shapes }), go = el('button', { className: 'primary', textContent: p ? 'Change it' : 'Make it', onclick: () => {
-      const text = t.value.trim(); if (!text) return t.focus();
+      const text = t.value.trim(); if (!text) return t.focus(); if (text.length > MOST) { why.textContent = tooLong(text); why.hidden = false; return t.focus(); }
       if (!this.models.ready() && this.ours(this.bar?.code) && !this.keptFor('_piece:bar').draft) { box.close(); return this.nothing('', { text, piece: p?.id ?? null, just: only.checked, typed: true, waits: true }); } // the bar knows how to wait for a model
       if (this.lacks()) return;
       box.close(); this.build(text, p?.id ?? null, where, only.checked, true);
-    } });
-    const box = el('div', { className: 'card ask' }, t, el('div', { className: 'row' }, p ? el('label', { className: 'only', title: 'Only you get this version of the tool. What is in it stays shared.' }, only, 'Only for me') : el('small', { className: 'grow', textContent: this.models.label() }), el('button', { textContent: 'Cancel', onclick: () => box.close() }), go)); box.close = () => { box.remove(); if (this.box === box) this.box = null; }; this.box = box;
+    } }), why = el('p', { className: 'small bad', hidden: true });
+    const box = el('div', { className: 'card ask' }, t, why, el('div', { className: 'row' }, p || (just && this.shapes) ? el('label', { className: 'only', title: 'Only you get this version of the tool. What is in it stays shared.' }, only, 'Only for me') : el('small', { className: 'grow', textContent: this.models.label() }), el('button', { textContent: 'Cancel', onclick: () => box.close() }), go)); box.close = () => { box.remove(); if (this.box === box) this.box = null; }; this.box = box;
     t.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go.click(); } if (e.key === 'Escape') { e.stopPropagation(); box.close(); } }; this.cards.append(box); if (at) this.beside(box, at); t.focus();
   }
   /** Two tools have a child: a new piece made from both, over the records of both. The two stay as they are. */
@@ -565,28 +565,32 @@ export class Canvas {
    * instead, where the words are the program's own and meant for the model. */
   async build(text, target = null, near = null, just = false, typed = false, anyone = false, title = null, id = null) {
     just ||= !this.shapes; const all = String(text), piece = target ? this.piece(target) : null, asked = { text: all, title: title ?? briefly(all), piece: piece?.id ?? null, name: piece?.name ?? null, just, typed };
-    if (all.length > MOST) return this.nothing(`That is ${all.length.toLocaleString()} characters long. A request can have ${MOST.toLocaleString()}.`, asked);
+    if (all.length > MOST) return this.nothing(tooLong(all), asked);
     if (this.looking) return this.nothing('You are looking back, and nothing can be made there. Come back to now first.', asked); if (target && !piece) return this.nothing('The tool this was for is no longer here.', asked);
     if (piece && (this.coming.get(target)?.waiting || this.stale.get(target)?.refused)) return this.nothing(`There is a version of ${piece.name} that you have not let run. Run it first, then it can be changed.`, asked);
     const recent = !piece && this.recent?.at > Date.now() - 900_000 ? this.piece(this.recent.id) : null, stop = new AbortController(), w = { id: id ?? shortId(6), ...asked, state: 'Thinking', words: 0, says: '', model: this.models.label(), on: true, at: Date.now(), stop };
-    this.works.unshift(w); this.works.length = Math.min(this.works.length, 30); let last = 0; const show = (more, now = false) => { const { state } = w; Object.assign(w, more); if (now || Date.now() - last > 90) { last = Date.now(); this.tellAll('work'); this.drawHands(); this.chat?.live(); } if (w.on && w.state !== state) this.tellOthers(); };
+    this.addWork(w); let last = 0; const show = (more, now = false) => { const { state } = w; Object.assign(w, more); if (now || Date.now() - last > 90) { last = Date.now(); this.tellAll('work'); this.drawHands(); this.chat?.live(); } if (w.on && w.state !== state) this.tellOthers(); };
     // What came of it goes into the chat, in the same change as the tool. What is only for this person, or came to nothing, is told to nobody else, and is kept in this browser.
     const open = !just && this.space.may('set', { '_said:x': 1 }), say = (says, made = []) => ({ text: w.title, says: String(says).slice(0, 4000), ...(w.by && { model: String(w.by).slice(0, 60) }), took: Date.now() - w.at, made }), tells = (says, made) => (open ? { [`_said:${w.id}`]: say(says, made) } : null);
-    const keep = (ok, says, made) => { if (!typed && !title && !made?.length) return; const all = (this.mine.asked ??= {}); all[w.id] = { ...say(says, made), ...(typed && w.text !== w.title && { whole: w.text }), piece: w.piece, at: w.at, ok, just }; const ids = Object.keys(all).sort((a, b) => all[b].at - all[a].at); for (const id of ids.slice(OWN)) delete all[id]; for (const id of ids.slice(5, OWN)) delete all[id].whole; this.saveMine(); };
+    const keep = (ok, says, made) => { if (!typed && !title && !made?.length) return; this.remember(w.id, { ...say(says, made), ...(typed && w.text !== w.title && { whole: w.text }), piece: w.piece, at: w.at, ok, just }); };
     const end = !id && (typed || title) ? this.begun(w) : null; show({}, true); this.tellOthers();
     try { const done = await make(this, { text: w.text, words: w.title, target: piece, recent, near, just, anyone, signal: stop.signal, show, tells }); if (!open || !done.ok) keep(done.ok, done.whole ?? done.says, done.made); else if (!done.pieces.length && !done.kept) await this.space.set(tells(done.whole, []), w.title, false).catch(() => keep(true, done.whole)); if (done.pieces.length) this.recent = { id: done.pieces.at(-1), at: Date.now() }; Object.assign(w, { on: false, ok: done.ok, says: done.says, state: done.ok ? 'Done' : 'Not done', made: done.pieces, away: done.away ?? null, box: null, took: Date.now() - w.at }); return { ok: done.ok, says: done.says, pieces: done.pieces }; }
     catch (e) {
       if (!stop.signal.aborted) await new Promise((r) => setTimeout(r, Date.now() - (this.offAt ?? 0) < 1000 ? 3000 : 400)); // Firefox and Safari cut the line to the model before they say that the page goes. Then what is written down stays for the next one (see pickUp)
       const quit = stop.signal.aborted; Object.assign(w, { on: false, ok: false, box: null, state: quit ? 'Stopped' : 'Not done', says: quit ? 'Stopped.' : String(e?.message ?? e), why: quit ? null : e?.why ?? null }); keep(false, w.says); return { ok: false, says: w.says, pieces: [] }; }
-    finally { end?.(); show({}, true); this.tellOthers(); if (piece && this.large.id === piece.id) this.large.done(w); }
+    finally { end?.(); show({}, true); if (!w.ok && !w.made?.length) this.spare(w); this.tellOthers(); if (piece && this.large.id === piece.id) this.large.done(w); }
   }
   /** What the tabs of this browser call something that only one of them is to do. No such name may begin with a dash, and one address in sixty-four does. */
   turnOf(id) { return `canvas:${this.space.address}:${id}`; }
   /** A request is written down before anything is done about it, for the page may go away at any time: somebody closes it, or a phone needs the room. Gives back what strikes it out again. */
   begun({ id, text, title, piece, just, typed, at }) {
     (this.mine.asked ??= {})[id] = { text: title, ...(text !== title && typed && { whole: text }), piece, just, typed, at, on: true }; this.saveNow().catch(() => {}); const free = hold(this.turnOf(id));
-    return () => { if (this.mine.asked?.[id]?.on) { delete this.mine.asked[id]; this.saveMine(); } free(); };
+    return async () => { if (this.mine.asked?.[id]?.on) delete this.mine.asked[id]; try { await this.saveNow(); } catch { /* then it stands there once more */ } free(); }; // another tab, which has waited for this, reads there what came of it
   }
+  /** What came of a request that nobody else is told of. The newest are kept, and of a few the whole text. One that is still going on is none of these yet. */
+  remember(id, what) { const all = (this.mine.asked ??= {}); all[id] = what; const ids = Object.keys(all).filter((id) => !all[id].on).sort((a, b) => all[b].at - all[a].at); for (const id of ids.slice(OWN)) delete all[id]; for (const id of ids.slice(5, OWN)) delete all[id].whole; this.saveMine(); }
+  /** One more for the list of what is going on, and of what was a moment ago. */
+  addWork(w) { this.works.unshift(w); this.works = this.works.filter((x, i) => i < 30 || x.on); }
   /** What was begun in a page that is gone. The words stand in the bar again, and the chat says what became of them. Another tab may still be at it: then this waits until it is done there, or until that one is gone too. */
   pickUp() {
     for (const id of Object.keys(this.mine.asked ?? {}).filter((id) => this.mine.asked[id].on)) whenFree(this.turnOf(id), async () => {
@@ -596,16 +600,23 @@ export class Canvas {
       const p = this.piece(x.piece); this.failed(CUT, { text: x.whole ?? x.text, title: x.text, piece: p?.id ?? null, name: p?.name ?? null, just: x.just, typed });
     }).catch(() => {});
   }
+  /** Whether the bar can hold words until they are asked again. Ours keeps with them which tool they are for, and whom. One that somebody has made of it may lose that when the page is loaded again, and then what was to
+   * be for one person alone would go to everyone. Such words it does not get back: they are in the chat, and this offers them. */
+  fits({ piece, just }) { return !(just || this.piece(piece)?.dock) || this.ours(this.bar?.code); }
+  spare(x) { if (x.typed && !x.waits && !this.fits(x)) this.note('Nothing came of it. What you wrote is still there.', 'Show it', () => this.begin(x.text, x.piece, x.just), 15_000); }
   /** Puts words that were used before into the bar, for the same tool as then, and for the same people. A bar that somebody has made of it may not know what that is, and then there is a small box for them. */
   begin(text, piece = null, just = false) {
-    const f = this.bar, p = this.piece(piece), about = p && !p.dock ? p : null; if (!f || !this.ours(f.code)) return this.write(about, null, null, just, text);
-    f.give(); f.post({ feed: ['work', { ...this.feedOf('work'), put: { text, piece: about?.id ?? null, mine: just } }] });
+    const f = this.bar, p = this.piece(piece); if (!f || !this.ours(f.code)) return this.write(p, null, null, just, text);
+    f.give(); f.post({ feed: ['work', { ...this.feedOf('work'), put: { text, piece: p?.id ?? null, mine: just } }] });
   }
   /** There is no model for it, and one is chosen first. What was pressed is still there, to be pressed again. */
   lacks() { if (this.models.ready()) return false; this.panel('model'); return true; }
   /** Nothing comes of it, for now or at all. The bar says why, and what they wrote stands in it again. */
-  nothing(says, asked) { this.large.close(); return this.failed(says, asked); }
-  failed(says, asked) { this.works.unshift({ id: shortId(6), name: null, state: 'Not done', words: 0, says, model: '', on: false, ok: false, at: Date.now(), ...asked }); this.works.length = Math.min(this.works.length, 30); this.tellAll('work'); return { ok: false, says, pieces: [] }; }
+  nothing(says, asked) {
+    const { text, title = briefly(text), piece, just, typed } = asked, id = shortId(6); this.large.close(); if (says && typed && text.length <= MOST && !(this.ours(this.bar?.code) && !this.keptFor('_piece:bar').draft)) this.remember(id, { text: title, ...(text !== title && { whole: text }), piece, just, at: Date.now(), ok: false, says, made: [] }); // there is no room for it in the bar: it is in the chat then
+    return this.failed(says, asked, id);
+  }
+  failed(says, asked, id = shortId(6)) { this.addWork({ id, name: null, state: 'Not done', words: 0, says, model: '', on: false, ok: false, at: Date.now(), ...asked }); this.tellAll('work'); this.spare(asked); return { ok: false, says, pieces: [] }; }
   stopWork(id, frame) { for (const w of this.works) if (w.on && (!id || w.id === id) && (!w.job || !frame || frame === w.frame)) w.stop.abort(); }
 
   // --- what a piece may ask for
@@ -697,7 +708,8 @@ export class Canvas {
     if (this.work && text.trimStart().startsWith('@')) return this.work.request(f, text.trim());
     await this.allow(f, 'canvas', { title: `Let “${f.name}” change the canvas?`, text: `It can then have your model (${this.models.label()}) make and change pieces.` }); const anyone = f.id !== '_piece:bar' && (await this.alone(f));
     const typed = f.id === '_piece:bar', about = typeof target === 'string' && target.startsWith('_piece:') ? target : null; if (once === null) return this.build(text, about, null, just, typed, anyone);
-    if (!(await isFirst(this.turnOf(once)))) return { ok: true, says: '', pieces: [] }; const id = shortId(6), end = typed ? this.begun({ id, text, title: briefly(text), piece: about, just, typed, at: Date.now() }) : null;
+    const none = { ok: true, says: '', pieces: [] }; if (!(await isFirst(this.turnOf(once)))) return none; await this.saveNow().catch(() => {}); const did = (this.mine.once ??= {}); if (did[once]) return none; /* by a tab that is closed since */ did[once] = true; for (const k of Object.keys(did).sort((a, b) => a - b).slice(0, -20)) delete did[k];
+    const id = shortId(6), end = typed ? this.begun({ id, text, title: briefly(text), piece: about, just, typed, at: Date.now() }) : this.saveMine();
     const starts = () => target !== f.id && !this.frames.has(target) && this.coming.has(target) && !this.coming.get(target).waiting; for (let i = 0; i < 250 && starts(); i++) await new Promise((r) => setTimeout(r, 60)); // somebody is just back from signing in, and the tool they meant is not there yet
     return this.build(text, about, null, just, typed, anyone, null, id).finally(() => end?.());
   }
@@ -732,7 +744,7 @@ export class Canvas {
     if (what === 'pieces') return this.pieces().map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, w: p.w, h: p.h, dock: p.dock, align: p.dock ? p.align : null, by: this.nameOf(p.$by), mine: p.mine, focused: p.id === (p.dock ? this.focused : this.aim), fails: this.stale.has(p.id) }));
     if (what === 'camera') return { ...this.cam, w: innerWidth, h: innerHeight };
     if (what === 'theme') return this.theme; if (what === 'chat') return this.chat?.told() ?? [];
-    if (what === 'work') return { model: this.models.label(), ready: this.models.ready() && !this.going, chat: !!this.chat?.open, ...(this.models.ready() && !this.going ? { could: null } : { could: this.loans?.could ?? null, lack: this.models.lacking(), ended: this.planEnded?.() ?? false, tools: (this.shapes && this.onTools?.()) || [] }), list: this.works.slice(0, 12).map(({ id, text, title = text, piece, name, state, words, says, on, ok, took, model, made, away, just, typed, waits, why }) => ({ id, text: typed && !on && !ok ? text : title, piece: piece ?? null, name, state, words, says, on, ok: ok ?? null, took: took ?? null, model, made: made ?? [], away: away ?? null, why: why ?? null, mine: !!just, lost: !!typed && !on && !ok && !made?.length, waits: !!waits })) }; // lost: nothing came of what they wrote
+    if (what === 'work') return { model: this.models.label(), ready: this.models.ready() && !this.going, chat: !!this.chat?.open, ...(this.models.ready() && !this.going ? { could: null } : { could: this.loans?.could ?? null, lack: this.models.lacking(), ended: this.planEnded?.() ?? false, tools: (this.shapes && this.onTools?.()) || [] }), list: this.works.filter((x, i) => i < 12 || x.on).map(({ id, text, title = text, piece, name, state, words, says, on, ok, took, model, made, away, just, typed, waits, why }) => ({ id, text: typed && !on && !ok ? text : title, piece: piece ?? null, name, state, words, says, on, ok: ok ?? null, took: took ?? null, model, made: made ?? [], away: away ?? null, why: why ?? null, mine: !!just, lost: !!typed && !on && !ok && !made?.length && this.fits({ piece, just }), waits: !!waits })) }; // lost: nothing came of what they wrote, and it goes back into the bar
     return null;
   }
   tellAll(what, v) { for (const f of this.running()) if (f.feeds.has(what)) f.post({ feed: [what, (v ??= this.feedOf(what))] }); }

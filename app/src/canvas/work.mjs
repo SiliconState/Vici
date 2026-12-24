@@ -52,7 +52,7 @@ export class Work {
       }
       const id = await this.hand(frame, match.name, match.text, stock);
       const w = { id, text, job: true, frame, state: 'Waiting', on: true, model: match.name, stop: { abort: () => this.stop(id) } };
-      this.canvas.works.unshift(w); this.canvas.works.splice(30); this.canvas.tellAll('work');
+      this.canvas.addWork(w); this.canvas.tellAll('work');
       return { ok: true, says: `Asked ${match.name}.`, pieces: [], id };
     } catch (e) {
       if (frame.id === '_piece:bar') return this.canvas.nothing(note(e), { text, piece: this.canvas.aim, typed: true });
