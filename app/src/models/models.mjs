@@ -1,6 +1,6 @@
 // Which model answers. Anything that can turn words into words will do, wherever it runs. The nearest that is ready goes first:
-// this device, then your own machines, then ones others lend you, then the internet. If one cannot be reached, the next takes over.
-import { asked, isClaude, nameOf, pass, rowsOf, titleOf } from './providers.mjs'; import { whole } from './whole.mjs'; import { hereAt } from '../core/near.mjs';
+// this device, then your own machines, then ones others lend you, then the internet. Once tried on this device, a request is never retried elsewhere.
+import { asked, direct, isClaude, nameOf, pass, rowsOf, titleOf } from './providers.mjs'; import { whole } from './whole.mjs'; import { hereAt } from '../core/near.mjs';
 const PLACE = ['this computer', 'your machine', 'lent to you', 'the internet'];
 
 /** A route: { id, name, where, near: 0 to 3, free, room (characters it can take), is (see `whose`), think({ system, messages, signal, onText, talk }) -> { text } }.
@@ -24,8 +24,19 @@ export const whose = (base, model) => { let at = String(base); try { const u = n
 export const cloudOf = (model) => (/[:-]cloud$/.test(model) ? 'ollama.com' : null);
 
 export class Models {
-  constructor({ sources = [], keep, far = false }) { this.far = far; this.sources = sources; this.keep = keep; this.hears = new Set(); this.asked = new Map(); this.all = []; this.chosen = null; for (const s of sources) s.on?.(() => this.look(s)); }
-  async open() { this.chosen = (await this.keep.get('model')) ?? null; await this.look(); return this; }
+  constructor({ sources = [], keep, far = false, inWorker = null }) { this.inWorker = inWorker; this.far = far; this.sources = sources; this.keep = keep; this.hears = new Set(); this.asked = new Map(); this.all = []; this.chosen = null; for (const s of sources) s.on?.(() => this.look(s)); }
+  async open() {
+    this.chosen = (await this.keep.get('model')) ?? null;
+    const policy = await this.keep.get('modelPolicy');
+    this.localOnly = policy?.localOnly === true;
+    this.schemaOnly = policy?.schemaOnly === true;
+    await this.look(); return this;
+  }
+  async policy({ localOnly = this.localOnly, schemaOnly = this.schemaOnly }) {
+    this.localOnly = localOnly; this.schemaOnly = schemaOnly;
+    for (const run of this.hears) run();
+    await this.keep.set('modelPolicy', { localOnly, schemaOnly });
+  }
   add(source) { this.sources.push(source); source.on?.(() => this.look(source)); return this.look(source); }
   on(what, run) { this.hears.add(run); return () => this.hears.delete(run); }
   /** Looks again at what there is: with `only`, at that one source, which has just said it has news, and what the others said last still counts. Somebody who comes or goes is
@@ -42,9 +53,18 @@ export class Models {
   async choose(id) { this.chosen = id; await this.keep.set('model', id); for (const run of this.hears) run(); }
   /** The one that was chosen, if it is there now. */
   get picked() { return this.all.find((r) => r.id === this.chosen || r.also.includes(this.chosen)) ?? null; }
-  line() { const one = this.picked; return one ? [one] : this.all; }
+  // An explicit choice is a constraint, not an ordering hint. Do not silently
+  // send a request elsewhere if discovery loses that route or a local call fails.
+  line() {
+    const candidates = this.chosen ? [this.picked].filter(Boolean) : this.all;
+    if (this.localOnly) return candidates.filter((r) => r.near === 0);
+    // A tiny local model can come after a machine of one's own. Once the
+    // request reaches this device, never retry it on a more distant route.
+    const local = candidates.findIndex((r) => r.near === 0);
+    return local < 0 ? candidates : candidates.filter((r, i) => i < local || r.near === 0);
+  }
   get first() { return this.line()[0] ?? null; }
-  ready() { return this.all.length > 0; }
+  ready() { return !!this.first; }
   free() { return this.first?.free === true; }
   /** How many characters of what is on the canvas may go along with a request. More than this helps no model, and makes the ones at home slow. */
   room() { return Math.min(this.first?.room ?? 60_000, this.first?.near === 3 ? 200_000 : 60_000); }
@@ -52,18 +72,31 @@ export class Models {
    * that is known of a lent one: see `fit` below. */
   fits({ system = '', messages, talk = {}, letters = Infinity }) { const room = (talk.route ?? this.first)?.room; if (!room) return true; const half = (room * MORE + GUIDES) / LETTERS, most = half + Math.min(half, WRITE); return asks(system, messages) + Math.min(letters / LETTERS, half, WRITE) <= most; }
   /** What to say when there is none. `lack` knows who in this canvas could lend one; `far` is a page from the web, which nobody's own models answer by themselves. */
-  lacking() { return this.lack?.() ?? (this.far ? 'This needs a model first. There are free ones too.' : 'No model yet. Start Ollama, LM Studio or llama.cpp on this computer, or choose one.'); }
-  label() { const r = this.first; return r ? `${r.name} · ${r.where ?? PLACE[r.near]}` : 'no model yet'; }
+  lacking() {
+    if (this.planEnded?.()) return 'Your ChatGPT sign-in has ended. Sign in again, or choose another model.';
+    if (this.chosen && !this.picked) return 'Your chosen model is away. Wait for it or choose another model.';
+    if (this.localOnly && !this.first) return 'This device only. Choose a running model on this computer.';
+    return this.lack?.() ?? (this.far ? 'This needs a model first. There are free ones too.' : 'No model yet. Start Ollama, LM Studio or llama.cpp on this computer, or choose one.'); }
+  label(r = this.first) { return r ? `${r.name} · ${r.where ?? PLACE[r.near]}` : 'no model yet'; }
 
   /** `talk`: several questions that belong together, answered by one model; without it, this is the only one. `anyone`: this person did not ask for it just now, so what answers them alone is left out. */
   async think({ talk, ...q }) { if (talk) return this.answer({ ...q, talk }); const once = {}; try { return await this.answer({ ...q, talk: once }); } finally { once.end?.(); } }
-  async answer({ system = '', messages, signal = null, onText = null, talk, anyone = false }) {
-    const line = talk.route ? [talk.route] : this.line().filter((r) => !anyone || !r.only); if (!line.length) throw Error(this.lacking());
+  async answer({ system = '', messages, signal = null, onText = null, talk, anyone = false, turn = null }) {
+    const resume = turn?.resume;
+    const line = (talk.route ? [talk.route] : this.line()).filter((r) => (!anyone || !r.only) && (!this.localOnly || r.near === 0) && (!resume || (r.id === resume.route && r.near === resume.near))); if (!line.length) throw Error(this.lacking());
     let why = null, begun = false;
     for (const r of line) {
+      if (this.localOnly && r.near !== 0) throw Error('This device only. No further requests sent.');
       let all = ''; const quiet = new AbortController(), stop = () => quiet.abort(); signal?.addEventListener('abort', stop); if (signal?.aborted) quiet.abort();
-      try { const out = await r.think({ system, messages, signal: quiet.signal, talk, onText: (t) => { all += t; onText?.(t, all); } }); talk.route = r; return { text: out.text ?? all, model: r.name }; }
-      catch (e) { if (signal?.aborted) throw signal.reason ?? e; why = e; if (all) { begun = true; break; } } // it had begun to answer: another model would answer something else
+      try {
+        const q = { system, messages, signal: quiet.signal, talk, turn, onText: (t) => { all += t; onText?.(t, all); } };
+        if (turn) await turn.select(r);
+        const worker = turn && this.inWorker && r.stream;
+        if (resume && !worker && !r.resumable) throw Error('That model session is no longer available.');
+        const out = await (worker ? this.inWorker(r, q) : r.think(q));
+        talk.route = r; return { text: out.text ?? all, model: r.name };
+      }
+      catch (e) { if (signal?.aborted) throw signal.reason ?? e; if (resume || e.interrupted) throw e; turn?.discard(); why = e; if (all) { begun = true; break; } } // it had begun to answer: another model would answer something else
       finally { signal?.removeEventListener('abort', stop); }
     }
     throw Object.assign(Error(`${line.length > 1 && !begun ? 'No model answered. ' : ''}${why?.message ?? why}`), { why: why?.why ?? 'model' }); // `why`: what the person can do about it. Another model is always worth a try
@@ -95,7 +128,7 @@ export function ollama({ root, model, most = 32_768, key = null, call = (...a) =
   return whole(model, async ({ system, messages, signal, onText }) => {
     const all = [...(system ? [{ role: 'system', content: system }] : []), ...messages], size_ = asks(system, messages), need = size_ + Math.min(WRITE, most / 2); if (size_ > most * 0.9) throw Error(`${model} cannot take in this much at once. A larger model can.`);
     while (size < need && size < most) size = Math.min(most, Math.log2(size) % 1 ? (size / 3) * 4 : size * 1.5); // 16, 24, 32, 48, 64 thousand
-    const res = await call(`${root}/api/chat`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...(key && { authorization: `Bearer ${key}` }) }, body: JSON.stringify({ model, messages: all, stream: true, truncate: false, shift: false, options: { num_ctx: size } }) });
+    const res = await call(`${root}/api/chat`, { ...direct, method: 'POST', signal, headers: { 'content-type': 'application/json', ...(key && { authorization: `Bearer ${key}` }) }, body: JSON.stringify({ model, messages: all, stream: true, truncate: false, shift: false, options: { num_ctx: size } }) });
     if (!res.ok) throw Error(`${model} answered ${res.status}: ${await why_(res)}`);
     let text = '', over = null; for await (const e of answers(res)) { if (e.error) throw Error(String(e.error)); const t = e.message?.content; if (t) { text += t; onText?.(t); } if (e.done) over = e.done_reason || 'stop'; }
     if (!over) throw Error(`${model} was cut off in the middle of its answer.`); return { text, more: over === 'length' };
@@ -105,7 +138,7 @@ export function ollama({ root, model, most = 32_768, key = null, call = (...a) =
 /** Any server that speaks the common chat format: LM Studio, llama.cpp, vLLM, and most providers. */
 export function chat({ base, model, key = null, call = (...a) => fetch(...a), more = {} }) {
   return whole(model, async ({ system, messages, signal, onText }) => {
-    const ask = (more) => call(`${base.replace(/\/$/, '')}/chat/completions`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...(key && { authorization: `Bearer ${key}` }) }, body: JSON.stringify({ model, stream: true, messages: [...(system ? [{ role: 'system', content: system }] : []), ...messages], ...more }) });
+    const ask = (more) => call(`${base.replace(/\/$/, '')}/chat/completions`, { ...direct, method: 'POST', signal, headers: { 'content-type': 'application/json', ...(key && { authorization: `Bearer ${key}` }) }, body: JSON.stringify({ model, stream: true, messages: [...(system ? [{ role: 'system', content: system }] : []), ...messages], ...more }) });
     let res = await ask(more); if (res.status === 400 && Object.keys(more).length) res = await ask({}); // what a provider wants today, it may refuse tomorrow
     const need = () => tokens(system + messages.map((m) => m.content).join('')) + WRITE;
     if (!res.ok) { const said = await why_(res); throw tight(model, said, need()) ?? Error(`${model} answered ${res.status}: ${said}`); }
@@ -117,7 +150,7 @@ export function chat({ base, model, key = null, call = (...a) => fetch(...a), mo
 /** Anthropic, asked in its own way. The instructions are the same each time, so it is told to keep them: that is quicker, and costs a tenth. */
 export function claude({ base, model, key = null, most = null, call = (...a) => fetch(...a) }) {
   return whole(model, async ({ system, messages, signal, onText }) => {
-    const res = await call(`${base.replace(/\/$/, '')}/messages`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...pass(base, key) }, body: JSON.stringify({ model, max_tokens: Math.min(64_000, most ?? 64_000), stream: true, ...(system && { system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] }), messages }) });
+    const res = await call(`${base.replace(/\/$/, '')}/messages`, { ...direct, method: 'POST', signal, headers: { 'content-type': 'application/json', ...pass(base, key) }, body: JSON.stringify({ model, max_tokens: Math.min(64_000, most ?? 64_000), stream: true, ...(system && { system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] }), messages }) });
     if (!res.ok) throw Error(`${model} answered ${res.status}: ${await why_(res)}`); let text = '', over = null;
     for await (const e of events(res)) { if (e.type === 'error') throw Error(e.error?.message ?? 'The model stopped with an error.'); if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') { text += e.delta.text; onText?.(e.delta.text); } if (e.type === 'message_delta' && e.delta?.stop_reason) over = e.delta.stop_reason; }
     if (!over) throw Error(`${model} was cut off in the middle of its answer.`); if (over === 'refusal') throw Error(`${model} will not do this. Say it in other words, or choose another model.`); if (!['end_turn', 'stop_sequence', 'max_tokens'].includes(over)) throw Error(`${model} stopped before the end, so its answer is not whole.`); return { text, more: over === 'max_tokens' };
@@ -133,18 +166,26 @@ export function servers({ saved = async () => [], call = (...a) => fetch(...a), 
   /** Of several on one server, the one that is likely to do best goes first: not a very small one, and rather one made for writing programs. Else as the server lists them. */
   const best = (id, size) => (billions(id, size) < 3 ? 2 : 0) + (/cod(e|er|ing)|devstral/i.test(id) ? 0 : 1);
   const short = (id) => id.split('/').pop().replace(/\.gguf$/i, '').slice(0, 40), fit = (most) => (most > 0 ? { room: Math.max(4000, Math.round(((most - Math.min(WRITE, most / 2)) * LETTERS - GUIDES) / MORE)) } : {});
-  const route = (base, model, name, key, call, { most = null, far = null, size = null, longest = null, title = null, think = isClaude(base) ? claude({ base, model, key, call, most: longest }) : chat({ base, model, key, call, more: asked(base) }) } = {}) => { const here = isHere(base) && !far, home = isHome(base) && !far; return { id: `url:${base}|${model}`, is: whose(base, model), name: title ?? short(model), where: here ? `${name}, this computer` : far ?? nameOf(base) ?? new URL(base).host, near: here ? 0 : home ? 1 : 3, free: here || (home && !key), tiny: billions(model, size) < 3, ...fit(most), think }; };
+  const route = (base, model, name, key, call, { most = null, far = null, size = null, longest = null, title = null, ollamaAt = null } = {}) => {
+    // A server may still accept the model by name when discovery failed.
+    if (isHere(base) || isHome(base)) far ||= cloudOf(model);
+    const here = isHere(base) && !far, home = isHome(base) && !far;
+    const type = ollamaAt ? 'ollama' : isClaude(base) ? 'claude' : 'chat';
+    const options = { model, key, ...(ollamaAt ? { root: ollamaAt, most } : { base, ...(type === 'claude' ? { most: longest } : { more: asked(base) }) }) };
+    const think = { ollama, chat, claude }[type]({ ...options, call });
+    return { id: `url:${base}|${model}`, is: whose(base, model), name: title ?? short(model), where: here ? `${name}, this computer` : far ?? nameOf(base) ?? new URL(base).host, near: here ? 0 : home ? 1 : 3, free: here || (home && !key), tiny: billions(model, size) < 3, ...fit(most), think, stream: () => ({ type, options }) };
+  };
   /** The models of a server, each as what `route` needs to know. Any server may be Ollama, wherever it is, and that one is asked in its own way. Both questions go out
    * at once, so that one that is switched off holds nobody up twice; what it turned out to be is remembered. */
   const own = new Map();
   const list = async (base, key, call, ms = PATIENCE, want = null) => {
     const meant = (name) => name === want || name === `${want}:latest`, among = (all, name, rank) => (want ? all.filter((m) => meant(name(m))) : all.filter((m) => fine(name(m))).sort((a, b) => rank(a) - rank(b)).slice(0, 12)); // one that was chosen by name counts wherever it stands in the list
-    const ask = async (url, body) => { const r = await call(url, { signal: AbortSignal.timeout(ms), headers: { ...pass(base, key), ...(body && { 'content-type': 'application/json' }) }, ...(body && { method: 'POST', body: JSON.stringify(body) }) }); if (!r.ok) throw Error(String(r.status)); return r.json(); }, fine = (x) => typeof x === 'string' && !/embed|rerank|whisper|tts/i.test(x), root = /\/v1$/.test(base) && !nameOf(base) ? base.slice(0, -3) : null; // a provider that is known by name is no Ollama
+    const ask = async (url, body) => { const r = await call(url, { ...direct, signal: AbortSignal.timeout(ms), headers: { ...pass(base, key), ...(body && { 'content-type': 'application/json' }) }, ...(body && { method: 'POST', body: JSON.stringify(body) }) }); if (!r.ok) throw Error(String(r.status)); return r.json(); }, fine = (x) => typeof x === 'string' && !/embed|rerank|whisper|tts/i.test(x), root = /\/v1$/.test(base) && !nameOf(base) ? base.slice(0, -3) : null; // a provider that is known by name is no Ollama
     const [is, plain] = await Promise.all([own.get(base) ?? (root && ask(`${root}/api/version`).then((v) => typeof v?.version === 'string', () => false)), ask(`${base}/models${isClaude(base) ? '?limit=200' : ''}`).catch((e) => e)]); if (is || !(plain instanceof Error)) own.set(base, !!is);
     if (is) {
       const { models } = await ask(`${root}/api/tags`).catch(() => ({})); if (Array.isArray(models)) { const own_ = among(models, (m) => m?.name, (m) => best(m.name, m.details?.parameter_size)); if (want && !own_.length) own_.push({ name: want }); return (await Promise.all(own_.map(async (m) => {
         const about = m.details?.context_length > 0 && Array.isArray(m.capabilities) ? m : await ask(`${root}/api/show`, { model: m.name }).catch(() => null), most = about?.details?.context_length ?? Object.entries(about?.model_info ?? {}).find(([k]) => k.endsWith('.context_length'))?.[1]; if (Array.isArray(about?.capabilities) && !about.capabilities.includes('completion') && !want) return null;
-        const far = m.remote_host ? String(m.remote_host).replace(/^https?:\/\//, '').replace(/[:/].*$/, '') : cloudOf(m.name); const able = most > 0 ? most : far ? 131_072 : 32_768; return [m.name, { most: able, far, size: m.details?.parameter_size, think: ollama({ root, model: m.name, key, call, most: able }) }]; // a model may run in its maker's cloud, though it is listed here
+        const far = m.remote_host ? String(m.remote_host).replace(/^https?:\/\//, '').replace(/[:/].*$/, '') : cloudOf(m.name); const able = most > 0 ? most : far ? 131_072 : 32_768; return [m.name, { most: able, far, size: m.details?.parameter_size, ollamaAt: root }]; // a model may run in its maker's cloud, though it is listed here
       }))).filter(Boolean); }
     }
     if (plain instanceof Error) throw plain; return among(want ? (Array.isArray(plain) ? plain : plain.data ?? []) : rowsOf(plain), (m) => m?.id, (m) => (isHere(base) || isHome(base) ? best(m.id) : 0)).map((m) => [m.id, { title: nameOf(base) ? titleOf(m) : null, longest: m.max_tokens > 0 ? m.max_tokens : null, most: [m.max_input_tokens, m.max_model_len, m.loaded_context_length, m.context_length, m.context_window, m.max_context_length, m.meta?.n_ctx].find((x) => x > 0) ?? null }]);
@@ -158,17 +199,30 @@ export function servers({ saved = async () => [], call = (...a) => fetch(...a), 
 /** Models that others here offer, from a machine or from their browser. The words go there sealed; nobody on the way can read them. */
 export function machines(space) {
   const owner = (pub) => { const p = space.people.get(pub); return p?.machine ? p.owner : space.self(pub); }, calls = new Map();
-  space.on('say:thought', (d, f) => { const c = calls.get(d?.id); if (!c || c.sid !== f.sid) return; c.seen = Date.now(); if (typeof d.t === 'string') c.onText(d.t); if (d.done) c.ok({ text: typeof d.text === 'string' ? d.text : undefined }); if (d.error) c.no(Object.assign(Error(String(d.error).slice(0, 300)), typeof d.why === 'string' && { why: d.why })); });
-  space.on('left', (sid) => { for (const c of calls.values()) if (c.sid === sid) c.no(Error('That machine went away.')); });
+  space.on('say:thought', (d, f) => { const c = calls.get(d?.id); if (!c || c.sid !== f.sid) return; c.seen = Date.now(); c.heard = true; if (typeof d.t === 'string') c.onText(d.t); if (d.done) c.ok({ text: typeof d.text === 'string' ? d.text : undefined }); if (d.error) c.no(Object.assign(Error(String(d.error).slice(0, 300)), typeof d.why === 'string' && { why: d.why })); });
+  space.on('left', (sid) => { for (const c of calls.values()) if (c.sid === sid) c.no(Object.assign(Error('That machine went away.'), { interrupted: true })); });
   return {
     think, on: (run) => space.on('people', run),
-    async routes() { const out = []; for (const s of space.present) { const p = space.people.get(s.by); if (!p || s.by === space.me.pub || !space.inside(s.by) || !Array.isArray(s.offers?.think)) continue; const mine = owner(s.by) === space.self(space.me.pub), may = space.takesPart(space.me.pub); for (const m of s.offers.think.slice(0, 20)) if (typeof m?.id === 'string' && (mine || (may && m.all === true)) && !out.some((r) => r.id === `machine:${s.by}|${m.id}`)) out.push({ id: `machine:${s.by}|${m.id}`, name: String(m.name ?? m.id).slice(0, 50), where: p.machine || !mine ? p.name : 'another device of yours', near: mine ? 1 : 2, free: m.free !== false, ...(Number.isFinite(m.room) && { room: m.room }), ...(m.own === true && { only: true }), think: (r) => think(s.sid, m.id, r) }); } return out; },
+    async routes() { const out = []; for (const s of space.present) { const p = space.people.get(s.by); if (!p || s.by === space.me.pub || !space.inside(s.by) || !Array.isArray(s.offers?.think)) continue; const mine = owner(s.by) === space.self(space.me.pub), may = space.takesPart(space.me.pub); for (const m of s.offers.think.slice(0, 20)) if (typeof m?.id === 'string' && (mine || (may && m.all === true)) && !out.some((r) => r.id === `machine:${s.by}|${m.id}`)) out.push({ id: `machine:${s.by}|${m.id}`, name: String(m.name ?? m.id).slice(0, 50), where: p.machine || !mine ? p.name : 'another device of yours', near: mine ? 1 : 2, free: m.free !== false, ...(Number.isFinite(m.room) && { room: m.room }), ...(m.own === true && { only: true }), resumable: true, think: (r) => think(s.sid, m.id, r) }); } return out; },
   };
-  function think(sid, model, { system, messages, signal, onText }) {
-    const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  function think(sid, model, { system, messages, signal, onText, turn }) {
+    signal?.throwIfAborted();
+    const old = turn?.resume?.handle;
+    if (old && (old.sid !== sid || !old.id)) throw Error('That machine no longer has this turn.');
+    const id = old?.id ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) => v.toString(16).padStart(2, '0')).join('');
+    const release = () => space.say('unthink', { id }, sid).catch(() => {});
+    turn?.keep({ id, sid }, release);
     return new Promise((ok, no) => {
-      const wait = setInterval(() => { if (Date.now() - c.seen > 90_000) c.no(Error('That machine stopped answering.')); }, 5000), end = (f) => (x) => { clearInterval(wait); calls.delete(id); signal?.removeEventListener('abort', stop); f(x); }, stop = () => { space.say('unthink', { id }, sid); c.no(Error('Stopped.')); }, c = { sid, seen: Date.now(), onText: (t) => onText?.(t), ok: end(ok), no: end(no) };
-      calls.set(id, c); signal?.addEventListener('abort', stop); space.say('think', { id, model, system, messages }, sid).catch(c.no);
+      const end = (f) => (x) => { clearInterval(wait); calls.delete(id); signal?.removeEventListener('abort', stop); f(x); };
+      const stop = () => { if (!turn) release(); c.no(Error('Stopped.')); };
+      const c = { sid, seen: Date.now(), onText: (t) => onText?.(t), ok: end(ok), no: end(no) };
+      const wait = setInterval(() => {
+        if (Date.now() - c.seen > (old && !c.heard ? 10_000 : 90_000)) c.no(Object.assign(Error('That machine stopped answering.'), { interrupted: true }));
+      }, 2500);
+      calls.set(id, c); signal?.addEventListener('abort', stop);
+      // No system, prompt or second provider call on recovery, even if an older
+      // machine doesn't know how to follow a turn.
+      space.say(old ? 'follow' : 'think', old ? { id, model } : { id, model, system, messages, follow: !!turn }, sid).catch(c.no);
     });
   }
 }

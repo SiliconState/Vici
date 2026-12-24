@@ -20,6 +20,23 @@ sections.write = async () => {
   await check('saving what is wrong is asked about first', async () => { await press(a, 'Save'); await until('it asks', async () => /Save it anyway/.test(await foot(a))); assert(!(await shared(a)).includes('oh.no')); });
   await check('Ctrl+Z takes back what was typed, and nothing else on the canvas', async () => { const n = await a.p.run(() => app.space.history.order().length); await behind(a, 'const ul'); for (let i = 0; i < 12 && (await text(a)).includes('nope'); i++) await a.p.key('z', CTRL); assert(!(await text(a)).includes('nope') && !(await text(a)).includes('oh.no')); assert.equal(await a.p.run(() => app.space.history.order().length), n); assert((await a.seen('Shopping')).includes('Milk')); });
   await check('Ctrl+S saves: now everyone has it, and it can be undone like every other change', async () => { if (!(await text(a)).includes('Sunday')) await write(a, '<h2>Shopping', ' for Sunday'); await says(a, /works/); await a.p.key('s', CTRL); await says(a, /Saved\. Everyone has it/); await until('Bo has it', async () => (await b.seen('Shopping')).includes('for Sunday')); assert(await a.p.run(() => !!document.querySelector('.code'))); await a.p.run(() => app.space.undo()); await until('undone', async () => !(await b.seen('Shopping')).includes('Sunday')); await until('the editor follows', async () => !(await text(a)).includes('Sunday')); });
+  await check('hand edits must pass saved examples and be accepted before anyone else gets them', async () => {
+    const { p } = a, items = () => p.run(() => app.space.state.list('item').map((r) => r.title));
+    const before = await items();
+    await p.run((id) => {
+      (app.canvas.mine.examples ??= {})[id] = [{ input: 'Bread', button: 'Add', expected: 'Shopping tomorrow', count: 1 }];
+    }, SHOP);
+    const choose = async (word) => {
+      const report = await until('the example report', () => p.run(() => document.querySelector('.dialog:not(.code)')?.innerText), 12_000);
+      assert(report.includes(word), report.replace(/\s+/g, ' '));
+      await p.run((t) => [...document.querySelectorAll('.dialog button')].find((b) => b.textContent === t).click(), word);
+    };
+    await write(a, '<h2>Shopping', ' today'); await press(a, 'Save'); await choose('Keep current version');
+    assert(!(await shared(a)).includes('today'));
+    await write(a, '<h2>Shopping', ' tomorrow'); await press(a, 'Save'); await choose('Use tested change');
+    await until('Bo gets the tested edit', async () => (await b.seen('Shopping')).includes('Shopping tomorrow'));
+    assert.deepEqual(await items(), before, 'replaying the form did not add Bread to the shared list');
+  }, 35_000);
   await Promise.all([a.end(), b.end()]);
 };
 

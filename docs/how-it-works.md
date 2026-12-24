@@ -61,7 +61,9 @@ Changes by hand go the same way: you see your version as you write it, and the o
 
 ## Models
 
-No provider is built in. A model is anything that takes a question and gives back words: a server that speaks the common chat format, Anthropic's own format, Ollama's, your ChatGPT plan through the desktop program, or any command that prints an answer. The nearest one that is ready answers, and one that cannot be reached is skipped.
+No provider is built in. A model is anything that takes a question and gives back words: a server that speaks the common chat format, Anthropic's own format, Ollama's, your ChatGPT plan through the desktop program, or any command that prints an answer. Automatic selection prefers a nearby model. A request started locally stays local on retry. A selected route is not replaced if it disappears. See [model settings](models.md) for device-only requests and context choices.
+
+**Reloading during Make.** The original tab keeps a receipt in session storage: a turn ID, fingerprints of the route and context, and, for repairs, the extra exchanges needed for that round. The browser’s service worker can hold the call and its result in memory, not in the offline cache. A connected machine or the extension’s engine can also own the call. On reload the tab asks for the same turn by ID, not another generation. If it can’t find it, or the context has changed, the request is left for you to check. Unlike an agent job, a browser turn does not survive losing the worker that runs it.
 
 ## Agents and jobs
 

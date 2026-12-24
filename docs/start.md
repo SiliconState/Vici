@@ -40,7 +40,7 @@ No model at hand? The bar offers tools that are ready and need none: a board, a 
 
 ## Let somebody in
 
-Press **Invite** at the top right and send the link. They open it in any browser and are in the canvas with you, live. If they are not in the same house or office as you, tick **It works in other places too** first.
+Press **Invite** at the top right. Even someone who only looks can read the whole canvas, including files and history. Choose a role, press **Create link**, then copy and send the link. They open it in any browser and are in the canvas with you, live. If they are not in the same house or office as you, tick **It works in other places too** first.
 
 One of you has to be there, or [a computer that stays on](machines.md#a-machine-that-stays-on), for somebody new to come in.
 

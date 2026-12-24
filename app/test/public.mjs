@@ -16,7 +16,15 @@ async function providers() {
       if (u.pathname === '/api/v1/auth/keys') { const half = seen.codes.get(m.code); seen.codes.delete(m.code); return half && half === b64url(m.code_verifier) && m.code_challenge_method === 'S256' ? json({ key: 'or-key' }) : json({ error: { message: 'Invalid code', code: 400 } }, 400); }
       if (u.pathname === '/api/v1/models') return json({ data: [{ id: 'maker/new', name: 'Maker: New', created: 30, context_length: 200_000, architecture: { output_modalities: ['text'] } }, { id: 'maker/old', name: 'Maker: Old', created: 10, architecture: { output_modalities: ['text'] } }, { id: 'maker/pictures', name: 'Maker: Pictures', created: 40, architecture: { output_modalities: ['image'] } }, { id: 'openrouter/free', name: 'Free Models Router', created: 5, context_length: 200_000, architecture: { output_modalities: ['text'] } }] });
       if (q.headers.authorization !== 'Bearer or-key') return json({ error: { message: 'User not found.', code: 401 } }, 401); if (u.pathname === '/api/v1/key') return json({ data: { label: 'x' } });
-      seen.asked.push({ at, model: m.model }); return stream([{ choices: [{ delta: { content: TOOL } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }, '[DONE]']);
+      seen.asked.push({ at, model: m.model });
+      if (seen.pause) {
+        const delta = (content) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`;
+        r.writeHead(200, { 'content-type': 'text/event-stream', ...cors });
+        r.write(delta(TOOL.slice(0, 200)));
+        await seen.pause(m.messages.at(-1).content);
+        return r.end(delta(TOOL.slice(200)) + 'data: [DONE]\n\n');
+      }
+      return stream([{ choices: [{ delta: { content: TOOL } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }, '[DONE]']);
     }
     if (at === 'api.anthropic.com') {
       if (q.headers['anthropic-dangerous-direct-browser-access'] !== 'true' || !q.headers['anthropic-version']) return json({ type: 'error', error: { type: 'authentication_error', message: 'CORS requests must set the header' } }, 401); if (q.headers['x-api-key'] !== 'an-key') return json({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }, 401);
@@ -27,8 +35,8 @@ async function providers() {
   }); await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); return { seen, port: s.address().port, stop: () => new Promise((ok) => { s.closeAllConnections(); s.close(ok); }) };
 }
 /** A page from the internet, on a computer where something listens on `doors`: [[port, where it really is]]. */
-async function guest(name, { doors = [], at = null, ...more } = {}) {
-  const web = await host({ bare: false }), port = new URL(web.url).port, x = await visit(name, { url: web.url, before: watched, flags: flagsFor([...['openrouter.ai', 'api.anthropic.com'].map((h) => (at ? `MAP ${h}:443 127.0.0.1:${at.port}` : null)), ...[11434, 1234, 8080, 8000, 1337].map((p) => `MAP 127.0.0.1:${p} ${doors.find(([d]) => d === p)?.[1] ?? '~NOTFOUND'}`)], [`--ip-address-space-overrides=${[port, at?.port].filter(Boolean).map((p) => `127.0.0.1:${p}=public`)}`]), ...more });
+async function guest(name, { doors = [], at = null, hash = '', ...more } = {}) {
+  const web = await host({ bare: false }), port = new URL(web.url).port, x = await visit(name, { url: web.url + hash, before: watched, flags: flagsFor([...['openrouter.ai', 'api.anthropic.com'].map((h) => (at ? `MAP ${h}:443 127.0.0.1:${at.port}` : null)), ...[11434, 1234, 8080, 8000, 1337].map((p) => `MAP 127.0.0.1:${p} ${doors.find(([d]) => d === p)?.[1] ?? '~NOTFOUND'}`)], [`--ip-address-space-overrides=${[port, at?.port].filter(Boolean).map((p) => `127.0.0.1:${p}=public`)}`]), ...more });
   return Object.assign(x, { web, went: () => local(x), allow: (setting) => x.c.send('Browser.setPermission', { permission: { name: 'loopback-network' }, setting, origin: new URL(web.url).origin }), leave: async () => { await x.end(); await web.stop(); } });
 }
 
@@ -70,6 +78,29 @@ test('one press signs in at OpenRouter; back here a free model answers at once, 
   await panel(x); await press(x, 'Sign in with OpenRouter'); await until('back, with a model', () => x.p.run(() => globalThis.app?.models.first?.name === 'Free Models Router').catch(() => false), 20_000); assert.equal(await x.p.run(() => app.address), was, 'the same canvas'); assert.equal(await x.p.run(() => location.search), '', 'the address bar has forgotten the code'); assert.deepEqual([at.seen.auth.callback_url, at.seen.auth.code_challenge_method, at.seen.auth.expiration], [x.web.url, 'S256', '90-days']);
   await until('the others are offered', async () => /“Free Models Router” answers now\. OpenRouter has 2 more/.test(await model(x))); assert.deepEqual(await x.p.run(() => [...document.querySelectorAll('#sheet [data-part=model] select option')].map((o) => o.textContent)), ['Maker: New', 'Maker: Old'], 'the newest first, and none that only draws'); await x.shot('public-signed-in'); await x.p.run(() => app.sheet.toggle(false));
   assert.equal(await x.p.inside('Bar', () => document.querySelector('textarea').value), 'A shopping list'); await x.p.click(...(await x.p.find('Bar', 'textarea'))); await x.p.key('Enter'); await x.idle(); const w = await x.last(); assert(w.ok, w.says); assert.equal(at.seen.asked[0].model, 'openrouter/free'); assert((await x.piece('Shopping'))?.id); assert(!JSON.stringify(x.web.asked).includes('or-key')); await x.leave(); await at.stop();
+});
+test('refreshing the web page mid-stream keeps one press, one whole linked request and one publication', async () => {
+  const text = `Make a shopping list. ${'Include the quantity. '.repeat(70)}End with a total 🎯`;
+  const at = await providers(), x = await guest('stream', { at, hash: '#make=' + encodeURIComponent(text) }), { p } = x;
+  let finish, asked;
+  at.seen.pause = (content) => new Promise((ok) => { asked = content; finish = ok; });
+  try {
+    await panel(x); await press(x, 'Sign in with OpenRouter');
+    await until('signed in', () => p.run(() => globalThis.app?.models.ready() && !!navigator.serviceWorker.controller && !!app.canvas.bar).catch(() => false), 20_000);
+    await p.run(() => app.sheet.toggle(false));
+    assert.equal(await p.inside('Bar', () => document.querySelector('textarea').value), text);
+    assert.equal(at.seen.asked.length, 0);
+    await p.inside('Bar', () => document.querySelector('form').requestSubmit());
+    const started = () => p.run(() => { const w = globalThis.app?.canvas.works[0]; return w?.on && w.words > 0 && w.id; }).catch(() => false);
+    const id = await until('the first lines', started, 15_000);
+    assert(asked.endsWith(text));
+    const saved = await p.run((id) => sessionStorage.getItem(`making:${app.address}:${id}`), id);
+    assert(JSON.parse(saved).handle.call); assert.doesNotMatch(saved, /or-key|Include the quantity/);
+    await p.afresh(); assert.equal(await until('the same lines after refresh', started, 20_000), id);
+    finish(); await x.idle(); assert.equal((await x.last()).ok, true);
+    assert.equal(at.seen.asked.length, 1); assert.match((await x.piece('Shopping')).code, /form\.onsubmit/);
+    assert.deepEqual(await p.run((id) => [app.space.history.order().filter((e) => e.v?.['_said:' + id]).length, sessionStorage.getItem(`making:${app.address}:${id}`)], id), [1, null]);
+  } finally { finish?.(); await x.leave(); await at.stop(); }
 });
 test('whoever presses Make first and signs in then finds it being made when they come back', async () => {
   const at = await providers(), x = await guest('goes-on', { at }), opened = (which) => until(which, () => x.p.run((w) => !!globalThis.app && (w === 'another' ? app.address !== localStorage.first : app.address === localStorage.first) && app.canvas.frames.size >= 4 && !document.querySelector('#welcome'), which).catch(() => false), 15_000);

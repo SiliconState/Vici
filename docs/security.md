@@ -37,9 +37,9 @@ Every change to a canvas is signed by its author (Ed25519) and sealed with the k
 
 Other people write tools, and so do models. That is why every tool runs in a frame of its own that is sealed:
 
-- It has no network. It can reach a website only through the canvas, and you allow each site once for each tool.
-- It cannot see other tools, the page around it, your files, or anything stored in your browser.
-- Your model, commands, agents, files that it adds by itself, and changes to the canvas each need your yes the first time. If somebody else changes the tool, it has to ask you again.
+- Use the canvas permission card to allow a website once or for this tool. Reading and sending have separate permissions. Even a read sends the address, including any query. A site permission covers its origin, not the accuracy of a filter. You can pin exact GET addresses in [Examples](using.md#checking-a-change).
+- **Not now** pauses requests until you interact with the tool again or reload. **Block** is remembered. Open ··· → **Permissions** to reconsider or revoke a decision. Revoking stops future use of that grant, not something already sent. A different author's version has to ask again.
+- Tools share canvas records and can read attached files. A frame separates a tool from the rest of your browser, not from the shared data. Check who made a tool before trusting it with a website, model or commands. Commands need the extension. Adding files automatically is different from adding them after you press something. Built-in tools and your own tools have some automatic access, including changing the canvas. Agents have [separate controls](#what-agents-and-lent-models-can-do).
 - A loop that never ends is stopped, and a tool that freezes is put to rest. Firefox and Safari need your help with that, see below.
 - It cannot take your keyboard while you type somewhere else: you get it back at once, and a tool that keeps trying is put to rest. A new version that is still being tried out of sight loses it at once too, whether you are typing or not, and is turned away if it goes on. A field for a key keeps the keyboard until you leave it yourself, also while you copy the key in another window. In any other field, once you have paused for a second, a tool that was made to do harm could take it. To the page that looks the same as a screen reader moving on.
 

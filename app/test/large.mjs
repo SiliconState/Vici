@@ -98,6 +98,23 @@ sections.kinds = async () => {
 };
 
 sections.edge = async () => {
+  await check('a form fills the phone at real width, on opening and across resizes, with usable default controls', async () => {
+    const x = await visit('mobile-form', PHONE), { p } = x;
+    try {
+      await add(x, { [id]: { name: 'Form', code: `<textarea aria-label="Label"></textarea><button onclick="document.querySelector('p').textContent=document.querySelector('textarea').value">Go</button><p></p>` } });
+      await p.run((id) => app.canvas.large.open(id), id); await open(p);
+      for (const width of [390, 1200, 320, 768, 390]) {
+        await p.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: true });
+        await until('fitted', () => p.run((width) => app.canvas.large.how?.W === width, width)); await sleep(210); await calm(p);
+        if (width > 768) continue;
+        const b = await inside(p, 'Form', 'button'); assert.equal(b.k, 1); assert(b.h >= 44);
+        assert.deepEqual(await p.inside('Form', () => [innerWidth, getComputedStyle(document.querySelector('textarea')).fontSize]), [width, '16px']);
+        await p.click((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+      }
+      await p.click(...await p.find('Form', 'textarea')); await p.type('fresh'); await p.key('Tab'); await p.key('Enter');
+      await until('result', () => p.inside('Form', () => document.querySelector('p').textContent === 'fresh'));
+    } finally { await x.end(); }
+  }, 30_000);
   const x = await visit('edge', { ...DESK, flags: ['--force-device-scale-factor=1.5'] }), { p } = x, k = '_piece:field'; // a density that is only simulated does not reach the frames
   await add(x, { [k]: { name: 'Field', code: '<style>body{display:grid;place-content:center;justify-items:center;gap:8px}canvas{background:#0e1a12;border-radius:8px}p{margin:0}</style><p>Score <b>0</b></p><canvas width=320 height=320></canvas>' } });
   await check('its edges are clean, also where there are one and a half dots to a point, as on many laptops: no line in a colour from somewhere inside', async () => {

@@ -27,7 +27,8 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   const list = (kind) => { const rows = [...shelf(String(kind)).values()].map((r) => ({ ...r })).sort((a, b) => a.$n - b.$n || (a.id < b.id ? -1 : 1)); return info?.trial && rows.length ? marked(kind, rows) : rows; };
   /** While a piece is new: a list that is read as if it were one record is said, because the piece would only show nothing, and nobody would know why. */
   const marked = (kind, rows) => { for (const f of new Set(rows.flatMap(Object.keys))) if (!(f in rows)) Object.defineProperty(rows, f, { configurable: true, get() { trouble(Error(`space.watch('${kind}') and space.list('${kind}') give a list of records, but the code reads .${f} from the list itself. For one record use its id, as in space.watch('${rows[0].id}', record => ...), or go through the list.`)); }, set(value) { Object.defineProperty(rows, f, { value, writable: true, configurable: true, enumerable: true }); } }); return rows; };
-  let stirred = new Set(), within = false, wrote = false, echoes = 0, loops = false;
+  const changes = new Map();
+  let stirred = new Set(), changed = new Set(), within = false, wrote = false, echoes = 0, loops = false;
   /** Runs what a piece does after a change. When that changes records again, and again, it would go on without end, here or back and forth between two people. */
   const after = (run) => { const was = within; within = true; wrote = false; safely(run); within = was; if (wrote && ++echoes === 1) late(() => { echoes = 0; }, 1500); };
   // When a tool hears of what has changed. Most draw themselves anew then, and there are moments when somebody would lose what they are in the middle of:
@@ -40,9 +41,26 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   const leaves = () => { const { type, target: e } = W.event ?? {}; return /^(change|blur|focusout)$/.test(type) && e !== W && (e.isContentEditable || (isText(e) && e.tagName !== 'SELECT')); };
   const tellOf = () => {
     if (busy_()) { waits ??= late(() => { waits = null; tellOf(); }, 250); return; } const now = stirred, fed = [...feeds]; stirred = new Set(); feeds.clear();
+    if (changed.size) {
+      const ids = changed, batches = new Map(); changed = new Set();
+      for (const id of ids) {
+        const kind = kindOf(id);
+        if (!changes.has(kind)) continue;
+        if (!batches.has(kind)) batches.set(kind, []);
+        batches.get(kind).push(id);
+      }
+      for (const [kind, ids] of batches) for (const run of changes.get(kind) ?? []) after(() => run(ids.slice()));
+    }
     for (const key of now) for (const run of watchers.get(key) ?? []) after(run); for (const f of fed) tellFeed(f); lookOut();
   };
-  const stir = (id) => { if (!stirred.size) { if (leaves()) late(tellOf, 0); else later_(tellOf); } stirred.add(id).add(kindOf(id)); }, tellFeed = (f) => { if (busy_()) { feeds.add(f); return tellOf(); } for (const run of f.runs) safely(() => run(clone(f.now))); lookOut(); };
+  const stir = (id, record = true) => {
+    if (!stirred.size) { if (leaves()) late(tellOf, 0); else later_(tellOf); }
+    const kind = kindOf(id);
+    // A record can have just the kind as its ID. Do not mix it up with
+    // the notification to watchers of the whole kind.
+    if (record && changes.has(kind)) changed.add(id);
+    stirred.add(id).add(kind);
+  }, tellFeed = (f) => { if (busy_()) { feeds.add(f); return tellOf(); } for (const run of f.runs) safely(() => run(clone(f.now))); lookOut(); };
   function lay(id, r) { const s = shelf(kindOf(id)), old = s.get(id); for (const f of new Set([...Object.keys(old ?? {}), ...Object.keys(r ?? {})])) if (typeof (old?.[f] ?? r?.[f]) === 'string' && old?.[f] !== r?.[f]) aged(id, f, old?.[f]); if (r) s.set(id, r); else { s.delete(id); if (old) for (const b of [...texts.values()]) if (b.id === id) orphan(b); } stir(id); }
   function change(v, made = false) {
     if (!made) for (const [id, fields] of Object.entries(v)) if (tooLate(id, fields)) delete v[id]; if (!Object.keys(v).length) return;
@@ -507,6 +525,14 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     list, get: (id) => look(idOf(id)),
     /** Runs now, and again after every change by anyone. `what` is a kind ("task") or one record's id ("task:x1"). */
     watch(what, run) { const key = idOf(what), one = key.includes(':'), go = () => run(one ? look(key) : list(key)); shelf(kindOf(key)); if (!watchers.has(key)) watchers.set(key, new Set()); watchers.get(key).add(go); after(go); return () => watchers.get(key)?.delete(go); },
+    /** As watch, but only the IDs. A removed ID still arrives; get then gives null. */
+    watchChanges(kind, run) {
+      kind = String(kind);
+      if (!changes.has(kind)) changes.set(kind, new Set());
+      const listeners = changes.get(kind); listeners.add(run);
+      after(() => run([...shelf(kind).keys()]));
+      return () => { if (listeners.delete(run) && !listeners.size) changes.delete(kind); };
+    },
     add(kind, fields = {}) { const id = `${kind}:${Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => (b % 36).toString(36)).join('')}`; change({ [id]: fieldsOf(fields) }, true); return id; },
     set(id, fields) { if (id && typeof id === 'object' && typeof id.id !== 'string') return change(Object.fromEntries(Object.entries(id).map(([k, v]) => [k, fieldsOf(v)]))); change({ [idOf(id)]: fieldsOf(fields ?? (typeof id === 'object' ? id : null)) }); },
     remove(id) { change({ [idOf(id)]: { $gone: true } }); },
@@ -521,10 +547,30 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     hand: (agent, text) => call('hand', [agent, text]),
     run: (command) => call('run', [String(command)]),
     /** Heavy work: runs work(item, data) for every item, on this computer and on those of others who help, and gives all the answers in order. onPart(answer, i, { done, of, helpers, by }) as they come; by is whose computer did it, or null for this one. */
-    spread(items, work, { data, onPart = null } = {}) {
+    spread(items, work, { data, onPart = null, localOnly = false, timeout = null, signal = null } = {}) {
       if (typeof work !== 'function') throw TypeError('Give the work as a function: space.spread(items, (item, data) => answer).'); const list = [...items], out = new Array(list.length), it = takeAlong(work, typeof this === 'function' ? this : W.eval, data); // `this`: how a name is looked up where the call stands (loops.mjs)
-      const all = call('spread', [list, it.code, it.data], ({ got, ...how }) => { for (const [i, x, by] of got) { out[i] = x; if (onPart) safely(() => onPart(x, i, { ...how, by })); } }).then(() => out, (e) => { if (e.name !== 'AbortError') trouble(e, ' (in the work given to space.spread)'); throw Object.assign(e, { told: true }); }), id = seq; // also when the piece hides it from the person: whoever mends it has to know
-      all.stop = () => send({ do: 'unspread', args: [id] }); return all;
+      if (timeout !== null && (!Number.isFinite(timeout) || timeout <= 0 || timeout > 2_147_483_647)) throw RangeError('Give a positive timeout in milliseconds.');
+      let stopped = !!signal?.aborted;
+      const job = stopped ? Promise.reject(new DOMException('Stopped.', 'AbortError')) : call('spread', [list, it.code, it.data, localOnly === true, timeout], ({ got, ...how }) => {
+        for (const [i, x, by] of got) {
+          if (stopped) return;
+          out[i] = x; if (onPart) safely(() => onPart(x, i, { ...how, by }));
+        }
+      });
+      const id = seq, stop = () => {
+        if (stopped) return;
+        stopped = true;
+        send({ do: 'unspread', args: [id] });
+      };
+      if (!signal?.aborted) signal?.addEventListener('abort', stop, { once: true });
+      const all = job.then(() => {
+        if (stopped) throw new DOMException('Stopped.', 'AbortError');
+        return out;
+      }, (e) => {
+        if (e.name !== 'AbortError') trouble(e, ' (in the work given to space.spread)');
+        throw Object.assign(e, { told: true });
+      }).finally(() => { stopped = true; signal?.removeEventListener('abort', stop); });
+      all.stop = stop; all.partial = () => out.slice(); return all;
     },
     async fetch(url, options = {}) { const o = options ?? {}, r = await call('fetch', [String(url?.url ?? url), { method: o.method, headers: o.headers ? Object.fromEntries(new Headers(o.headers)) : undefined, body: typeof o.body === 'string' ? o.body : o.body == null ? undefined : String(o.body) }]); return new Response([204, 304].includes(r.status) ? null : r.body, { status: r.status, headers: r.headers }); },
     open: (url) => send({ do: 'open', args: [String(url)] }),
@@ -765,6 +811,31 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   /** Once this size has arrived here, and the tool has had the time to draw itself in it. Without one, it is as it is now. */
   async function sized(at) { if (!at) return; const [w, h] = at, end = clock() + 180; do await drawnOnce(); while ((Math.abs(W.innerWidth - w) > 1.5 || Math.abs(W.innerHeight - h) > 1.5) && clock() < end); await drawnOnce(); }
 
+  // A saved example performs exactly one named action, not the generic poke.
+  async function example({ input, button }) {
+    const field = [...D.querySelectorAll('textarea,input:not([type]),input[type=text],input[type=number],input[type=search]')].find((e) => visible(e) && !e.readOnly);
+    if (input && !field) throw Error('No editable field.');
+    if (field) {
+      put_(field, input);
+      for (const type of ['input', 'change']) field.dispatchEvent(new Event(type, { bubbles: true }));
+      await drawnOnce();
+    }
+    if (button) {
+      const buttons = [...D.querySelectorAll('button,[role=button],input[type=submit]')].filter((b) => visible(b) && (b.innerText || b.value || b.getAttribute('aria-label') || '').trim() === button);
+      if (buttons.length !== 1) throw Error('Expected exactly one matching button.');
+      // The replay sandbox forbids native form submissions, including local
+      // submit handlers. Deliver that event without allowing a navigation.
+      const submitter = buttons[0];
+      const clicked = submitter.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      const form = submitter.form;
+      if (clicked && submitter.isConnected && submitter.type === 'submit' && form && (form.noValidate || submitter.formNoValidate || form.checkValidity())) {
+        form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter }));
+      }
+    }
+    await new Promise((ok) => late(ok, 250)); parcel();
+    return { output: words().slice(0, 200_000) };
+  }
+
   /** Tries the piece out as a person would: fills things in, clicks what can be clicked. Only ever done in a hidden copy whose writes go nowhere. */
   async function poke() {
     const did = [], label = (e) => (e.innerText || e.value || e.title || e.getAttribute('aria-label') || e.tagName).trim().slice(0, 40);
@@ -796,7 +867,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     if (m.kind) { const [kind, rows] = m.kind, s = kinds.get(kind) ?? new Map(); for (const r of rows) if (!pending.has(r.id)) s.set(r.id, r); kinds.set(kind, s); for (const r of rows) stir(r.id); reread({ [kind]: rows }); } // that there is nothing of a kind is no news: who watches it has been told so
     if (m.whole) { // all there is, anew. The tool hears only of what is different: one that does something whenever something changes would do it for nothing
       const had = new Map(kinds), is = (r) => JSON.stringify(r); kinds.clear(); for (const [kind, rows] of Object.entries(m.whole)) kinds.set(kind, new Map(rows.map((r) => [r.id, r])));
-      for (const kind of new Set([...had.keys(), ...kinds.keys()])) { const old = had.get(kind), now = kinds.get(kind); if (!old) stir(kind); for (const id of new Set([...(old?.keys() ?? []), ...(now?.keys() ?? [])])) if (is(old?.get(id)) !== is(now?.get(id))) stir(id); } reread(m.whole);
+      for (const kind of new Set([...had.keys(), ...kinds.keys()])) { const old = had.get(kind), now = kinds.get(kind); if (!old) stir(kind, false); for (const id of new Set([...(old?.keys() ?? []), ...(now?.keys() ?? [])])) if (is(old?.get(id)) !== is(now?.get(id))) stir(id); } reread(m.whole);
     }
     if (m.marks) { for (const b of texts.values()) if (b.id === m.marks[0] && b.f === m.marks[1]) { b.marks = m.marks[2]; paint(b); } }
     if (m.over) { let value = null; try { value = begun(m.quiet === true); } catch { /* the tool has broken what this relies on */ } send({ answer: m.over, value }); } if (m.kept) { info.kept = m.kept; restore(); } if (m.takes) try { goOn(m.takes); } catch { /* one of the two versions has broken what this relies on */ } if (m.at) struck(m.at, m.up); else if (m.back) resume(); // Firefox forgets where in here the keyboard was, and a new version never knew
@@ -805,9 +876,10 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     if (m.seek) seek(m.seek);
     if (m.feed) { const f = told.get(m.feed[0]); if (f) { theirs = outside = clock(); f.now = m.feed[1]; tellFeed(f); } }
     if (m.theme) { info.theme = m.theme; dress(m.theme); } if ('column' in m) { info.column = m.column; dress(info.theme); } // one tool under another, as on a phone
-    if ('large' in m && m.large !== large) { large = m.large; D.dispatchEvent(new Event('fullscreenchange')); }
+    if ('large' in m && m.large !== large) { large = m.large; D.documentElement.toggleAttribute('data-expanded', large); D.dispatchEvent(new Event('fullscreenchange')); }
     if (m.me) info.me = m.me; if (m.real) info.trial = false; // it was tried out, and is the tool itself now
     if (m.look) send({ answer: m.look, value: seen() }); if (m.thing) sized(m.size).then(() => thing(m.at)).catch(() => null).then((value) => send({ answer: m.thing, value: value ?? false })); // no answer at all is something else than that there is nothing of the kind
+    if (m.example && info.trial) example(m).catch((e) => ({ output: '', problem: String(e.message) })).then((value) => send({ answer: m.example, value }));
     if (m.poke) poke().then((did) => send({ answer: m.poke, value: did }));
   }
   /** Somebody looks for one of the records that this tool shows. It hears of it first, so that it can turn to the page that it is on. */

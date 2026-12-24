@@ -1,0 +1,187 @@
+// Controlled answers and local browser fixtures: not a live provider or website check.
+import assert from 'node:assert/strict';
+import { check, done } from './check.mjs';
+import { sleep, until } from './chrome.mjs';
+import { html, visit } from './visit.mjs';
+import { fakeModel } from './fake-model.mjs';
+import { linkedRequest, MOST } from '../src/canvas/request.mjs';
+import { brief } from '../src/canvas/guide.mjs';
+import { Copy, sync } from './copies.mjs';
+import { packFiles, verifyFiles } from '../src/canvas/backup.mjs';
+import { b64 } from '../src/core/bytes.mjs';
+import { sha256 } from '../src/core/crypto.mjs';
+import { decide, review, verifiedCSV } from '../src/canvas/decisions.mjs';
+
+await check('a link preserves the entire request or gives a reason to paste it', () => {
+  for (const n of [999, 1000, 1001, 1395, MOST]) {
+    const text = 'x'.repeat(n - 5) + '🎯中+#';
+    assert.deepEqual(linkedRequest(encodeURIComponent(text)), { make: text });
+  }
+  assert.match(linkedRequest('x'.repeat(MOST + 1)).problem, /Shorten/);
+  assert.match(linkedRequest('%F0%9F').problem, /incomplete/);
+});
+await check('schema mode omits even frequent values, names and earlier words; Linux is opt-in', () => {
+  const rows = Array.from({ length: 6 }, (_, i) => ({ id: `task:${i}`, stage: 'private-value' }));
+  const options = { text: 'Make a task list', pieces: [], kinds: [{ kind: 'task', count: 6, rows }], people: [{ name: 'private-name' }], before: [{ by: 'someone', text: 'private-chat', says: 'OK', made: [] }] };
+  const q = brief({ ...options, schemaOnly: true });
+  assert.doesNotMatch(q.system, /space\.run/); assert.match(brief({ ...options, linux: true }).system, /space\.run/);
+  assert.match(q.messages[0].content, /stage text/); assert.doesNotMatch(q.messages[0].content, /private-/);
+});
+await check('offline decisions require resolution; source edits invalidate review even when rolled back', async () => {
+  const a = await Copy.start('One'), b = await a.welcome('Two', 'member'), id = 'sample:1';
+  const record = (c) => review(c.h.state, id);
+  const choose = (c, v, note, seen = record(c)) => decide({ state: c.h.state, set: (patch, _, __, test) => test() ? c.set(patch) : null }, seen, v, note);
+  const csv = () => verifiedCSV(a.h.state, 'sample', () => 'Reviewer');
+  await a.set({ [id]: { n: 1, label: 'A "note",\nB', extra: '=1+2' } }); await sync(a, b);
+  await choose(a, 'Verified', 'first'); await choose(b, 'Flagged', 'second'); await sync(a, b);
+  assert.deepEqual(record(a), record(b)); assert.equal(record(a).status, 'Conflict'); assert.equal(csv().included, 0);
+  assert.deepEqual(record(a).decisions.map((d) => d.note).sort(), ['first', 'second']);
+  await choose(b, 'Verified', 'resolved'); await sync(a, b);
+  assert.equal(csv().included, 1); assert(csv().text.includes(`"A ""note"",\nB","'=1+2"`));
+  const past = record(a); await a.set({ [id]: { n: 2 } });
+  assert.equal(await choose(a, 'Verified', 'late', past), null);
+  assert.equal(record(a).status, 'Source changed'); assert.equal(csv().excluded, 1);
+  await a.set({ [id]: { n: 1 } }); assert.equal(csv().included, 0);
+  await b.set({ [id]: { n: 3 } }); await sync(a, b);
+  assert.equal(record(a).conflicts[0].options.length, 2);
+  assert.throws(() => choose(a, 'Verified'), /Resolve/);
+  await a.set({ [id]: { n: 3 } }); await choose(a, 'Verified', 'corrected'); await sync(a, b);
+  assert.equal(record(b).status, 'Verified');
+});
+await check('partial copies explain omissions; old copies are checked and storage failure propagates', async () => {
+  const bytes = new Uint8Array([1, 2, 3]), hash = b64(await sha256(bytes)), other = b64(await sha256(new Uint8Array([4])));
+  const rows = [hash, other, hash].map((h, i) => ({ size: i === 2 ? 100 : 3, key: 'key', parts: i === 2 ? [other] : [h] }));
+  const state = { list: () => rows }, store = { parts: { get: async (h) => h === hash ? bytes : null } };
+  const { entries, bits } = await packFiles({ state, store, files: { fetch: async () => null } }, 12);
+  assert.deepEqual(entries, ['included', 'unavailable', 'too large']);
+  const copy = { parts: JSON.parse('{' + bits.join('') + '}') }, result = await verifyFiles({ state }, copy);
+  assert.deepEqual(result.missing, rows.slice(1));
+  await assert.rejects(result.store({ put: async () => { throw Error('Disk full'); } }), /Disk full/);
+});
+const code = (word) => `<textarea></textarea><button>Go</button><p>${word}</p><script>
+document.querySelector('button').onclick = () => {
+  const v = document.querySelector('textarea').value;
+  space.set('test:1', { value: v }); document.querySelector('p').textContent = '${word} ' + v;
+};</script>`;
+const shell = html('Unavailable | 320x200', `<button onclick="space.run('date').catch(()=>{})">Count</button>`);
+const model = await fakeModel([[/use a shell|no linux/i, shell], [/change Tester/i, html('Tester', code('New'))], [/make a chart/i, 'Which column should I plot?'], [/./, 'Prose only.']]);
+const x = await visit('safeguards', { model }), { p } = x, id = '_piece:tester';
+const click = (word) => p.run((w) => [...document.querySelectorAll('#cards button')].find((b) => b.textContent === w).click(), word);
+const shows = (word) => until(word, () => p.run((w) => document.querySelector('#cards').innerText.includes(w), word));
+try {
+  await check('a prose-only build is not an answer to a build request; a question is', async () => {
+    const n = model.asked.length;
+    assert.equal((await x.build('Build a counter')).ok, false); assert.equal((await x.last()).state, 'No tool made');
+    assert.equal(model.asked.length - n, 2);
+    assert.equal((await x.build('What is this?')).ok, true); assert.equal((await x.last()).state, 'Answered');
+  });
+  await check('a request for clarification does not start a repair or claim success', async () => {
+    const n = model.asked.length;
+    assert.equal((await x.build('Make a chart?')).ok, false);
+    const w = await x.last(); assert.equal(w.state, 'Needs clarification'); assert.match(w.says, /Which column/);
+    assert.equal(model.asked.length, n + 1);
+  });
+  await check('a button needing Linux cannot pass the web trial', async () => {
+    const r = await x.build('Use a shell'); assert(!r.ok, r.says); assert.match(r.says, /no linux/i);
+    assert.equal(await x.piece('Unavailable'), null);
+  });
+  await p.run((id, code) => app.space.set({ [id]: { code, name: 'Tester', x: 0, y: 0, w: 360, h: 250 }, 'unrelated:x': { secret: 'unrelated-sample' } }), id, code('Old'));
+  await until('Tester is ready', async () => (await x.seen('Tester')).includes('Old'));
+  await check('only consent allows a request; dismissal is temporary, Block and Revoke are reversible', async () => {
+    const ask = () => p.run((id) => {
+      const c = app.canvas; globalThis.answer = null;
+      c.web = async () => { globalThis.requests = (globalThis.requests ?? 0) + 1; return new Response('result'); };
+      c.fetchFor(c.frames.get(id), 'https://data.example/items', {}).then(() => { globalThis.answer = true; }, () => { globalThis.answer = false; });
+    }, id);
+    const result = async (v) => { await until('answer', () => p.run(() => globalThis.answer !== null)); assert.equal(await p.run(() => globalThis.answer), v); };
+    const settings = () => p.run((id) => app.sheet.permissions(app.canvas.piece(id)), id);
+    const close = () => p.run(() => document.querySelector('.dialog').remove());
+    await ask(); await shows('Not now'); assert.equal(await p.run(() => globalThis.requests ?? 0), 0);
+    await click('Not now'); await result(false); await ask(); await result(false);
+    await settings(); await click('Reconsider'); await close();
+    await ask(); await shows('Allow once'); await click('Allow once'); await result(true);
+    await ask(); await shows('Block'); await click('Block'); await result(false);
+    const refresh = async () => {
+      await p.run(() => { globalThis.before = true; return app.canvas.saveNow(); }); await p.afresh();
+      await until('the same tool after reload', () => p.run((id) => !globalThis.before && globalThis.app?.canvas.frames.has(id), id).catch(() => false), 15_000);
+    };
+    assert.equal(await p.run(() => globalThis.requests), 1);
+    await refresh(); await ask(); await result(false); assert.equal(await p.run(() => globalThis.requests ?? 0), 0);
+    await settings(); await click('Reconsider'); await close(); await ask(); await shows('Allow once'); await click('Allow'); await result(true);
+    await refresh(); await ask(); await result(true); await settings(); await click('Revoke'); await close();
+    await refresh();
+    await p.run((id) => { (app.canvas.mine.grants[id] ??= {}).all = { change: 'earlier' }; }, id);
+    await settings(); await shows('Run this version in this browser'); await click('Revoke'); await close();
+    await refresh(); assert.equal(await p.run((id) => !!app.canvas.mine.grants[id]?.all, id), false);
+    await ask(); await shows('Allow once'); await click('Not now'); await result(false);
+    assert.equal(await p.run(() => globalThis.requests ?? 0), 0);
+  }, 45_000);
+  await check('saved examples compare outputs and writes before publication without modifying records or model context', async () => {
+    await p.run((id) => {
+      app.canvas.onExamples(app.canvas.piece(id));
+      const fields = document.querySelectorAll('.examples input,.examples textarea');
+      ['private-fixture', 'Go', 'New private-fixture', '1'].forEach((v, i) => { fields[i].value = v; });
+    }, id);
+    await click('Keep this example'); await click('Test change'); await shows('Needs attention');
+    assert.match(await p.run(() => document.querySelector('.dialog').innerText), /Old private-fixture/);
+    await p.run(() => document.querySelector('.dialog').remove());
+    const build = x.build('Change Tester', id);
+    await shows('Use tested change'); assert.match(await x.seen('Tester'), /Old/);
+    assert.equal(await p.run(() => app.space.state.get('test:1')), null);
+    await click('Use tested change'); assert((await build).ok); assert.equal((await x.last()).state, 'Checks passed');
+    assert.doesNotMatch(JSON.stringify(model.asked.at(-1)), /private-fixture|unrelated-sample/);
+    assert.equal(await p.run(() => app.space.state.get('test:1')), null);
+  }, 25_000);
+  await check('replay denies live calls even if the page would catch errors and print success', async () => {
+    const mock = `<button onclick="space.fetch('https://other.example').catch(()=>{})">Go</button><p>New private-fixture</p>`;
+    await p.run((id, code) => {
+      const c = app.canvas; c.mine.examples[id][0].input = ''; c.mine.examples[id][0].count = 0;
+      globalThis.decision = c.checkChange(c.piece(id), code);
+    }, id, mock);
+    await shows('Unmatched website request'); await click('Keep current version');
+    assert.equal(await p.run(() => globalThis.decision), false); assert.equal(await p.run(() => globalThis.requests ?? 0), 0);
+  });
+  await check('a recorded GET must match exactly; an omitted request or a changed filter fails closed', async () => {
+    const url = 'https://data.example/catalog?from=2020&to=2021', response = 'recorded sample';
+    const run = (code) => p.run((id, url, response, code) => {
+      const c = app.canvas;
+      c.mine.examples[id] = [{ url, response, expected: response, count: 0, input: '', button: 'Go' }];
+      globalThis.decision = c.checkChange(c.piece(id), code);
+    }, id, url, response, code);
+    await run(`<button onclick="space.fetch('${url}').then(r=>r.text()).then(s=>document.querySelector('p').textContent=s)">Go</button><p></p>`);
+    await shows('Use tested change'); await click('Use tested change'); assert.equal(await p.run(() => globalThis.decision), true);
+    await run(`<button>Go</button><p>${response}</p>`);
+    await shows('Expected website request missing'); await click('Keep current version');
+    assert.equal(await p.run(() => globalThis.decision), false);
+    for (const [u, o] of [[url + '0', {}], [url, { method: 'POST' }], [url, { headers: { accept: 'application/json' } }]]) {
+      assert.match(await p.run((id, u, o) => app.canvas.fetchFor(app.canvas.frames.get(id), u, o).catch((e) => e.message), id, u, o), /differs/);
+    }
+    assert.equal(await p.run(() => globalThis.requests ?? 0), 0);
+  });
+  await check('changed-ID subscriptions send only changed records, including removals, then unsubscribe', async () => {
+    await p.run(() => app.space.set({ 'row:a': { n: 1 }, 'row:b': { n: 2 } }));
+    await p.inside('Tester', () => { globalThis.batches = []; globalThis.off = space.watchChanges('row', (ids) => batches.push(ids.map((id) => [id, space.get(id)?.n ?? null]))); });
+    const batches = () => p.inside('Tester', () => globalThis.batches.filter((b) => b.length));
+    await until('both', async () => (await batches())[0]?.length === 2);
+    await p.run(() => app.space.set({ 'row:a': { n: 3 } })); await until('one', async () => (await batches()).length === 2);
+    await p.run(() => app.space.set({ 'row:b': { $gone: true } })); await until('removed', async () => (await batches()).length === 3);
+    await p.run(() => app.space.set({ row: { n: 5 } })); await until('an ID without a colon', async () => (await batches()).length === 4);
+    await p.inside('Tester', () => off()); await p.run(() => app.space.set({ 'row:a': { n: 4 } }));
+    await until('read it', () => p.inside('Tester', () => space.get('row:a').n === 4));
+    assert.deepEqual((await batches()).slice(1), [[['row:a', 3]], [['row:b', null]], [['row', 5]]]);
+  });
+  await check('the host can review an ordinary record and refuses to approve a stale screen', async () => {
+    await p.run(() => {
+      app.sheet.toggle(true);
+      [...document.querySelectorAll('#sheet button')].find((b) => b.textContent === 'Review records').click();
+      const kind = document.querySelector('.dialog [aria-label="Record kind"]'); kind.value = 'unrelated'; kind.onchange();
+      return app.space.set({ 'unrelated:x': { secret: 'corrected' } });
+    });
+    await click('Verified'); await shows('changed meanwhile'); await click('Verified'); await shows('Saved.');
+    assert.equal(await p.run(() => app.space.state.get('_review:unrelated:x').decision.choice), 'Verified');
+    assert.equal(await p.run(() => app.canvas.row('_review:unrelated:x')), null);
+    await p.run(() => document.querySelector('.dialog').remove());
+  });
+  await sleep(50);
+} finally { await x.end(); model.close(); }
+done();

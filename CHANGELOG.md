@@ -1,5 +1,13 @@
 # Changelog
 
+## Not released yet
+
+- Refreshing the page brings back active agent jobs and their controls. When making a tool, the same tab can reconnect to a model turn that is still there, without asking twice.
+- Requests from links stay whole and separate from unsent drafts. See what goes to a model, choose this device only or omit record samples. A missing model you chose no longer sends your request elsewhere.
+- See whether a model answered, made a tool or passed your saved examples. Compare changes on a disposable copy before accepting them. On the web, a tool that needs Linux no longer passes its trial by pretending it worked.
+- Allow a request once, dismiss it for now, or change a saved permission. Choose who an invitation is for before making a link, or send just a file. Copies say which attachments are missing and check the file parts when opened.
+- Review records, resolve conflicting decisions and export only current, verified rows. Forms have more room on phones. Tools can follow changed records and keep heavy work on this device with a time limit.
+
 ## 0.0.9 (2026-12-24)
 
 Whoever writes in a list that others change too keeps their words, their row and their numbers. On an iPhone, a tool that freezes no longer locks you out of your canvas. And what you ask for only for yourself stays only yours. Everything new since 0.0.6 was read once more for this, line by line, and nearly all that is checked in Chrome was tried in Firefox and in the engine of Safari too.

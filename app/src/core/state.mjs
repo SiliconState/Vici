@@ -114,8 +114,9 @@ export class State {
   /** All that was ever written of a kind, with what was removed, as it is kept here. */
   ever(kind) { return this.sorts.get(kind) ?? []; }
   /** Every record of a kind, oldest first. */
-  list(kind) {
-    return this.ever(kind).filter((r) => r.fields.get('$gone')?.[0].v !== true).sort((a, b) => later(a.born, b.born) || a.nth - b.nth).map((r) => this.plain(r));
+  list(kind, last = Infinity) {
+    const rows = this.ever(kind).filter((r) => r.fields.get('$gone')?.[0].v !== true).sort((a, b) => later(a.born, b.born) || a.nth - b.nth);
+    return (last < rows.length ? rows.slice(rows.length - last) : rows).map((r) => this.plain(r));
   }
   kinds() {
     const out = new Map();

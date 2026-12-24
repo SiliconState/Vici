@@ -1,0 +1,73 @@
+/** The request itself is in the canvas's private notes. Only THIS tab keeps
+ * the receipt for the current model turn. A receipt is never a request to
+ * start again. In particular it contains no server key or sign-in. */
+import { b64, toBytes } from '../core/bytes.mjs';
+import { sha256 } from '../core/crypto.mjs';
+
+export const interrupted = 'The page was closed or loaded again before this was done.';
+const name = (canvas, id) => `making:${canvas.space.address}:${id}`;
+// Even a server address or model name can contain private information.
+const fingerprint = async (value) => b64(await sha256(toBytes(value)));
+export function receipt(canvas, id) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(name(canvas, id)));
+    const age = Date.now() - saved?.at, step = saved?.step;
+    if (saved?.handle && saved.route && Number.isInteger(step?.round) && step.round >= 1 &&
+        Array.isArray(step.shown) && Array.isArray(step.extra) && age >= 0 && age < 30 * 60_000) return saved;
+  } catch { /* no storage */ }
+  return null;
+}
+export function forgetTurn(canvas, id) {
+  try { sessionStorage.removeItem(name(canvas, id)); } catch { /* no storage */ }
+}
+
+/** Until a machine has reconnected there may be no route to it. Never use
+ * another model, even if it comes back first. */
+export async function reconnect(models, saved, signal) {
+  const until = Date.now() + 15_000, seen = new Map();
+  for (;;) {
+    signal.throwIfAborted();
+    for (const r of models.line()) if (r.near === saved.near) {
+      if (!seen.has(r.id)) seen.set(r.id, await fingerprint(r.id));
+      if (seen.get(r.id) === saved.route) return { ...saved, route: r.id };
+    }
+    if (Date.now() >= until || (models.localOnly && saved.near !== 0) || (models.chosen && models.picked)) throw Error(interrupted);
+    await new Promise((r) => setTimeout(r, 150));
+  }
+}
+
+/** Rebuild the initial context, rather than leaving a second copy of record
+ * samples on disk. Refuse to apply a reply to different code or a different
+ * question. For a repair, keep only the extra turns, not the initial prompt. */
+export async function session(canvas, id, context, { just, recent, near }, signal, saved) {
+  const { pieces, system, messages } = context;
+  const stamp = await fingerprint(JSON.stringify([canvas.space.me.pub, id, just, system, messages[0], pieces.map((p) => [p.id, p.from])]));
+  if (saved && saved.stamp !== stamp) throw Error('The canvas or request context changed during reload. Check it before trying again.');
+  let finish;
+  const clear = () => forgetTurn(canvas, id);
+  const discard = () => { if (!canvas.gone) { finish?.(); clear(); } finish = null; };
+  signal.addEventListener('abort', clear, { once: true });
+  return {
+    close() { signal.removeEventListener('abort', clear); discard(); },
+    turn(step) {
+      if (finish) discard();
+      let route, distance;
+      return {
+        discard, resume: step.round === saved?.step.round ? saved : null,
+        async select(r) {
+          route = await fingerprint(r.id); distance = r.near;
+          signal.throwIfAborted();
+          if (canvas.gone) throw Object.assign(Error(interrupted), { interrupted: true });
+        },
+        keep(handle, release) {
+          signal.throwIfAborted();
+          finish = release;
+          clear();
+          try {
+            sessionStorage.setItem(name(canvas, id), JSON.stringify({ stamp, route, near: distance, handle, step, recent: recent?.id, spot: near, at: Date.now() }));
+          } catch { /* the ordinary cut-short recovery still has the request */ }
+        },
+      };
+    },
+  };
+}

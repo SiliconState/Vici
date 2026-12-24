@@ -1,7 +1,7 @@
 // These controls live outside the pieces. The person who sees a question answers for exactly the step they saw.
 import { el } from './canvas.mjs';
 import { shortId } from '../core/space.mjs';
-import { always, answer, homeId, isHome, machine, outcome, proposal, requested, signer, trouble, validTime, waiting, written, yesId } from '../core/jobs.mjs';
+import { always, answer, homeId, isHome, machine, outcome, proposal, request as jobRequest, requested, signer, trouble, validTime, waiting, written, yesId } from '../core/jobs.mjs';
 
 const words = (v) => typeof v === 'string' ? v : '';
 const small = (textContent) => el('p', { className: 'small', textContent });
@@ -33,10 +33,21 @@ export class Work {
       canvas.tellAll('work'); this.questions();
     };
     space.on('change', (ids) => { if ([...ids].some((id) => id[0] === '_')) update(); });
-    space.on('people', () => this.questions()); this.questions();
+    // The machine owns the job. Rebuild the controls from the original signed
+    // request, not from mutable fields, and never issue a second handoff.
+    for (const j of space.state.list('_job')) {
+      const first = jobRequest(space.state, j.id), original = first?.v?.[j.id];
+      if (first?.by !== space.me.pub || typeof original?.ask !== 'string' || outcome(space.state, j).over) continue;
+      const name = words(space.state.get(original.to)?.name) || 'Agent';
+      this.follow(j.id, name, `@${name} ${original.ask}`, null, first.at);
+    }
+    space.on('people', () => this.questions()); update();
   }
   /** Who this is as a person, also on a phone of theirs. */
   get me() { return this.space.self(this.space.me.pub); }
+  follow(id, model, text, frame, at = Date.now()) {
+    this.canvas.addWork({ id, text, job: true, frame, state: 'Waiting', on: true, model, at, stop: { abort: () => this.stop(id) } });
+  }
   stop(id) { return this.canvas.put({ [id]: { state: 'stopped', says: 'Stopped.', ended: Date.now() } }, 'Stopped a job'); }
 
   /** Which agent the words are for, and what is left of them then. */
@@ -51,8 +62,7 @@ export class Work {
         if (await this.canvas.chat?.speak(text)) return { ok: true, says: '', pieces: [] }; throw Error('Nobody here is called that. Start with @everyone, or with @ and the name of a person or an agent.');
       }
       const id = await this.hand(frame, match.name, match.text, stock);
-      const w = { id, text, job: true, frame, state: 'Waiting', on: true, model: match.name, stop: { abort: () => this.stop(id) } };
-      this.canvas.addWork(w); this.canvas.tellAll('work');
+      this.follow(id, match.name, text, frame); this.canvas.tellAll('work');
       return { ok: true, says: `Asked ${match.name}.`, pieces: [], id };
     } catch (e) {
       if (frame.id === '_piece:bar') return this.canvas.nothing(note(e), { text, piece: this.canvas.aim, typed: true });

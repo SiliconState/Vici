@@ -405,7 +405,8 @@ if (process.argv[2] === 'box') {
   });
 
   if (!process.argv.includes('quick')) await check('in Chrome: add Scout, ask in the bar, answer its own card, and give it work from a piece only after permission', async () => {
-    const { visit } = await import('./visit.mjs'), fake = await model([[/Step 1 of/, action({ do: 'ask', question: 'Which day?' })], [/Friday/, end], [/.*/, action({ do: 'done', says: 'Missing answer' })]]);
+    let continueStep;
+    const { visit } = await import('./visit.mjs'), fake = await model([[/JOB: find three venues[^]*Step 1 of/, async () => { await new Promise((ok) => { continueStep = ok; }); return action({ do: 'ask', question: 'Which day?' }); }], [/Step 1 of/, action({ do: 'ask', question: 'Which day?' })], [/Friday/, end], [/.*/, action({ do: 'done', says: 'Missing answer' })]]);
     const h = await home('Chrome'); route(h, fake.url); let v;
     try {
       v = await visit('Work', { home: h }); const { p } = v;
@@ -413,8 +414,25 @@ if (process.argv[2] === 'box') {
       await p.run(() => document.querySelector('#home').click()); await until('can add', () => p.run(() => document.querySelector('#sheet').innerText.includes('Add agent')));
       await click('Add agent'); await p.run(() => { document.querySelector('[aria-label="Agent name"]').value = 'Scout'; document.querySelector('[aria-label="Brief"]').value = 'Help with meetings'; }); await click('Save agent');
       await until('Scout', () => p.run(() => app.space.everyone().some((x) => x.name === 'Scout'))); await p.run(() => app.sheet.toggle(false));
-      await v.say('@Scout find three venues'); await until('the question', () => p.run(() => document.querySelector('.question')?.innerText.includes('Which day?')));
+      await v.say('@Scout find three venues'); await until('the agent is thinking', () => !!continueStep);
+      let jobId = await p.run(() => app.canvas.works[0].id);
+      await p.afresh();
+      await until('the same job is still active', () => p.run((id) => globalThis.app?.canvas.works.some((w) => w.id === id && w.on), jobId).catch(() => false), 15_000);
+      continueStep(); await until('the question', () => p.run(() => document.querySelector('.question')?.innerText.includes('Which day?')));
+      const reload = async () => {
+        await p.afresh(); await until('the same question after reloading', () => p.run(() => !!globalThis.app?.canvas.bar && document.querySelector('.question')?.innerText.includes('Which day?')).catch(() => false), 15_000);
+        assert.deepEqual(await p.run(() => app.canvas.works.filter((w) => w.on).map((w) => w.id)), [jobId]);
+        assert.equal(await p.inside('Bar', () => document.querySelector('#stop').textContent), 'Stop');
+      };
+      await reload(); await reload();
+      assert.equal(fake.asked.length, 1); assert.equal(await p.run(() => app.space.state.list('_job').length), 1);
       await p.run(() => { document.querySelector('.question textarea').value = 'Friday'; }); await click('Answer'); await v.idle(); assert.equal((await v.last()).says, 'All done.');
+      assert.equal(fake.asked.length, 2, 'the first step was not repeated');
+      await v.say('@Scout stop this one'); await until('second question', () => p.run(() => document.querySelector('.question')?.innerText.includes('Which day?')));
+      jobId = await p.run(() => app.canvas.works[0].id); await reload();
+      await p.inside('Bar', () => document.querySelector('#stop').click()); await v.idle();
+      assert.equal(await p.run((id) => app.space.state.get(id).state, jobId), 'stopped');
+      assert.equal(fake.asked.length, 3, 'Stop did not ask again');
       const { code, dock } = await p.run(() => { const { code, dock } = app.space.state.get('_piece:bar'); return { code, dock }; }); await p.run(() => app.canvas.remove('_piece:bar')); await until('no bar', () => p.run(() => app.canvas.bar === null)); const jobs = () => p.run(() => app.space.state.list('_job').length), had = await jobs();
       await p.run(() => { app.canvas.chat.toggle(true); const { field } = app.canvas.chat; field.value = '@Scout from the chat'; app.canvas.chat.send(); }); await until('asked without a bar', async () => (await jobs()) === had + 1); await assert.rejects(p.run(() => app.canvas.work.hand(null, 'Scout', 'by nobody')), /live piece/); await p.run((bar) => { app.canvas.chat.toggle(false); return app.space.set({ '_piece:bar': bar }, 'Put the bar back'); }, { code, dock }); await until('a bar', () => p.run(() => !!app.canvas.bar)); await v.idle();
       assert(await p.run(() => ['_agent', '_job', '_yes', '_step'].every((k) => app.canvas.wrongWrite({ [k + ':x']: { ok: true } }))));
@@ -423,8 +441,8 @@ if (process.argv[2] === 'box') {
       const first = await p.inside('Board', () => window.first); assert.match(first, /^_job:/);
       const second = await p.inside('Board', () => space.hand('Scout', 'Two')); assert.notEqual(first, second);
       await until('visible progress', () => p.inside('Board', (id) => space.get(id)?.state === 'asking', second));
-    } finally { await v?.end(); await h.close(); fake.close(); }
-  });
+    } finally { continueStep?.(); await v?.end(); await h.close(); fake.close(); }
+  }, 45_000);
   if (!process.argv.includes('quick')) await check('in Chrome: “Always” is said once; from then on the agent’s own dialog says where it goes without asking, and there it is taken back', async () => {
     const { visit } = await import('./visit.mjs'), fake = await model([[/STEPS SO FAR[^]*get/, end], [/.*/, action({ do: 'get', url: 'https://news.example/today' })]]), h = await home('Free'); route(h, fake.url); let v, calls = 0;
     try {

@@ -8,7 +8,8 @@ const STAYS = globalThis.document?.featurePolicy?.features?.().includes('focus-w
 /** Whether the browser itself knows that somebody has pressed something on this page, in whatever frame, a few seconds ago at most. */
 const pressed = () => globalThis.navigator?.userActivation?.isActive !== false;
 /** Only loads something. What a new version shows may hang on that, so it may do it while it is being tried out: for a site, the person is asked in any case. */
-const reads = (m) => m.do === 'fetch' && /^(get|head)$/i.test(m.args?.[1]?.method ?? 'get') && !m.args?.[1]?.body;
+export const readsSite = (o) => /^(get|head)$/i.test(o?.method ?? 'get') && o?.body == null && !Object.keys(o?.headers ?? {}).length;
+const reads = (m) => m.do === 'fetch' && readsSite(m.args?.[1]);
 
 /** What a tool keeps for one person, with what it has just said of it. What it had in localStorage goes by the single name, and null means that it is gone. */
 export const addKept = (was, v) => ({ ...was, ...v, ...((was?.$box || v?.$box) && { $box: { ...was?.$box, ...v?.$box } }) });
@@ -54,7 +55,7 @@ export class Frame {
   trouble(text, line = null) { const p = { text: String(text).slice(0, 500), line: line ? this.back(line) : null, doing: this.doing }; if (this.problems.length < 30) this.problems.push(p); this.host.trouble(this, p); }
   /** `linger`: what it shows stays that long under what takes its place, so that nothing blinks. */
   close(linger = 0) { this.host.starting?.(this, false); clearTimeout(this.timer); this.timer = -1; if (!this.trial && !this.dead) this.flush(); this.dead = true; // what it wrote last is still saved
-    clearTimeout(this.watch); this.unask?.(); removeEventListener('message', this.start); for (const job of this.spreads ?? []) job.stop(); this.port?.close(); if (linger) { this.el.style.pointerEvents = 'none'; /* a press is meant for the one that takes its place */ setTimeout(() => this.el.remove(), linger); } else this.el.remove(); this.show(null); }
+    clearTimeout(this.watch); for (const card of this.questions ?? []) card.no(); removeEventListener('message', this.start); for (const job of this.spreads ?? []) job.stop(); this.port?.close(); if (linger) { this.el.style.pointerEvents = 'none'; /* a press is meant for the one that takes its place */ setTimeout(() => this.el.remove(), linger); } else this.el.remove(); this.show(null); }
 
   async become() {
     this.begin(); const { host } = this, ready = await host.dressed(this); // libraries put in, or a reason why not
@@ -97,6 +98,10 @@ export class Frame {
     if (m.do === 'need') return this.need(m.args[0]);
     if (m.do === 'feed') return this.feed(m.args[0]);
     if (m.do === 'ask') return this.post({ answer: m.id, value: m.args[1]?.json ? '{}' : 'Words from the model.' });
+    if (m.do === 'run' && !this.host.linux) {
+      const error = 'No Linux here. Use JavaScript instead of space.run.';
+      this.unavailable = error; this.trouble(error); return this.post({ answer: m.id, error });
+    }
     if (m.do === 'run') return this.post({ answer: m.id, value: { ok: true, output: '' } }); if (m.do === 'spread' || m.do === 'unspread') return this.does(m);
     if (m.do === 'fetch') return this.post({ answer: m.id, value: { status: 200, headers: { 'content-type': 'application/json' }, body: '{}' } });
     if (m.do === 'file') return this.post({ answer: m.id, value: 'file:try' });
@@ -106,6 +111,7 @@ export class Frame {
   }
 
   does(m) {
+    if (this.trial && m.do === 'run' && !this.host.linux) return this.pretend(m);
     if (this.trial && m.do === 'say') return; if (this.waits && (this.trial ? HOLDS : QUIET).has(m.do) && !(this.trial && reads(m))) return void (this.waits.length < 300 && this.waits.push(m)); const a = Array.isArray(m.args) ? m.args : [], { host } = this, answer = (run) => Promise.resolve().then(run).then((value) => this.post({ answer: m.id, value }), (e) => this.post({ answer: m.id, error: String(e?.message ?? e), name: e?.name }));
     if (host.looking && (CHANGES.has(m.do) || (m.do === 'fetch' && !reads(m)))) { if (m.do !== 'say') return void answer(() => { host.refused(BACK); throw Error(BACK); }); if (this.past) return; } // what runs on from now may still say where it is
     switch (m.do) {
@@ -119,7 +125,13 @@ export class Frame {
       case 'say': return host.sayFor(this, a[0], a[1]);
       case 'ask': return answer(() => host.askFor(this, String(a[0]), a[1] ?? {}, (part) => this.post({ answer: m.id, part })));
       case 'run': return answer(() => host.runFor(this, String(a[0])));
-      case 'spread': return answer(() => { const job = host.together.spread(this, a[0], a[1], a[2], (got, how) => this.post({ answer: m.id, part: { got, ...how } })); (this.spreading ??= new Map()).set(m.id, job); return job.finally(() => this.spreading.delete(m.id)); });
+      case 'spread': return answer(() => {
+        const part = (got, how) => this.post({ answer: m.id, part: { got, ...how } });
+        const job = host.together.spread(this, a[0], a[1], a[2], part, a[3] === true);
+        const timer = Number.isFinite(a[4]) && a[4] > 0 ? setTimeout(() => job.stop(), a[4]) : null;
+        (this.spreading ??= new Map()).set(m.id, job);
+        return job.finally(() => { clearTimeout(timer); this.spreading.delete(m.id); });
+      });
       case 'unspread': return this.spreading?.get(a[0])?.stop();
       case 'fetch': return answer(() => host.fetchFor(this, String(a[0]), a[1] ?? {}));
       case 'open': return host.openFor(this, String(a[0]));

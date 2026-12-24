@@ -162,6 +162,24 @@ draw();</script>`;
   await check('someone else here is asked once; from then on their computer helps, and they see it and can stop it', async () => {
     await until('Bo is asked', () => b.p.run(() => /has a lot to work out/.test(document.querySelector('#cards').innerText)), 9000); assert.equal(await b.p.run(() => app.space.offers.all ?? false), false); if (process.env.SHOTS) await b.shot('crew-ask'); await b.p.run(() => [...document.querySelectorAll('#cards button')].find((x) => x.textContent === 'Help').click()); await until('Ana knows', () => a.p.run(() => [...app.space.sessions.values()].some((s) => s.offers?.all)), 9000); const both = await count(); assert.match(await text(a, 'Primes', '#n'), /160 of 160 Bo/); await count(); assert.match(await text(a, 'Primes', '#n'), /160 of 160 Bo/, 'the next time too'); return `${(both / 1000).toFixed(1)} s with 2 more from Bo`;
   }, 60_000);
+  await check('local work with an available helper sends no work, retains partial results, and stops at the deadline or on input', async () => {
+    await a.p.run(() => {
+      const c = app.canvas.together.crew, send = c.send; globalThis.sent = 0;
+      c.send = function (...args) { globalThis.sent++; return send.apply(this, args); };
+    });
+    for (const cancel of [false, true]) {
+      const result = await a.p.inside('Primes', async (cancel) => {
+        const control = new AbortController(); let delivered = 0;
+        const job = space.spread(Array.from({ length: 3038 }, (_, i) => i), (i) => {
+          for (const t = performance.now(); performance.now() - t < 12;); return i * 2;
+        }, { localOnly: true, timeout: 2000, signal: control.signal, onPart() { delivered++; if (cancel) control.abort(); } });
+        try { await job; return 'not stopped'; } catch (e) { return [e.name, delivered, job.partial().filter((v) => v !== undefined).length]; }
+      }, cancel);
+      assert.equal(result[0], 'AbortError'); assert(result[1] > 0 && result[1] < 3038); assert.equal(result[2], result[1]);
+      if (cancel) assert.equal(result[1], 1);
+    }
+    assert.equal(await a.p.run(() => globalThis.sent), 0);
+  }, 15_000);
   await check('work uses what stands next to it: the size of the picture, colours, helpers. Begun while the tool is tried out, it goes on when it is accepted, and then others help', async () => {
     await a.made('make Drawn'); await until('drawn', async () => /^120 of 120/.test(await text(a, 'Drawn', 'p')), 30_000); assert.match(await text(a, 'Drawn', 'p'), /Bo/); if (process.env.SHOTS) await a.shot('crew-drawn'); assert.deepEqual(await a.p.inside('Drawn', () => [0, 2, 4, 6, 238].map((x) => ctx.getImageData(x, 49, 1, 1).data[0])), [11, 91, 171, 251, 251]); assert.equal(await a.p.inside('Drawn', () => ctx.getImageData(0, 51, 1, 1).data[3]), 0);
   }, 60_000);

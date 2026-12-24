@@ -71,6 +71,7 @@ space.set(id, { done: true })
 
 | Call | What it does |
 | :--- | :--- |
+| `space.watchChanges(kind, run)` | calls `run(ids)` with existing IDs, then only the changed IDs per batch. Read each with `space.get(id)`; a removed one gives `null`. Returns a function to stop listening. |
 | `space.watch(kind, run)` | calls `run(records)` now, and after every change by anyone. Draw from here |
 | `space.watch(id, run)` | the same for one record: `run(record)`, or `null` before there is one |
 | `space.add(kind, fields)` | makes a record and gives back its id, such as `task:x81k2m0q` |
@@ -158,6 +159,8 @@ const answers = await space.spread(tiles, (tile, data) => render(tile, data), {
 `spread` works out many things on many computers: this one first, then those of others who help. The function travels to them, together with the values and helper functions it uses. It cannot draw or reach the page. It gives back an answer, and `onPart` draws it.
 
 It is at its best with 50 to 2,000 items that take 10 to 300 ms each. Answers can be numbers, text, lists, objects and typed arrays. To end it early, keep the promise, `const job = space.spread(…)`, and call `job.stop()`.
+
+Use `{ localOnly: true }` to keep both work and inputs on this device. For a time budget add `timeout` in milliseconds, or pass an `AbortSignal` as `signal` and abort when the input changes. Stopping rejects with `AbortError`; `job.partial()` gives a snapshot of delivered answers in input order, with holes where there is no result yet. Keep the best candidate in `onPart`. Discard it on input changes. The timer starts in the host and is not a real-time guarantee.
 
 ## The tool itself
 

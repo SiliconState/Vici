@@ -6,6 +6,7 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 /** How long it takes to get there and back; how much larger than usual words are shown at most, where there is much room for few of them; and how small a tool may become so that all of it can be seen at once. */
 const GLIDE = 260, WORDS = 1.25, LEAST = 0.6;
 const LATE = Symbol('late');
+const form = (code) => /<(?:form|textarea|input|select)\b/i.test(code);
 /** The next length that makes whole dots on the screen, which may have one and a half of them to a point. */
 const even = (v) => { for (let n = 0; n < 24; n++) { const x = (v + n) * devicePixelRatio; if (Math.abs(x - Math.round(x)) < 0.02) return v + n; } return v; };
 /** What stands in a tool’s code when it goes by the size of its window: only in a window of that size can one see what it does. That the page is as high as the window is how things are put in the middle, and
@@ -28,7 +29,17 @@ export class Large {
   /** The browser’s own way back leads out of it too: on a phone that is what one does without thinking, and it must not lead away from the canvas. */
   listen(on) {
     on(window, 'popstate', () => { if (this.leaving) { this.leaving = false; if (this.id) this.step(); return; } const id = history.state?.large; if (id && this.canvas.frames.has(id)) this.open(id, false); else this.close(false); });
-    on(window, 'resize', () => { if (!this.id) return; clearTimeout(this.later); this.later = setTimeout(() => this.fit(), 160); });
+    on(window, 'resize', () => {
+      if (!this.id) return;
+      clearTimeout(this.later);
+      const f = this.canvas.frames.get(this.id);
+      if (f && innerWidth <= 768 && form(f.code) && !this.thing?.single) {
+        // Do not spend the resize delay showing desktop text at phone scale.
+        const { w, h } = this.room;
+        this.halt(); this.how = { w, h, s: 1, W: w, H: h }; this.lay(f);
+      }
+      this.later = setTimeout(() => this.fit(), 160);
+    });
   }
   /** A step the browser can go back. It goes back by itself when the tool is closed another way; that takes it a moment, and by then something else may be large already. */
   step() { if (history.state?.large !== this.id) history[history.state?.large ? 'replaceState' : 'pushState']({ ...history.state, large: this.id }, ''); }
@@ -77,7 +88,10 @@ export class Large {
     try {
       let m = await asked(160, {}), how = null; was = this.seen(f, m); const known = this.sizes.get(key), real = m && (goes(p.code) || (m.all && reads(p.code))); if (inPlace && !unseen) this.first = { m, w: was.w, h: was.h };
       const put = (go, at) => { this.how = how; this.lay(f); if (!unseen) this.glide(f, was, was.m && at, go); }, ask = (w, s) => { how = size(w, s); if (!real) return asked(160, { at: [how.w, how.h] }); put(false, was.m && guess(was, how.w, how.h)); return asked(500, { size: [how.w, how.h] }); };
-      if (known?.code === p.code) ({ how, m } = known); // as it was the last time
+      // Lay out forms at the actual phone width. Scaling down a form to fit its
+      // longest row would also shrink the text and every touch target.
+      if (W <= 768 && form(p.code) && !m?.single) { how = size(W, 1); m = null; }
+      else if (known?.code === p.code) ({ how, m } = known); // as it was the last time
       else {
         let s = m && most(m), done = false;
         if (m && (m.all || s < 1.08 || grows(p.code))) {

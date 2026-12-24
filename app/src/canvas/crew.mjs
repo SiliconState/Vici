@@ -52,9 +52,9 @@ export class Together {
     this.telling ??= setTimeout(() => { this.telling = null; this.canvas.onTogether?.(); }, 300);
   }
   /** For a tool. While it is only being tried out it gets this computer alone: `first` tells when there is an answer, or none will come. */
-  spread(frame, items, code, data, onGot) {
+  spread(frame, items, code, data, onGot, localOnly = false) {
     if (!Array.isArray(items) || typeof code !== 'string' || code.length > 500_000) throw Error('Give a list, and the work as a function: space.spread(items, (item, data) => answer).'); if (items.length > 100_000) throw Error('That is too many parts. Put several in one: at most 100000.');
-    let first; const began = new Promise((ok) => { first = ok; }), alone = () => frame.trial || frame.poke || this.canvas.looking !== null || !this.canvas.space.member, job = this.crew.spread({ code, items, data, name: frame.name, onGot: (got, how) => { onGot(got, how); first(); }, alone, key: frame.id });
+    let first; const began = new Promise((ok) => { first = ok; }), alone = () => localOnly || frame.trial || frame.poke || this.canvas.looking !== null || !this.canvas.space.member, job = this.crew.spread({ code, items, data, name: frame.name, onGot: (got, how) => { onGot(got, how); first(); }, alone, key: frame.id });
     job.first = began; (frame.spreads ??= new Set()).add(job); job.finally(() => { first(); frame.spreads.delete(job); }).catch(() => {}); return job;
   }
   /** For the panel. */

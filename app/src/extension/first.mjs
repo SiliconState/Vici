@@ -2,6 +2,8 @@
 // answers it: with a list of connections it may make that is empty, which Chrome (152 and later) holds the page to. The packaged
 // frame.html holds nothing at all, so a frame that somehow missed this worker stays blank instead of running unsealed.
 import RUNTIME from 'runtime-text';
+import { followTurns } from '../models/turns.mjs';
+followTurns('/canvas.html');
 import { FRAME_HEADERS } from './sealed.mjs';
 const PATH = new URL('frame.html', location.href).pathname, PAGE = `<!doctype html><meta charset="utf-8"><script>${RUNTIME}</script>`;
 if ('addRoutes' in (self.InstallEvent?.prototype ?? {})) self.addEventListener('install', (e) => { e.waitUntil(e.addRoutes([{ condition: { urlPattern: new URLPattern({ pathname: PATH, baseURL: location.href }) }, source: 'fetch-event' }])); self.skipWaiting(); });

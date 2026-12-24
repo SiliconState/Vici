@@ -172,16 +172,29 @@ sections.alone = async () => {
   const back = async () => { await p.afresh(); await until('the page is there again', () => p.run(() => globalThis.app?.canvas.frames.size >= 5 && !document.querySelector('#welcome') && app.models.ready()).catch(() => false), 15_000); }, tick = async () => p.click(...(await p.find('Bar', '#who input'))), type = async (text) => { await p.click(...(await p.find('Bar', 'textarea'))); await sleep(120); await p.type(text); }, clear = async () => { await p.click(...(await p.find('Bar', 'textarea'))); await sleep(120); await p.key('a', 2); await p.key('Backspace'); await a.nobody(); }, send = async () => { const n = await p.run(() => app.canvas.works[0]?.id ?? null); await p.inside('Bar', () => document.querySelector('form > .primary').click()); await until('it is taken up', () => p.run((n) => (app.canvas.works[0]?.id ?? null) !== n, n)); }, asks = (n) => until('the model is asked', () => model.asked.length > n && !!go);
   const told = () => p.run(() => app.space.history.order().filter((e) => Object.keys(e.v ?? {}).some((k) => k.startsWith('_said:')) || /in blue|bigger faces|loud clock/.test(`${e.why}`)).map((e) => e.why)), shared = (id) => p.run((id) => app.canvas.piece(id).shared ?? app.canvas.piece(id).code, id);
   await p.run((id) => app.space.set({ [id]: { name: 'Score', code: '<p>plain</p>', x: 1100, y: 0, w: 200, h: 120 } }).then(() => null), score); await runs(p, score, 'plain');
-  await check('what somebody asks only for themselves is still for that tool, and only for them, however often the page is loaded again', async () => {
-    const was = await shared(score); await a.aim('Score'); await tick(); await type('in blue please'); const n = model.asked.length; await p.key('Enter'); await asks(n); await back(); go(); await is('in blue please', 'Score', true); await sleep(300); await back(); await is('in blue please', 'Score', true); await a.shot('alone-again');
+  // Force the fallback, e.g. when the tab has lost its receipt. A normal
+  // reload now rejoins the model turn instead of asking for a second press.
+  const loseTurn = async () => {
+    await p.run(() => sessionStorage.removeItem(`making:${app.address}:${app.canvas.works[0].id}`));
+    await back();
+  };
+  await check('if the turn is lost, the draft still belongs to the same tool and person across reloads', async () => {
+    const was = await shared(score); await a.aim('Score'); await tick(); await type('in blue please'); const n = model.asked.length; await p.key('Enter'); await asks(n); await loseTurn(); go(); await is('in blue please', 'Score', true); await sleep(300); await back(); await is('in blue please', 'Score', true); await a.shot('alone-again');
     go = null; const m = model.asked.length; await send(); await asks(m); go(); await until('it is made', async () => (await code(p, score)) === '<p>in blue</p>'); assert.equal(await shared(score), was); assert.deepEqual(await told(), []);
   }, 60_000);
   await check('the next wish is not only for them because the last one was', async () => {
     await is('', 'Score', true); await a.nobody(); await is('', null, null); await type('a loud clock'); await is('a loud clock', null, null); await p.key('Enter'); await until('it is there for everyone', () => p.run(() => app.canvas.pieces().some((x) => x.name === 'Clock' && !x.mine))); assert.equal((await told()).length, 1);
   }, 30_000);
   await check('so it is with a tool at the edge, which the bar itself never aims at', async () => {
-    const was = await shared(people), n = model.asked.length; go = null; await p.run((id) => app.canvas.write(app.canvas.piece(id), null, null, true), people); await p.type('bigger faces'); await p.key('Enter'); await asks(n); await back(); go(); await is('bigger faces', 'People', true); await sleep(300); await back(); await is('bigger faces', 'People', true);
-    go = null; const m = model.asked.length; await send(); assert.deepEqual(await p.run(() => [app.canvas.works[0].piece, app.canvas.works[0].just]), [people, true]); await asks(m); assert.deepEqual(await bar(), { text: '', for: null, mine: null }, 'the next wish is not for that one by itself'); go(); await until('it is made', async () => /big faces/.test(await code(p, people))); assert.equal(await shared(people), was); assert.equal((await told()).length, 1); await p.run((id) => app.canvas.wear(id, null), people);
+    const was = await shared(people), n = model.asked.length; go = null; await p.run((id) => app.canvas.write(app.canvas.piece(id), null, null, true), people); await p.type('bigger faces'); await p.key('Enter'); await asks(n); await loseTurn(); go(); await is('bigger faces', 'People', true); await sleep(300); await back(); await is('bigger faces', 'People', true);
+    go = null; const m = model.asked.length; await send(); await asks(m);
+    const id = await p.run(() => app.canvas.works[0].id);
+    await back(); await until('rejoined the private change', () => p.run((id) => app.canvas.works.some((w) => w.id === id && w.on), id));
+    assert.deepEqual(await p.run(() => [app.canvas.works[0].piece, app.canvas.works[0].just]), [people, true]);
+    assert.deepEqual(await bar(), { text: '', for: null, mine: null }, 'the next wish is not for that one by itself');
+    go(); await a.idle(); await until('it is made', async () => /big faces/.test(await code(p, people)));
+    assert.equal(model.asked.length, m + 1); assert.equal(await shared(people), was); assert.equal((await told()).length, 1);
+    await p.run((id) => app.canvas.wear(id, null), people);
   }, 60_000);
   await check('when its tool is taken away the words stay theirs, until they say themselves that everyone may have them', async () => {
     await p.run(() => app.space.set({ '_piece:gone': { name: 'Going', code: '<p>soon gone</p>', x: 0, y: 900, w: 200, h: 120 } }).then(() => null)); await runs(p, '_piece:gone', 'soon gone'); await a.aim('Going'); await tick(); await type('a quiet one'); await is('a quiet one', 'Going', true);
@@ -194,7 +207,7 @@ sections.alone = async () => {
   }, 40_000);
   await check('a bar that somebody has made of it may not know whom words are for: such words it does not get back, and they are offered in the small box, as they were', async () => {
     await p.run(async () => { const { code } = app.canvas.piece('_piece:bar'); await app.space.set({ '_piece:bar': { code: `${code}\n<!-- with something of their own -->` } }); }); await until('their bar', () => p.run(() => { const f = app.canvas.bar; return !!f?.seen && f.code.includes('something of their own') && !app.canvas.ours(f.code); }), 15_000); await sleep(300);
-    const n = model.asked.length; go = null; await p.run((id) => { app.canvas.focus(id); }, score); await until('aimed', async () => (await bar()).for === 'Score'); await type('in blue again'); assert.equal((await bar()).mine, true); await p.key('Enter'); await asks(n); await back(); go(); const show = () => p.run(() => [...document.querySelectorAll('#cards .note')].find((x) => /What you wrote is still there/.test(x.innerText))?.innerText ?? null);
+    const n = model.asked.length; go = null; await p.run((id) => { app.canvas.focus(id); }, score); await until('aimed', async () => (await bar()).for === 'Score'); await type('in blue again'); assert.equal((await bar()).mine, true); await p.key('Enter'); await asks(n); await loseTurn(); go(); const show = () => p.run(() => [...document.querySelectorAll('#cards .note')].find((x) => /What you wrote is still there/.test(x.innerText))?.innerText ?? null);
     await until('it is offered', show); assert.equal((await bar()).text, ''); await p.run(() => [...document.querySelectorAll('#cards .note button')].find((x) => x.textContent === 'Show it').click()); assert.deepEqual(await p.run(() => { const c = document.querySelector('.card.ask'); return [c.querySelector('textarea').value, c.querySelector('textarea').placeholder, c.querySelector('input').checked]; }), ['in blue again', 'What should Score do differently, only for you?', true]); await a.shot('alone-theirs'); await press(p, 'Cancel', '.card.ask');
   }, 60_000);
   await a.end(); model.close();
@@ -254,17 +267,78 @@ sections.first = async () => {
 };
 
 sections.cut = async () => {
-  let go = null; const slow = (answer) => async () => { await new Promise((ok) => { go = ok; }); return answer; }, model = await fakeModel([[/tide table/i, slow(html('Tides | 300x200', '<p>high at noon</p>'))], [/more columns/i, slow(html('Board', '<p>columns</p>'))], [/to begin with/i, html('Board | 300x200', '<p>a board</p>')], [/the end of it/i, slow(html('Long | 300x200', '<p>long</p>'))], [/packing list/i, html('Packing | 300x200', '<p>socks</p>')]]), a = await visit('cut', { ...size, model }), { p } = a;
+  let go = null; const slow = (answer) => async () => { await new Promise((ok) => { go = ok; }); return answer; }, model = await fakeModel([[/mend the clock/i, 'It needs a repair.'], [/There is no piece in that answer/, slow(html('Clock | 300x200', '<p>two o’clock</p>'))], [/tide table/i, slow(html('Tides | 300x200', '<p>high at noon</p>'))], [/more columns/i, slow(html('Board', '<p>columns</p>'))], [/to begin with/i, html('Board | 300x200', '<p>a board</p>')], [/the end of it/i, slow(html('Long | 300x200', '<p>long</p>'))], [/packing list/i, html('Packing | 300x200', '<p>socks</p>')]]), a = await visit('cut', { ...size, model }), { p } = a;
   // The tabs of a browser agree by a name who is at what, and no such name may begin with a dash. One canvas in sixty-four has an address that does. All of this happens on one of those.
   const pub = await p.run(() => app.space.me.pub); let link; do link = await newSpace({ pub }); while (readLink(link).address[0] !== '-');
   await p.run((l) => { globalThis.old = true; app.sheet.open(l, true); }, link); await until('on that canvas', () => p.run((at) => !globalThis.old && app.space.address === at && app.canvas.frames.size >= 4 && app.models.ready(), readLink(link).address).catch(() => false), 15_000);
   await a.made('a board to begin with');
   const back = (q = p) => until('the page is there again', () => q.run(() => globalThis.app?.canvas.frames.size >= 5 && !document.querySelector('#welcome')).catch(() => false), 15_000), stands = (q = p) => q.inside('Bar', () => [document.querySelector('textarea').value, document.querySelector('#says').hidden ? null : document.querySelector('#says p').innerText, document.querySelector('#about').hidden ? null : document.querySelector('#about span').textContent]), notes = (q = p) => q.run(() => Object.values(app.canvas.mine.asked ?? {}).map((x) => [x.text, !!x.on, x.ok])), WHY = 'The page was closed or loaded again before this was done.';
   await back(); const empty = async () => { await p.click(...(await p.find('Bar', 'textarea'))); await sleep(120); await p.key('a', 2); await p.key('Backspace'); await a.nobody(); }, asks = (n) => until('the model is asked', () => model.asked.length >= n && !!go);
-  await check('whoever loads the page again while a model is at work finds their words in the bar, for the same tool, and reads why', async () => {
-    await a.aim('Board'); await a.say('more columns please'); await asks(1); await p.afresh(); await back(); await until('the words stand there', async () => (await stands())[0] === 'more columns please', 5000); assert.deepEqual(await stands(), ['more columns please', WHY, 'Board']); go(); await a.shot('cut-short'); await p.run(() => app.sheet.toggle(false));
+  await check('a reload while the model is busy follows the same answer, even across a second reload', async () => {
+    const n = model.asked.length; await a.aim('Board'); await a.say('more columns please'); await asks(n + 1);
+    const id = await p.run(() => app.canvas.works[0].id);
+    for (let i = 0; i < 2; i++) {
+      await p.afresh(); await back();
+      await until('resumed the original work', () => p.run((id) => app.canvas.works.some((w) => w.id === id && w.on), id));
+      assert.equal((await stands())[0], ''); assert.equal(model.asked.length, n + 1);
+    }
+    go(); await a.idle(); assert.equal((await a.last()).ok, true); assert.match((await a.piece('Board')).code, /columns/);
+    assert.equal(model.asked.length, n + 1); assert.equal(await p.run((id) => app.space.history.order().filter((e) => e.v?.['_said:' + id]).length, id), 1);
+    await a.nobody(); await empty();
+  }, 45_000);
+  await check('if the browser lost the model session, the original words return, for the same tool, and it says why', async () => {
+    const n = model.asked.length; go = null; await a.aim('Board'); await a.say('more columns please'); await asks(n + 1); await p.run(() => sessionStorage.clear()); await p.afresh(); await back(); await until('the words stand there', async () => (await stands())[0] === 'more columns please', 5000); assert.deepEqual(await stands(), ['more columns please', WHY, 'Board']); go(); await a.shot('cut-short'); await p.run(() => app.sheet.toggle(false));
     await p.run(() => app.canvas.panel('chat')); const turn = await until('the chat says so too', () => p.run(() => [...document.querySelectorAll('#chat .turn')].at(-1)?.innerText)); assert.match(turn, /more columns please/); assert(turn.includes(WHY), turn); assert.match(turn, /Try again/); await a.shot('cut-short-chat'); await p.run(() => app.canvas.chat.toggle(false)); assert.deepEqual(await notes(), [['more columns please', false, false]]); await empty();
   }, 40_000);
+  await check('a receipt with no corresponding worker turn restores the words, never a second call', async () => {
+    const n = model.asked.length; go = null; await a.say('a tide table please'); await asks(n + 1);
+    const id = await p.run(() => {
+      const id = app.canvas.works[0].id, key = `making:${app.address}:${id}`;
+      const saved = JSON.parse(sessionStorage.getItem(key));
+      saved.handle.call = crypto.randomUUID(); sessionStorage.setItem(key, JSON.stringify(saved)); return id;
+    });
+    await p.afresh(); await back();
+    await until('the words are back', async () => (await stands())[0] === 'a tide table please');
+    assert.match((await stands())[1], /lost the model session/);
+    go(); await sleep(300); assert.equal(model.asked.length, n + 1);
+    assert.equal(await p.run((id) => sessionStorage.getItem(`making:${app.address}:${id}`), id), null);
+    assert.equal(await a.piece('Tides'), null); await empty();
+  }, 40_000);
+  await check('the repair round itself continues on reload, without repeating the first question or the repair', async () => {
+    const n = model.asked.length; go = null; await a.say('Build and mend the clock'); await asks(n + 2);
+    const id = await p.run(() => app.canvas.works[0].id);
+    await p.afresh(); go(); await back(); await a.idle();
+    const w = await a.last(); assert(w.ok, w.says); assert.match((await a.piece('Clock')).code, /two o’clock/);
+    assert.equal(await p.run(() => app.canvas.works[0].id), id); assert.equal(model.asked.length, n + 2);
+    await a.nobody(); await empty();
+  }, 45_000);
+  await check('Stop after a reload cancels the original turn; a late result cannot make a change', async () => {
+    const n = model.asked.length; go = null; await a.say('a tide table to stop'); await asks(n + 1);
+    const id = await p.run(() => app.canvas.works[0].id);
+    await p.afresh(); await back(); await until('reconnected', () => p.run((id) => app.canvas.works.some((w) => w.id === id && w.on && w.state === 'Thinking'), id));
+    await p.inside('Bar', () => document.querySelector('#stop').click()); await a.idle();
+    assert.equal((await a.last()).state, 'Stopped'); go(); await sleep(400);
+    assert.equal(await a.piece('Tides'), null); assert.equal(model.asked.length, n + 1);
+    assert.equal(await p.run((id) => !!sessionStorage.getItem(`making:${app.address}:${id}`) || !!app.space.state.get('_said:' + id), id), false);
+    await empty();
+  }, 45_000);
+  await check('a reload never applies an old reply to a changed tool, and restores the original target and private scope', async () => {
+    const n = model.asked.length, board = await a.piece('Board'); go = null;
+    await p.run((id) => { app.canvas.build('more columns, just here', id, null, true, true); }, board.id);
+    await asks(n + 1);
+    const id = await p.run(() => app.canvas.works[0].id);
+    await p.run((id) => app.space.set({ [id]: { code: '<p>another version</p>' } }), board.id);
+    await p.afresh(); await back(); await a.idle();
+    const w = await a.last(); assert(!w.ok); assert.match(w.says, /context changed/);
+    await until('the private draft returns', async () => (await stands())[0] === 'more columns, just here');
+    assert.equal((await stands())[2], 'Board'); assert(await p.inside('Bar', () => document.querySelector('#who input').checked));
+    go(); await sleep(350);
+    assert.equal((await a.piece('Board')).code, '<p>another version</p>'); assert.equal(model.asked.length, n + 1);
+    assert.equal(await p.run((id) => !!sessionStorage.getItem(`making:${app.address}:${id}`) || !!app.space.state.get('_said:' + id), id), false);
+    await empty();
+    await until('the recovered draft is cleared before opening another tab', () => p.run(() => !app.canvas.keptFor('_piece:bar').draft));
+    await p.run(() => app.canvas.saveNow());
+  }, 45_000);
   await check('another tab leaves it alone as long as this one is at it, and has the words when this one is closed', async () => {
     const at = await p.run(() => location.href), open = async () => { const q = await a.c.open(at, { width: 1280, height: 800 }); await back(q); return q; }, one = await open(), ask = async () => { const n = model.asked.length; go = null; await one.click(...(await one.find('Bar', 'textarea'))); await sleep(150); await one.type('a tide table'); await one.key('Enter'); await asks(n + 1); await sleep(500); };
     await ask(); let two = await open(); await sleep(1500); assert.deepEqual((await stands(two)).slice(0, 2), ['', null], 'it is still being made in the other tab'); go(); await until('it is made', () => two.run(() => app.canvas.pieces().some((x) => x.name === 'Tides'))); await sleep(700); assert.equal((await stands(two))[0], ''); assert(!(await notes(two)).some(([, on]) => on)); await two.close();
@@ -280,7 +354,7 @@ sections.cut = async () => {
   }, 40_000);
   await check('a long request gets to the model whole, and is whole again in the bar when nothing came of it', async () => {
     const long = `${'A page for every plant in the garden. '.repeat(800)}This is the end of it`, paste = (text) => p.inside('Bar', (text) => { const e = document.querySelector('textarea'); e.focus(); e.value = text; e.dispatchEvent(new Event('input')); }, text), n = model.asked.length; go = null; assert(long.length > 30_000);
-    await paste(long); await p.inside('Bar', () => document.querySelector('form').requestSubmit()); await asks(n + 1); assert(model.asked.at(-1).messages.at(-1).content.includes(long), 'some of it was left out'); await p.afresh(); await back(); await until('the words stand there', async () => (await stands())[0] !== '', 5000); assert.equal((await stands())[0] === long, true); go(); await empty();
+    await paste(long); await p.inside('Bar', () => document.querySelector('form').requestSubmit()); await asks(n + 1); assert(model.asked.at(-1).messages.at(-1).content.includes(long), 'some of it was left out'); await p.run(() => sessionStorage.clear()); await p.afresh(); await back(); await until('the words stand there', async () => (await stands())[0] !== '', 5000); assert.equal((await stands())[0] === long, true); go(); await empty();
     await p.run(() => app.canvas.panel('chat')); const turn = await until('it is in the chat', () => p.run(() => [...document.querySelectorAll('#chat .turn')].find((x) => /A page for every plant/.test(x.innerText))?.querySelector('.words').innerText)); assert.equal(turn.length, 4000); assert.match(turn, / …$/); await p.run(() => [...document.querySelectorAll('#chat .turn')].find((x) => /A page for every plant/.test(x.innerText)).querySelector('.by button').click()); await until('all of it is in the bar', async () => (await stands())[0] === long); await p.run(() => app.canvas.chat.toggle(false));
     const far = 'x'.repeat(100_001), m = model.asked.length; await empty(); await paste(far); await p.inside('Bar', () => document.querySelector('form').requestSubmit()); await until('it is not taken', async () => /^That is 100,001 characters long\. A request can have 100,000\.$/.test((await stands())[1] ?? '')); assert.equal((await stands())[0] === far, true); assert.equal(model.asked.length, m);
     await paste('something else'); const card = () => p.run(() => { const c = document.querySelector('.card.ask'); return c && [c.querySelector('textarea').value.length, c.querySelector('p.bad').hidden ? null : c.querySelector('p.bad').innerText]; }); await p.run((far) => { app.canvas.write(app.canvas.pieces().find((x) => x.name === 'Board'), null, null, false, far); document.querySelector('.card.ask .primary').click(); }, far); assert.deepEqual(await card(), [100_001, 'That is 100,001 characters long. A request can have 100,000.'], 'nor by the small box, where the bar has no room for it'); await a.shot('too-long'); await p.run(() => app.canvas.box.close()); assert.equal((await stands())[0], 'something else'); await empty();
@@ -316,14 +390,15 @@ sections.panel = async () => {
     await p.run(() => { app.sheet.choice.show(app.sheet.choice.withKey()); [...document.querySelectorAll('#sheet [data-part=model] button')].find((b) => b.textContent === 'Go on').focus(); }); const was = await foot(); await set(p, { '_piece:board': { x: 96 } }); await until('drawn anew', async () => (await foot()) !== was); assert.equal(await p.run(() => document.activeElement?.textContent), 'Go on'); await p.run(() => app.sheet.choice.show(null));
   });
   await check('nothing is drawn anew under a finger that is just pressing', async () => {
-    await p.run(() => { app.sheet.toggle(false); app.sheet.toggle(true); document.querySelector('#sheet .body').scrollTop = 0; }); const at = await p.run(() => { const b = [...document.querySelectorAll('#sheet button')].find((x) => x.textContent === 'Invite someone'), r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }); await p.move(...at); await mouse(p, 'mousePressed', ...at); await set(p, { '_piece:board': { x: 64 } }); await sleep(400); await mouse(p, 'mouseReleased', ...at); await until('it counted', () => p.run(() => [...document.querySelectorAll('#sheet input')].some((i) => i.value.includes('~'))));
+    await p.run(() => { app.sheet.toggle(false); app.sheet.toggle(true); document.querySelector('#sheet .body').scrollTop = 0; }); const at = await p.run(() => { const b = [...document.querySelectorAll('#sheet button')].find((x) => x.textContent === 'Invite someone'), r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }); await p.move(...at); await mouse(p, 'mousePressed', ...at); await set(p, { '_piece:board': { x: 64 } }); await sleep(400); await mouse(p, 'mouseReleased', ...at); await until('it counted', () => p.run(() => [...document.querySelectorAll('#sheet button')].some((i) => i.textContent === 'Create link')));
+    await p.run(() => [...document.querySelectorAll('#sheet [data-part=people] button')].find((b) => b.textContent === 'Cancel').click());
   });
   await check('nor does it wait for ever: once the pointer has left the panel, what is new is shown', async () => {
     await p.run(() => { app.sheet.toggle(false); app.sheet.toggle(true); }); const at = await p.run(() => { const r = document.querySelector('#sheet footer').getBoundingClientRect(), s = document.querySelector('#sheet').getBoundingClientRect(); return [s.x + 30, Math.min(r.y, s.bottom) - 12, s.left > 600 ? s.left - 60 : s.right + 60]; }), was = await foot(); await p.move(at[0], at[1]); await mouse(p, 'mousePressed', at[0], at[1]); await sleep(60); assert.equal(await p.run(() => app.sheet.busy), true); await set(p, { '_piece:board': { x: 128 } }); await sleep(400); assert.equal(await foot(), was);
     await mouse(p, 'mouseMoved', at[2], 6); await until('up to date', async () => (await foot()) !== was, 3000); await mouse(p, 'mouseReleased', at[2], 6);
   });
   await check('a button that copies says so for a moment, and then again what it does, though it was pressed twice', async () => {
-    await p.run(() => { navigator.clipboard.writeText = async (t) => { globalThis.copied = t; }; app.canvas.onPanel('people'); }); const says = () => p.run(() => [...document.querySelectorAll('#sheet button')].map((b) => b.textContent).filter((t) => /^(Copy|Copied)$/.test(t)).join()); await until('a link', async () => /Copy/.test(await says())); const was = await says(); for (const n of [1, 2]) { void n; await p.run(() => [...document.querySelectorAll('#sheet button')].find((b) => /^(Copy|Copied)$/.test(b.textContent)).click()); await until('it says so', async () => /Copied/.test(await says())); await sleep(300); } await sleep(1900); assert.equal(await says(), was); assert((await p.run(() => copied)).length > 100);
+    await p.run(() => { navigator.clipboard.writeText = async (t) => { globalThis.copied = t; }; app.canvas.onPanel('people'); [...document.querySelectorAll('#sheet button')].find((b) => b.textContent === 'Create link').click(); }); const says = () => p.run(() => [...document.querySelectorAll('#sheet button')].map((b) => b.textContent).filter((t) => /^(Copy|Copied)$/.test(t)).join()); await until('a link', async () => /Copy/.test(await says())); const was = await says(); for (const n of [1, 2]) { void n; await p.run(() => [...document.querySelectorAll('#sheet button')].find((b) => /^(Copy|Copied)$/.test(b.textContent)).click()); await until('it says so', async () => /Copied/.test(await says())); await sleep(300); } await sleep(1900); assert.equal(await says(), was); assert((await p.run(() => copied)).length > 100);
   });
   const b = await joined('panel-bo', a);
   await check('“Erase this for good” means the change that is shown, also when older ones arrive meanwhile', async () => {

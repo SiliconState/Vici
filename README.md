@@ -55,7 +55,9 @@ The people on that page are played by it, and the answers were written beforehan
 
 1. Open **[vici.stackhaus.xyz](https://vici.stackhaus.xyz)** and say what you are called. There is no account and nothing to install.
 2. Type what you want and press **Make**. The first time, it asks which model should build it. No model at hand? A board, a whiteboard, a vote and seven more are ready-made, and the bar offers them.
-3. Press **Invite** and send the link. It opens in any browser.
+3. To share the whole canvas, press **Invite**, choose a role (read-only by default), then **Create link**. To send just one attachment, use **Send a file** instead.
+
+Before pressing **Make**, preview what goes to the model. In the model settings you can limit requests to this device or leave record samples out. Under ··· on a tool, [keep an example](docs/using.md#checking-a-change) to try the next change before you accept it.
 
 ## What makes it different
 

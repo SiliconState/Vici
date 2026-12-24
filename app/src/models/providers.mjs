@@ -19,6 +19,9 @@ export const nameOf = (base) => PROVIDERS.find((p) => p.base === base)?.name ?? 
 /** What a provider has to be told with every question. */
 export const asked = (base) => PROVIDERS.find((p) => p.base === base)?.more ?? {};
 
+/** Use the final server address. Never forward a key or prompt to a redirect target. */
+export const direct = { redirect: 'error', cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' };
+
 /** How a server wants to be told the key. Anthropic has a way of its own, and answers a page only if that says it is one. */
 export const isClaude = (base) => /^https:\/\/api\.anthropic\.com(\/|$)/.test(base);
 export const pass = (base, key) => (isClaude(base) ? { 'x-api-key': key ?? '', 'anthropic-version': '2026-10-21', 'anthropic-dangerous-direct-browser-access': 'true' } : key ? { authorization: `Bearer ${key}` } : {});
@@ -34,7 +37,7 @@ export const titleOf = (m) => String(m.display_name ?? m.name ?? m.id).replace(/
 
 /** Everything a provider has that writes text, to choose from: [{ id, name }]. The ones that pick a model themselves come first. Says in plain words what is wrong. */
 export async function offered({ base, key = null, call = (...a) => fetch(...a) }) {
-  const name = nameOf(base) ?? 'That server', ask = async (at) => { let r; try { r = await call(`${base}/${at}`, { headers: pass(base, key), signal: AbortSignal.timeout(15_000) }); } catch { throw Error(`${name} does not answer.`); } if ([400, 401, 403].includes(r.status)) throw Error(`${name} does not take that key.`); if (!r.ok) throw Error(`${name} answered ${r.status}. Try again in a moment.`); return r.json(); };
+  const name = nameOf(base) ?? 'That server', ask = async (at) => { let r; try { r = await call(`${base}/${at}`, { ...direct, headers: pass(base, key), signal: AbortSignal.timeout(15_000) }); } catch { throw Error(`${name} does not answer.`); } if ([400, 401, 403].includes(r.status)) throw Error(`${name} does not take that key.`); if (!r.ok) throw Error(`${name} answered ${r.status}. Try again in a moment.`); return r.json(); };
   const { known, first = [] } = PROVIDERS.find((p) => p.base === base) ?? {}; if (known) await ask(known); // where the list is open to everybody, it says nothing about the key
   const all = rowsOf(await ask(isClaude(base) ? 'models?limit=200' : 'models')); if (!all.length) throw Error(`${name} has no model for this key.`); return [...first.flatMap((id) => all.filter((m) => m.id === id)), ...all.filter((m) => !first.includes(m.id))].map((m) => ({ id: m.id, name: titleOf(m) }));
 }

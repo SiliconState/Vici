@@ -1,5 +1,7 @@
 // Models from several kinds of servers: how they are found, in which order they are used, and that no part of a request is lost without a word.
 import assert from 'node:assert/strict'; import http from 'node:http'; import { billions, chat, claude, isHome, Models, ollama, servers, tokens, whose } from '../src/models/models.mjs'; import { asked as wanted, isClaude, offered, rowsOf } from '../src/models/providers.mjs'; import { joined, whole } from '../src/models/whole.mjs'; import { reach } from '../src/canvas/reach.mjs'; import { fakeModel } from './fake-model.mjs'; import { check, done } from './check.mjs';
+import { inWorker } from '../src/canvas/turn.mjs';
+import { Lending } from '../src/models/lend.mjs';
 const LIST = [{ name: 'tiny:0.6b', details: { parameter_size: '751.63M', context_length: 40960 }, capabilities: ['completion'] }, { name: 'nomic-embed-text', details: { parameter_size: '137M', context_length: 2048 }, capabilities: ['embedding'] }, { name: 'vectors:8b', details: { parameter_size: '8B', context_length: 4096 }, capabilities: ['embedding'] },
   { name: 'plain:8b', details: { parameter_size: '8.0B', context_length: 131072 }, capabilities: ['completion'] }, { name: 'coder:30b', details: { parameter_size: '30B', context_length: 262144 }, capabilities: ['completion'] }, { name: 'huge-cloud', remote_model: 'huge', remote_host: 'https://ollama.com:443', details: { parameter_size: '1T', context_length: 262144 }, capabilities: ['completion'] }];
 const at = (base, more = {}) => servers({ knock: false, saved: async () => [{ base, name: 'Ollama', ...more }] }), user = (content) => ({ system: 'S', messages: [{ role: 'user', content }] });
@@ -33,7 +35,7 @@ await check('a model whose server is gone, or goes in the middle of an answer, i
   for (const f of all) assert.deepEqual(await fails(f), [`M cannot be reached. Nothing answers at 127.0.0.1:${port}.`, 'away']); const quit = new AbortController(); quit.abort(); await assert.rejects(all[0]({ ...user('x'), signal: quit.signal }), (e) => e.name === 'AbortError', 'somebody who stops it is not told that');
   const m = new Models({ keep: { get: async () => null, set: async () => {} }, sources: [{ routes: async () => [{ id: 'a', name: 'M', near: 0, think: all[0] }] }] }); await m.open(); await assert.rejects(m.think(user('x')), (e) => e.why === 'away' && /^M cannot be reached/.test(e.message)); m.all[0].think = async () => { throw Error('It would not.'); }; await assert.rejects(m.think(user('x')), (e) => e.why === 'model' && e.message === 'It would not.', 'another one is always worth a try');
   // With several of them, "No model answered" is said only when none did: not when one had begun, after which no other is asked
-  let asked = 0; const two = new Models({ keep: { get: async () => null, set: async () => {} }, sources: [{ routes: async () => [{ id: 'a', name: 'A', near: 0, think: async ({ onText }) => { onText('Once'); throw Error('A was cut off.'); } }, { id: 'b', name: 'B', near: 1, think: async () => { asked++; throw Error('B is busy.'); } }] }] }); await two.open();
+  let asked = 0; const two = new Models({ keep: { get: async () => null, set: async () => {} }, sources: [{ routes: async () => [{ id: 'a', name: 'A', near: 0, think: async ({ onText }) => { onText('Once'); throw Error('A was cut off.'); } }, { id: 'b', name: 'B', near: 0, think: async () => { asked++; throw Error('B is busy.'); } }] }] }); await two.open();
   await assert.rejects(two.think(user('x')), { message: 'A was cut off.' }); assert.equal(asked, 0); two.all[0].think = async () => { throw Error('A is busy.'); }; await assert.rejects(two.think(user('x')), { message: 'No model answered. B is busy.' }); assert.equal(asked, 1);
 });
 await check('a model named by hand on an Ollama elsewhere is asked in its own way too, and one that is not in the list still counts', async () => { const [r] = await at(own.url, { model: 'plain:8b' }).routes(); own.asked.length = 0; await r.think(user('x')); assert.equal(own.asked[0].options.num_ctx, 16384); const [n] = await at(own.url, { model: 'not-there' }).routes(); assert.equal(n.name, 'not-there'); });
@@ -56,6 +58,71 @@ await check('a capable model on another machine of one’s own goes before a tin
 await check('a model that two sources find is listed once, as the one knows it that asked the server itself; it goes by both names', async () => {
   const [cloud] = (await at(own.url).routes()).filter((r) => r.name === 'huge-cloud'), root = own.url.replace('127.0.0.1', 'localhost').replace(/\/v1$/, '/'), copy = { ...cloud, id: 'spindle:ollama|huge-cloud', is: whose(root, 'huge-cloud'), where: 'Ollama, this computer', near: 0, free: true }, kept = new Map([['model', copy.id]]), m = await new Models({ keep: { get: async (k) => kept.get(k), set: async (k, v) => kept.set(k, v) }, sources: [at(own.url), { routes: async () => [copy] }] }).open();
   assert.equal(m.all.filter((r) => r.name === 'huge-cloud').length, 1); assert.deepEqual([m.first.id, m.first.near, m.first.free, m.free()], [cloud.id, 3, false, false], 'chosen by its other name, and known for what it is');
+});
+await check('local failures, missing choices, queued requests and repairs never bypass the route policy', async () => {
+  let calls = 0, here = true;
+  const local = { id: 'a', name: 'Here', near: 0, think: async () => { throw Error('busy'); } };
+  const provider = { id: 'b', name: 'There', near: 3, think: async () => { calls++; return { text: 'OK' }; } };
+  const keep = new Map(), sources = [{ routes: async () => here ? [local, provider] : [provider] }];
+  const m = await new Models({ keep, sources }).open();
+  await assert.rejects(m.think(user('x')), /busy/);
+  await m.choose('a'); here = false; await m.look(); assert(!m.ready());
+  await assert.rejects(m.think(user('x')), /chosen model is away/);
+  await m.policy({ localOnly: true, schemaOnly: true }); await m.choose(null);
+  const reopened = await new Models({ keep, sources }).open(); assert(reopened.schemaOnly && !reopened.ready());
+  for (const talk of [{}, { route: provider }]) await assert.rejects(reopened.think({ ...user('x'), talk }), /device only/);
+  assert.equal(calls, 0); await reopened.policy({ localOnly: false }); await reopened.think(user('x')); assert.equal(calls, 1);
+});
+await check('a cloud model saved under a local address stays off-device even if discovery fails', async () => {
+  const source = servers({ knock: false, saved: async () => [{ base: own.url, model: 'helper:cloud' }], call: async () => { throw Error('offline'); } });
+  const m = await new Models({ keep: new Map([['modelPolicy', { localOnly: true }]]), sources: [source] }).open();
+  assert.equal(m.all[0].near, 3); assert(!m.ready());
+});
+await check('after a local attempt not even a tiny model falls through to the internet', async () => {
+  const tried = [], route = (id, near) => ({ id, name: id, near, think: async () => { tried.push(id); throw Error('busy'); } });
+  const m = await new Models({ keep: new Map(), sources: [{ routes: () => [route('machine', 1), route('tiny:1b', 0), route('provider', 3)] }] }).open();
+  await assert.rejects(m.think(user('x')), /busy/);
+  assert.deepEqual(tried, ['machine', 'tiny:1b']);
+});
+await check('direct model requests exclude cookies, referrers, cache and redirects', async () => {
+  const requests = [], call = async (_url, opts) => { requests.push(opts); throw Error('offline'); };
+  const options = { base: plain.url, root: own.url, model: 'm', call };
+  for (const build of [chat, ollama, claude]) await assert.rejects(build(options)(user('x')), /offline/);
+  await assert.rejects(offered({ ...options, key: 'test' }), /does not answer/);
+  assert.equal(requests.length, 4);
+  for (const o of requests) assert.deepEqual([o.credentials, o.referrerPolicy, o.cache, o.redirect], ['omit', 'no-referrer', 'no-store', 'error']);
+});
+await check('an unsupported worker gets no prompt; only fresh requests can go directly to the model', async () => {
+  const probes = [], controller = { postMessage(m, [p]) { probes.push(m); p.postMessage('old'); p.close(); } };
+  Object.defineProperty(navigator, 'serviceWorker', { value: { controller }, configurable: true });
+  try {
+    let direct = 0;
+    const route = { think() { direct++; return { text: 'OK' }; } };
+    const run = (resume) => inWorker(route, { ...user('private'), turn: { resume }, signal: new AbortController().signal });
+    assert.deepEqual(await run(null), { text: 'OK' });
+    await assert.rejects(run({ handle: { call: 'old' } }), /lost the model session/);
+    assert.equal(direct, 1); assert.deepEqual(probes, [{ op: 'canvas-turns?' }, { op: 'canvas-turns?' }]);
+  } finally { delete navigator.serviceWorker; }
+});
+await check('a machine can hand a finished turn back to the returning device, while permission still holds', async () => {
+  const on = {}, heard = [], from = { by: 'Ana', sid: 'before' }, now = { by: 'Ana', sid: 'after' };
+  const space = { address: 'one', me: { pub: 'Me' }, people: new Map(), self: (k) => k,
+    inside: () => true, takesPart: () => true, on: (k, f) => { on[k] = f; return () => delete on[k]; },
+    say: async (_, d, sid) => { heard.push({ sid, ...d }); } };
+  const model = 'echo', turn = { id: 'one', model }, lend = new Lending();
+  let allowed = true, calls = 0, finish;
+  lend.routes.set(model, { think: () => { calls++; return new Promise((ok) => { finish = ok; }); } });
+  const close = lend.serve(space, () => allowed);
+  try {
+    on['say:think']({ ...turn, messages: user('x').messages, follow: true }, from);
+    on.left(from.sid); finish({ text: 'one result' }); await new Promise((ok) => setImmediate(ok));
+    assert.deepEqual(heard, []);
+    allowed = false; on['say:follow'](turn, now); assert(heard.pop().error);
+    allowed = true; on['say:follow'](turn, now);
+    assert.deepEqual(heard.pop(), { id: 'one', sid: 'after', done: true, text: 'one result' });
+    on['say:unthink'](turn, from); assert.equal(lend.running.size, 1);
+    on['say:unthink'](turn, now); assert.equal(lend.running.size, 0); assert.equal(calls, 1);
+  } finally { close(); }
 });
 await check('two servers with the same model stay two, and the one that is chosen answers', async () => {
   const [a, b] = await Promise.all(['A', 'B'].map((x) => fakeModel([[/./, x]]))), m = await new Models({ keep: { get: async () => null, set: async () => {} }, sources: [servers({ knock: false, saved: async () => [{ base: a.url }, { base: b.url }] })] }).open(); assert.equal(m.all.length, 2); for (const [i, x] of [[1, 'B'], [0, 'A']]) { await m.choose(m.all[i].id); assert.equal((await m.think(user('x'))).text, x); } a.close(); b.close();

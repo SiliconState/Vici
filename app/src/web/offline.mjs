@@ -1,5 +1,7 @@
 // Lets the canvas open when the machine it came from is off: the page is kept by the browser, as the data already is.
 import FILES from 'kept-files';
+import { followTurns } from '../models/turns.mjs';
+followTurns(new URL('./', location.href).pathname);
 const SHELF = 'canvas-' + STAMP, NAMES = new Set(FILES.map((f) => new URL(f, location.href).href));
 /** Some web hosts send a browser on from frame.html to frame. It refuses to show a page that was kept together with such a detour, so what is kept is only what came. */
 const keep = async (c, f) => { const r = await fetch(f, { cache: 'no-cache' }); if (!r.ok) throw Error(`${f}: ${r.status}`); await c.put(f, r.redirected ? new Response(r.body, { headers: r.headers }) : r); };

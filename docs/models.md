@@ -14,7 +14,9 @@ It has no model of its own and prefers none. Click the name of the canvas at the
 
 A key stays on the device where you typed it, and goes to that provider only.
 
-**Which one is used?** The nearest that is ready: this computer first, then your other machines, then what others lend you, then the internet. You can choose another at any time.
+**Which one is used?** Automatic selection prefers a nearby model. A larger one on another machine can come before a very small one here. Once a model on this device has been tried, a failed request is not retried elsewhere. If you select a particular model, Vici waits for that route instead of quietly using another one.
+
+For a firm limit, select **This device only for model requests**. This rules out providers, other computers and borrowed models for requests from this browser, including tool prompts and repairs. Waiting requests can start as soon as a permitted model is ready. Check the destination in the bar. A local server can itself forward requests; use one you trust. This setting does not turn off discovery, canvas sharing, agents or a tool's website access.
 
 **If it cannot be reached,** the bar says so and offers you another one. Your words are in it again.
 
@@ -24,12 +26,12 @@ A key stays on the device where you typed it, and goes to that provider only.
 
 ## What a model gets to see
 
-Your words, the tools and the records they are about, the names of the people in the canvas, and the last few things said in the chat.
+Press the model line beside your draft to see a preview of the next request. Your words and tool code can go along with record shapes, sample values, names and recent chat. A question without a named tool can include samples from across the canvas. Samples are not a whole catalog: use a tool that counts records for an exact answer. A repair can include more code and error details. The canvas can change between preview and sending.
 
 - **What you write to everyone** in the chat is part of that. What is meant for one person, with `@` and a name, is not.
 - **What you asked for *only for yourself*** goes along only with more requests of that kind, so it cannot end up in a tool that everyone sees.
 
-With a model on your own computer, none of this leaves it.
+**Schema only** leaves people, chat and sample values out of the context for making tools. Field names, types, counts, tool names, code and what you type can still contain private information. A tool that asks a model directly writes its own prompt. **Only for me** controls who sees your version of a tool, not where the model runs or who sees the shared records.
 
 ## Your ChatGPT plan
 

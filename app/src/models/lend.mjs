@@ -4,7 +4,7 @@
 // offered to the owner's devices, and to nobody else, whatever is switched on.
 
 /** How long a question of somebody else may be, in letters, with all that goes along. How many of theirs may be under way or wait, and how many of everybody's. */
-const LETTERS = 400_000, EACH = 8, LINE = 40;
+const LETTERS = 400_000, EACH = 8, LINE = 40, GRACE = 60_000;
 
 export class Lending {
   constructor({ together = 1 } = {}) { Object.assign(this, { together, routes: new Map(), running: new Map(), queue: [], turns: new Map(), busy: 0, n: 0 }); }
@@ -22,27 +22,78 @@ export class Lending {
   }
   /** Answers questions that come through a canvas. `may(by, route)` says whether that person may use it. */
   serve(space, may) {
-    const key = (sid, id) => sid + '|' + id, top = () => { const me = space.people.get(space.me.pub); return me?.machine ? me.owner : space.self(space.me.pub); }, offs = [
+    // A page gets a new session name on reload. A recoverable turn belongs to
+    // the original signing device on this canvas, not whoever knows its id.
+    const key = (from, id) => JSON.stringify([space.address, from.by, id]);
+    const top = () => { const me = space.people.get(space.me.pub); return me?.machine ? me.owner : space.self(space.me.pub); };
+    const allowed = (pub, route) => space.inside(pub) && (space.self(pub) === top() || space.takesPart(pub)) && may(pub, route ?? {});
+    const send = (sid, id, m) => space.say('thought', { id, ...m }, sid).catch(() => {});
+    const expire = (job) => {
+      clearTimeout(job.expiry);
+      job.expiry = setTimeout(() => this.drop(job.k), GRACE); job.expiry.unref?.();
+    };
+    const offs = [
+      space.on('say:follow', (d, from) => {
+        if (typeof d?.id !== 'string' || d.id.length > 100) return;
+        const j = this.running.get(key(from, d.id)), r = this.routes.get(d.model);
+        if (!j?.follow || j.space !== space || j.model !== d.model || !r || !allowed(from.by, r)) {
+          return void send(from.sid, d.id, { error: 'That machine no longer has this turn. Check the request before trying again.' });
+        }
+        clearTimeout(j.expiry); j.sid = from.sid;
+        if (j.result) expire(j);
+        send(j.sid, d.id, j.result ?? { t: j.text });
+      }),
       space.on('say:think', (d, from) => {
-        if (typeof d?.id !== 'string' || d.id.length > 100 || !Array.isArray(d.messages)) return; const r = this.routes.get(d.model), say = (m) => space.say('thought', { id: d.id, ...m }, from.sid).catch(() => {}); const by = space.self(from.by), who = by === top() ? null : by; if (!space.inside(from.by) || (who && !space.takesPart(from.by)) || !may(from.by, r ?? {})) return; // whoever may only look on is lent nothing, but their own machine is theirs
-        if (!r) return void say({ error: 'This machine no longer has that model.' }); const k = key(from.sid, d.id); if (this.running.has(k)) return; const system = typeof d.system === 'string' ? d.system : '', messages = d.messages.filter((m) => typeof m?.content === 'string').slice(-40).map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content }));
-        if (this.queue.length >= LINE + (who ? 0 : 20)) return void say({ error: 'This machine has too much to do.' });
+        if (typeof d?.id !== 'string' || d.id.length > 100 || !Array.isArray(d.messages)) return;
+        const r = this.routes.get(d.model), by = space.self(from.by), who = by === top() ? null : by;
+        if (!allowed(from.by, r)) return;
+        const k = key(from, d.id), job = { k, space, who, sid: from.sid, model: d.model, follow: d.follow === true, text: '', stop: new AbortController() };
+        const say = (m) => job.sid && send(job.sid, d.id, m);
+        if (!r) return void say({ error: 'This machine no longer has that model.' });
+        if (this.running.has(k)) return;
+        const system = typeof d.system === 'string' ? d.system : '', messages = d.messages.filter((m) => typeof m?.content === 'string').slice(-40).map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content }));
+        if (this.queue.length >= LINE + (who ? 0 : 20) || this.running.size >= LINE + 20) return void say({ error: 'This machine has too much to do.' });
         if (who && [...this.running.values()].filter((j) => j.who === who).length >= EACH) return void say({ error: `That is too much at once for a model of somebody else’s: ${EACH} questions of yours are waiting already.` });
         if (who && messages.reduce((n, m) => n + m.content.length, system.length) > LETTERS) return void say({ error: 'That is too long for a model of somebody else’s.' });
-        const job = { k, who, stop: new AbortController(), run: async () => {
-          let part = '', timer = null; const talk = {}, push = () => { timer = null; const t = part; part = ''; if (t) say({ t }); }, alive = setInterval(() => say({ t: '' }), 15_000);
-          try { const out = await r.think({ system, messages, signal: job.stop.signal, talk, onText: (t) => { part += t; timer ??= setTimeout(push, 60); } }); clearTimeout(timer); if (job.stop.signal.aborted) return; push(); await say({ done: true, text: out.text }); }
-          catch (e) { clearTimeout(timer); if (!job.stop.signal.aborted) say({ error: e.message, ...(e.why && { why: e.why }) }); } finally { clearInterval(alive); talk.end?.(); }
-        } };
-        this.running.set(k, job); this.queue.push(job); this.next(); const waiting = setInterval(() => (this.queue.includes(job) ? say({ t: '' }) : clearInterval(waiting)), 15_000);
+        job.run = async () => {
+          let part = '', timer = null; const talk = {};
+          const push = () => {
+            timer = null; const t = part; part = '';
+            if (job.follow) job.text += t;
+            if (t && !job.stop.signal.aborted) say({ t });
+          };
+          try {
+            const out = await r.think({ system, messages, signal: job.stop.signal, talk, onText: (t) => { part += t; timer ??= setTimeout(push, 60); } });
+            clearTimeout(timer); push(); job.result = { done: true, text: out.text ?? (job.follow ? job.text : undefined) };
+          } catch (e) { job.result = { error: e.message, ...(e.why && { why: e.why }) }; }
+          finally { clearTimeout(timer); clearInterval(job.beat); talk.end?.(); }
+          if (job.stop.signal.aborted) return;
+          if (job.follow) expire(job);
+          job.text = ''; await say(job.result);
+        };
+        job.beat = setInterval(() => say({ t: '' }), 15_000);
+        this.running.set(k, job); this.queue.push(job); this.next();
       }),
-      space.on('say:unthink', (d, from) => this.drop(key(from.sid, d?.id))), space.on('left', (sid) => { for (const k of [...this.running.keys()]) if (k.startsWith(sid + '|')) this.drop(k); })];
-    return () => offs.forEach((off) => off());
+      space.on('say:unthink', (d, from) => {
+        if (typeof d?.id !== 'string') return;
+        const j = this.running.get(key(from, d.id));
+        if (j?.space === space && j.sid === from.sid) this.drop(j.k);
+      }),
+      space.on('left', (sid) => {
+        for (const j of this.running.values()) if (j.space === space && j.sid === sid) {
+          if (!j.follow) this.drop(j.k);
+          else { j.sid = null; expire(j); }
+        }
+      })];
+    return () => {
+      for (const off of offs) off();
+      for (const j of this.running.values()) if (j.space === space) this.drop(j.k);
+    };
   }
-  drop(k) { const j = this.running.get(k); if (!j) return; j.stop.abort(); this.queue = this.queue.filter((x) => x !== j); this.running.delete(k); }
+  drop(k) { const j = this.running.get(k); if (!j) return; clearInterval(j.beat); clearTimeout(j.expiry); j.stop.abort(); this.queue = this.queue.filter((x) => x !== j); this.running.delete(k); }
   /** Whose turn it is: its owner's first. The others take turns, so nobody waits behind everything that one of them has asked. */
   whoseTurn() { const rank = (j) => (j.who === null ? -1 : this.turns.get(j.who) ?? 0), j = this.queue.reduce((a, b) => (rank(b) < rank(a) ? b : a)); this.queue.splice(this.queue.indexOf(j), 1); if (j.who !== null) this.turns.set(j.who, ++this.n); return j; }
-  next() { while (this.busy < this.together && this.queue.length) { const j = this.whoseTurn(); this.busy++; j.run().finally(() => { this.busy--; this.running.delete(j.k); this.next(); }); } }
+  next() { while (this.busy < this.together && this.queue.length) { const j = this.whoseTurn(); this.busy++; j.run().finally(() => { this.busy--; if (!j.follow && this.running.get(j.k) === j) this.running.delete(j.k); this.next(); }); } }
 }
 export const kindOf = (route) => (route.free === false ? 'paid' : 'free');
 

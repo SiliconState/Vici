@@ -17,7 +17,11 @@
 
 **Make one:** type what you want into the bar. **Change one:** click it and say what should be different. If you click nothing, the model works out from your words which tool you mean. **Rename one:** double-click its name, or choose **Rename** under ··· above it.
 
-You can go on using everything while a tool is being made. If the new version fails, the one that works stays, and what went wrong goes back to the model so that it can mend it. If nothing comes of it, the bar says why, and your words are in it again. That is so too when the page was closed in the middle of it, or when your phone threw it out to make room: you find your words the next time you open the canvas.
+You can go on using everything while a tool is being made. If the new version fails, the one that works stays, and what went wrong goes back to the model so that it can mend it.
+
+**If you refresh the same tab**, Vici tries to pick up the same answer. It doesn’t send your request again to recover it. This works while the browser’s background worker, the extension’s engine or a connected machine still has the turn. On the web and on a connected machine, come back within a minute. A tab’s receipt expires after 30 minutes. To cancel, use **Stop**, not refresh.
+
+Closing the browser, an older machine, a lost connection or changes to the request’s context can prevent recovery. A direct call from a page without a supporting worker cannot be picked up. If Vici cannot continue, look for your words in the bar or in **Chat**. Check before trying again: the provider may already have counted the request.
 
 **If somebody else changes the same tool meanwhile,** both changes are put together. Where they touch the same lines, the model begins again with the other one's version. Nobody's work is written over unseen.
 
@@ -28,6 +32,24 @@ Tools share what is in the canvas. Ask for a calendar beside the board and it ca
 **Ready-made tools** are behind the name of the canvas at the top left: Board, Whiteboard, Notes, Files, Decide, Timer, Jam, Duel, Deep zoom and Studio. They are ordinary tools, so you can change them like any other. As long as you have no model, the bar offers them as well, and picks out the one that fits what you type.
 
 **A second one of the same kind?** You are asked whether it should show the same or begin empty. Two boards that show the same are two views of one list. One that begins empty has its own cards.
+
+## Checking a change
+
+A request from a link waits for you to check and submit. If you already have a different draft, the new request opens separately. A request may have up to 100,000 characters; browsers and messaging apps can have shorter limits for links. If anything is missing, paste the original text instead.
+
+**Answered** means words, not a new tool. **Needs clarification** means the model asked you a question instead of making the change. Add the missing detail to your request. **No tool made** means the model did not supply one. **Built — examples not checked** means the ordinary trial ran, not that the result is correct. That trial can make permitted reads. **Needs attention** means something still needs checking.
+
+Under ··· choose **Examples**. Enter text for the first field, optionally the exact label of a button, and text you expect in the output. You can also specify how many different records should be written, including zero for a bad input. Press **Keep this example**, then **Test change**. Try both good and bad inputs. Examples stay in this browser and are not added to model requests or backups.
+
+Each replay starts from a separate copy of the same records. It checks the result after a quarter of a second. It cannot run jobs, contact live services, use external libraries, download anything or read existing file bytes. A recorded GET supplies a response instead of contacting a site. **Saving one also limits the tool's live requests on this device to the exact GET addresses in its examples.** Never put a secret there. Remove an example to drop its restriction.
+
+With examples saved here, a model change or a save in the code editor must pass them and get your approval. Compare the outputs and writes before pressing **Use tested change**. **Checks passed** applies only to those examples. This is not a rule on other people's devices, other ways to change versions or the contents of a live website. Going back to another tool version does not roll back record edits.
+
+## Reviewing records
+
+In the panel under **This canvas**, open **Review records**. Members and admins can mark a record **Verified** or **Flagged** with a shared note. This is separate from any status field a tool writes. The review covers every field, so changing even one means reviewing it again. If two people decide offline, you see both decisions and notes after they reconnect. Resolve conflicting field values, then decide again. Refresh to see new changes.
+
+**Export verified CSV** checks the current records again. It leaves out unreviewed, changed, flagged and conflicting rows. A tool's own export does not do this automatically. Cells that could start spreadsheet formulas are prefixed with a single quote.
 
 ## Finding something
 
@@ -59,7 +81,7 @@ At the bottom left is a small box, **Chat**. Press it, and you see what everybod
 </picture>
 
 - **Everybody has the same one.** Only you see what you asked for *only for yourself*, and what came to nothing.
-- **The model knows what was said before,** so "the same for breakfast" or "no, the other way round" is enough.
+- **The model usually sees recent conversation** (unless you chose schema only), so "the same for breakfast" or "no, the other way round" is enough.
 - **Write to each other.** The line at the bottom of the chat goes to everyone, and no model answers it. In the bar, begin with `@everyone`, or with `@` and a name if it is meant for one person. The others can read that too.
 - **Use again** puts old words back into the bar, for the same tool. **×** takes out what you said, and leaves the tool as it is.
 - **Have it your way.** Ask for a history in the bar, or as a tool of its own. It can show all of this too, from the first day on.
@@ -98,7 +120,11 @@ Everything is kept: every tool, every version of it, and everything in it.
 
 ## People
 
-**Invite** makes a link. You choose what it is for:
+**Invite** lets you choose a role. Nothing is created until you press **Create link**. You start at read-only. Even that gives access to **all records, files and history**. Check for older, stronger links: changing the selection does not end them.
+
+For one attachment, press **Send a file** in the panel. Download it, check the contents and send it separately. This does not create a canvas link. Do not send a backup instead.
+
+For the whole canvas:
 
 | A link for | They can |
 | :--- | :--- |
@@ -119,7 +145,7 @@ Only **Invite** makes such a link. The address at the top of your browser is non
 
 **When there is no direct way.** Some office and phone networks allow none. Then one computer that both of you can reach is enough, a third person's or [a machine that stays on](machines.md#a-machine-that-stays-on). Vici passes things on by itself, and says so when nobody can.
 
-**Copies.** **Save a copy** in the panel writes a file with the whole canvas and a key to it, and **Load a copy** opens it in any browser. Treat that file like the canvas itself: whoever has it can do there what you can. The key opens this one canvas only. Press your own name in the panel to see since when there are copies, and to end them. Nobody comes in with an ended one any more, but what is in the file stays readable.
+**Copies.** **Save a copy** prepares a backup with the history and a key. It collects available attachments, smaller ones first, up to 250 million encoded characters. If files are missing you can cancel or download a partial copy. New backups record which files were included and why others were omitted. Check that the download finished. **Load a copy** checks the file parts against the records before opening, warns about partial copies and rejects damaged parts. Keeping a canvas on a machine is not the same as having a complete backup. Treat that file like the canvas itself: whoever has it can do there what you can. The key opens this one canvas only. Press your own name in the panel to see since when there are copies, and to end them. Nobody comes in with an ended one any more, but what is in the file stays readable.
 
 If you have copies from before version 0.0.7, delete them and save new ones. [Those hold more](security.md#who-can-read-what).
 
@@ -129,7 +155,7 @@ Drop them on the canvas, up to 2 GB each. Pictures, sound and video show themsel
 
 ## Agents
 
-An agent does a job on its own, on a machine that stays on, and carries on when every laptop is closed.
+An agent does a job on its own, on a machine that stays on, and carries on when every laptop is closed. Refreshing the page brings back the same job, its questions and **Stop**. You don’t need to ask again. Look under **Agents & jobs** for its steps and result.
 
 Add one in the panel, on a machine that lends a model. Then type `@`, its name and the job into the bar:
 

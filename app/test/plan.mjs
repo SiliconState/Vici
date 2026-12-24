@@ -90,6 +90,25 @@ const back = (p) => until('the canvas is there again', () => p.run(() => locatio
 const at = async (name, o = {}, more = {}, own = {}) => { const { start, visit } = await import('./visit.mjs'), ai = await fakeOpenAI({ answer: TOOL(), ...o }), home = await start({ port: await freePort(), dir: path.join(tmp, name), models: false, quiet: true, name: 'Den', chatgpt: ai.at, ...own }), x = await visit(name, { home, url: `${home.own}/`, ...more }), shot = async (n) => { await x.p.run(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})))); await x.shot(n); }; return { ...x, ai, home, shot, leave: async () => { await x.end(); await home.close(); ai.close(); } }; };
 const { html, LIST } = await import('./visit.mjs');
 
+/** Both the machine and the extension keep the model turn outside the page. */
+function refresh(x) {
+  return check('reloading during a model turn follows the same call and commits its answer only once', async () => {
+    const { p, ai } = x, n = ai.asked.length, was = ai.answer;
+    let finish; ai.answer = () => new Promise((ok) => { finish = ok; });
+    try {
+      await x.nobody(); await x.say('Build a pocket clock'); await until('the model is working', () => !!finish, 15_000);
+      const id = await p.run(() => app.canvas.works[0].id);
+      await p.afresh();
+      await until('the same work', () => p.run((id) => globalThis.app?.canvas.works.some((w) => w.id === id && w.on && w.state !== 'Reconnecting'), id).catch(() => false), 15_000);
+      finish(html('Pocket | 300x200', '<p>twelve</p>')); await x.idle();
+      const result = await x.last(); assert(result.ok, result.says); assert.match((await x.piece('Pocket')).code, /twelve/);
+      assert.equal(ai.asked.length, n + 1);
+      assert.equal(await p.run((id) => app.space.history.order().filter((e) => e.v?.['_said:' + id]).length, id), 1);
+      assert.equal(await p.run(() => Object.keys(sessionStorage).some((s) => s.startsWith('making:'))), false);
+      await x.nobody();
+    } finally { finish?.(''); ai.answer = was; }
+  }, 55_000);
+}
 parts.page = async () => {
   const x = await at('page'), { p, ai } = x;
   await check('without a model, the bar leads to the button, and the button to OpenAI and back; what was asked for is made without asking again', async () => {
@@ -100,6 +119,7 @@ parts.page = async () => {
   await check('the first time it says whose plan that uses, and where one sees it', async () => { const d = await until('it is said', () => p.run(() => document.querySelector('.dialog')?.innerText)); assert.match(d, /You’re using your ChatGPT plan/); assert.match(d, /Manage usage/); await x.shot('plan-welcome'); await press(p, 'Got it', '.dialog'); await until('gone', () => p.run(() => !document.querySelector('.dialog'))); });
   await check('the panel says who is signed in and that the plan is in use', async () => { await panel(p); const t = await until('it is there', async () => { const m = await model(p); return /Using ChatGPT plan/.test(m) && m; }); assert.match(t, /ana@example\.com, on Den/); assert.match(t, /GPT-ONE/); assert.doesNotMatch(t, /Continue with ChatGPT/); assert.equal(await p.run(() => document.querySelector('.plan a').href), 'https://chatgpt.com/settings/usage'); await x.shot('plan-in'); });
   await check('it is there after opening the page again, and says so only the first time', async () => { await p.afresh(); await back(p); await until('it answers', () => p.run(() => app.models.first?.only)); assert.equal(await p.run(() => app.models.label()), 'GPT-ONE · your ChatGPT plan'); await sleep(400); assert.equal(await p.run(() => !!document.querySelector('.dialog')), false); });
+  await refresh(x);
   await check('at the limit there is one thing to press: where the usage is', async () => { ai.does = { limit: 'first' }; await x.say('a clock'); await until('it says so', () => p.inside('Bar', () => /reached a limit/.test(document.querySelector('#says').innerText) && document.querySelector('#stop').textContent === 'Manage usage')); assert.equal(await notes(p), '', 'and not a second time beside it'); await x.shot('plan-limit'); ai.does = {};
     await p.run(() => { globalThis.opened = []; window.open = (u) => { opened.push(u); return null; }; }); await p.click(...(await p.find('Bar', '#stop'))); await until('it leads there', () => p.run(() => opened[0] === 'https://chatgpt.com/settings/usage')); });
   await check('signing out is one press; signing in again knows the account', async () => { await panel(p); await press(p, 'Sign out'); await until('out', async () => /Continue with ChatGPT/.test(await model(p))); assert.equal(ai.revoked.length, 1); assert.match(await model(p), /Another account/); await x.shot('plan-out'); });
@@ -197,6 +217,24 @@ parts.extension = async () => {
     await until('the engine has told', () => p.run(() => app.sheet.plans.all[0]?.how)); await panel(p); assert.equal(await black(p), 'Continue with ChatGPT'); await shot('plan-ext'); await press(p, 'Continue with ChatGPT'); await until('it answers', () => p.run(() => app.models.first?.only), 30_000); await until('told', () => p.run(() => /using your ChatGPT plan/.test(document.querySelector('.dialog')?.innerText))); await press(p, 'Got it', '.dialog');
     assert.equal(ai.begun[0].agent_name_hint, NAME, 'under its own name'); assert.equal((await x.c.targets()).filter((t) => t.type === 'page' && /openai|127\.0\.0\.1/.test(t.url)).length, 0, 'the tab is closed again'); const m = await model(p); assert.match(m, /Using ChatGPT plan/); assert.match(m, /ana@example\.com/); assert.match(m, /gpt-one/); assert.doesNotMatch(m, /gpt-6/, 'only what this account has'); await shot('plan-ext-in'); assert.equal(await p.run(() => document.querySelector('#sheet .pick.on').innerText.split('\n')[0]), 'gpt-one', 'and it is the one that is ticked'); }, 60_000);
   await check('it makes tools, by the plan and by nothing else', async () => { await x.made('A shopping list'); assert(ai.asked.length >= 1 && ai.asked.every((q) => q.by === 'user-1')); }, 40_000);
+  await refresh({ ...x, ai });
+  await check('Stop after reloading an engine turn finishes it and leaves no thread, even when the provider is still waiting', async () => {
+    const n = ai.asked.length, was = ai.answer;
+    let finish; ai.answer = () => new Promise((ok) => { finish = ok; });
+    try {
+      await x.say('Build a calendar'); await until('waiting for the answer', () => !!finish, 15_000);
+      const id = await p.run(() => app.canvas.works[0].id);
+      await p.afresh();
+      await until('the same engine turn', () => p.run((id) => globalThis.app?.canvas.works.some((w) => w.id === id && w.on && w.state === 'Thinking'), id).catch(() => false), 20_000);
+      await p.inside('Bar', () => document.querySelector('#stop').click());
+      await until('stopped', async () => (await x.last()).state === 'Stopped', 6000);
+      await until('the thread is removed', async () => (await engine('hello')).threads.length === 0, 6000);
+      finish(html('Calendar | 300x200', '<p>late</p>')); await sleep(300);
+      assert.equal(ai.asked.length, n + 1); assert.equal(await x.piece('Calendar'), null);
+      assert.equal(await p.run((id) => !!app.space.state.get('_said:' + id) || !!sessionStorage.getItem(`making:${app.address}:${id}`), id), false);
+      await p.click(...(await p.find('Bar', 'textarea'))); await p.key('a', 2); await p.key('Backspace');
+    } finally { finish?.(''); ai.answer = was; }
+  }, 55_000);
   await check('its owner cannot lend it, for it is not among what can be lent; nobody else hears of it', async () => {
     assert.equal(await p.run(() => app.sheet.loans.mine().flatMap((m) => app.sheet.loans.switches(m)).length), 0); const den = await start({ port: await freePort(), dir: path.join(tmp, 'ext-den'), models: false, quiet: true, name: 'Den' }); await p.run((l) => app.sheet.pair(l), den.line.replace(/\/\/[^/:]+/, '//localhost')); const link = await p.run(() => app.space.invite({ hints: { name: 'Test' } })), y = await visit('ext-bo', { home: den, url: here(link, den), who: 'Bo' });
     await until('they see each other', () => y.p.run(() => app.space.everyone().some((e) => e.name === 'Ana' && e.here))); await panel(y.p); await sleep(500); assert.equal(await y.p.run(() => app.models.all.length), 0); assert(!(await y.p.run(() => JSON.stringify(app.space.present))).includes('gpt-')); assert.doesNotMatch(await model(y.p), /gpt-|ana@/); await y.end(); await den.close(); }, 60_000);

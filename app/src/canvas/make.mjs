@@ -1,7 +1,8 @@
 // From words to working pieces: a model writes, the host runs the result out of sight and tries it like a person would, what
 // goes wrong is sent back to be mended, and only what works takes its place, for everyone at once.
 import { Frame } from './frame.mjs';
-import { join } from '../core/lines.mjs'; import { DECIDE_REPAIR, NO_PIECE, brief, complaint, drift, edited, isQuestion, readAnswer } from './guide.mjs';
+import { reconnect, session } from './session.mjs';
+import { join } from '../core/lines.mjs'; import { DECIDE_REPAIR, NO_PIECE, brief, complaint, drift, edited, isQuestion, readAnswer, speaksOf, wantsWords } from './guide.mjs';
 import { shortId } from '../core/space.mjs'; import { TOKENS, asLook } from './theme.mjs';
 const ROUNDS = 4, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), same = (a, b) => a?.trim().toLowerCase() === b?.trim().toLowerCase();
 
@@ -9,32 +10,70 @@ const ended = (s) => (/[.!?…]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
 /** The first words of an answer, up to where a sentence ends. */
 const brief_ = (says, most = 240) => { const l = says.split('\n')[0]; if (l.length <= most) return l; const cut = l.slice(0, most), end = Math.max(...['. ', '! ', '? '].map((x) => cut.lastIndexOf(x))); return end > 60 ? cut.slice(0, end + 1) : cut.slice(0, cut.lastIndexOf(' ')) + '…'; };
 
+/** Use the very same snapshot rules for the host preview and the request. Never include personal edits in a shared change. */
+export function prepare(host, { text, target, recent, just }) {
+  const state = host.space.state, schemaOnly = !!host.models.schemaOnly;
+  const basis = (p) => ({ ...p, code: just ? p.code : p.shared, from: madeIn(host, p.id) });
+  const pieces = host.pieces(state).map(basis), here = (p) => (p && pieces.find((x) => x.id === p.id)) ?? null;
+  const named = pieces.filter((p) => p.id === target?.id || speaksOf(text, p.name)).map((p) => p.name);
+  const kinds = [];
+  for (const [kind, count] of state.kinds()) {
+    if (host.hidden(kind) || kind.startsWith('_')) continue;
+    const used = usedBy(pieces, kind);
+    if (!speaksOf(text, kind) && !speaksOf(text, kind + 's') && !used.some((name) => named.includes(name)) && !(isQuestion(text) && !named.length)) continue;
+    const rows = state.list(kind, 300).map((r) => {
+      const { key, parts, step, ...plain } = r;
+      return { ...(kind === 'file' ? plain : r), $by: host.nameOf(r.$by) };
+    });
+    kinds.push({ kind, count, rows, used });
+  }
+  const room = host.models.room?.() ?? 60_000, budget = Math.max(Math.min(room, 8000), room - Math.max(0, text.length - 4000));
+  const before = schemaOnly ? [] : host.chat?.before(just) ?? [];
+  const q = brief({ text, pieces, kinds, people: host.space.everyone().filter((p) => !p.machine), target: here(target), recent: here(recent), before, look: worn_(state), budget, linux: !!host.linux, schemaOnly });
+  return { ...q, pieces, basis, here, room, schemaOnly };
+}
+
 /** target: the piece the request is about. recent: the one that was made or changed for this person a moment ago, and may be meant.
  * just: change the piece only for this person; everyone else keeps theirs. words: what the change is called in the history. tells: what the chat says about it, as records
  * that go into the same change, so that the two come, and are erased, together. It has room for the whole answer; `says` is what the bar shows of it. */
-export async function make(host, { text, words = text, target = null, recent = null, near = null, just = false, anyone = false, signal, show, tells = () => null }) {
-  // What goes to everyone grows out of what everyone has. A version that only this person sees, or has not saved yet, is shown to no model for it, and so gets into no answer. `from`: the change that version came with.
-  const basis = (p) => ({ ...p, code: just ? p.code : p.shared, from: madeIn(host, p.id) }), state = host.space.state, pieces = host.pieces(state).map(basis), here = (p) => (p && pieces.find((x) => x.id === p.id)) ?? null; target = here(target); recent = here(recent); const kinds = [...state.kinds()].filter(([k]) => !host.hidden(k) && !k.startsWith('_')).map(([kind, count]) => ({ kind, count, rows: state.list(kind).slice(-300).map((r) => { const { key, parts, step, ...plain } = r; return { ...(kind === 'file' ? plain : r), $by: host.nameOf(r.$by) }; }), used: usedBy(pieces, kind) }));
-  const room = host.models.room?.() ?? 60_000, budget = Math.max(Math.min(room, 8000), room - Math.max(0, text.length - 4000)); let { system, messages, shown } = brief({ text, pieces, kinds, people: host.space.everyone().filter((p) => !p.machine), target, recent, before: host.chat?.before(just) ?? [], look: worn_(state), budget }); // a long request takes its room from what is shown along with it
+export async function make(host, { text, words = text, target = null, recent = null, near = null, just = false, anyone = false, signal, show, tells = () => null, sessionId = null, resume = null }) {
+  if (resume) { show({ state: 'Reconnecting' }, true); resume = await reconnect(host.models, resume, signal); }
+  const context = prepare(host, { text, target, recent, just });
+  const active = sessionId && await session(host, sessionId, context, { just, recent, near }, signal, resume);
+  const { basis, pieces, here, room, schemaOnly, system, shown } = context;
+  let { messages } = context; target = here(target); recent = here(recent);
   const box = spotFor(host, near ?? (target && !target.dock ? [target.x + target.w + 24, target.y] : null)); let live = [], asked = false, tried = false, told = '', wears = null; const drop = () => { for (const t of live.splice(0)) { t.frame?.close(); t.poke?.close(); if (t.frame && host.coming.get(t.id) === t.frame) host.coming.delete(t.id); host.due(t.id); } };
+  if (resume) {
+    const step = resume.step;
+    ({ asked, tried, told, wears } = step); messages = [...messages, ...step.extra];
+    for (const id of step.shown) shown.add(id);
+  }
   // The view goes to where something new will stand once the model begins to write it. Until then nobody knows: it may change what is here, or only say something.
   // Whoever has gone somewhere else meanwhile is left there: the bar tells them when it is finished, and takes them to it.
   const began = Date.now(), gone = () => host.went > began; let from = null, to = null, stay = false; const place = () => { if (to) return; from = host.cam; if (!gone()) host.reveal(box); to = host.cam; show({ box }, true); }, back = () => { if (to && to !== from && host.cam === to) host.move(from, true); };
   signal.addEventListener('abort', drop); const talk = {}; // the rounds of one request are one conversation, with one model
   try {
-    rounds: for (let round = 1; ; round++) {
+    rounds: for (let round = resume?.step.round ?? 1; ; round++) {
+      signal.throwIfAborted();
+      const turn = active?.turn({ round, asked, tried, told, wears, shown: [...shown], extra: messages.slice(1) });
       show({ state: round === 1 ? 'Thinking' : 'Mending it' }, true);
-      const answer = await host.models.think({ system, messages, signal, talk, anyone, onText: (_, all) => { const r = readAnswer(all, { open: true }), at = r.pieces.at(-1); if (!target && at && (at.name ? !pieces.some((p) => same(p.name, at.name)) : at.code.length > 200)) place(); show({ state: at?.name ? `Writing ${at.name}` : r.pieces.length ? 'Writing' : 'Thinking', words: all.length }); } });
-      signal.throwIfAborted(); const read = readAnswer(answer.text); show({ by: answer.model }); if (read.look) wears = asLook(read.look);
+      let parsedAt = -Infinity;
+      const answer = await host.models.think({ system, messages, signal, talk, anyone, turn, onText: (_, all) => { const tick = performance.now(); if (tick - parsedAt < 80) return; parsedAt = tick; const r = readAnswer(all, { open: true }), at = r.pieces.at(-1); if (!target && at && (at.name ? !pieces.some((p) => same(p.name, at.name)) : at.code.length > 200)) place(); show({ state: at?.name ? `Writing ${at.name}` : r.pieces.length ? 'Writing' : 'Thinking', words: all.length }); } });
+      signal.throwIfAborted(); const read = readAnswer(answer.text); show({ by: answer.model, model: host.models.label(talk.route) }); if (read.look) wears = asLook(read.look);
       // Another round goes on from this answer. A small model has no room for every try so far: then it gets only the last one, and if that is too much, there is none.
       const next = (why, most = ROUNDS, letters = answer.text.length * 1.3) => { const more = [{ role: 'assistant', content: answer.text }, { role: 'user', content: why }]; return round >= most ? null : [[...messages, ...more], [messages[0], ...more]].find((m) => host.models.fits?.({ system, messages: m, talk, letters }) ?? true) ?? null; }, again = (why, most) => { const m = next(why, most); if (m) messages = m; return !!m; };
       const look = (p) => { if (pieces.reduce((n, x) => n + (shown.has(x.id) ? x.code.length : 0), p.code.length) > room || !next(LOOK(p), ROUNDS, p.code.length * 1.3)) return false; shown.add(p.id); return true; };
       let plan = read.pieces.length || read.edits.length ? plan_(host, read, { target, pieces, box, text, shown, look }) : null;
       if (wears && just) throw Error('The canvas looks the same for everyone, so it was left as it is. Ask again without “Only for me”.');
       if (read.look && plan === null && !tried) { const whole = read.says || 'The canvas has another look.'; await host.space.set({ '_theme:main': wears, ...tells(whole, []) }, words); return { ok: true, says: brief_(whole), whole, pieces: [], kept: true }; }
-      if (plan === null) { // words only: right for a question, and otherwise asked about once, because small models forget
-        if (tried && !isQuestion(text)) throw weak('The model stopped answering with a piece.'); if (asked || isQuestion(text) || !again(NO_PIECE)) { const whole = read.says || 'The model gave no answer.'; return { ok: true, says: whole.length > 1200 ? `${whole.slice(0, 1200)}…` : whole, whole, pieces: [] }; }
-        asked = true; continue;
+      if (plan === null) {
+        const whole = read.says;
+        if (whole && wantsWords(text)) return { ok: true, outcome: 'Answered', says: whole.length > 1200 ? `${whole.slice(0, 1200)}…` : whole, whole, pieces: [] };
+        if (/[?？؟]$/.test(whole)) return { ok: false, outcome: 'Needs clarification', says: `Needs clarification: ${whole}`, pieces: [] };
+        if (tried) throw weak('The model stopped answering with a piece.');
+        // A small model sometimes forgets the HTML. Ask once for the missing piece.
+        if (!asked && again(NO_PIECE)) { asked = true; continue; }
+        return { ok: false, outcome: 'No tool made', says: `No tool made. ${whole || 'The model gave no answer.'}`, pieces: [] };
       }
       tried = true; told ||= read.says; // what it is for is said with the first version; later ones speak of what was mended
       if (plan.why) { if (!again(plan.why)) throw weak(plan.tell); continue; }
@@ -45,14 +84,22 @@ export async function make(host, { text, words = text, target = null, recent = n
         show({ state: 'Trying it out', words: answer.text.length }, true);
         live = await Promise.all(plan.map((p) => tryOut(host, p, signal, { first: round === 1, pieces }))); signal.throwIfAborted();
         const bad = live.filter((t) => t.problems.length), broken = live.filter((t) => t.broken);
-        if (bad.length && again(`I ran it. This went wrong:\n${bad.map((t) => `In ${t.name}:\n${complaint(t.problems, t.code)}`).join('\n')}\n${DECIDE_REPAIR}`)) { drop(); continue rounds; }
+        if (bad.length && !schemaOnly && again(`I ran it. This went wrong:\n${bad.map((t) => `In ${t.name}:\n${complaint(t.problems, t.code)}`).join('\n')}\n${DECIDE_REPAIR}`)) { drop(); continue rounds; }
         if (broken.length) throw weak(`It did not work${round > 1 ? ` after ${round} tries` : ''}. ${ended(broken[0].problems[0]?.text ?? 'It drew nothing.')}${broken[0].was ? ` ${broken[0].name} is as it was.` : ''}`);
         // Changing a tool must not quietly lose what it showed.
         const lost = live.flatMap((t) => (t.lost?.length ? [t] : []));
         if (lost.length) {
           show({ state: 'Waiting for you' }, true); const t = lost[0], names = t.lost.slice(0, 3).map((x) => `“${x.name}”`).join(', '), pick = await host.onLost({ name: t.name, count: t.lost.length, of: t.had, names, all: t.lost }); signal.throwIfAborted();
           if (pick === 'keep') { drop(); return { ok: false, says: `Kept ${t.name} as it was.`, pieces: [] }; }
-          if (pick === 'mend') { if (!again(`It works, but it no longer shows ${t.lost.length} of the ${t.had} records it showed before: ${t.lost.slice(0, 12).map((x) => `${x.id} (${x.name})`).join(', ')}. Show them all again. ${DECIDE_REPAIR}`, ROUNDS + 2)) { drop(); return { ok: false, says: `The model could not show them all. ${t.name} is as it was.`, pieces: [] }; } drop(); continue rounds; }
+          if (pick === 'mend') { if (schemaOnly || !again(`It works, but it no longer shows ${t.lost.length} of the ${t.had} records it showed before: ${t.lost.slice(0, 12).map((x) => `${x.id} (${x.name})`).join(', ')}. Show them all again. ${DECIDE_REPAIR}`, ROUNDS + 2)) { drop(); return { ok: false, says: `The model could not show them all. ${t.name} is as it was.`, pieces: [] }; } drop(); continue rounds; }
+        }
+        let checked = 0;
+        for (const t of live) if (t.was && host.mine.examples?.[t.id]?.length) {
+          show({ state: 'Checking examples' }, true);
+          const approved = await host.checkChange(t.was, t.code, signal);
+          signal.throwIfAborted();
+          if (!approved) return { ok: false, outcome: 'Needs attention', says: `Kept ${t.name} as it was.`, pieces: [] };
+          checked++;
         }
         const v = wears ? { '_theme:main': wears } : {}, worn = [];
         for (const t of live) {
@@ -71,7 +118,7 @@ export async function make(host, { text, words = text, target = null, recent = n
           const gone_ = moved.find((t) => !host.space.state.get(t.id)), by = (t, f) => host.space.state.records.get(t.id)?.fields.get(f)?.[0]?.e.by, who = (pub) => (host.space.isMe(pub) ? ['You have', 'you'] : [`${host.nameOf(pub)} has`, 'they']); if (gone_) throw Error(`${who(by(gone_, '$gone'))[0]} removed ${gone_.name} meanwhile, so nothing was changed.`);
           for (const { id } of moved) { const i = pieces.findIndex((p) => p.id === id); pieces[i] = basis(host.pieces(host.space.state).find((p) => p.id === id)); if (target?.id === id) target = pieces[i]; } drop();
           const both = plan.map((p) => { const is = here(p); if (!is || is.from === p.was.from) return p; const code = join(p.was.code, p.code, is.code), kept = (k) => (p[k] === p.was[k] ? is[k] : p[k]); return code === null ? null : { ...p, was: is, code, dock: kept('dock'), align: kept('align') }; }); // where they touched other lines it gets both, and is tried out again
-          if (times < 5 && both.every(Boolean)) { plan = both; continue; } if (again(moved.map((t) => MOVED(here(t), host.nameOf(by(t, 'code')))).join('\n\n'), ROUNDS + 1)) continue rounds;
+          if (times < 5 && both.every(Boolean)) { plan = both; continue; } if (again(moved.map((t) => MOVED(here(t), schemaOnly ? 'Another person' : host.nameOf(by(t, 'code')))).join('\n\n'), ROUNDS + 1)) continue rounds;
           const [has, they] = who(by(moved[0], 'code')); throw Error(`${has} changed ${moved[0].name} meanwhile. It is as ${they} left it: ask again.`);
         }
         for (const t of worn) host.wear(t.id, t.code, t.libs);
@@ -83,10 +130,10 @@ export async function make(host, { text, words = text, target = null, recent = n
         }));
         host.refresh(); const born = now.filter((t) => !t.was && !t.dock).at(-1), other = now.find((t) => !t.dock); let away = null;
         if (born ?? (!target && other)) { const { id } = born ?? other; if (!born) back(); stay = true; if (gone()) away = host.inView(id) ? null : id; else host.lookAt(id, !!born); if (born && !gone()) host.focus(id, target?.id ?? null); }
-        return { ok: true, says, whole, pieces: now.map((t) => t.id), made, away };
+        return { ok: true, outcome: left.length ? 'Needs attention' : checked === now.length ? 'Checks passed' : 'Built — examples not checked', says, whole, pieces: now.map((t) => t.id), made, away };
       }
     }
-  } finally { if (!stay) back(); talk.end?.(); drop(); signal.removeEventListener('abort', drop); }
+  } finally { if (!stay) back(); active?.close(); if (!host.gone) talk.end?.(); drop(); signal.removeEventListener('abort', drop); }
 }
 
 /** The look that somebody gave this canvas, if anybody did. */
@@ -164,7 +211,7 @@ async function tryOut(host, p, signal, { first, pieces }) {
   if (!tried && !signal.aborted) t.problems.push({ text: `It stopped answering${poke.doing ? ` when I ${poke.doing}` : ''}: something in it goes on for ever.`, line: null });
   const did = new Set(); for (const x of [...frame.problems, ...poke.problems]) { const words = x.text + (x.doing ? ` This happened when I ${x.doing}.` : ''); if (!did.has(x.text)) { did.add(x.text); t.problems.push({ text: words, line: x.line }); } }
   if (!seen || !tried) { t.broken = !signal.aborted; host.beatAt = Date.now(); for (const f of host.frames.values()) if (f.port) { f.heard = Math.min(f.heard, Date.now() - 6000); f.post({ ping: true }); } } // the others may be held up too: see soon
-  if (frame.dead) t.broken = true; // turned away, and why is among its problems
+  if (frame.dead || frame.unavailable || poke.unavailable) t.broken = true; // turned away, and why is among its problems
   else if (!seen) { t.broken = true; t.problems.push({ text: 'It did not finish loading: something in it runs forever, or never lets the page load.', line: null }); }
   else if (seen.things === 0 && !p.dock) { t.broken = true; t.problems.push({ text: 'The page is empty: nothing was drawn.', line: null }); }
   if (seen && frame.problems.length && !seen.text.trim() && seen.things < 3) t.broken = true;

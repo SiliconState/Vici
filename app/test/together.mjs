@@ -38,7 +38,12 @@ document.querySelector('button').onclick = () => { space.add('made', { at: Date.
 const TALLY = `<button>+1</button> <b id=total></b><script>const button = document.querySelector('button'), total = document.querySelector('#total'); ${/button\.onclick = .*? 0\); \}\)/.exec(brief({ text: 'x', pieces: [], kinds: [], people: [] }).system)[0]}</script>`;
 const TOOLS = { Tally: TALLY, Plain: PLAIN, Redraw: REDRAW, Said: SAID, Pick: PICK, Post: FORM, Chess: CHESS, Lines: LINES, Later: LATER, Desk: DESK, Title: TITLE, Fresh: FRESH }, model = await fakeModel(Object.entries(TOOLS).map(([name, code]) => [new RegExp(`make ${name}`), html(`${name} | 420x260`, code)]));
 const a = await visit('ana', { model }); await a.p.run((l) => app.sheet.pair(l), a.home.line); await until('kept', () => a.p.run(() => [...app.net.homes.values()].some((h) => h.saved))); const b = await visit('bo', { url: here(await a.p.run(() => app.space.invite()), a.home), who: 'Bo' });
-const make = async (name) => { await a.say(`make ${name}`); await a.made(name); await until('Bo has it', () => b.p.run((n) => [...app.canvas.frames.values()].some((f) => f.name === n && f.seen), name)); for (const v of [a, b]) await v.fit(); };
+const make = async (name) => {
+  const n = model.asked.length;
+  await a.made(`make ${name}`); assert.equal(model.asked.length, n + 1);
+  await until('Bo has it', () => b.p.run((n) => [...app.canvas.frames.values()].some((f) => f.name === n && f.seen), name));
+  for (const v of [a, b]) await v.fit();
+};
 const val = (v, name) => v.p.inside(name, () => document.querySelector('textarea')?.value ?? null), put = async (v, name, at) => { await v.p.click(...(await v.p.find(name, 'textarea'))); await v.p.inside(name, (at) => { const t = document.querySelector('textarea'); t.focus(); t.setSelectionRange(at < 0 ? t.value.length : at, at < 0 ? t.value.length : at); }, at); }, caret = (v, name) => v.p.inside(name, () => { const t = document.querySelector('textarea'); return [t.selectionStart, t.value.slice(0, t.selectionStart)]; });
 const field = (v, id, f) => v.p.run((id, f) => app.space.state.get(id)?.[f], id, f), slow = async (v, text) => { for (const c of text) { await v.p.type(c); await sleep(12); } };
 const part = async (n, run) => { if (!only.length || only.includes(n)) await run(); };

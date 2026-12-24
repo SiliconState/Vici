@@ -55,12 +55,18 @@ sections.wish = async () => {
     assert.equal(await p.run(() => app.canvas.works.length), 0); assert(!web.asked.some((u) => /packing|make=/.test(u)), 'the web host heard of it'); assert(!/make=/.test(await p.run(() => location.href)));
   });
   await check('it does not push away what stood there unsent, and does not come twice', async () => {
-    await again(p, '#make=' + encodeURIComponent('A timer')); await until('both are there', async () => (await bar(p)) === `${wish}\nA timer`); await again(p, '#make=' + encodeURIComponent('A timer')); await sleep(300); assert.equal(await bar(p), `${wish}\nA timer`); await again(p, ''); assert.equal(await bar(p), `${wish}\nA timer`);
+    const second = 'A timer ' + 'x'.repeat(1386) + '🎯';
+    for (let i = 0; i < 2; i++) {
+      await again(p, '#make=' + encodeURIComponent(second));
+      assert.equal(await until('separate request', () => p.run(() => document.querySelector('.card.ask textarea')?.value)), second);
+      assert.equal(await bar(p), wish); assert.equal(await p.run(() => app.canvas.works.length), 0);
+    }
+    await again(p, ''); assert.equal(await bar(p), wish);
   });
   await check('where there is no bar to put it in, it stands in a box of its own', async () => {
     await p.run(() => app.space.set({ '_piece:bar': { $gone: true } })); await again(p, '#make=' + encodeURIComponent(wish)); assert.equal(await until('the box', () => p.run(() => document.querySelector('.card.ask textarea')?.value)), wish); assert.equal(await p.run(() => app.canvas.works.length), 0); await p.run(() => { app.canvas.box.close(); return app.space.set({ '_piece:bar': { $gone: false } }); }); await until('the bar is back', () => p.run(() => !!app.canvas.bar));
   });
-  await check('nonsense behind the address does no harm', async () => { for (const more of ['#make=%', '#make=', '#tool=nothing', '#tool=%E0%A4%A']) { await again(p, more); assert.equal(await bar(p), `${wish}\nA timer`); assert.equal(await p.run(() => document.querySelector('#cards').innerText), ''); } });
+  await check('nonsense behind the address does no harm', async () => { for (const more of ['#make=%', '#make=', '#tool=nothing', '#tool=%E0%A4%A']) { await again(p, more); assert.equal(await bar(p), wish); assert.equal(await p.run(() => document.querySelector('#cards').innerText), more === '#make=%' ? 'That request link is incomplete. Paste the full request instead.' : ''); } });
   await x.end();
 };
 sections.tool = async () => {
@@ -198,7 +204,7 @@ sections.back = async () => {
 sections.boxes = async () => {
   const x = await from('boxes', ''), { p } = x, wide = (width, height) => p.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 640 });
   await check('no pills on the way in, in the panel, or in what it opens', async () => {
-    await asked(p); assert.deepEqual(await p.run(pills), []); await enter(p, 'Ana'); await p.run(() => app.sheet.toggle(true)); await p.run(() => [...document.querySelectorAll('#sheet button')].find((b) => b.textContent === 'Invite someone').click()); await until('a link', () => p.run(() => !!document.querySelector('#sheet input[readonly]'))); assert.deepEqual(await p.run(pills), []); await p.run(() => app.sheet.toggle(false)); await p.run(() => app.canvas.note('Something', 'Undo', () => {}, 60_000)); assert.deepEqual(await p.run(pills), []); await p.run(() => [...document.querySelectorAll('#cards button')].at(-1).click());
+    await asked(p); assert.deepEqual(await p.run(pills), []); await enter(p, 'Ana'); await p.run(() => app.sheet.toggle(true)); await p.run(() => [...document.querySelectorAll('#sheet button')].find((b) => b.textContent === 'Invite someone').click()); await p.run(() => [...document.querySelectorAll('#sheet button')].find((b) => b.textContent === 'Create link').click()); await until('a link', () => p.run(() => !!document.querySelector('#sheet input[readonly]'))); assert.deepEqual(await p.run(pills), []); await p.run(() => app.sheet.toggle(false)); await p.run(() => app.canvas.note('Something', 'Undo', () => {}, 60_000)); assert.deepEqual(await p.run(pills), []); await p.run(() => [...document.querySelectorAll('#cards button')].at(-1).click());
   });
   await check('none in the ready-made tools either', async () => {
     const names = await p.run(() => { app.sheet.toggle(true); const all = [...document.querySelectorAll('#sheet [data-part=ready] button')].map((b) => b.textContent); app.sheet.toggle(false); return all; }), bad = []; assert(names.length > 8);

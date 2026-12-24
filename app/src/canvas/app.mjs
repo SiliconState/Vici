@@ -7,17 +7,19 @@ import { connect } from '../core/connect.mjs';
 import { dropped, kv, notesFor, spaces, storeFor } from '../core/store-web.mjs';
 import { Models, machines, servers } from '../models/models.mjs'; import { Plans } from '../models/plan.mjs';
 import { Canvas, el } from './canvas.mjs';
+import { inWorker } from './turn.mjs';
 import { Sheet } from './sheet.mjs';
 import { SHELL, STARTERS, firstBoard } from './start.mjs';
 import { FILES, READY } from './ready.mjs'; import { isOurs, renewed } from './former.mjs'; import { reach } from './reach.mjs'; import { signedIn } from '../models/signin.mjs'; import PICTURE from '../pieces/picture.html';
+import { linkedRequest } from './request.mjs';
 import { settle } from './look.mjs'; import { Front, LOST, ready } from './front.mjs'; import { given } from './nearby.mjs';
 /** The canvas itself is black on white: colour belongs to the people on it. White can be read on each of these. */
 const COLORS = ['#2f7d3b', '#c84a12', '#0a66d0', '#8a43d3', '#946100', '#0b7a75', '#c22a68', '#4a55c8'], sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** What somebody chose on the way here: on stackhaus.xyz one can say what one wants, or pick a ready-made tool, and finds it waiting. It comes after the #, so no server is told. */
 export function brought(hash = location.hash) {
-  const m = /^#(make|tool)=(.+)$/s.exec(hash); if (!m) return null; let v; try { v = decodeURIComponent(m[2]).trim(); } catch { return null; }
-  if (m[1] === 'make') return v ? { make: v.slice(0, 1000) } : null; const tool = READY.find((r) => r.name.toLowerCase().replace(/\W+/g, '-') === v.toLowerCase()); return tool ? { tool } : null;
+  const m = /^#(make|tool)=(.+)$/s.exec(hash); if (!m) return null; if (m[1] === 'make') return linkedRequest(m[2]); let v; try { v = decodeURIComponent(m[2]).trim(); } catch { return null; }
+  const tool = READY.find((r) => r.name.toLowerCase().replace(/\W+/g, '-') === v.toLowerCase()); return tool ? { tool } : null;
 }
 /** Which canvas the address asks for: a link someone sent, one this browser already has, or none. `lost`: it asks for one that cannot be opened with it. */
 async function asked() {
@@ -51,9 +53,18 @@ export async function boot({ root = document.body, frameUrl, boxed = false, sour
   if (fresh) { await space.join(); await begin(); }
   else { tint(space, me); if (!space.member || space.people.get(me.pub).said !== me.name) await arrive(space, me, front, !!want.link, had); if (space.starts && space.member && !space.state.list('_piece').length) await begin(); }
 
-  const lent = machines(space), plans = new Plans(space, lent.think, extras.plan), models = await new Models({ sources: [servers({ saved: async () => (await kv.get('servers')) ?? [], knock: doors.may, ...(web && { typed: web }) }), ...sources(space), lent, plans], keep: kv, far: doors.far }).open();
+  const lent = machines(space), plans = new Plans(space, lent.think, extras.plan), models = await new Models({ sources: [servers({ saved: async () => (await kv.get('servers')) ?? [], knock: doors.may, ...(web && { typed: web }) }), ...sources(space), lent, plans], keep: kv, far: doors.far, inWorker }).open();
   const bar_ = space.state.get('_piece:bar'), takes = typeof bar_?.code === 'string' && renewed(bar_.code).includes('piece.kept.draft'); // somebody may have made another bar of it, or none
-  if (brings?.make && takes) await notesFor(address).change((n) => { const bar = n?.kept?.['_piece:bar'], had = bar?.draft ?? ''; return { ...n, kept: { ...n?.kept, '_piece:bar': { ...bar, wanted: null, about: had && bar?.about?.mine ? bar.about : null, draft: `\n${had}\n`.includes(`\n${brings.make}\n`) ? had : [had, brings.make].filter(Boolean).join('\n') } } }; }); // it stands in the bar, after what they had begun there: they press the button themselves
+  let notice = brings?.problem, separate = false;
+  if (brings?.make && takes) await notesFor(address).change((n) => {
+    const bar = n?.kept?.['_piece:bar'], had = bar?.draft ?? '';
+    if (had || bar?.about?.piece) {
+      separate = had !== brings.make || !!bar.about?.piece;
+      if (separate) notice = 'Your draft is still in the bar. The request from the link is separate.';
+      return n;
+    }
+    return { ...n, kept: { ...n?.kept, '_piece:bar': { ...bar, wanted: null, draft: brings.make } } };
+  }); // A link never extends, retargets or submits a draft.
   const canvas = new Canvas({ space, root, keep: notesFor(address), models, starters: [...STARTERS, ...READY.map((r) => r.code)], shell: SHELL, renewed, isOurs, frameUrl, boxed, web, linux, near, kit: { files: FILES, picture: PICTURE } }); await canvas.open();
   const sheet = new Sheet({ canvas, space, net, models, plans, root, kv, spaces, address, here, beside: here ? (extras.pair ? here : null) : near, extras, doors, site, page: guest, open: go });
   if (fresh && extras.pair) sheet.pair(extras.pair, true).catch(() => {}); // started on the very computer that runs the program: it holds the canvas and lends its models without being asked
@@ -64,7 +75,7 @@ export async function boot({ root = document.body, frameUrl, boxed = false, sour
   addEventListener('pageshow', (e) => { if (e.persisted && left) Promise.race([left, sleep(1500)]).then(() => location.reload()); }); // back from another page, and the browser had kept this one as it was: it let go of everybody when it was left, so it begins afresh
   addEventListener('hashchange', async () => { const h = location.hash.slice(1); if (!h || h === address.slice(0, 12)) return; const { lost } = await asked(); if (!lost) return location.reload(); history.replaceState(null, '', bar); canvas.note(LOST[lost].note, null, null, 20_000); }); // another link was pasted into the address of this very tab, or it is the way back to the canvas before: a browser loads nothing anew for that
   space.on('note', (t) => canvas.note(t)); space.on('trouble', (t) => canvas.note(t, null, null, 20_000)); if (want.lost && !front.told) canvas.note(`${LOST[want.lost].note}${fresh ? '' : ' Here is the one you had open last.'}`, null, null, 20_000); sheet.choice.gpt.back(); if (back?.key) sheet.choice.arrive(back.key); else if (back) canvas.note(back.wrong);
-  const app = { space, net, models, canvas, sheet, me, address }; globalThis.app = app; root.classList.add('ready'); Promise.race([canvas.settled(), sleep(1500)]).then(() => { front.leave(); sheet.light(); canvas.large.again(); if (brings?.make) { if (takes && canvas.bar) canvas.key({ key: 'k' }); else canvas.write(null, null, null, false, brings.make); } });
+  const app = { space, net, models, canvas, sheet, me, address }; globalThis.app = app; root.classList.add('ready'); Promise.race([canvas.settled(), sleep(1500)]).then(() => { front.leave(); sheet.light(); canvas.large.again(); if (notice) canvas.note(notice, null, null, 20_000); if (brings?.make) { if (!separate && takes && canvas.bar) canvas.key({ key: 'k' }); else canvas.write(null, null, null, false, brings.make); } });
   if (brings?.tool && !fresh && canvas.shapes) canvas.note(`${brings.tool.name}: put one on this canvas?`, 'Put it here', () => sheet.add(brings.tool), 30_000); // a link alone changes nothing in a canvas that is there already
   return app;
 }

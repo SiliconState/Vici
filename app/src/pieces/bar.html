@@ -2,6 +2,7 @@
   /* Where one says what one wants. One box, and hairlines between its parts. */
   html { background: transparent; height: auto; } body { padding: 0; min-height: 0; overflow: hidden; }
   #bar { background: var(--card); border: 1px solid color-mix(in srgb, var(--ink) 22%, var(--card)); border-radius: 10px; overflow: hidden; transition: border-color .15s; } #bar:focus-within { border-color: var(--ink); }
+  #preview { display:block; width:100%; background:none; border:0; border-radius:0; border-top:1px solid var(--line); padding:5px 15px; font-size:12px; text-align:left; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #says { display: flex; gap: 10px; align-items: baseline; max-height: 170px; overflow: auto; padding: 9px 8px 9px 15px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
   #says p { margin: 0; flex: 1; white-space: pre-wrap; text-wrap: pretty; overflow-wrap: anywhere; } #says small { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px var(--mono); letter-spacing: 0; } #says button { padding: 3px 10px; font-size: 12.5px; } #says.bad p { color: var(--bad); } #says.told p { cursor: pointer; }
   #live { display: inline-block; width: 7px; height: 7px; background: var(--accent); margin-right: 10px; vertical-align: 1px; animation: beat 1.1s ease-in-out infinite; } @keyframes beat { 50% { opacity: .2; } }
@@ -24,6 +25,7 @@
     <label id="who" title="Only you get this version of the tool. What is in it stays shared." hidden><input type="checkbox">Only for me</label>
     <button type="submit" class="primary">Make</button>
   </form>
+  <button type="button" id="preview" hidden></button>
   <div id="ideas" hidden></div>
 </div>
 <script>
@@ -79,6 +81,7 @@
   text.onfocus = () => { near = true; tell(); mark(); };
   for (const e of [says, ideas]) e.onmousedown = (m) => { if (document.activeElement === text && m.target.closest('button')) m.preventDefault(); }; // pressing a button there is no way out of the box, which would take it away from under the pointer
   $('#bar').addEventListener('focusout', (e) => { if (!$('#bar').contains(e.relatedTarget) && !text.value) setTimeout(() => { if (!document.hasFocus() || document.activeElement === document.body) { near = false; tell(); } }, 150); });
+  $('#preview').onclick = () => { lay(); space.panel('preview'); };
   space.work((w) => {
     work = w; if (w.put) take(w.put); const now = w.list.filter((x) => x.lost), x = lost && now.find((x) => !lost.has(x.id)); lost = new Set(now.map((x) => x.id)); if (x) again(x);
     if (x?.waits) go({ piece: x.piece, mine: x.mine }); else if (wanted && w.ready) go(wanted.what, wanted.at); else tell(); // they have pressed the button already, and now there is a model
@@ -86,8 +89,9 @@
   /** Says something in a line. What stands there already is left alone, for somebody may be marking it, to copy it. */
   const put = (line, words, live = false) => { if (line.textContent !== words || !!line.querySelector('#live') !== live) line.replaceChildren(...(live ? [Object.assign(document.createElement('span'), { id: 'live' })] : []), words); };
   function tell() {
+    const preview = $('#preview'); preview.hidden = !work.ready || !text.value; preview.textContent = `${work.model} · ${work.schemaOnly ? 'Schema only' : 'Preview context'}${who.firstChild.checked && !who.hidden ? ' · Records shared' : ''}`;
     offer(); const off = $('#off'); off.hidden = true; const w = work, now = w.list.find((x) => x.on) ?? w.list[0], line = says.querySelector('p'), side = says.querySelector('small'), stop = $('#stop'), show = $('#show'); line.title = ''; line.onclick = null; show.hidden = !!now?.on || !now?.away || now.away === found; show.onclick = () => { found = now.away; show.hidden = true; space.show(now.away); };
-    if (w.ready === false && !now?.on && !(now?.text?.startsWith('@') && !now.ok && now.id !== shut)) { // what was written to somebody needs none, and went wrong for another reason
+    if (w.ready === false && !now?.on && !(now && !now.ok && now.id !== shut && (now.text?.startsWith('@') || now.text?.length > 100_000))) { // what was written to somebody needs none, and went wrong for another reason
       const c = w.ended ? null : w.could, ask = c?.here && !c.asked, ready = offers.map((x) => x.name).filter(Boolean), now_ = text.value.trim() && ready.length ? `${ready.join(' and ')} ${ready.length > 1 ? 'are' : 'is'} ready to use.` : '';
       put(line, c?.asked ? `${c.name} has been asked. If they agree, ${wanted ? 'this goes on by itself' : 'you can go on right here'}.` : wanted ? `${target ? `The change to ${target.name}` : 'This'} waits for a model. ${now_}` : c ? `No model yet. ${c.name} has one, and could let you use it${c.here ? '' : ' when they are back'}.` : now_ ? `${now_} One of your own needs a model.` : ready.length && !w.ended ? 'The tools below work right away. One of your own needs a model.' : w.lack ?? '');
       off.hidden = !wanted; off.title = off.ariaLabel = 'Do not wait for a model'; off.onclick = () => { rest(); text.focus(); }; says.hidden = !(bare || near || text.value || c?.asked || (now && !now.ok)); says.className = ''; put(side, ''); stop.hidden = false; stop.textContent = ask ? `Ask ${c.name}` : w.ended ? 'Sign in again' : 'Choose a model'; stop.onclick = () => space.panel(ask ? 'borrow' : w.ended ? 'plan' : 'model'); return fit();
@@ -96,7 +100,7 @@
     says.className = `told${now.on || now.ok ? '' : ' bad'}`; line.title = 'Everything that was asked for here'; line.onclick = () => { const s = getSelection(); if (s.isCollapsed || !line.contains(s.anchorNode)) space.panel('chat'); }; // unless they are marking some of its words
     const of = now.on && now.name && !now.state.includes(now.name) ? `${now.name}: ${now.state[0].toLowerCase()}${now.state.slice(1)}` : now.state, many = w.list.filter((x) => x.on).length; // which tool it is about, as long as that is known
     put(line, now.on ? `${of}…` : now.says || now.state, !!now.on);
-    put(side, now.on ? (many > 1 ? `${many} at once` : now.words ? `${now.words.toLocaleString()} characters` : now.model ?? '') : `${now.took ? (now.took / 1000).toFixed(now.took < 10000 ? 1 : 0) + ' s · ' : ''}${now.model}`);
+    put(side, now.on ? (many > 1 ? `${many} at once` : now.words ? `${now.words.toLocaleString()} characters` : now.model ?? '') : `${now.ok ? now.state + ' · ' : ''}${now.took ? (now.took / 1000).toFixed(now.took < 10000 ? 1 : 0) + ' s · ' : ''}${now.model}`);
     const way = now.on || now.ok ? null : { limit: ['Manage usage', 'plan'], ended: ['Sign in again', 'plan'], away: ['Another model', 'model'], model: ['Another model', 'model'] }[now.why], close = () => { shut = now.id; says.hidden = true; fit(); }; // there is something to be done about it
     stop.hidden = !now.on && !way; stop.textContent = now.on ? 'Stop' : way?.[0]; stop.onclick = () => { if (now.on) return space.stop(now.id); space.panel(way[1]); close(); };
     off.hidden = now.on; off.title = off.ariaLabel = 'Close'; off.onclick = close;
@@ -107,6 +111,7 @@
    * leads away from this page and back, so that is kept like the words themselves. */
   const go = (what = { piece: target?.id ?? null, mine: !who.hidden && who.firstChild.checked }, once = null) => {
     const v = text.value.trim(); wanted = null; if (!v) return;
+    if (v.length > 100_000) { rest(); lay(); space.build(v, what).catch(() => {}); return; } // the host explains the limit; never empty or retarget an oversized draft
     if (work.ready === false && !v.startsWith('@')) { wanted = { what, at: Date.now() }; meant = { ...what }; near = true; point(); lay(); if (!work.could?.asked && !offers.length) space.panel('model'); return; } // where a tool that is there already may do, nobody is sent to choose a model first
     sent(); space.build(v, { ...what, once }).catch(() => again({ text: v, ...what }));
   };

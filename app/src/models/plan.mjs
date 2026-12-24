@@ -32,5 +32,5 @@ export class Plans {
   /** Where they are signed in, and else where they could be. */
   get all() { return [...(this.own?.how ? [{ sid: null, by: 'here', name: null, how: this.own.how }] : []), ...this.at.values()]; }
   get in() { return this.all.find((x) => x.how?.on) ?? null; }
-  async routes() { return [...this.at.values()].flatMap((x) => (x.how?.on ? x.how.models : []).slice(0, 12).filter((m) => typeof m?.id === 'string').map((m) => ({ id: `machine:${x.by}|${m.id}`, is: `chatgpt|${x.how.account ?? x.by}|${m.id.split('|').pop()}`, name: String(m.name ?? m.id).slice(0, 50), where: 'your ChatGPT plan', near: 3, free: false, only: true, room: 200_000, think: (q) => this.think(x.sid, m.id, q) }))); }
+  async routes() { return [...this.at.values()].flatMap((x) => (x.how?.on ? x.how.models : []).slice(0, 12).filter((m) => typeof m?.id === 'string').map((m) => ({ id: `machine:${x.by}|${m.id}`, is: `chatgpt|${x.how.account ?? x.by}|${m.id.split('|').pop()}`, name: String(m.name ?? m.id).slice(0, 50), where: 'your ChatGPT plan', near: 3, free: false, only: true, room: 200_000, resumable: true, think: (q) => this.think(x.sid, m.id, q) }))); }
 }

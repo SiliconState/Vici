@@ -12,7 +12,7 @@ const isPlan = (r) => !!r?.is?.startsWith('chatgpt|'), WAYS = { limit: 'Manage u
 const away = (v) => { try { if (v) return void sessionStorage.setItem('planning', JSON.stringify(v)); const was = JSON.parse(sessionStorage.getItem('planning')); sessionStorage.removeItem('planning'); return was; } catch { return null; } };
 /** Signing in with ChatGPT, as a person sees it: one button, what to do in the other tab, who is signed in, and where to see what was used. `plans` knows how it stands. */
 export class ChatGPT {
-  constructor(sheet) { Object.assign(this, { sheet, began: null, told: null }); sheet.plans.on(() => this.came()); sheet.canvas.onRefused = (e) => this.refused(e); const { models, plans } = sheet, lack = models.lack, ended = (sheet.canvas.planEnded = () => plans.all.some((x) => x.how?.ended)); models.lack = () => (ended() ? 'Your ChatGPT sign-in has ended. Sign in again, or choose another model.' : lack?.()); }
+  constructor(sheet) { Object.assign(this, { sheet, began: null, told: null }); sheet.plans.on(() => this.came()); sheet.canvas.onRefused = (e) => this.refused(e); const { models, plans } = sheet; sheet.canvas.planEnded = models.planEnded = () => !models.localOnly && plans.all.some((x) => x.how?.ended); }
   button(text, run, cls = '') { const b = this.sheet.button(text, run, cls); b.prepend(logo()); return b; }
   /** What stands among the ways to get a model. `first`: nothing else has the black button. */
   ways(first) {

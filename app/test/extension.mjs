@@ -30,9 +30,20 @@ sections.first = async () => {
 /** The extension as it is once Chrome has asked the person about one address and they said yes: no test can press that button. */
 const allowed = (origin) => { const dir = path.join(tmp, 'allowed'); fs.cpSync(EXT, dir, { recursive: true }); const f = path.join(dir, 'manifest.json'), m = JSON.parse(fs.readFileSync(f)); fs.writeFileSync(f, JSON.stringify({ ...m, host_permissions: [origin] })); return dir; };
 sections.server = async () => {
-  const model = await fakeModel([[/shopping list/i, html('Shopping | 400x420', LIST())]], { key: 'a-secret', cors: false }), a = await visit('server', { extension: allowed('http://127.0.0.1/*') });
+  let finish;
+  const model = await fakeModel([[/shopping list/i, html('Shopping | 400x420', LIST())], [/timetable/i, () => new Promise((ok) => { finish = ok; })]], { key: 'a-secret', cors: false }), a = await visit('server', { extension: allowed('http://127.0.0.1/*') });
   await check('a model server that wants a key and turns web pages away still works, once Chrome may reach it', async () => { await assert.rejects(a.p.run((u) => app.sheet.addModel(u), model.url), /needs a key/); await a.p.run((u) => app.sheet.addModel(u), `${model.url} a-secret`); await until('a model', () => a.p.run(() => app.models.all.some((r) => r.name === 'stand-in' && r.near === 0))); const w = await a.made('A shopping list'); assert(w.ok); assert((await a.seen('Shopping')).includes('Shopping')); assert.equal(await a.p.run(() => JSON.stringify([...app.space.history.log.values()].map((e) => e.v)).includes('a-secret')), false, 'the key stays here'); }, 40_000);
-  await a.c.kill(); model.close();
+  await check('a server in the extension keeps one call through reload, without leaving the key in the receipt', async () => {
+    const { p } = a, n = model.asked.length;
+    await a.nobody(); await a.say('Make a timetable'); await until('the server is busy', () => !!finish);
+    const id = await p.run(() => app.canvas.works[0].id);
+    const saved = await p.run((id) => sessionStorage.getItem(`making:${app.address}:${id}`), id);
+    assert(saved && JSON.parse(saved).handle.call); assert.doesNotMatch(saved, /a-secret|Make a timetable|127\.0\.0\.1|stand-in/);
+    await p.afresh(); await until('following the same turn', () => p.run((id) => globalThis.app?.canvas.works.some((w) => w.id === id && w.on), id).catch(() => false), 20_000);
+    finish(html('Times | 300x200', '<p>noon</p>')); await a.idle();
+    assert((await a.last()).ok); assert.match((await a.piece('Times')).code, /noon/); assert.equal(model.asked.length, n + 1);
+  }, 45_000);
+  finish?.(''); await a.c.kill(); model.close();
 };
 sections.keeper = async () => {
   const home = await start({ port: await freePort(), dir: path.join(tmp, 'keep'), models: false, quiet: true, name: 'Den' }), a = await visit('keep', { extension: EXT }); let b;
