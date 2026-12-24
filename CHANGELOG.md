@@ -2,7 +2,23 @@
 
 ## Not released yet
 
-All that has been new since 0.0.6 was read once more, line by line. This is what came of it.
+All that has been new since 0.0.6 was read once more, line by line, and tried in Firefox and in the engine of Safari as thoroughly as in Chrome. This is what came of it.
+
+**Writing in a list that others change too**
+- Your words stay in your row, whatever others do with the list, and however the tool draws itself. Until now they could land in somebody else's row and write over what stood there
+- `×` and a tick are about the row you pressed, and about no other, also if the list moves in that very moment. Such a press could hit another row, or do nothing. The same goes for the space bar
+- A number comes out as you typed it. In a list, 12.50 could become 0.215 or 1250, even with nobody else there
+- The first press after you have changed a text counts, and a click or `Tab` leads into the next field. Until now it often took a second one. `Enter` in an outline leads to the new line
+- Words you have typed and not saved yet are not written over by what others change, also when you have gone on to another field. If somebody removes the row you are writing in, it stays removed, and you can copy your words
+- Half a sentence is not saved just because somebody else has changed something
+- A form is empty once it is sent. A chat shows its newest line, and a list stays where you have scrolled it
+- Tools that draw themselves every second, or with every letter, can be typed in. A list of choices stays open, a day can be typed, and Japanese and other writing that takes several keys for one letter works in every list
+
+**In Firefox and Safari,** so on every iPhone
+- A tool that freezes as it starts no longer keeps you out of your canvas. Until now the page stood still each time you opened it. Now that tool is at rest when you open the canvas again, the second time at the latest, and has a button to run it again
+- In Safari, what goes wrong in a tool is told in words again, so that a model can mend it. Work in many small steps is no longer stopped as if it would never end
+- In Safari, a click into the minutes of the timer marks them, so that you can write over them. Until now a new number was added to the one that stood there. The same goes for a link you want to copy
+- In Safari, a canvas that you had deleted, and then went on with at an old address of Vici, comes along whole. Until now it could not be opened
 
 **Only for me**
 - What you ask for only for yourself stays only for you: when you load the page again, when you press another tool, and when the tool it was for is gone. Until now it could turn into a request for everyone
@@ -14,6 +30,7 @@ All that has been new since 0.0.6 was read once more, line by line. This is what
 - `Enter` presses nothing in the new version that is called something else than what you had before you
 - What a tool keeps for you, such as a high score, goes on from where it was at the last moment
 - The view stays where you have moved it, and the cursor at its letter, also in text with a form of its own
+- Words that went over are saved when you press `Enter` or go on elsewhere, in Safari and Firefox too
 
 **Looking back**
 - On a phone you see what you are looking at. Until now the panel lay over all of it, and closing the panel led back to today
@@ -32,6 +49,8 @@ All that has been new since 0.0.6 was read once more, line by line. This is what
 **On the canvas**
 - What you mark, to copy it, stays marked while others go on, in every tool and in the panel. In the bar, such as with a message that says what went wrong, it could hardly be marked at all
 - On a canvas with many tools, now and then one of them did not start. Each of them does now
+- Others see your cursor where it is once you pause. Until now it stood a few letters before your last one
+- In **Notes**, deleting a page no longer gives its title to another one, and **Sure?** is about the page where you pressed it
 - **Show everything** shows everything, however far apart it lies
 - `Ctrl+Z` in a tool with an undo of its own takes back one thing, not two
 - If two people have changed a tool at the same moment, the version you take keeps the libraries it was tried with
