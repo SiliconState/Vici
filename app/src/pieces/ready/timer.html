@@ -71,7 +71,8 @@
   for (const b of presets) {
     const mins = +b.textContent; b.ariaLabel = mins + (mins === 1 ? ' minute' : ' minutes'); b.onclick = () => set(mins * minute);
   }
-  custom.onfocus = () => custom.select();
+  // What stands there is marked, so that one can write over it. Safari puts the cursor there only after the click, which takes the marks away again
+  let entered = 0; custom.onfocus = () => { entered = Date.now(); custom.select(); }; custom.onclick = () => { if (Date.now() - entered < 800) setTimeout(() => { if (custom.selectionStart === custom.selectionEnd) custom.select(); }); };
   custom.onchange = () => {
     const value = custom.value.trim(), parts = /^(\d+):([0-5]?\d)$/.exec(value);
     const seconds = parts ? +parts[1] * 60 + +parts[2] : Math.round(Number(value.replace(',', '.')) * 60);
