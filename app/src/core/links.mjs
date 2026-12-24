@@ -115,8 +115,10 @@ export function direct(space, { stun = () => [], Peer = globalThis.RTCPeerConnec
   /** Each call has a number. Its parts may take different ways, so one can come before the call it belongs to, or long after it was given up. */
   function call(sid, first, no = Math.random().toString(36).slice(2, 12)) {
     drop(sid);
-    const urls = stun(), pc = new Peer({ iceServers: urls.length ? [{ urls }] : [] }), c = { pc, no, early: strays.get(sid + no) ?? [], link: null, first, at: Date.now() }; strays.delete(sid + no); calls.set(sid, c);
+    const urls = stun(), pc = new Peer({ iceServers: urls.length ? [{ urls }] : [] }), c = { pc, no, early: strays.get(sid + no) ?? [], link: null, first, at: Date.now() }; c.found = c.early.length > 0; strays.delete(sid + no); calls.set(sid, c);
     const wait = (ms) => { clearTimeout(c.limit); if (!c.over && !c.link) c.limit = setTimeout(() => end(sid, c, true), ms); }; c.heard = () => wait(20_000); wait(25_000);
+    /** A meeting place passes each word on to ten of those who are there, and forgets it. Where there are more, a part of a call made there may never arrive: the answer, or where the other one can be found. Nobody waits for that once there is another way to them: they are called anew by that one. */
+    const missed = () => { if (over || c.over || c.link) return; if (!space.way(sid) || (pc.remoteDescription && c.found)) return void setTimeout(missed, 1000).unref?.(); space.say('call', { no, end: true }, sid).catch(() => {}); drop(sid); tries.delete(sid); meet(sid); }; if (!space.way(sid)) setTimeout(missed, 2500).unref?.();
     const wire = (dc) => {
       dc.bufferedAmountLowThreshold = 200_000; const queue = [], slow = []; // parts of files wait until everything else has gone
       const flush = () => { while ((queue.length || slow.length) && dc.readyState === 'open' && dc.bufferedAmount < (queue.length ? 4_000_000 : 500_000)) dc.send(queue.length ? queue.shift() : slow.shift()); };
@@ -148,7 +150,7 @@ export function direct(space, { stun = () => [], Peer = globalThis.RTCPeerConnec
       await c.pc.setRemoteDescription(d.d); if (!c.link) c.heard();
       for (const x of c.early.splice(0)) await c.pc.addIceCandidate(x).catch(() => {});
       if (d.d.type === 'offer') { await c.pc.setLocalDescription(await c.pc.createAnswer()); await space.say('call', { no: d.no, d: { type: c.pc.localDescription.type, sdp: c.pc.localDescription.sdp } }, sid); }
-    } else if (d.c) for (const x of [d.c].flat().slice(0, 40)) { if (c.pc.remoteDescription) await c.pc.addIceCandidate(x).catch(() => {}); else if (c.early.length < 100) c.early.push(x); }
+    } else if (d.c) for (const x of [d.c].flat().slice(0, 40)) { c.found = true; if (c.pc.remoteDescription) await c.pc.addIceCandidate(x).catch(() => {}); else if (c.early.length < 100) c.early.push(x); }
   }).catch(() => {}); }));
   /** Of two that meet, the one whose name sorts first calls. Tabs of one browser need no call. A program at home (`far`) goes to some trouble
    * for a line, so it has one only with those who still do not hear it otherwise after a moment. */
