@@ -1,74 +1,71 @@
 # Changelog
 
-## Not released yet
+## 0.0.9 (2026-12-24)
 
-All that has been new since 0.0.6 was read once more, line by line, and nearly everything that is checked in Chrome was tried in Firefox and in the engine of Safari too. This is what came of it.
+Whoever writes in a list that others change too keeps their words, their row and their numbers. On an iPhone, a tool that freezes no longer locks you out of your canvas. And what you ask for only for yourself stays only yours. Everything new since 0.0.6 was read once more for this, line by line, and nearly all that is checked in Chrome was tried in Firefox and in the engine of Safari too.
 
 **Writing in a list that others change too**
-- Your words stay in your row, whatever others do with the list, and however the tool draws itself. Until now they could land in somebody else's row and write over what stood there
-- `×` and a tick are about the row you pressed, and about no other, also if the list moves in that very moment, or a blink before, when your mouse was on it already. Such a press could hit another row, or do nothing. The same goes for the space bar
-- A number comes out as you typed it. In a list, 12.50 could become 0.215 or 1250, even with nobody else there
-- The first press after you have changed a text counts, and a click or `Tab` leads into the next field. Until now it often took a second one. `Enter` in an outline leads to the new line
-- Words you have typed and not saved yet are not written over by what others change, also when you have gone on to another field. If somebody removes the row you are writing in, it stays removed, and you can copy your words
-- Half a sentence is not saved just because somebody else has changed something
-- A form is empty once it is sent. A chat shows its newest line, and a list stays where you have scrolled it
-- Tools that draw themselves every second, or with every letter, can be typed in. A list of choices stays open, a day can be typed, and Japanese and other writing that takes several keys for one letter works in every list
+- **Your words stay in your row,** whatever others do with the list, and however the tool draws itself. Until now they could land in somebody else's row and write over what stood there
+- **`×` and a tick are about the row you pressed,** and about no other, also if the list moves in that very moment, or a blink before, when your mouse was on it already. Such a press could hit another row, or do nothing. The same goes for the space bar
+- **A number comes out as you typed it.** In a list, 12.50 could become 0.215 or 1250, even with nobody else there
+- **The first press counts,** also right after you have changed a text, and a click or `Tab` leads into the next field. Until now it often took a second one. `Enter` in an outline leads to the new line
+- **What you have typed and not saved yet** is not written over by what others change, also when you have gone on to another field, and half a sentence is not saved just because somebody else has changed something. If somebody removes the row you are writing in, it stays removed, and you can copy your words
+- **A form is empty once it is sent.** A chat shows its newest line, and a list stays where you have scrolled it
+- **Tools that draw themselves every second,** or with every letter, can be typed in. A list of choices stays open, a day can be typed, and Japanese and other writing that takes several keys for one letter works in every list
 
 **In Firefox and Safari,** so on every iPhone
-- A tool that freezes as it starts no longer keeps you out of your canvas. Until now the page stood still each time you opened it. Now that tool is at rest when you open the canvas again, the second time at the latest, and has a button to run it again
-- In Firefox, a canvas on the web can use Vici and the models on your computer. Until now it always said that your browser did not allow it
-- Safari allows no page from the web to do that. Now Vici says so, and what works instead
-- In Safari, what goes wrong in a tool is told in words again, so that a model can mend it. Work in many small steps is no longer stopped as if it would never end
-- In Safari, a click into the minutes of the timer marks them, so that you can write over them. Until now a new number was added to the one that stood there. The same goes for a link you want to copy
-- In Safari, a canvas that you had deleted, and then went on with at an old address of Vici, comes along whole. Until now it could not be opened
-- If Vici stands at a web host of yours that shortens addresses, as Cloudflare Pages does, it opens there without a network too. Until now the tools stayed empty then
+- **A tool that freezes as it starts** no longer keeps you out of your canvas. Until now the page stood still each time you opened it. Now that tool is at rest when you open the canvas again, the second time at the latest, and has a button to run it again
+- **In Firefox,** a canvas on the web can use Vici and the models on your computer. Until now it always said that your browser did not allow it. Safari allows that to no page from the web: now Vici says so, and what works instead
+- **What goes wrong in a tool** is told in words again in Safari, so that a model can mend it. Work in many small steps is no longer stopped there as if it would never end
+- **A click into the minutes of the timer** marks them in Safari, so that you can write over them. Until now a new number was added to the one that stood there. The same goes for a link you want to copy
+- **A canvas that you had deleted,** and then went on with at an old address of Vici, comes along whole in Safari. Until now it could not be opened
+- **At a web host of your own that shortens addresses,** as Cloudflare Pages does, Vici opens without a network too. Until now the tools stayed empty then
 
 **Only for me**
-- What you ask for only for yourself stays only for you: when you load the page again, when you press another tool, and when the tool it was for is gone. Until now it could turn into a request for everyone
-- The next request is no longer for you alone just because the last one was
+- **What you ask for only for yourself** stays only for you: when you load the page again, when you press another tool, and when the tool it was for is gone. Until now it could turn into a request for everyone
+- **The next request** is no longer for you alone just because the last one was
 
 **When a tool changes while you are in it**
-- Your words go into the field they were meant for, and into no other. If you undo the change, they are in it again
-- What you have chosen in a list or ticked goes over as well, as long as you have not sent it. Nothing is done twice: not what was added when you left a field, and not a slider that somebody else has moved since
-- `Enter` presses nothing in the new version that is called something else than what you had before you
-- What a tool keeps for you, such as a high score, goes on from where it was at the last moment
-- The view stays where you have moved it, and the cursor at its letter, also in text with a form of its own
-- Words that went over are saved when you press `Enter` or go on elsewhere, in Safari and Firefox too
+- **Your words go into the field they were meant for,** and into no other. If you undo the change, they are in it again, and they are saved when you press `Enter` or go on elsewhere
+- **What you have chosen in a list or ticked** goes over as well, as long as you have not sent it. Nothing is done twice: not what was added when you left a field, and not a slider that somebody else has moved since
+- **`Enter` presses nothing** in the new version that is called something else than what you had before you
+- **What a tool keeps for you,** such as a high score, goes on from where it was at the last moment
+- **The view stays where you have moved it,** and the cursor at its letter, also in text with a form of its own
 
 **Looking back**
-- On a phone you see what you are looking at. Until now the panel lay over all of it, and closing the panel led back to today
-- What you had begun to write waits until you are back
-- A tool as it was then can no longer change anything today, such as its place, its name, the look or what it keeps for you
+- **On a phone** you see what you are looking at. Until now the panel lay over all of it, and closing the panel led back to today
+- **A tool as it was then** can no longer change anything today, such as its place, its name, the look or what it keeps for you
+- **What you had begun to write** waits until you are back
 
 **What you ask for**
-- No other tab makes a request again when the one that made it was closed, and one that takes long is not forgotten over all that is asked meanwhile
-- A message in the chat that could not be saved is back in its field, and you read why
-- A new tool that does not know which record it should change is mended while it is tried out. Until now its button did nothing, or left something in the canvas that was called “undefined”
+- **With several tabs open,** no other tab makes a request again when the one that made it was closed, and one that takes long is not forgotten over all that is asked meanwhile
+- **A message in the chat that could not be saved** is back in its field, and you read why
+- **A new tool that does not know which record it should change** is mended while it is tried out. Until now its button did nothing, or left something in the canvas that was called “undefined”
 
 **People and links**
-- You can change your name: press it in the panel. All your devices go by it, and your cards and votes stay yours
-- Whoever comes with a link of which a piece got lost, or with what stood in somebody's address bar, reads what is wrong with it. Until now they simply had an empty canvas of their own
-- Whoever has lost the device they began with is still in the list of people, for all to see
-- Where a dozen people or more come in at the same moment, everybody has a direct line to everybody within seconds. For some it could take half a minute, and until then they were heard by way of others
+- **You can change your name:** press it in the panel. All your devices go by it, and your cards and votes stay yours
+- **A link of which a piece got lost,** or what stood in somebody's address bar, now leads to a word about what is wrong with it. Until now whoever came with it simply had an empty canvas of their own
+- **Where a dozen people or more come in at the same moment,** everybody has a direct line to everybody within seconds. For some it could take half a minute, and until then they were heard by way of others
+- **Whoever has lost the device they began with** is still in the list of people, for all to see
 
 **On the canvas**
-- What you mark, to copy it, stays marked while others go on, in every tool and in the panel. In the bar, such as with a message that says what went wrong, it could hardly be marked at all
-- On a canvas with many tools, now and then one of them did not start. Each of them does now
-- Others see your cursor where it is once you pause. Until now it stood a few letters before your last one
-- Two people can press **Start** in the timer at the same moment, or **Play** in Jam, and it runs. Until now the second press often stopped it again
-- On a computer with a lot to do, now and then a click into a tool got lost, and the cursor went back to where it had been. It counts now
-- A tool that takes the keyboard while you are in another window gives it back when you return, always
-- In **Notes**, deleting a page no longer gives its title to another one, and **Sure?** is about the page where you pressed it
+- **What you mark, to copy it,** stays marked while others go on, in every tool and in the panel. In the bar, such as with a message that says what went wrong, it could hardly be marked at all
+- **Every tool starts.** On a canvas with many of them, now and then one did not
+- **Two people can press Start** in the timer at the same moment, or **Play** in Jam, and it runs. Until now the second press often stopped it again
+- **On a computer with a lot to do,** now and then a click into a tool got lost, and the cursor went back to where it had been. It counts now
+- **A tool that takes the keyboard** while you are in another window gives it back when you return, always
+- **Others see your cursor where it is** once you pause. Until now it stood a few letters before your last one
+- **In Notes,** deleting a page no longer gives its title to another one, and **Sure?** is about the page where you pressed it
 - **Show everything** shows everything, however far apart it lies
-- `Ctrl+Z` in a tool with an undo of its own takes back one thing, not two
-- A tool that wants to load something too large is told so at once. Until now 25 MB of it were loaded first
-- If two people have changed a tool at the same moment, the version you take keeps the libraries it was tried with
+- **`Ctrl+Z`** in a tool with an undo of its own takes back one thing, not two
+- **A tool that wants to load something too large** is told so at once. Until now 25 MB of it were loaded first
+- **If two people have changed a tool at the same moment,** the version you take keeps the libraries it was tried with
 
 **The desktop program**
-- Loading its page again after a while no longer ends in “HTTP ERROR 400” now and then, and no tool stays empty for the same reason
-- On Windows, commands such as `status` have an answer: `.\vici-windows-x64.exe status | more`
-- No canvas grows larger than what the program can read again when it starts, which is half a gigabyte without its files
-- One model alone in `models.json` needs no list around it. Until now the program did not start then
+- **Loading its page again** after a while no longer ends in “HTTP ERROR 400” now and then, and no tool stays empty for the same reason
+- **On Windows,** commands such as `status` have an answer: `.\vici-windows-x64.exe status | more`
+- **No canvas grows larger** than what the program can read again when it starts, which is half a gigabyte without its files
+- **One model alone in `models.json`** needs no list around it. Until now the program did not start then
 
 ## 0.0.8 (2026-12-23)
 
