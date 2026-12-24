@@ -2,7 +2,7 @@
 
 ## Not released yet
 
-All that has been new since 0.0.6 was read once more, line by line, and tried in Firefox and in the engine of Safari as thoroughly as in Chrome. This is what came of it.
+All that has been new since 0.0.6 was read once more, line by line, and nearly everything that is checked in Chrome was tried in Firefox and in the engine of Safari too. This is what came of it.
 
 **Writing in a list that others change too**
 - Your words stay in your row, whatever others do with the list, and however the tool draws itself. Until now they could land in somebody else's row and write over what stood there

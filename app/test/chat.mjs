@@ -110,7 +110,7 @@ sections.told = async () => {
     const { id } = await a.piece('Dinner'); await ask('make it a list of presents for Bo', id, true); const open = await ask('is there a ferry on Sunday?'); assert(open && !/present/i.test(open), open); assert.match(await ask('and the ferry only for me?', null, true), /\nAna: make it a list of presents for Bo\nYou changed Dinner\. /);
   });
   await check('neither is what was written to one person, or was taken out of the chat', async () => {
-    const bo = await a.p.run(() => app.space.me.pub); await a.p.run((bo) => app.canvas.chat.tell('Do not tell Cem', bo), bo); await a.p.run(() => app.canvas.chat.tell('My code is 1234')); const before = () => a.p.run(() => JSON.stringify(app.canvas.chat.before())); assert.match(await before(), /1234/); assert(!(await before()).includes('Do not tell')); await a.p.run(() => app.canvas.chat.drop({ key: app.space.state.list('_said').find((s) => s.text.includes('1234')).id })); assert(!(await before()).includes('1234'));
+    const bo = await a.p.run(() => app.space.me.pub); await a.p.run((bo) => app.canvas.chat.tell('Do not tell Cem', bo), bo); await a.p.run(() => app.canvas.chat.tell('My code is 1234')); const before = () => a.p.run(() => JSON.stringify(app.canvas.chat.before())); assert.match(await before(), /1234/); assert(!(await before()).includes('Do not tell')); await a.p.run(() => app.canvas.chat.drop({ key: app.space.state.list('_said').find((s) => s.text.includes('1234')).id })); await until('it is out', async () => !(await before()).includes('1234'), 2000); /* it has to be signed first */
   });
   await a.end(); model.close();
 };
