@@ -60,6 +60,7 @@ All that has been new since 0.0.6 was read once more, line by line, and nearly e
 - If two people have changed a tool at the same moment, the version you take keeps the libraries it was tried with
 
 **The desktop program**
+- Loading its page again after a while no longer ends in “HTTP ERROR 400” now and then, and no tool stays empty for the same reason
 - On Windows, commands such as `status` have an answer: `.\vici-windows-x64.exe status | more`
 - No canvas grows larger than what the program can read again when it starts, which is half a gigabyte without its files
 - One model alone in `models.json` needs no list around it. Until now the program did not start then

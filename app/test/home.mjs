@@ -30,6 +30,14 @@ parts.doors = async () => {
     const near = to(eve, h); await ready(near); near.close(); });
   await h.close();
 };
+/** Chrome keeps a connection or two in hand for its next question, and takes what it finds in them for the answer: its page then says “HTTP ERROR 400”, or a tool stays empty. */
+parts.silent = async () => {
+  const { createServer } = http; let h; http.createServer = (...a) => createServer({ connectionsCheckingInterval: 300 }, ...a); try { h = await home('Silent'); } finally { http.createServer = createServer; } // Node looks after them every half minute only
+  await check('a connection on which nobody asks anything ends without a word, and so does half a question; nonsense hears that it is', async () => {
+    const hears = (text) => new Promise((ok) => { let got = ''; const s = net.connect(h.port, '127.0.0.1', () => { if (text) s.write(text); }); s.on('data', (d) => (got += d)); s.on('error', () => {}); s.on('close', () => ok(got)); });
+    assert.deepEqual(await Promise.all([hears(''), hears('GET / HT')]), ['', '']); assert.match(await hears('nonsense\r\n\r\n'), /^HTTP\/1\.1 400 /); }, 20_000);
+  await h.close();
+};
 /** Who really asks: a page that happens to be open in the same browser, another account on this computer, or something that stands in front and speaks for the whole world. */
 parts.front = async () => {
   const from = (origin) => class extends WebSocket { constructor(u) { super(u, { headers: { origin } }); } }, brings = async (h, origin) => { const s = await person('Eve'); await s.join(); const l = holder(s, `ws://127.0.0.1:${h.port}/`, { wait: 60, ...(origin && { Socket: from(origin) }) }); await until('an answer', () => l.no || l.saved); const got = l.no ?? 'kept'; l.close(); await s.close(); return got; };
