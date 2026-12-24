@@ -36,10 +36,11 @@ async function enlist(list, old, was, left = 0) {
   if (!left) await settled(was); return came;
 }
 const settled = (was) => kv.change('moved', (v) => ({ ...v, [host(was)]: Date.now() }));
-/** The other way, for a browser that keeps it apart: the page goes there itself, and comes back with it piece by piece (carry.mjs). */
-async function byTurns(was) {
+/** The other way, for a browser that keeps it apart: the page goes there itself, and comes back with it piece by piece (carry.mjs). It cannot say what is here already, as fetchFrom does. So `again` is how the address
+ * of a canvas begins that they had here and have deleted since, and want back: all of it has to come once more, and not only what is new in it. */
+async function byTurns(was, again = '') {
   const last = await kv.get('carrying'), size = last?.was === was ? Math.round(last.size / 5) : 150_000; if (size < 1000) { await kv.set('carrying', undefined); return; } // the last one never came to its end: it may be this browser, which cannot take so much at a time
-  const { seed } = await newKey(), key = await boxKey(seed); await kv.set('carrying', { seed, key, was, size, back: way(SITE).slice(SITE.length + 1), at: Date.now(), n: 0, rest: new Uint8Array(0), old: null, list: [] }); document.head.append(Object.assign(el('meta'), { name: 'referrer', content: 'origin' })); /* it answers nobody else, so the browser has to say who sends them */ location.replace(`${was}/carry.html#ask=${key}.0.0.${size}`); await never();
+  const { seed } = await newKey(), key = await boxKey(seed), whole = (await none()) ? 'all' : again; await kv.set('carrying', { seed, key, was, size, whole, back: way(SITE).slice(SITE.length + 1), at: Date.now(), n: 0, rest: new Uint8Array(0), old: null, list: [] }); document.head.append(Object.assign(el('meta'), { name: 'referrer', content: 'origin' })); /* it answers nobody else, so the browser has to say who sends them */ location.replace(`${was}/carry.html#ask=${key}.0.0.${size}.${whole}`); await never();
 }
 
 /** At an address of before: goes on to the one of today, if that can be reached. Somebody who put this page among their programs stays: nobody sees an address there, and all of it works.
@@ -65,9 +66,9 @@ export async function moved() {
   const from = FORMER.find((was) => host(was) === new URLSearchParams(location.search).get('from')); if (location.search.includes('from=')) history.replaceState(history.state, '', way(SITE));
   const done = await kv.get('carried'); if (done) { history.replaceState(history.state, '', `${SITE}/${done.back}`); await enlist(done.list, done.old, done.was, done.left).catch(() => {}); if (done.look && chosen() === 'auto') choose(done.look); await kv.set('carried', undefined); }
   if (from && !done) {
-    if (/^#[\w-]{6,12}$/.test(location.hash)) await dropped.back(location.hash.slice(1)); // they had this very canvas before them there, and something is new in it
+    let again = ''; if (/^#[\w-]{6,12}$/.test(location.hash)) { const at = location.hash.slice(1); await dropped.back(at); if (!(await spaces.all().catch(() => [])).some((s) => s.address.startsWith(at))) again = at; } // they had this very canvas before them there, and something is new in it
     const front = new Front(document.body, true), slow = setTimeout(() => front.open('One moment', ['Bringing your canvases ', el('em', { textContent: 'along' }), '.']), 700); let got = null;
-    try { got = await fetchFrom(from); } catch { if (await none()) { location.replace(way(from, { stay: '' })); await never(); } } finally { clearTimeout(slow); } if (got && !got.came && got.apart !== undefined) { await byTurns(from); if (await none()) { location.replace(way(from, { stay: '' })); await never(); } } if (front.el) front.leave();
+    try { got = await fetchFrom(from); } catch { if (await none()) { location.replace(way(from, { stay: '' })); await never(); } } finally { clearTimeout(slow); } if (got && !got.came && got.apart !== undefined) { await byTurns(from, again); if (await none()) { location.replace(way(from, { stay: '' })); await never(); } } if (front.el) front.leave();
   }
   const all = await kv.get('moved').catch(() => null); return { coming: FORMER.every((was) => all?.[host(was)]) ? null : look().catch(() => {}) };
 }

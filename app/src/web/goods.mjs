@@ -7,10 +7,10 @@ const OURS = new Set(['moved', 'gave', 'giving', 'left', 'carrying', 'carried', 
 /** Which canvas it belongs to, if to any. */
 export const about = ([store, key]) => (store === 'spaces' ? key : Array.isArray(key) ? key[0] : /^(notes|links):/.test(key) ? key.slice(6) : null);
 /** All that is here, as [store, key]; or only what has not been handed over yet. Of what is only a setting, everything counts as handed over. With something new in a canvas goes once more what it takes
- * to have it there: its place on the list, and who they were, for only that person can let in who they are now. */
-export async function goods({ left = false } = {}) {
+ * to have it there: its place on the list, and who they were, for only that person can let in who they are now. `whole`: what they have nothing of there any more, and need all of: `all`, or how the address of a canvas begins. */
+export async function goods({ left = false, whole = '' } = {}) {
   const all = []; for (const store of STORES) for (const key of await shelves.keys(store)) if (!OURS.has(key) && !/^pack:/.test(key)) all.push([store, key]); if (!left) return all;
-  const gave = new Set(await kv.get('gave')), fresh = (x) => !gave.has(name(x)), on = new Set(all.filter((x) => x[0] !== 'kv' && fresh(x)).map(about));
+  const gave = new Set(await kv.get('gave')), fresh = (x) => !gave.has(name(x)) || whole === 'all' || (!!whole && !!about(x)?.startsWith(whole)), on = new Set(all.filter((x) => x[0] !== 'kv' && fresh(x)).map(about));
   return all.filter((x) => fresh(x) || (on.size > 0 && (x[0] === 'spaces' ? on.has(x[1]) : x[0] === 'kv' && x[1] === 'me')));
 }
 /** Whether there is anything to go for: a canvas, or something in one. */
