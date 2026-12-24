@@ -28,12 +28,12 @@
 <script>
   const $ = (s) => document.querySelector(s), custom = $('#custom'), start = $('#start'), presets = [...document.querySelectorAll('#lengths button')];
   const minute = 60000, pad = (n) => String(n).padStart(2, '0');
-  let duration, end, paused, wake, armed = 0, audio, viewer;
+  let duration, end, paused, wake, armed = 0, audio, viewer, acted = 0, turned = 0;
   $('h1').textContent = piece.name;
   // Only an action writes. A running timer has a deadline; a paused one has time left instead.
   const remaining = () => end ? Math.max(0, end - Date.now()) : paused ?? duration;
   function set(length, deadline = 0, left = null) {
-    if (!viewer) space.set('timer:main', { duration: length, end: deadline, paused: left });
+    acted = Date.now(); if (!viewer) space.set('timer:main', { duration: length, end: deadline, paused: left });
   }
   function listen(e) {
     if (!e.isTrusted) return;
@@ -81,7 +81,8 @@
   };
   custom.oninput = () => custom.setCustomValidity('');
   custom.onkeydown = (e) => { if (e.key === 'Enter') custom.blur(); };
-  start.onclick = () => { const ms = remaining(); if (end && ms) set(duration, 0, ms); else if (custom.reportValidity()) set(duration, Date.now() + (ms || duration)); };
+  // If somebody else has started or stopped it in this very moment, whoever presses now has not seen that yet, and means what the button said before.
+  start.onclick = () => { const ms = remaining(); if (Date.now() - turned < 400) return; if (end && ms) set(duration, 0, ms); else if (custom.reportValidity()) set(duration, Date.now() + (ms || duration)); };
   $('#reset').onclick = () => set(duration);
   $('#more').onclick = () => {
     const ms = remaining();
@@ -89,6 +90,9 @@
     else if (paused != null) set(duration, 0, ms + minute);
     else set(ms + minute);
   };
-  space.watch('timer:main', (r) => { duration = r?.duration || 5 * minute; end = r?.end || 0; paused = r?.paused; show(); });
+  space.watch('timer:main', (r) => {
+    if (duration && !!end !== !!r?.end && Date.now() - acted > 1000) turned = Date.now();
+    duration = r?.duration || 5 * minute; end = r?.end || 0; paused = r?.paused; show();
+  });
   space.people(show);
 </script>

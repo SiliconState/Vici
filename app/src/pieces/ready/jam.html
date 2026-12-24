@@ -33,7 +33,7 @@ const D=document,S=space,M=Math,R=M.round,N=Date.now,$=s=>D.querySelector(s),el=
 const MF=[293.66,349.23,392,440,523.25,587.33],BF=[73.42,87.31,98,110,130.81],KN=['D','F','G','A','C',"D'"];
 const TR=[['mel','Melody',MF,[3,4,3,2,0,2,3,4,5,4,3,2,1,2,3,0]],['bas','Bass',BF,[0,0,0,2,0,0,3,2,1,1,1,2,4,3,2,0]],['hat','Hat'],['snr','Snare'],['kck','Kick']];
 const cid=M.random().toString(36).slice(2,9),cs=new Map(),hs=[],mt=new Set(),cl=$('#cl');
-let cfg={bpm:106,playing:0},steps=new Map(),ppl=[],pN=-1,arm=0,ac=0,bus=0,ech=0,nb=0,run=0,vis=-1,ns=0,nat=0,tmr=0,raf=0,lastC=0,lastR=0;
+let cfg={bpm:106,playing:0},steps=new Map(),ppl=[],pN=-1,arm=0,ac=0,bus=0,ech=0,nb=0,run=0,vis=-1,ns=0,nat=0,tmr=0,raf=0,lastC=0,lastR=0,acted=-1e4,turned=-1e4; // turned: somebody else has started or stopped it. Whoever presses in that very moment has not seen it yet, and means what the button said before
 if(piece.name)$('h1').textContent=piece.name;
 const clmp=(v,a,b)=>M.max(a,M.min(b,v)),sMs=(b=cfg.bpm)=>15000/clmp(b||106,60,180),pCol=n=>ppl.find(p=>p.name===n)?.color||'var(--accent)';
 ['Auto',...KN.slice(0,5)].forEach((l,i)=>{const b=el('button',{textContent:l,className:i?'':'on',ariaLabel:i?'Note '+l:'Automatic note',ariaPressed:String(!i)});b.onclick=()=>{pN=i-1;[...$('#np').children].forEach(x=>x.ariaPressed=String(x.classList.toggle('on',x===b)))};$('#np').append(b)});
@@ -96,7 +96,7 @@ function start(s0=0,at=N()){
   (function lp(){run&&(head(((ns-1+M.floor((N()-nat+sMs())/sMs()))%16+16)%16),raf=requestAnimationFrame(lp))})();updSt();
 }
 const stop=()=>{run=0;clearInterval(tmr);cancelAnimationFrame(raf);head(-1);updSt()};
-$('#play').onclick=()=>{const lk=ac?.state!=='running';unlock();if(cfg.playing&&lk)return updSt();const np=!cfg.playing;S.set('jam:cfg',{bpm:cfg.bpm,playing:np});np?(start(0,N()),sayC(1,0,N())):(stop(),sayC(0))};
+$('#play').onclick=()=>{const lk=ac?.state!=='running';unlock();if((cfg.playing&&lk)||N()-turned<400)return updSt();const np=!cfg.playing;acted=N();S.set('jam:cfg',{bpm:cfg.bpm,playing:np});np?(start(0,N()),sayC(1,0,N())):(stop(),sayC(0))};
 const setB=v=>{S.set('jam:cfg',{bpm:clmp(R(v),72,156)});run&&sayC(1,ns,nat)};
 $('#dn').onclick=()=>setB(cfg.bpm-4);$('#up').onclick=()=>setB(cfg.bpm+4);
 $('#sd').onclick=()=>{unlock();'kck:0,3,8,10 snr:4,12 hat:0,2,4,6,8,10,12,14,15 bas:0-0,3-0,6-2,8-1,11-2,14-3 mel:0-3,2-4,5-2,8-3,10-5,12-4,14-2'.split(' ').forEach(s=>{const[t,l]=s.split(':');l.split(',').forEach(x=>{const[i,n=1]=x.split('-').map(Number);S.set(`step:${t}-${i}`,{t,i,n})})})};
@@ -105,6 +105,6 @@ cl.onclick=()=>arm?(clearTimeout(arm),arm=0,sc(0),S.list('step').forEach(r=>S.re
 onkeydown=e=>e.code==='Space'&&!/INPUT|BUTTON/.test(D.activeElement?.tagName)&&(e.preventDefault(),$('#play').click());
 S.hear('jc',d=>{if(!d||d.cid===cid)return;lastR=N();if(!d.pl)return run&&stop();const ms=sMs(d.bpm||cfg.bpm),now=N(),rp=((d.s+(now-d.at)/ms)%16+16)%16,ni=M.ceil(rp);if(!run)return start(ni%16,now+(ni-rp)*ms);let df=rp-(((ns-(nat-now)/ms)%16+16)%16);df>8&&(df-=16);df<-8&&(df+=16);M.abs(df)>.16&&(ns=(ni%16+16)%16,nat=now+(ni-rp)*ms)});
 S.people(l=>{ppl=l;$('#who').replaceChildren(...l.filter(p=>!p.machine).map(p=>{const i=el('i');i.style.background=p.color||'var(--accent)';return el('span',{},i,p.name)}));paint()});
-S.watch('jam:cfg',r=>{cfg={bpm:clmp(+(r?.bpm)||106,72,156),playing:!!r?.playing};$('#bt').textContent=cfg.bpm;cfg.playing&&!run?start(0,N()):!cfg.playing&&run&&stop();updSt()});
+S.watch('jam:cfg',r=>{if(!!r?.playing!==!!cfg.playing&&N()-acted>1000)turned=N();cfg={bpm:clmp(+(r?.bpm)||106,72,156),playing:!!r?.playing};$('#bt').textContent=cfg.bpm;cfg.playing&&!run?start(0,N()):!cfg.playing&&run&&stop();updSt()});
 S.watch('step',l=>{steps=new Map(l.filter(r=>r.t!=null&&r.i!=null).map(r=>[`${r.t}-${r.i}`,r]));paint()});
 </script>

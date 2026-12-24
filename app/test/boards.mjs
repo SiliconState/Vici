@@ -151,9 +151,13 @@ const state = (s) => until(s, async () => (await Promise.all(both.map((x) => tim
 const watchSound = (x) => timer(x, () => { globalThis.rings = 0; const start = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (...args) { rings++; return start.apply(this, args); }; });
 await check('two clocks agree within a second, with no writes while they run', async () => {
   await click(a, 'Timer', '#lengths button'); await until('one minute', async () => (await times()).every((s) => s === 60));
-  await Promise.all(both.map((x) => click(x, 'Timer', '#start'))); await state('Running'); await sleep(500);
+  const spots = await Promise.all(both.map((x) => x.p.find('Timer', '#start'))); await Promise.all(both.map((x, i) => x.p.click(...spots[i]))); await state('Running'); await sleep(500);
   const saved = await get('timer:main'); await sleep(2200); const [x, y] = await times();
   assert(x > 54 && x < 60 && Math.abs(x - y) <= 1); assert.deepEqual(await get('timer:main'), saved);
+});
+await check('whoever presses Start a blink after somebody else has done so does not stop it, and whoever presses later does', async () => {
+  await click(a, 'Timer', '#reset'); await state('Ready'); await sleep(1100); const late = timer(b, () => new Promise((ok) => { const s = document.querySelector('#start'), o = new MutationObserver(() => { if (s.textContent !== 'Pause') return; o.disconnect(); setTimeout(() => { s.click(); ok(s.textContent); }, 80); }); o.observe(s, { childList: true, characterData: true, subtree: true }); }));
+  await click(a, 'Timer', '#start'); assert.equal(await late, 'Pause'); await sleep(500); await state('Running'); await click(b, 'Timer', '#start'); await state('Paused'); await click(b, 'Timer', '#start'); await state('Running');
 });
 await check('one person pauses and the other adds a minute; reset returns to the chosen length', async () => {
   await click(a, 'Timer', '#more'); await until('extended while running', async () => (await times()).every((s) => s > 110 && s <= 120));
