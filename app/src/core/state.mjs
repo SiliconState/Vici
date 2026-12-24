@@ -83,10 +83,12 @@ export class State {
     return false;
   }
 
+  /** Whether there was such a record, and it was removed. */
+  removed(id) { return this.records.get(id)?.fields.get('$gone')?.[0].v === true; }
   /** A record as plain values, or null when there is none (or it was removed). */
   get(id) {
     const r = this.records.get(id);
-    if (!r || r.fields.get('$gone')?.[0].v === true) return null;
+    if (!r || this.removed(id)) return null;
     return this.plain(r);
   }
   plain(r) {

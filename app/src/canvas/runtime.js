@@ -29,15 +29,31 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   let stirred = new Set(), within = false, wrote = false, echoes = 0, loops = false;
   /** Runs what a piece does after a change. When that changes records again, and again, it would go on without end, here or back and forth between two people. */
   const after = (run) => { const was = within; within = true; wrote = false; safely(run); within = was; if (wrote && ++echoes === 1) late(() => { echoes = 0; }, 1500); };
-  const stir = (id) => { if (!stirred.size) later_(() => { const now = stirred; stirred = new Set(); for (const key of now) for (const run of watchers.get(key) ?? []) after(run); }); stirred.add(id).add(kindOf(id)); };
-  function lay(id, r) { const s = shelf(kindOf(id)), old = s.get(id); for (const f of new Set([...Object.keys(old ?? {}), ...Object.keys(r ?? {})])) if (typeof (old?.[f] ?? r?.[f]) === 'string' && old?.[f] !== r?.[f]) aged(id, f, old?.[f]); if (r) s.set(id, r); else s.delete(id); stir(id); }
+  // When a tool hears of what has changed. Most draw themselves anew then, and there are moments when somebody would lose what they are in the middle of:
+  // - Many scripts take several keys for one letter, and most phones a whole word. If the field is drawn anew in the middle of that, the letter falls apart: “に” and “ほ” are never “日本”. So the tool hears of it when the letter is there, or after a few
+  //   seconds without a key. `loses`: which fields of this tool are drawn anew while somebody writes in them. One that is left alone need not wait.
+  // - An open list of choices, a calendar or the like closes when its field is drawn anew. While somebody chooses there (`picked`), it waits too, but not for ever: no browser says that they have closed it again without choosing.
+  // - Whoever leaves a field is on the way to something else, a button or the next field. Many a tool saves what was typed at just that moment. It hears of that once they have arrived, or the button would be gone from under the mouse.
+  const loses = new Map(), feeds = new Set(); let composed = 0, waits = null, picked = null;
+  const midLetter = () => !!composing?.isConnected && D.activeElement === composing && clock() - composed < 5000 && loses.get(sign(composing)) !== false, busy_ = () => midLetter() || (!!picked?.e.isConnected && clock() < picked.until);
+  const leaves = () => { const { type, target: e } = W.event ?? {}; return /^(change|blur|focusout)$/.test(type) && e !== W && (e.isContentEditable || (isText(e) && e.tagName !== 'SELECT')); };
+  const tellOf = () => {
+    if (busy_()) { waits ??= late(() => { waits = null; tellOf(); }, 250); return; } const now = stirred, fed = [...feeds]; stirred = new Set(); feeds.clear();
+    for (const key of now) for (const run of watchers.get(key) ?? []) after(run); for (const f of fed) tellFeed(f);
+  };
+  const stir = (id) => { if (!stirred.size) { if (leaves()) late(tellOf, 0); else later_(tellOf); } stirred.add(id).add(kindOf(id)); }, tellFeed = (f) => { if (busy_()) { feeds.add(f); return tellOf(); } for (const run of f.runs) safely(() => run(clone(f.now))); };
+  function lay(id, r) { const s = shelf(kindOf(id)), old = s.get(id); for (const f of new Set([...Object.keys(old ?? {}), ...Object.keys(r ?? {})])) if (typeof (old?.[f] ?? r?.[f]) === 'string' && old?.[f] !== r?.[f]) aged(id, f, old?.[f]); if (r) s.set(id, r); else { s.delete(id); if (old) for (const b of [...texts.values()]) if (b.id === id) orphan(b); } stir(id); }
   function change(v, made = false) {
+    if (!made) for (const [id, fields] of Object.entries(v)) if (tooLate(id, fields)) delete v[id]; if (!Object.keys(v).length) return;
     if (within) { if (loops || echoes > 6) { if (!loops) { loops = true; trouble(Error('It changes records inside space.watch, which runs it again, over and over. Change records only when a person does something.')); } return; } wrote = true; }
     const n = ++seq, at = Date.now(), shared = new Map(), from = {};
     for (const [id, fields] of Object.entries(v)) for (const [f, x] of Object.entries(fields)) { const now = !made && typeof x === 'string' && f[0] !== '$' ? typed(id, f, x, (was, text) => { (from[id] ??= {})[f] = was; fields[f] = text; }) : null; if (now !== null) shared.set(id + '.' + f, now); }
     if (unsaved.size || drafts.size) { // what is saved is no draft any more. What was added to a list by itself, while somebody types, still stands in its field, but must not be added again
       const said = new Set(words_(v).map((x) => x.trim())); for (const e of unsaved.keys()) if ([e.innerText, e.textContent, e.innerHTML].some((t) => said.has(t.trim()))) unsaved.delete(e);
-      for (const [e, d] of drafts) if (isWritten(e) && !texts.has(e) && d.now.trim() && said.has(d.now.trim())) { if (!made) drafts.delete(e); else if (byItself(W.event?.type, e)) d.told = true; }
+      const news = Object.entries(v).flatMap(([id, fields]) => words_(Object.fromEntries(Object.entries(fields).filter(([f, x]) => shelf(kindOf(id)).get(id)?.[f] !== x)))); for (const [e, d] of drafts) {
+        const x = d.now.trim(), alone = byItself(W.event?.type, e); if (!x || !isWritten(e) || texts.has(e) || !(said.has(x) || (!alone && x.length > 1 && news.some((y) => y.includes(x))))) continue; if (!made || !alone) drafts.delete(e); else d.told = true;
+        if (!alone) spent.set(e, e.value); // they have pressed Enter, or a button, and it is done: the tool may draw the field empty now
+      }
     }
     chose(Object.keys(v).some((id) => !shelf(kindOf(id)).has(id))); for (const [id, fields] of Object.entries(v)) {
       const now = shelf(kindOf(id)).get(id), wait = pending.get(id) ?? new Map(); pending.set(id, wait);
@@ -63,11 +79,11 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   const fieldsOf = (x) => { const o = {}; for (const [f, v] of Object.entries(clone(x) ?? {})) if (f !== 'id' && f[0] !== '$') o[f] = v; return o; };
 
   // --- a redraw must not take the cursor out of someone's hands while they type
-  const pathTo = (el) => { const out = []; for (let e = el; e && e !== D.body; e = e.parentElement) { if (e.id) { out.push('#' + e.id); break; } const r = e.dataset?.record; if (r) { out.push('@' + r); break; } out.push([...(e.parentElement?.children ?? [])].indexOf(e)); } return out; };
+  const pathTo = (el) => { const out = []; for (let e = el; e && e !== D.body; e = e.parentElement) { const id = e.getAttribute('id'), r = e.dataset?.record; if (id) { out.push('#' + id); break; } if (r) { out.push('@' + r); break; } out.push([...(e.parentElement?.children ?? [])].indexOf(e)); } return out; };
   const at = (path) => { let e = D.body; for (const p of [...path].reverse()) { if (typeof p === 'number') e = e?.children[p]; else e = p[0] === '#' ? D.getElementById(p.slice(1)) : D.querySelector(`[data-record="${CSS.escape(p.slice(1))}"]`); if (!e) return null; } return e; };
   const scrolled = new Set();
   // Words typed and not sent yet outlive a redraw too, also when the person is busy in another piece by then: unless the piece itself changed the field, or now shows something else there.
-  const drafts = new Map(), before = new WeakMap(), isText = (e) => e?.matches?.('textarea, select, input:not([type=checkbox], [type=radio], [type=file], [type=button], [type=submit], [type=reset], [type=image])');
+  const drafts = new Map(), before = new WeakMap(), spent = new WeakMap(), isText = (e) => e?.matches?.('textarea, select, input:not([type=checkbox], [type=radio], [type=file], [type=button], [type=submit], [type=reset], [type=image])');
   /** Whether somebody writes in it, and does not only choose something: a list, a slider, a day. */
   const isWritten = (e) => e.isContentEditable || e.tagName === 'TEXTAREA' || (e.tagName === 'INPUT' && /^(text|search|email|url|tel|number)$/.test(e.type));
   /** Something has come of what somebody has just chosen or typed: a record was changed or, if it is `made`, there is a new one, or a model was asked. A choice is done then, and no draft any more: the next version must not
@@ -92,26 +108,112 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   };
   /** What somebody has marked in here, to copy it. Others go on meanwhile, and the tool draws itself anew: what this gives back marks the same words again then, those that stand nearest to where they were. Not while a
    * button is held down, nor for what the person does here right now: many a tool that things are dragged in marks words by accident, and is rid of them when it draws itself anew. */
-  let held_ = false; function marks() {
+  let held_ = false, hand = null; function marks() { // `hand`: what the mouse is down on
     const s = W.getSelection(), g = !held_ && D.hasFocus() && !/^(pointer|mouse|touch|click|dblclick|drag|drop)/.test(W.event?.type) && s.rangeCount ? s.getRangeAt(0) : null, words = g && !g.collapsed ? g.toString() : '', on = D.activeElement; if (!words.trim() || words.length > 100_000) return null;
-    const from = spot(D.body)?.[0] ?? 0, turned = s.anchorNode !== g.startContainer || s.anchorOffset !== g.startOffset; return () => {
-      const now = D.activeElement; if (g.toString() === words || (now !== on && now !== D.body)) return; // it is as it was, or the tool has led them somewhere else
+    const from = spot(D.body)?.[0] ?? 0, turned = s.anchorNode !== g.startContainer || s.anchorOffset !== g.startOffset; return (led) => { // `led`: where the cursor has gone along to
+      const now = D.activeElement; if (g.toString() === words || (now !== on && now !== led && now !== D.body)) return; // it is as it was, or the tool has led them somewhere else
       const all = D.body.textContent, walk = D.createTreeWalker(D.body, NodeFilter.SHOW_TEXT), ends = []; let i = -1, n = 0; for (let x = all.indexOf(words); x >= 0; x = all.indexOf(words, x + 1)) if (i < 0 || Math.abs(x - from) < Math.abs(i - from)) i = x;
       while (i >= 0 && ends.length < 2 && walk.nextNode()) { const t = walk.currentNode, l = t.data.length; if (!ends.length && i < n + l) ends.push([t, i - n]); if (ends.length && i + words.length <= n + l) ends.push([t, i + words.length - n]); n += l; }
       if (ends.length === 2) s.setBaseAndExtent(...(turned ? ends.reverse() : ends).flat());
     };
   }
+  // --- which is which, once a tool has drawn itself anew
+  /** What tells one thing in a tool from another: what the code calls it, and the words in it. Not what somebody writes in there, nor how it happens to look just now. Nor a small number that only the code sees: many a tool numbers its rows, and once the first is gone, each has the number of another. */
+  const LOOKS = /^(class|style|checked|selected|open|hidden|disabled|inert|width|height|tabindex|aria-(?!label$).*)$/, WRITTEN = 'textarea, select, script, style, [contenteditable]:not([contenteditable=false])';
+  function sign(e) {
+    let words = e.matches(WRITTEN) ? '' : e.textContent; if (words && e.firstElementChild && e.querySelector(WRITTEN)) { words = ''; const all = D.createTreeWalker(e, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (n) => (n.nodeType === 3 ? NodeFilter.FILTER_ACCEPT : n.matches(WRITTEN) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP)); while (words.length < 400 && all.nextNode()) words += all.currentNode.data; }
+    return `${e.tagName} ${e.getAttributeNames().map((a) => (LOOKS.test(a) || (a === 'value' && isText(e)) ? '' : `${a}=${/^(placeholder|title|alt|label|aria-label)$/.test(a) ? e.getAttribute(a) : e.getAttribute(a).replace(/(?<!\d)\d{1,4}(?!\d)/g, '0')}`)).join(' ')} ${flat(words.slice(0, 400))}`;
+  }
+  /** Looks at each thing once, and has a number for each sign: one for it word for word, and one for the same with other numbers in it, for those change all the time. `by`: the same for what stands in the fields in `x`, but for `e` itself, and for the pictures there.
+   * In many a list all that tells one row from another stands in a field. Nothing if there are none, and null if there are so many that this is no row. `typed`: with what somebody has typed there and not saved yet, and not as it was before. */
+  const eyes = (names = new Map()) => {
+    const had = new Map(), inside = new Map(), name = (x) => { if (!names.has(x)) names.set(x, names.size); return names.get(x); }, both = (x) => [name(x), name(x.replace(/\d+/g, '0'))];
+    const fields = (x) => { if (!inside.has(x)) inside.set(x, [...x.querySelectorAll('img, input, ' + WRITTEN)].filter((f) => f.tagName === 'IMG' || isText(f) || f.hasAttribute('contenteditable'))); return inside.get(x); };
+    const says = (f, typed) => { if (f.tagName === 'IMG') { const x = f.getAttribute('src') ?? ''; return x.length > 300 ? x.length + x.slice(-200) : x; } return flat(isText(f) ? (typed ? null : drafts.get(f)?.was) ?? f.value : (typed ? null : unsaved.get(f)) ?? f.textContent).slice(0, 400); };
+    return { names, fields, of: (e) => { if (!had.has(e)) had.set(e, both(sign(e))); return had.get(e); }, by: (x, e, typed = false) => { const all = fields(x); return !all.some((f) => f !== e) ? undefined : all.length > 30 ? null : both('~' + all.map((f) => (f === e ? '' : says(f, typed))).join('~')); } };
+  };
+  const holds = (e) => (e.dataset?.text ? '' : isText(e) ? e.value : e.isContentEditable ? flat(e.textContent) : ''), bare = (x) => x.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  /** Whether one says what the other said, but for what has just been changed in the records: a row whose name somebody has put right is still the same row. */
+  function turned(p, q) {
+    const zero = (x) => flat(x).replace(/\d+/g, '0'); let all = p; for (const l of past.values()) { const to = zero(shownIn(l.id, l.f)); for (let n = l.length - 1; n >= 0 && clock() - l[n].until < 10_000; n--) { const from = zero(l[n].value); if (!from || from === to || !p.includes(from)) continue; if (p.split(from).join(to) === q) return true; all = all.split(from).join(to); } }
+    return all === q;
+  }
+  /** Where something stands in a tool. What this gives back finds it again when the tool has drawn itself anew, though others may have put something above it meanwhile, taken something away or sorted it all: whoever is busy with it must not find themselves in
+   * something else. It is told by its record, by what it says, by what stands around it, as the + in the row that says “apples”, and by what comes before and after it. Null if it is gone, or if nobody could tell. `same`: it still holds what somebody has written there.
+   * `sure`: 2 if it can be no other, 1 if it says something else by now but nothing else there could be it, and 0 if it only stands where it stood. `roughly`: that is all that is asked for. */
+  function remember(el, see = eyes(), roughly = false) {
+    const record = recordOf(el), path = pathTo(el), outer = (e) => (e.hasAttribute('data-record') || e.parentElement === D.body ? null : e.parentElement), kin = () => { const all = D.getElementsByTagName(el.tagName); return roughly || all.length > 4000 ? [] : [...all].filter((e) => recordOf(e) === record); };
+    const field = isText(el) || el.isContentEditable, now_ = holds(el), mine = new Set([now_, drafts.get(el)?.was, texts.get(el)?.base, before.get(el)?.value, unsaved.has(el) ? flat(unsaved.get(el)) : now_]), own = (x) => mine.has(x) || (!!x && bare(x) === bare(now_)), was = kin(), i = was.indexOf(el); // some tools show what one types in a way of their own, as in capitals
+    const up = (e, n) => { for (; e && n; n--) e = outer(e); return e; }, beside = (see, k, n) => { const x = up(k, n); return (x && see.by(x, k)) ?? ['', '']; };
+    // How much of what stands around it tells it from all the others: `deep` levels of it, and if words alone cannot, what stands in the fields beside it, `row` levels up
+    let left = was.map((e) => [e, e]), deep = 1, few = Infinity, row = -1; for (let e = el, n = 1; e && few > 1; e = outer(e), n++) { const as = see.of(e)[0]; left = left.filter(([, x]) => x && see.of(x)[0] === as).map(([k, x]) => [k, outer(x)]); if (left.length < few) { few = left.length; deep = n; } }
+    if (few > 1) for (let x = el, n = 0; x; x = outer(x), n++) { const by = see.by(x, el); if (by === undefined) continue; if (by && (!field || inRow(el, x, outer, see)) && left.some(([k]) => beside(see, k, n)[0] !== by[0])) row = n; break; }
+    const high = []; for (let x = up(el, deep), n = deep; x && high.length < 3; x = outer(x), n++) high.push(see.of(x)[0] + '~' + beside(see, el, n)[0]);
+    // For each: all that word for word, and with the numbers left out, then the same without the fields beside it, and what stands in it
+    const look = (see, e, said, typed) => { const out = ['', '', '', '', said]; for (let x = e, n = 0; x && (n < deep || n <= row); x = outer(x), n++) { if (n < deep) see.of(x).forEach((k, w) => { out[w] += k + '.'; out[w + 2] += k + '.'; }); if (n === row) (see.by(x, e, typed) ?? ['', '']).forEach((k, w) => { out[w] += k + '.'; }); } return out; }, old = was.map((e) => look(see, e, drafts.get(e)?.was ?? holds(e))), also = i < 0 ? null : look(see, el, '', true); // `also`: with what was typed beside it, for that may just be saved
+    // Whether it still speaks of the same, though it says something else by now: a row that has got one more answer does, and another row does not. 2 if that is just what has been changed in a record
+    const akin = (x, y, say) => {
+      const l = y[1].split('.'), words = (s) => new Set((s[0] === '~' ? s : s.replace(/^\S+|[\w-]+=/g, ' ')).toLowerCase().match(/\p{L}+/gu) ?? []); let out = 2;
+      for (const [n, k] of x[1].split('.').entries()) { if (k === l[n]) continue; const [p, q] = [say[k] ?? '', say[l[n]] ?? '']; if (turned(p, q)) continue; const [a, b] = [words(p), words(q)]; if ([...a].filter((x) => b.has(x)).length < 0.6 * Math.min(a.size, b.size)) return 0; out = 1; } return out;
+    };
+    return (see) => {
+      const all = kin(), now = all.map((e) => look(see, e, holds(e))), is = (j, sure) => ({ e: all[j], sure, same: own(now[j][4]) }), like = (j) => { const say = [...see.names.keys()]; return Math.max(akin(old[i], now[j], say), akin(also, now[j], say)); }, me_ = (y, w) => (y[w] === old[i][w] || y[w] === also[w]) && own(y[4]); if (i < 0) { const e = at(path); return e?.tagName === el.tagName && own(holds(e)) ? { e, sure: 0, same: true } : null; }
+      let had = [...old.keys()], has = [...now.keys()]; for (const w of field && row >= 0 ? [0, 1, 2, 3] : [0, 1]) { // word for word, and then whatever the numbers are, among those that are not accounted for by then
+        const n = had.length, m = has.length, me = had.indexOf(i), eq = (a, b) => { const x = old[had[a]], y = now[has[b]]; return a === me ? me_(y, w) : x[w] === y[w] && x[4] === y[4]; }, such = (x) => me_(x, w), before_ = old.filter(such).length, after_ = now.filter(such).length;
+        const yes = (j, sure) => (w < 2 || like(j) ? is(j, w < 2 ? sure : Math.min(sure, 1)) : null); // the fields beside it say something else: it may be another row
+        if (!w && before_ === 1 && after_ > 1) for (const [k, h] of high.entries()) { const l = [...now.keys()].filter((j) => such(now[j]) && up(all[j], deep + k) && see.of(up(all[j], deep + k))[0] + '~' + beside(see, all[j], deep + k)[0] === h); if (l.length === 1) return is(l[0], 2); if (!l.length) break; } // others have come that look alike: then more of what stands around it tells
+        let head = 0, tail = 0; while (head < n && head < m && eq(head, head)) head++; while (tail < n && tail < m && eq(n - 1 - tail, m - 1 - tail)) tail++;
+        const top = me < head, end = me >= n - tail, one = before_ === 1 && after_ === 1; if (top || end) return yes(has[top ? me : me + m - n], w ? (one ? 2 : n === m ? 1 : 0) : (before_ === after_ && n === m) || (before_ <= after_ && top !== end) ? 2 : 0); // all is as it was before it, or after it
+        if (one) return yes(now.findIndex(such), 2);
+        const left = new Map(), name = (x) => x[w] + '|' + x[4], took = (x) => { const c = left.get(name(x)) ?? 0; if (c) left.set(name(x), c - 1); return c > 0; }; for (const k of had) if (k !== i) left.set(name(old[k]), (left.get(name(old[k])) ?? 0) + 1);
+        has = has.filter((j) => !took(now[j])); had = had.filter((k) => k === i || took(old[k])); if (!has.length) return null; // whatever is there now is one of the others
+      }
+      const only = had.length === 1 && has.length === 1 ? like(has[0]) : 0; if (only) return is(has[0], only); // all others are there, and one that says something new
+      const here = old.length === now.length && own(now[i][4]) ? like(i) : 0; return here ? is(i, here) : null;
+    };
+  }
+  /** Whether the fields in `x` are those of one row, and not a list of rows with a field in each: it is one of several that are made alike. */
+  function inRow(el, x, outer, see) {
+    const n = see.fields(x).length, item = (x) => { if (x.matches('li, tr, [role=listitem], [role=row]')) return true; const way = []; for (let e = el; e !== x; e = e.parentElement) way.unshift([...e.parentElement.children].indexOf(e)); return [...x.parentElement.children].some((s) => s !== x && s.tagName === x.tagName && way.reduce((e, n) => e?.children[n], s)?.tagName === el.tagName); };
+    for (let y = x; y && see.fields(y).length === n; y = outer(y)) if (item(y)) return true; return false;
+  }
+  /** Whether somebody was typing there just now, and has pressed nothing since. `theirs`: when others last changed something, and `outside`: when the canvas last told of any change, also of one made here. */
+  let theirs = -1e9, outside = -1e9; const lately = (e) => (letters.get(e) ?? -1e9) > Math.max(pressed.at, clock() - 60_000);
+  /** Words that have no field any more are given back to whoever wrote them, unless they stand here anyway. */
+  function handBack(all) {
+    const stands = (x) => flat(D.body.textContent).includes(flat(x)) || [...kinds.values()].some((rows) => [...rows.values()].some((r) => words_(r).some((y) => y.includes(x.trim()))));
+    const lost = all.filter(([e, was, now]) => now.trim() && now !== was && letters.has(e) && (letters.get(e) > pressed.at || (clock() - pressed.at > 1500 && clock() - theirs < 3000)) && !stands(now)).map(([e, was, now, path]) => ({ ...trace(e), path: path ?? pathTo(e), was, now, written: true })); if (lost.length) send({ homeless: lost });
+  }
+  /** Words that somebody has typed, and that were put into the field that took the place of theirs: in the same list drawn anew, or in the next version. When they press Enter then, or go on, no browser says that anything was changed there, for a script has put it in.
+   * Many a tool saves it only when it hears that, so it is said here. `asOf`: when that was said last of a field. */
+  const owed = new WeakMap(), asOf = new WeakMap(), pay = (e) => { const x = owed.get(e); owed.delete(e); if (x !== undefined && e.isConnected && e.value === x) e.dispatchEvent(new Event('change', { bubbles: true })); };
+  const unsaid = (e) => owed.has(e) || (letters.has(e) && isWritten(e) && !e.isContentEditable && letters.get(e) > (asOf.get(e) ?? -1e9));
+  const follow = (a, b) => { if (asOf.has(a)) asOf.set(b, asOf.get(a)); if (letters.has(a)) letters.set(b, letters.get(a)); if (pressed.el === a) pressed.el = b; if (before.has(a) && !before.has(b)) before.set(b, before.get(a)); }; // what is known of a field, for the one that has taken its place
+  let leaving = null; // the field with the cursor while a tool draws itself anew, and what it has been told meanwhile
+  const recall = (e, see, roughly) => { try { return remember(e, see, roughly); } catch { return null; } }; // a form with a field of its own called “children” or the like answers with that
   function safely(run) {
-    const a = D.activeElement, typing = a && a !== D.body && ('value' in a || a.isContentEditable) ? { path: pathTo(a), tag: a.tagName, value: a.value, from: null, to: null } : null, rolls = [...scrolled].filter((e) => e.isConnected && (e.scrollTop || e.scrollLeft)).map((e) => ({ e, path: pathTo(e), top: e.scrollTop, left: e.scrollLeft }));
+    const a = D.activeElement, typing = a && a !== D.body && ('value' in a || a.isContentEditable || a.matches('a[href], summary, [tabindex]')) ? { path: pathTo(a), value: a.value, from: null, to: null } : null, rolls = [...scrolled].filter((e) => e.isConnected && (e.scrollTop || e.scrollLeft)).map((e) => ({ e, path: pathTo(e), top: e.scrollTop, left: e.scrollLeft }));
     const free = !!typing && a.isContentEditable && typeof a.value !== 'string', stood_ = free && unsaved.has(a) ? unsaved.get(a) : null; if (typing) try { typing.from = free ? spot(a) : a.selectionStart; typing.to = a.selectionEnd; typing.direction = a.selectionDirection; } catch { /* not a text field */ }
-    for (const [e, d] of drafts) if (!e.isConnected || e.value !== d.now || drafts.size > 200) drafts.delete(e); else d.path = pathTo(e);
-    const held = [...texts.values()].filter((b) => b.el.isConnected).map((b) => ({ b, value: b.el.value, path: pathTo(b.el), on: b.el === a }));
-    const again = typing ? null : marks(); try { run(); } catch (e) { trouble(e); }
-    for (const [e, d] of drafts) if (!e.isConnected) { drafts.delete(e); const b = at(d.path); if (b?.tagName === e.tagName && (b.value === d.was || e === a)) { b.value = d.now; drafts.set(b, d); } }
+    for (const [e, d] of drafts) if (!e.isConnected || e.value !== d.now || drafts.size > 200) drafts.delete(e);
+    const held = [...texts.values()].filter((b) => b.el.isConnected).map((b) => ({ b, value: b.el.value, on: b.el === a })), live = free ? !unsaved.has(a) : !!(texts.get(a)?.live || texts.get(a)?.said), first_ = drafts.get(a)?.was ?? stood_ ?? '';
+    const own = !typing ? false : free ? unsaved.has(a) || (letters.get(a) ?? -1e9) > pressed.at : spent.get(a) !== a.value && (drafts.has(a) || texts.has(a) || (isWritten(a) && (before.get(a)?.value ?? a.value) !== a.value)); // whether somebody has written there, and did not only go into it
+    const see = eyes(), many = Math.max(40, 40_000 / (1 + D.querySelectorAll('input, textarea').length)), busy = new Map([...new Set([...(typing ? [a] : []), ...drafts.keys(), ...held.filter(({ b, value }) => !b.said && value !== b.base).map(({ b }) => b.el)])].map((e, n) => [e, recall(e, see, n >= many)])); // each one costs more the more fields there are
+    const again = typing && (isText(a) || free) ? null : marks(), outer_ = leaving, gone_ = leaving = { el: typing ? a : null, told: [] }; try { run(); } catch (e) { trouble(e); } leaving = outer_;
+    const now = eyes(see.names), found = new Map(), find = (e) => { if (!found.has(e)) found.set(e, busy.get(e)?.(now) ?? null); return found.get(e); };
+    // The field somebody was writing in, unless it shows something else by now: another record, as one that always has the newest. Their words would be written over that.
+    const still = (b) => { const words = live ? holds(a) : first_, from = words.trim() ? madeOf(words, live ? null : drafts.get(a)?.at ?? clock()) : [], x = flat(holds(b)); return (!live && !from.length) || from.some(([id, f]) => shelf(kindOf(id)).has(id) && flat(fit(b, shownIn(id, f))) === x); };
+    const on = D.activeElement, none = !on || on === D.body, back = typing && !a.isConnected ? find(a) : null, there = typing && a.isConnected ? (none ? a : null) : back && (isText(a) || free ? back.same || !own || still(back.e) : back.sure) ? back.e : null;
+    const gone = []; for (const [e, d] of drafts) if (!e.isConnected) { drafts.delete(e); const b = e === a ? there : find(e)?.e; if (b && (b.value === d.was || e === a)) { follow(e, b); b.value = d.now; drafts.set(b, d); } else { parts(e); if (e !== a && isWritten(e) && !b) gone.push([e, d.was, d.now]); } } if (gone.length) handBack(gone);
     for (const r of rolls) if (!r.e.isConnected) { const e = at(r.path); if (e) { e.scrollTop = r.top; e.scrollLeft = r.left; scrolled.add(e); } scrolled.delete(r.e); }
-    if (typing && !a.isConnected) { const b = at(typing.path); if (b && b.tagName === typing.tag && b !== D.activeElement) { if (before.has(a) && !before.has(b)) before.set(b, before.get(a)); if (typeof typing.value === 'string' && isText(b)) b.value = typing.value; if (stood_ !== null && b.isContentEditable && flat(a.innerText) && flat(b.innerText) === flat(stood_)) { b.replaceChildren(...a.childNodes); unsaved.set(b, stood_); } const back = () => { if (!b.isConnected) return; b.focus({ preventScroll: true }); try { if (free) toSpot(b, typing.from); else if (typing.from !== null) b.setSelectionRange(typing.from, typing.to, typing.direction); } catch { /* no selection there */ } }; if (D.hasFocus()) back(); else W.addEventListener('focus', back, { once: true }); } } // never out of the hands of someone who has gone on to another piece
-    for (const { b, value, path, on } of held) { if (b.el.isConnected || texts.get(b.el) !== b) continue; const next = at(path); if (next?.tagName === b.el.tagName && !texts.has(next) && (b.said || on || value !== b.base)) { texts.delete(b.el); b.el = next; texts.set(next, b); if (next.value !== value) next.value = value; b.local = value; } else release(b); }
-    again?.();
+    if (gone_.told.length && !there && a !== on) for (const what of gone_.told) if (a.isConnected || what !== 'change') a.dispatchEvent(new FocusEvent(what, { bubbles: what !== 'blur' })); // the cursor is not there any more, and the tool is told so now. But nobody has finished writing there
+    if (typing && isWritten(a)) { const k = sign(a); if (!a.isConnected || (there && there !== on)) loses.set(k, true); else if (!loses.has(k)) loses.set(k, false); }
+    if (there && there !== on) { // never out of the hands of someone who has gone on to another piece. The tool may also have put the same field back in its place
+      const b = there, due = own && unsaid(a); follow(a, b); if (isText(b) && typeof typing.value === 'string' && b.value !== typing.value) { if (own) b.value = typing.value; else if (typeof typing.from === 'number') [typing.from, typing.to] = weave(typing.value, typing.value, b.value, [typing.from, typing.to]).places; }
+      if (stood_ !== null && b.isContentEditable && flat(a.innerText) && flat(b.innerText) === flat(stood_)) { b.replaceChildren(...a.childNodes); unsaved.set(b, stood_); } else if (free && Array.isArray(typing.from) && a.textContent !== b.textContent) typing.from = weave(a.textContent, a.textContent, b.textContent, typing.from).places;
+      if (due) owed.set(b, b.value); const go = () => { if (!b.isConnected) return; b.focus({ preventScroll: true }); try { if (free) toSpot(b, typing.from); else if (typing.from !== null) b.setSelectionRange(typing.from, typing.to, typing.direction); } catch { /* no selection there */ } }; if (D.hasFocus()) go(); else W.addEventListener('focus', go, { once: true });
+    } else if (typing && !a.isConnected && !there && own && isWritten(a)) { parts(a); if (!live || lately(a)) handBack([[a, first_, free ? a.textContent : a.value, typing.path]]); } // somebody else has taken it away, or the tool has closed it
+    for (const { b, value, on } of held) { if (b.el.isConnected || texts.get(b.el) !== b) continue; const next = b.said ? [...D.querySelectorAll('[data-text]')].find((e) => e.dataset.text === key(b.id, b.f) && !texts.has(e)) : find(b.el)?.same ? find(b.el).e : null; if (next?.tagName === b.el.tagName && !texts.has(next) && (b.said || on || value !== b.base)) { texts.delete(b.el); follow(b.el, next); b.el = next; texts.set(next, b); if (next.value !== value) next.value = value; b.local = value; } else release(b); }
+    again?.(there);
   }
 
   // --- a new version of this tool takes the place of this one, and somebody is in the middle of something here
@@ -156,7 +258,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
         put_(e, now); if (e.value !== now) { put_(e, is); lost(); continue; } const c = b ?? bind(e, id, f, was, undefined, true); c.local = now; meet(c, fit(e, was), all); drafts.set(e, { was: c.base, raw: c.raw, of: key(id, f), at: clock(), now: e.value }); tell(e, ['input']); continue;
       }
       if (!e || b?.said || (is && is !== was && !(d.written && now.startsWith(is)))) { lost(); continue; } // it has something else there, or everybody would read every letter there from now on
-      put_(e, now); if (e.value !== now) { put_(e, is); lost(); continue; } drafts.set(e, { was, raw, of, at: clock(), now, told }); tell(e, [...(told ? [] : ['input']), ...(chosen ? ['change'] : [])]); // it hears of what the one before has heard of, and has made nothing of yet
+      put_(e, now); if (e.value !== now) { put_(e, is); lost(); continue; } drafts.set(e, { was, raw, of, at: clock(), now, told }); if (d.written && !told && !chosen) owed.set(e, now); tell(e, [...(told ? [] : ['input']), ...(chosen ? ['change'] : [])]); // it hears of what the one before has heard of, and has made nothing of yet
     }
     if (homeless.length) send({ homeless }); const e = on && like(on); if (e) { stood = e; caret = on.sel ?? []; }
     for (const [e, top, left] of [...rolls.map((r) => [at(r.path), r.top, r.left]), [D.scrollingElement, page[1], page[0]]]) if (e && (top || left) && !e.scrollTop && !e.scrollLeft) { e.scrollTo({ top, left, behavior: 'instant' }); if (e !== D.scrollingElement) scrolled.add(e); } // unless it has gone somewhere by itself, as to the newest line
@@ -177,8 +279,10 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   const texts = new Map(), parted = new Map(), past = new Map(), key = (id, f) => id + '.' + f, box = (e) => e?.tagName === 'TEXTAREA' || (e?.tagName === 'INPUT' && /^(text|search)$/.test(e.type));
   const fit = (el, x) => (el.tagName === 'INPUT' ? x.replace(/[\r\n]/g, '') : x.replace(/\r\n?/g, '\n')); // what a box makes of a text: one line has no breaks. Nobody typed that, so it is not a change
   const shownIn = (id, f) => { const x = shelf(kindOf(id)).get(id)?.[f]; return typeof x === 'string' ? x : x == null ? '' : String(x); };
-  function aged(id, f, value) { const k = key(id, f); if (!past.has(k)) { if (past.size > 2000) past.clear(); past.set(k, []); } const l = past.get(k); l.push({ until: clock(), value: value ?? '' }); while (l.length > 400 || (l.length > 40 && l.length * (value?.length ?? 0) > 2e6)) l.shift(); }
+  function aged(id, f, value) { const k = key(id, f); if (!past.has(k)) { if (past.size > 2000) past.clear(); past.set(k, Object.assign([], { id, f })); } const l = past.get(k); l.push({ until: clock(), value: value ?? '' }); while (l.length > 400 || (l.length > 40 && l.length * (value?.length ?? 0) > 2e6)) l.shift(); }
   const valueAt = (id, f, t) => past.get(key(id, f))?.find((x) => x.until >= t)?.value ?? shownIn(id, f);
+  /** The texts that were just this at that time, or ever since if none is given, of records that are still there or gone since: [id, field]. */
+  const madeOf = (x, t = null) => { const out = [], is = (id, f) => { if ((t === null ? [shownIn(id, f), ...(past.get(key(id, f)) ?? []).map((h) => h.value)] : [valueAt(id, f, t)]).some((v) => flat(v) === flat(x))) out.push([id, f]); }; for (const rows of kinds.values()) for (const [id, r] of rows) for (const f of Object.keys(r)) if (f !== 'id' && f[0] !== '$' && (typeof r[f] === 'string' || past.has(key(id, f)))) is(id, f); for (const { id, f } of past.values()) if (!shelf(kindOf(id)).has(id)) is(id, f); return out; };
   /** What a box had, and when: a piece that waits for a pause writes that, though what others typed may have come into the box since. */
   function keepWhat(b, value) { if (b.had.at(-1)?.value === value) return; b.had.push({ value, at: clock() }); while (b.had.length > 80 || (b.had.length > 3 && b.had.length * value.length > 2e6)) b.had.shift(); }
   const hadIt = (b, x) => b.had.findLastIndex((h) => h.value === x && clock() - h.at < 10_000);
@@ -193,10 +297,10 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
       if (!b.live && !byItself(why, b.el)) { const text = short ? x : value; from(b.base, text); Object.assign(b, { raw: text, base: fit(b.el, text), given: fit(b.el, text), local: value, waits: null }); drafts.delete(b.el); return null; }
       b.local = value; b.given = short ? x : value; b.live = true; soon(b, true); return short ? x : here(b); // many write it without the space that somebody has just typed at the end
     }
-    if (!calm) return null; const gone = parted.get(key(id, f)), i = gone && clock() - gone.left < 5000 ? hadIt(gone, x) : -1; // the box is not there any more, and the piece saves what was in it last
-    if (i >= 0) { if (i > hadIt(gone, gone.given)) { call('type', [id, f, x, gone.given, null]).catch(() => {}); gone.given = x; } return x; }
-    if (why !== 'input' && !shelf(kindOf(id)).has(id)) return null; const here_ = why === 'input' ? W.event.target : D.activeElement, holds = (e) => box(e) && e.value === x && drafts.get(e)?.now === x, mine = (e) => { const d = drafts.get(e); return d.of ? d.of === key(id, f) : d.was === fit(e, valueAt(id, f, d.at)); };
-    const el = [here_, ...(why === 'input' ? [] : drafts.keys())].find((e) => holds(e) && mine(e)); if (el) { const d = drafts.get(el), old = texts.get(el), own = byItself(why, el); if (old) release(old); if (!own) { from(d.was, x); drafts.delete(el); keepWhat(bind(el, id, f, x), x); return null; } const b = bind(el, id, f, d.of ? d.raw : valueAt(id, f, d.at), d.was, true); b.local = b.given = x; keepWhat(b, x); soon(b, true); return x; }
+    if (!calm) return null; const known = why === 'input' || shelf(kindOf(id)).has(id), here_ = why === 'input' ? W.event.target : D.activeElement, holds = (e) => box(e) && e.value === x && drafts.get(e)?.now === x, mine = (e) => { const d = drafts.get(e); return d.of ? d.of === key(id, f) : d.was === fit(e, valueAt(id, f, d.at)); };
+    const el = known && [here_, ...(why === 'input' ? [] : drafts.keys())].find((e) => holds(e) && mine(e)), gone = el ? null : parted.get(key(id, f)), i = gone && clock() - gone.left < 5000 ? hadIt(gone, x) : -1; // the box is not there any more, and the piece saves what was in it last. Unless somebody has just typed that in the box that is there now
+    if (i >= 0) { if (i > hadIt(gone, gone.given)) { call('type', [id, f, x, gone.given, null]).catch(() => {}); gone.given = x; } return x; } if (!known) return null;
+    if (el) { const d = drafts.get(el), old = texts.get(el), own = byItself(why, el); if (old) release(old); if (!own) { from(d.was, x); drafts.delete(el); keepWhat(bind(el, id, f, x), x); return null; } const b = bind(el, id, f, d.of ? d.raw : valueAt(id, f, d.at), d.was, true); b.local = b.given = x; keepWhat(b, x); soon(b, true); return x; }
     if (holds(here_) && shelf(kindOf(id)).has(id) && !texts.has(here_)) { drafts.delete(here_); keepWhat(bind(here_, id, f, x, x, byItself(why, here_)), x); } return null; // it showed something else until now, and is written as a whole. From here on it shows this
   }
   /** `live`: the piece writes what is typed there, by itself. In others, with a button to save, it is nobody's business before that button is pressed. */
@@ -217,7 +321,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   function meet(b, was, raw) {
     const { el } = b, mine = el.value, now = fit(el, raw); if (composing === el) { b.waits = raw; b.base = was; return; } b.raw = raw; b.base = now; b.waits = null;
     const on = D.activeElement === el, { text, places } = mine === now ? { text: mine } : weave(was, mine, now, on ? [el.selectionStart, el.selectionEnd] : []); b.given = b.said || b.given === mine ? text : b.given === was ? now : weave(was, b.given, now).text;
-    if (text !== mine) { const { scrollTop, selectionDirection } = el; el.value = text; if (on) el.setSelectionRange(places[0], places[1], selectionDirection); el.scrollTop = scrollTop; if (el.style.height && el.tagName === 'TEXTAREA') { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; } } // it grows with what is in it, if the piece made it so
+    if (text !== mine) { const { scrollTop, selectionDirection } = el, due = unsaid(el); el.value = text; if (due) owed.set(el, text); if (on) el.setSelectionRange(places[0], places[1], selectionDirection); el.scrollTop = scrollTop; if (el.style.height && el.tagName === 'TEXTAREA') { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; } } // it grows with what is in it, if the piece made it so
     b.local = text; const d = drafts.get(el); if (d) { if (text === now) drafts.delete(el); else Object.assign(d, { was: now, raw, of: key(b.id, b.f), at: clock(), now: text }); } if ((b.said ? text : b.given) !== now) soon(b); // what is typed is counted from what the canvas has by now, or it would be sent twice
   }
   /** The canvas has something else in this field now. Returns what the piece should see there. */
@@ -228,6 +332,17 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   function release(b) {
     texts.delete(b.el); if (b.timer !== null) { clearTimeout(b.timer); b.timer = null; } b.marks = []; paint(b); if (b.said) b.given = b.local; if (b.given !== (b.sent ?? b.base)) call('type', [b.id, b.f, b.given, b.sent ?? b.base, null]).catch(() => {});
     if (b.said) return; b.left = clock(); if (parted.size > 40) parted.clear(); parted.set(key(b.id, b.f), b); const r = shelf(kindOf(b.id)).get(b.id); if (b.local !== b.given && r?.[b.f] === b.local) lay(b.id, { ...r, [b.f]: b.given === b.base ? b.raw : b.given }); // what the piece never wrote is not in the record either
+  }
+  /** The record that this is a text of is gone. What was typed in it before that goes along with it, and does not bring it back: if somebody takes that back, it is all there. What is typed from now on does bring it back, with all that stands in the field by then. */
+  function orphan(b) {
+    const { el, id, f, said, live, local, had } = b, from = b.sent ?? b.base, given = said ? el.value : b.given; if (b.timer !== null) { clearTimeout(b.timer); b.timer = null; } b.marks = []; paint(b);
+    if (given !== from) call('type', [id, f, given, from, null, true]).catch(() => {}); if (said) { el.value = ''; bind(el, id, f, '', '', true, true); } else Object.assign(bind(el, id, f, given, given, live), { local, had });
+  }
+  /** Many a tool waits for a pause before it writes what somebody types. By then the row that they typed in may be gone, whoever took it away: that must not bring it back either. */
+  const parting = new Map(), parts = (e) => { for (const x of e.isContentEditable ? [e.textContent, e.innerHTML] : [e.value]) if (flat(x)) parting.set(flat(x), clock()); if (parting.size > 100) parting.delete(parting.keys().next().value); };
+  function tooLate(id, fields) {
+    const why = W.event?.type; if (fields.$gone !== undefined || shelf(kindOf(id)).has(id) || (why && !/^(input|compositionend|change|blur|focusout|message|load)$/.test(why))) return false;
+    for (const [f, x] of Object.entries(fields)) { if (typeof x !== 'string' || !past.has(key(id, f))) continue; const b = parted.get(key(id, f)), now = clock(); if (!(b && now - b.left < 5000 && hadIt(b, x) >= 0) && !(now - (parting.get(flat(x)) ?? -1e9) < 5000)) continue; if (!b || hadIt(b, x) > hadIt(b, b.given)) call('type', [id, f, x, b?.given ?? past.get(key(id, f)).at(-1).value, null, true]).catch(() => {}); if (b) b.given = x; return true; } return false;
   }
   /** <textarea data-text="note:x.body">: filled, saved and shared without another line of code. */
   function attach(el) {
@@ -253,7 +368,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   const repaint = () => { for (const b of texts.values()) if (b.marks.length) paint(b); };
   function shared() { // listens to what happens in text fields
     new MutationObserver((list) => {
-      if (list.some((m) => m.removedNodes.length)) { for (const b of texts.values()) if (!b.el.isConnected) release(b); for (const e of drafts.keys()) if (!e.isConnected) drafts.delete(e); for (const e of scrolled) if (!e.isConnected) scrolled.delete(e); for (const e of unsaved.keys()) if (!e.isConnected) unsaved.delete(e); for (const e of ticked.keys()) if (!e.isConnected) ticked.delete(e); }
+      if (list.some((m) => m.removedNodes.length)) { if (hand && list.some((m) => [...m.removedNodes].some((n) => n.contains(hand.el)))) hand.gone = true; for (const b of texts.values()) if (!b.el.isConnected) release(b); for (const e of drafts.keys()) if (!e.isConnected) drafts.delete(e); for (const e of scrolled) if (!e.isConnected) scrolled.delete(e); for (const e of unsaved.keys()) if (!e.isConnected) unsaved.delete(e); for (const e of ticked.keys()) if (!e.isConnected) ticked.delete(e); }
       for (const m of list) if (m.type === 'attributes') { if (m.target.isConnected) attach(m.target); } else for (const n of m.addedNodes) if (n instanceof HTMLElement && n.isConnected) { if (n.dataset.text) attach(n); for (const e of n.querySelectorAll('[data-text]')) attach(e); }
     }).observe(D, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-text'] });
     D.addEventListener('beforeinput', ({ target: e }) => { // what is there before the first letter; and whether the piece has put something else there meanwhile
@@ -261,10 +376,10 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
       if (!drafts.has(e) && (b || before.get(e)?.value !== e.value || before.get(e).of)) before.set(e, b && b.local === e.value ? { value: b.base, raw: b.raw, of: key(b.id, b.f), at: clock() } : { value: e.value, at: clock() }); // from when it has shown this
     }, true);
     for (const what of ['click', 'submit']) D.addEventListener(what, ({ target: el }) => { pressed = { at: clock(), el }; }, true); D.addEventListener('keydown', (e) => { if (keyOf(e) === 'Enter' || ctrlOf(e) || metaOf(e)) pressed = { at: clock(), el: null }; }, true);
-    D.addEventListener('input', ({ target: e }) => { letters.set(e, clock()); const b = texts.get(e); if (!b) return; b.local = e.value; keepWhat(b, e.value); if (b.said) { const r = shelf(kindOf(b.id)).get(b.id); if (r) lay(b.id, { ...r, [b.f]: e.value }); soon(b, true); } paint(b); }, true);
+    D.addEventListener('input', ({ target: e }) => { letters.set(e, clock()); spent.delete(e); const b = texts.get(e); if (!b) return; b.local = e.value; keepWhat(b, e.value); if (b.said) { const r = shelf(kindOf(b.id)).get(b.id); if (r) lay(b.id, { ...r, [b.f]: e.value }); soon(b, true); } paint(b); }, true);
     D.addEventListener('change', ({ target: e, isTrusted }) => { if (isTrusted && isTick(e) && !(did.e === e && clock() - did.at < 1000)) ticked.set(e, { on: e.checked, at: clock() }); }, true);
-    D.addEventListener('focusin', ({ target: e }) => settle(e), true); D.addEventListener('compositionstart', ({ target: e }) => { composing = e; }, true);
-    D.addEventListener('compositionend', ({ target: e }) => { composing = null; const b = texts.get(e); if (!b) return; b.local = e.value; keepWhat(b, e.value); if (b.waits !== null && b.waits !== undefined) { meet(b, b.base, b.waits); show(b); } if ((b.said ? b.local : b.given) !== b.base) soon(b); }, true);
+    D.addEventListener('focusin', ({ target: e }) => settle(e), true); for (const what of ['compositionstart', 'compositionupdate']) D.addEventListener(what, ({ target: e }) => { composing = e; composed = clock(); }, true);
+    D.addEventListener('compositionend', ({ target: e }) => { composing = null; if (stirred.size || feeds.size) late(tellOf, 0); /* Firefox says only after this that there is a new letter */ const b = texts.get(e); if (!b) return; b.local = e.value; keepWhat(b, e.value); if (b.waits !== null && b.waits !== undefined) { meet(b, b.base, b.waits); show(b); } if ((b.said ? b.local : b.given) !== b.base) soon(b); }, true);
     let told = null; const tell = () => { const b = texts.get(D.activeElement), now = b && D.hasFocus() ? [b.id, b.f, b.el.selectionStart, b.el.selectionEnd, b.el.value === b.raw ? null : b.el.value] : null; if (JSON.stringify(now) !== told) { told = JSON.stringify(now); send({ do: 'caret', args: now ?? [] }); } };
     let telling = null; const tellSoon = () => { telling ??= late(() => { telling = null; tell(); }, 90); }; for (const what of ['selectionchange', 'input', 'keyup', 'pointerup', 'focusin']) D.addEventListener(what, tellSoon, true);
     D.addEventListener('focusout', ({ target: e }) => { const b = texts.get(e); if (b && b.el.value === b.local) pass(b); tellSoon(); }, true); W.addEventListener('blur', tellSoon); D.addEventListener('visibilitychange', () => { if (D.hidden) for (const b of texts.values()) if (b.live && b.el.value === b.local) { b.given = b.local; pass(b); } }); // there may be no later
@@ -333,6 +448,9 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   })();
 
   function listen() { // a new document forgets who listened to the old one
+    // A field that is taken out of the page is told by Chrome that somebody has finished writing there and has gone. Many a tool saves it then, half written. But they go on in a moment, in the same field drawn anew.
+    for (const what of ['change', 'blur', 'focusout']) W.addEventListener(what, (e) => { if (!leaving?.el || e.target !== leaving.el) return; e.stopImmediatePropagation(); leaving.told.push(what); }, true);
+    W.addEventListener('change', ({ target: e }) => { judge(); if (e === picked?.e) picked.until = clock() - keyed < 500 && !/^(select-one|color)$/.test(e.type) ? clock() + 1500 : 0; owed.delete(e); asOf.set(e, clock()); }, true); W.addEventListener('blur', ({ target: e }) => { judge(); if (e === picked?.e) picked = null; pay(e); }, true); W.addEventListener('keypress', (e) => { if (e.isTrusted && keyOf(e) === 'Enter' && e.target.tagName === 'INPUT' && !e.defaultPrevented) pay(e.target); });
     const on = (what, run, how) => W.addEventListener(what, (e) => { if (e.isTrusted) run(e); }, how); // what a tool makes up itself is its own affair
     // A click that a script makes, also ours while we try a tool out, does what it does, but brings the cursor nowhere: not into the field of a label, nor into what the browser opens by itself.
     W.addEventListener('click', (e) => { if (e.isTrusted || inIt()) return; const b = e.target.closest?.('button'); for (const x of [e.target.closest?.('label')?.control, b?.commandForElement, b?.popoverTargetElement]) if (x && !x.inert) { x.inert = true; queueMicrotask(() => { x.inert = false; }); } }, true);
@@ -340,6 +458,35 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     W.addEventListener('keydown', (e) => { if ((e.isComposing || e.keyCode === 229) && /^(Enter|Escape|Tab|Arrow)/.test(e.key)) e.stopImmediatePropagation(); }, true);
     let tab = -1e9, key_ = -1e9, press_ = -1e9, used = -1e9, heard = false; for (const what of ['pointerdown', 'mousedown', 'keydown', 'input']) on(what, () => { used = clock(); }, true); // the last time that somebody did something in here
     on('keydown', (e) => { if (caret) resume(); key_ = clock(); if (keyOf(e) === 'Tab' && !ctrlOf(e) && !metaOf(e) && !e.altKey) tab = key_; }, true); on('pointerdown', () => { press_ = clock(); heard = held_ = true; caret = null; }, true); on('pointerup', () => { held_ = false; }, true); on('pointercancel', () => { heard = held_ = false; }, true);
+    // What the mouse goes down on gets the click, if it does not move until it is let go, and so does what the space bar goes down on. Others change things meanwhile, and what was pressed may be drawn anew by then, put back into its list or further
+    // down: no browser makes a click of that, or it says that the whole list was clicked. In a list that several people work in, one press in ten would do nothing. And one alone who changes a text and presses a button right after that has left the field
+    // by pressing: if the tool saves it then and draws itself anew, the button is another one when the mouse is let go.
+    let up_ = null, keyed = -1e9, fingers = false; const full = (e) => `${e.tagName} ${e.getAttributeNames().map((a) => `${a}=${e.getAttribute(a)}`).join(' ')} ${isTick(e) ? e.checked : ''} ${flat(e.textContent)}`.replace(/\d+/g, '0');
+    const press = (el, e) => { if (!el || el.closest(':disabled')) return; const { clientX, clientY, screenX, screenY, ctrlKey, shiftKey, altKey, metaKey } = e; el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, view: W, detail: e.type === 'keyup' ? 0 : 1, clientX, clientY, screenX, screenY, ctrlKey, shiftKey, altKey, metaKey })); };
+    /** What the tool has done by itself for this very press is left as it is. That is asked before anybody is told that a field was left, for what comes of that is another matter. */
+    const judge = (h = hand) => { if (!h || h.judged) return; h.judged = true; const calm = outside < h.at; if (((h.gone || !h.el.isConnected) && calm) || (h.key && h.e.defaultPrevented)) { h.own = true; if (hand === h) hand = null; } else if (h.el.isConnected && calm) h.spot = h.el.getBoundingClientRect(); };
+    /** The cursor goes into the field that somebody was on the way to when the tool drew it anew: to the letter they have pressed on or, if they came with the Tab key, with all of it marked, as browsers do. */
+    const arrive = (r, e) => {
+      const b = r && (r.sure || isText(r.e)) ? r.e : null, on = D.activeElement; if (!b || (on && on !== D.body)) return; b.focus({ preventScroll: true }); if (D.activeElement !== b) return; if (e.type === 'keydown') return b.select?.();
+      try { const p = D.caretPositionFromPoint?.(e.clientX, e.clientY); if (p && b.contains(p.offsetNode)) { if (b.isContentEditable) W.getSelection().collapse(p.offsetNode, p.offset); else b.setSelectionRange(p.offset, p.offset); } } catch { /* no letters in it */ }
+    };
+    const goes = (e, more) => {
+      const el = e.target, see = eyes(), find = recall(el, see), was = full(el), now = () => find?.(eyes(see.names)), h = hand = { ...more, e, el, at: clock(), gone: false, spot: el.getBoundingClientRect(), again: () => { const r = now(); return r?.sure === 2 && full(r.e) === was ? r.e : null; } };
+      late(() => { judge(h); if (!h.own && !h.key && !el.isConnected && (isText(el) || el.isContentEditable)) arrive(now(), e); }, 0);
+    };
+    const comes = (e) => { const h = hand; hand = null; if (!h || (!h.key && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 5)) return; up_ = h; late(() => { if (up_ !== h) return; up_ = null; if (h.gone && !(h.key && e.defaultPrevented)) press(h.el.isConnected ? h.el : h.again(), e); }, 0); };
+    on('pointerdown', (e) => { hand = up_ = null; fingers = e.pointerType !== 'mouse'; if (!fingers && !e.button) goes(e, { x: e.clientX, y: e.clientY }); }, true); on('pointerup', (e) => { if (fingers) return; if (hand?.key) hand = null; comes(e); }, true);
+    on('mousedown', (e) => { if (fingers && !e.button) goes(e, { x: e.clientX, y: e.clientY }); }, true); on('mouseup', (e) => { if (fingers) comes(e); }, true); // a finger leaves a field only with these, which come together when it goes up again
+    on('keydown', (e) => { if (e.repeat) return; hand = up_ = null; if (keyOf(e) === ' ' && e.target.matches?.('button, summary, input:is([type=button], [type=submit], [type=reset], [type=image], [type=checkbox], [type=radio])')) goes(e, { key: true }); }, true); on('keyup', (e) => { if (hand?.key && keyOf(e) === ' ') comes(e); }, true);
+    on('keydown', (e) => {
+      const a = D.activeElement, step = e.shiftKey ? -1 : 1; if (keyOf(e) !== 'Tab' || ctrlOf(e) || metaOf(e) || e.altKey || !(isText(a) || a?.isContentEditable)) return;
+      const all = [...D.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex], [contenteditable]')]; let i = all.indexOf(a) + step; while (all[i] && (all[i].tabIndex < 0 || all[i].matches(':disabled') || !all[i].getClientRects().length)) i += step;
+      const next = all[i], see = eyes(), find = next && recall(next, see); if (find) late(() => { if (!e.defaultPrevented && !next.isConnected) arrive(find(eyes(see.names)), e); }, 0);
+    }, true);
+    // somebody is choosing: with the mouse or a finger, or with a key that opens the list, or by typing a day or a time, one part of it after the other
+    const PICKS = 'select:not([multiple], [size]), input:is([type=color], [type=date], [type=time], [type=datetime-local], [type=month], [type=week])', picks = (e, ms) => { picked = e?.matches?.(PICKS) && loses.get(sign(e)) !== false ? { e, until: clock() + ms } : null; };
+    on('mousedown', (e) => { if (!e.button) picks(e.target, 20_000); }, true); on('keydown', (e) => { keyed = clock(); const k = keyOf(e), list = e.target.tagName === 'SELECT'; if (/^(Escape|Enter|Tab)$/.test(k)) picked = null; else if (!list || k === ' ' || (e.altKey && /^Arrow/.test(k))) picks(e.target, list || k === ' ' ? 20_000 : 1500); }, true);
+    on('click', (e) => { const h = up_; up_ = null; if (!h || h.key || e.target === h.el || !e.target.contains?.(h.el)) return; const now = h.el.getBoundingClientRect(); if (Math.hypot(now.x - h.spot.x, now.y - h.spot.y) < 8) return; e.stopImmediatePropagation(); e.preventDefault(); press(h.el, e); }, true);
     on('mousedown', () => { if (!heard) { press_ = clock(); down(); } heard = false; }, true); // the only word of a press, where a browser tells the see-through layer on top of a finger instead of this tool
     // whoever goes about with the keyboard is led to where they are. The browser may have scrolled by then
     on('focusin', ({ target: e }) => { if (e !== stood) caret = null; if ((gone ? clock() - asked > 500 : clock() - key_ < 500) && clock() - press_ > 700) setTimeout(() => { if (D.activeElement !== e) return; const r = e.getBoundingClientRect(); send({ lead: [r.left, r.top, r.right, r.bottom] }); }, 30); tab = -1e9; /* it has led here, and not out of here */ }, true); on('focusout', ({ target: e }) => { penned = { e, at: clock() }; }, true);
@@ -474,7 +621,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     if (m.become) return become(m.become);
     if (m.answer) { const c = calls.get(m.answer); if (!c) return; if ('part' in m) return c.onPart?.(m.part); calls.delete(m.answer); if (m.error) c.no(Object.assign(Error(m.error), { name: m.name ?? 'Error' })); else c.ok(m.value); return; }
     if (m.saved) { for (const [id, wait] of pending) { for (const [f, n] of wait) if (n <= m.saved) wait.delete(f); if (!wait.size) pending.delete(id); } }
-    if (m.records) for (const [id, r] of m.records) { const wait = pending.get(id), mine = kinds.get(kindOf(id))?.get(id); if (wait?.has('$gone')) continue; if (r && wait && mine) for (const f of wait.keys()) { if (f in mine) r[f] = mine[f]; else delete r[f]; } for (const b of [...texts.values()]) if (b.id === id) { const value = arrived(b, typeof r?.[b.f] === 'string' ? r[b.f] : ''); if (r) r[b.f] = value; } lay(id, r); }
+    if (m.records) outside = clock(); if (m.records) for (const [id, r] of m.records) { const wait = pending.get(id), mine = kinds.get(kindOf(id))?.get(id); if (wait?.has('$gone')) continue; if (r && wait && mine) for (const f of wait.keys()) { if (f in mine) r[f] = mine[f]; else delete r[f]; } for (const b of [...texts.values()]) if (b.id === id) { if (r || !mine) { const value = arrived(b, typeof r?.[b.f] === 'string' ? r[b.f] : ''); if (r) r[b.f] = value; } else if (b.said && b.el === D.activeElement && lately(b.el)) handBack([[b.el, b.base, b.el.value]]); } if (!r ? mine : Object.keys(r).some((f) => f[0] !== '$' && typeof r[f] !== 'object' && r[f] !== mine?.[f])) theirs = clock(); lay(id, r); }
     if (m.kind) { const [kind, rows] = m.kind, s = kinds.get(kind) ?? new Map(); for (const r of rows) if (!pending.has(r.id)) s.set(r.id, r); kinds.set(kind, s); for (const r of rows) stir(r.id); reread({ [kind]: rows }); } // that there is nothing of a kind is no news: who watches it has been told so
     if (m.whole) { // all there is, anew. The tool hears only of what is different: one that does something whenever something changes would do it for nothing
       const had = new Map(kinds), is = (r) => JSON.stringify(r); kinds.clear(); for (const [kind, rows] of Object.entries(m.whole)) kinds.set(kind, new Map(rows.map((r) => [r.id, r])));
@@ -485,7 +632,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     if (m.said?.[0] === 'focus' && m.said[2] === null) asked = clock(); // the canvas itself, for the person
     if (m.said) for (const run of ears.get(m.said[0]) ?? []) safely(() => run(m.said[1], m.said[2]));
     if (m.seek) seek(m.seek);
-    if (m.feed) { const f = told.get(m.feed[0]); if (f) { f.now = m.feed[1]; for (const run of f.runs) safely(() => run(clone(f.now))); } }
+    if (m.feed) { const f = told.get(m.feed[0]); if (f) { theirs = outside = clock(); f.now = m.feed[1]; tellFeed(f); } }
     if (m.theme) { info.theme = m.theme; dress(m.theme); } if ('column' in m) { info.column = m.column; dress(info.theme); } // one tool under another, as on a phone
     if ('large' in m && m.large !== large) { large = m.large; D.dispatchEvent(new Event('fullscreenchange')); }
     if (m.me) info.me = m.me; if (m.real) info.trial = false; // it was tried out, and is the tool itself now

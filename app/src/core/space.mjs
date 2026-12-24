@@ -126,10 +126,10 @@ export class Space {
     this.tending = setTimeout(() => this.next(async () => { this.tending = null; const what = needed(); if (!what || this.over) return; this.tended = Math.min((this.tended ?? 0) + 1, 8); const own = this.devices(); await this.came(what === 'turn' ? await h.turn(this.me, { role: Object.fromEntries(own.map((pub) => [pub, 'admin'])) }, own.length ? 'Added a device' : 'Changed the lock') : await h.give(this.me), null); }).catch(() => {}).then(() => this.tend()), (100 + Math.random() * 900) * 2 ** (this.tended ?? 0)); this.tending.unref?.();
   }
   /** Changes records: { 'task:1': { title: 'x' }, ... }. One call is one change, whole or not at all. `only`: asked in line, right before it is written; if it says no, nothing is, and the answer is null. */
-  set(v, why = '', undoable = true, only = null) {
+  set(v, why = '', undoable = true, only = null, unknown = null) {
     return this.next(async () => {
       if (only && !only()) return null;
-      v = this.state.shape(this.revive(v)); this.check(v); const back = this.now(v), before = this.origins(back), [e] = await this.put('set', v, why);
+      v = this.state.shape(this.revive(v, unknown)); this.check(v); const back = this.now(v), before = this.origins(back), [e] = await this.put('set', v, why);
       if (!e) throw Error(this.history.refused.at(-1) === 'too large' ? 'That is too much for one change.' : 'This canvas has not let you in yet.');
       if (undoable) this.remember(v, back, before, e, why); return e.id;
     });
@@ -142,8 +142,9 @@ export class Space {
   }
   /** Says at once what the others would not let count. */
   check(v) { if (!this.may('set', v)) throw Error(!this.member ? this.why ?? 'This canvas has not let you in yet.' : this.role === 'viewer' ? 'You can look at this canvas, but not change it.' : 'You are a guest here: you can use the tools, but not change them.'); }
-  /** Writing to a record that is known here to be removed brings it back. One that somebody removed in the meantime, unknown here, stays removed. */
-  revive(v) { return Object.fromEntries(Object.entries(v).map(([id, fields]) => [id, this.state.records.get(id)?.fields.get('$gone')?.[0].v === true && !('$gone' in fields) ? { ...fields, $gone: false } : fields])); }
+  /** Writing to a record that is known here to be removed brings it back. One that somebody removed in the meantime, unknown here, stays removed.
+   * `unknown`: those of which that was unknown where this was written, as in a tool that had not heard of it yet. */
+  revive(v, unknown = null) { return Object.fromEntries(Object.entries(v).map(([id, fields]) => [id, this.state.removed(id) && !('$gone' in fields) && !unknown?.has(id) ? { ...fields, $gone: false } : fields])); }
   /** What these fields hold now, as a change that would put them back. Asked in line, so of two quick changes the second knows the first. */
   now(v) {
     const out = {};
@@ -159,12 +160,13 @@ export class Space {
   untype(back, v, e) { for (const [id, fields] of Object.entries(v)) for (const [f, x] of Object.entries(fields)) if (typedIn(x)) back[id][f] = { $text: { undo: [e.id] } }; }
 
   /** Types into a field that others may be typing into at the same moment. `was` is the text as this person had it before, `caret` where they
-   * are in it now. Returns the text as it is after that. A run of typing is one step to take back. */
-  type(id, f, next, { was = null, caret = null, why = '' } = {}) {
+   * are in it now. Returns the text as it is after that. A run of typing is one step to take back.
+   * In a record that was taken away it is what stands in their field that comes back, and not what stood there then. `unknown`: they did not know of it yet, so it stays away, with what they typed. */
+  type(id, f, next, { was = null, caret = null, why = '', unknown = false } = {}) {
     return this.next(async () => {
-      this.check({ [id]: { [f]: next } }); const now = this.state.value(id, f), shown = typeof now === 'string' ? now : '', both = was === null || was === shown ? { text: next, places: [caret] } : weave(was, next, shown, [caret ?? next.length]);
+      this.check({ [id]: { [f]: next } }); const now = this.state.value(id, f), shown = typeof now === 'string' ? now : '', gone = this.state.removed(id), both = was === null || was === shown || (gone && !unknown) ? { text: next, places: [caret] } : weave(was, next, shown, [caret ?? next.length]);
       const edit = this.state.text(id, f).edit(both.text, both.places[0]); if (!edit) return shown;
-      const v = this.revive({ [id]: { [f]: { $text: edit } } }), back = this.now(v), before = this.origins(back), key = `${id}|${f}`, [e] = await this.put('set', v, why); if (!e) throw Error('That is too much for one change.');
+      const v = this.revive({ [id]: { [f]: { $text: edit } } }, unknown ? new Set([id]) : null), back = this.now(v), before = this.origins(back), key = `${id}|${f}`, [e] = await this.put('set', v, why); if (!e) throw Error('That is too much for one change.'); if (gone && unknown) return this.state.value(id, f); // nothing that anybody could see, so there is no step to take back
       const last = this.done.at(-1), more = last?.typing === key && !this.undone.length && e.at - last.at < 1500 && e.at - last.from < 20_000 && last.v[id][f].$text.undo.length < 300;
       if (more) { last.v[id][f].$text.undo.push(e.id); last.at = e.at; } else this.remember(v, back, before, e, why, { typing: key, from: e.at, at: e.at });
       return this.state.value(id, f);
