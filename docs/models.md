@@ -9,7 +9,7 @@ It has no model of its own and prefers none. Click the name of the canvas at the
 | **Your ChatGPT plan** | ChatGPT Plus or Pro | the desktop program, the Chrome extension, and a web page while your desktop program runs |
 | **OpenRouter** | an account there; it has free models | everywhere |
 | **A key** | from Anthropic, Cerebras, DeepSeek, Fireworks, Google Gemini, Groq, Hugging Face, Mistral, Moonshot, OpenAI, OpenRouter, Together or xAI | everywhere |
-| **One on your own computer** | Ollama, LM Studio, llama.cpp, vLLM or Jan | the desktop program finds it by itself; a web page asks before it looks |
+| **One on your own computer** | Ollama, LM Studio, llama.cpp, vLLM or Jan | the desktop program finds it by itself; a web page asks before it looks, and in Safari it may not look at all |
 | **Any other** | an address that speaks the common chat format, or a program that reads a question and prints an answer | everywhere, or the desktop program |
 
 A key stays on the device where you typed it, and goes to that provider only.

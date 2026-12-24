@@ -2,7 +2,7 @@
 // owner says yes, and comes back with the line that the program would else print. It travels behind the #, so no server is told, and it is sealed for the page that asked:
 // what a browser remembers of the way opens nothing.
 import { NAME, SITE } from '../name.mjs'; import { toBytes, toText } from '../core/bytes.mjs'; import { box, boxKey, newKey, unbox } from '../core/crypto.mjs';
-import { el } from './canvas.mjs'; import { isDark } from './look.mjs';
+import { el } from './canvas.mjs'; import { isDark } from './look.mjs'; import { mute } from './reach.mjs';
 /** Where the program listens, or beside it when something else is there already. */
 const PORTS = [4747, 4748, 4749], LONG = 900_000;
 
@@ -14,7 +14,7 @@ async function program() {
 /** On the page from the web: goes there. `then` is what they were about to do, and is taken up again when they are back. */
 export async function ask({ kv, doors, address, then = null }) {
   if (!(await doors.ask())) throw Error('Your browser was not allowed to reach this computer. You can change that beside the address of this page.');
-  const at = await program(); if (!at) throw Error(`${NAME} does not answer on this computer. Open it, then press this once more. Safari lets no page reach it: there, use the window that ${NAME} opens.`);
+  const at = await program(); if (!at) throw Error(mute() ? `Safari lets no page from the web reach this computer. Open ${NAME} there, and use the window it opens.` : `${NAME} does not answer on this computer. Open it, then press this once more.`);
   const { seed } = await newKey(); await kv.set('asking', { seed, then, at: Date.now() }); location.href = `${at}/?theme=${isDark() ? 'dark' : 'light'}#give=${await boxKey(seed)}.${address.slice(0, 12)}`;
 }
 

@@ -16,6 +16,8 @@ All that has been new since 0.0.6 was read once more, line by line, and tried in
 
 **In Firefox and Safari,** so on every iPhone
 - A tool that freezes as it starts no longer keeps you out of your canvas. Until now the page stood still each time you opened it. Now that tool is at rest when you open the canvas again, the second time at the latest, and has a button to run it again
+- In Firefox, a canvas on the web can use Vici and the models on your computer. Until now it always said that your browser did not allow it
+- Safari allows no page from the web to do that. Now Vici says so, and what works instead
 - In Safari, what goes wrong in a tool is told in words again, so that a model can mend it. Work in many small steps is no longer stopped as if it would never end
 - In Safari, a click into the minutes of the timer marks them, so that you can write over them. Until now a new number was added to the one that stood there. The same goes for a link you want to copy
 - In Safari, a canvas that you had deleted, and then went on with at an old address of Vici, comes along whole. Until now it could not be opened

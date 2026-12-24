@@ -7,7 +7,7 @@ import { homesOf } from '../core/connect.mjs'; import { MEET } from '../core/mee
 import { greet, handOver, readPair } from '../core/pair.mjs';
 import { shortId } from '../core/space.mjs';
 import { later } from '../core/state.mjs';
-import { el, listed, marksAll, toClipboard } from './canvas.mjs'; import { Floating } from './float.mjs'; import { choose, chosen } from './look.mjs'; import { houseLink } from './front.mjs'; import { ask } from './nearby.mjs';
+import { el, listed, marksAll, toClipboard } from './canvas.mjs'; import { Floating } from './float.mjs'; import { choose, chosen } from './look.mjs'; import { houseLink } from './front.mjs'; import { ask } from './nearby.mjs'; import { mute } from './reach.mjs';
 import { Code } from './code.mjs'; import { Find, LENS } from './find.mjs'; import { Chat } from './chat.mjs'; import { Work } from './work.mjs'; import { Loans } from './lend.mjs'; import { Choice } from './choose.mjs';
 import { another } from './make.mjs'; import { SHELL } from './start.mjs'; import { TOKENS } from './theme.mjs'; import { READY, alike, apart, free, numberOf } from './ready.mjs';
 const when = (at) => { const d = new Date(at), today = new Date().toDateString() === d.toDateString(); return d.toLocaleString([], today ? { hour: '2-digit', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
@@ -191,6 +191,7 @@ export class Sheet {
   put(r, n = 0) { const { canvas } = this, { name, w, h } = r, id = '_piece:' + shortId(); return (this.adding = (this.adding ?? Promise.resolve()).catch(() => {}).then(async () => { const all = canvas.pieces(), at = n || free(r, all, canvas.state.kinds()), [x, y] = canvas.spot(w, h); if (!(await canvas.put({ [id]: { name: another(name, all.map((p) => p.name)), code: at > 1 ? apart(r, at) : r.code, x, y, w, h } }, `Added ${name}`))) return false; this.toggle(false); canvas.focus(id); canvas.lookAt(id, true); return true; })); }
   async pair(line, quiet = false) {
     if (!line.includes('#')) return this.keepAt(line); const { space, doors } = this, { url } = readPair(line), plain = doors.far && url.startsWith('http:'), own = plain || hereAt(url), at = new URL(line.trim());
+    if (plain && mute()) throw Error(`Safari lets no page from the web reach a computer like this one. Open ${NAME} there, press “Open one”, and paste a link you make here: Invite, “Another device of mine”.`);
     if (plain) { if (!(await doors.ask())) throw Error('Your browser was not allowed to reach this computer. You can change that beside the address of this page.'); at.hostname = 'localhost'; } // a page from the web may call no plain address but that of the computer it is on, and the line has the one for the network. Whoever answers must know the secret in it
     const link = await space.invite({ kind: 'machine', hints: { name: this.title } }), got = await handOver(at.href, link).catch((e) => { throw plain ? Error(`Nothing answered on this computer, and a page from the web can reach no other one like this. On the other computer open ${NAME}, press “Open one”, and paste a link you make here: Invite, “Another device of mine”.`) : e; });
     if (own) { this.beside = { id: got.pub.slice(0, 10), url: at.origin }; await this.kv.set('near', this.beside); this.net.beside?.(this.beside); } // on this very computer: tried first, and only by this browser
@@ -198,7 +199,7 @@ export class Sheet {
   }
   /** A machine that is told nothing but where the sealed changes go. */
   async keepAt(text) {
-    let url; try { url = new URL(/^https?:\/\//.test(text) ? text : 'http://' + text).origin; } catch { throw Error('That is not an address. It looks like http://192.168.1.20:4747'); } if (this.doors.far && url.startsWith('http:') && !hereAt(url)) throw Error(`A page from the web cannot reach a plain address like this one. Add it from ${NAME} on a computer in the same network, or give it an address that begins with https.`);
+    let url; try { url = new URL(/^https?:\/\//.test(text) ? text : 'http://' + text).origin; } catch { throw Error('That is not an address. It looks like http://192.168.1.20:4747'); } if (this.doors.far && url.startsWith('http:') && (mute() || !hereAt(url))) throw Error(`A page from the web cannot reach a plain address like this one. Add it from ${NAME} on a computer in the same network, or give it an address that begins with https.`);
     const got = await greet(url), id = '_canvas:home-' + got.id; await this.space.set({ [id]: { name: got.name, urls: [url] } }, `${got.name} keeps a sealed copy now`, false); this.addingMachine = null; this.canvas.note(`${got.name} keeps a sealed copy now. It cannot read it.`); this.draw();
   }
   /** Who this browser is. In a canvas that came from elsewhere it may go by another key: see restore. */

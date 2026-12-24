@@ -59,6 +59,8 @@ A canvas at vici.stackhaus.xyz can use the program on the same computer: your Ch
 
 On the web page, open the panel, choose **Add a machine** under **Machines**, and press **Connect this computer**. The program asks whether the page may, and you press **Allow**. That is all.
 
+**In Safari** this does not work, because Safari lets no page from the web speak to the computer it is on. Bring the canvas over to the program instead: on the web page press **Invite**, choose **another device of yours**, tick **It works in other places too** and copy the link. Paste it in the program's window, under **Open one** in the panel.
+
 **From another computer,** or a phone, you need a line that names the program and lets the canvas in. Open the panel in the program's own window, and under **Machines** press **Use this computer elsewhere**. `vici status` prints the line too, for the account that runs the program and nobody else. Paste it where the web page asks for it, and treat it like a password: it gives full access.
 
 ## A machine that stays on

@@ -1,5 +1,5 @@
 // Choosing a model: the ones that were found, a provider with a sign-in or a key, a server by its address, or what runs on this computer.
-import { NAME } from '../name.mjs'; import { el } from './canvas.mjs'; import { ChatGPT } from './chatgpt.mjs'; import { quoted } from './lend.mjs';
+import { NAME } from '../name.mjs'; import { el } from './canvas.mjs'; import { ChatGPT } from './chatgpt.mjs'; import { quoted } from './lend.mjs'; import { mute } from './reach.mjs';
 import { PROVIDERS, nameOf, offered } from '../models/providers.mjs'; import { canSignIn, signIn } from '../models/signin.mjs'; import { HERE, isHere } from '../models/models.mjs';
 const OPEN = 'https://openrouter.ai/api/v1';
 /** What to do about a program that is there and does not answer this page. All kinds of programs use llama.cpp's port, so it may be another one; about the ports that are left out nothing is known. */
@@ -49,7 +49,7 @@ export class Choice {
   async here(b) {
     const { doors, models } = this.sheet; b.disabled = true; this.says = '';
     if (!(await doors.ask())) return this.say('Your browser was not allowed to look. You can change that beside the address of this page.');
-    if ((await models.look()).some((r) => r.near === 0)) return this.say(''); this.say((await this.shy()) ?? 'Nothing answered on this computer. Start Ollama, LM Studio or llama.cpp there, then look again.');
+    if ((await models.look()).some((r) => r.near === 0)) return this.say(''); this.say((await this.shy()) ?? (mute() ? `Safari lets no page from the web look at this computer. Open ${NAME} there and use the window it opens: that finds your models by itself.` : 'Nothing answered on this computer. Start Ollama, LM Studio or llama.cpp there, then look again.'));
   }
   /** Why something that is there gave this page no model, as far as one can tell from here. */
   async shy(key = null) {

@@ -2,7 +2,11 @@ import { PATIENCE } from '../models/models.mjs';
 // What this page may look for on the computer it runs on. A page from the web must not knock on somebody's doors unasked: their browser
 // asks them first, and nobody should meet that question before they have done anything here. Nobody is asked about the extension, or about
 // a page that comes from this very computer or from a machine at home.
-const told = async () => { try { return (await navigator.permissions.query({ name: 'loopback-network' })).state; } catch { return 'granted'; } }; // a browser that has no such question asks nobody
+/** Firefox and Safari know the name of that question, and say for ever that they would still have to put it. But they never do. So only a browser that also knows how a page says where it wants to go is taken at its word. */
+const puts = (() => { let read = false; try { new Request('http://a.example/', { get targetAddressSpace() { read = true; return undefined; } }); } catch { /* then it knows nothing of this */ } return read; })();
+const told = async () => { try { const { state } = await navigator.permissions.query({ name: 'loopback-network' }); return state === 'prompt' && !puts ? 'granted' : state; } catch { return 'granted'; } }; // a browser that has no such question asks nobody
+/** Safari lets no page that came over https speak to the computer it is on, and does not say so: what is there looks like nobody. */
+export const mute = () => /^Apple/.test(navigator.vendor);
 const call = (port, ms) => fetch(`http://127.0.0.1:${port}/`, { mode: 'no-cors', targetAddressSpace: 'loopback', signal: AbortSignal.timeout(ms) });
 
 export function reach(kv, { far = location.protocol === 'https:' } = {}) {
