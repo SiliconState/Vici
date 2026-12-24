@@ -21,7 +21,7 @@ You can go on using everything while a tool is being made. If the new version fa
 
 **If somebody else changes the same tool meanwhile,** both changes are put together. Where they touch the same lines, the model begins again with the other one's version. Nobody's work is written over unseen.
 
-**If you are in a tool when its new version comes in,** you go on in the new one: what you have begun to write goes over, with your cursor and how far you had scrolled. A version that a model has made waits a few seconds for you to pause. If the new one has no field for your words, Vici shows them to you, so that you can copy them. If you undo the change within ten minutes, they are in their field again. What stands in a password field does not go over: the new version may be by somebody else.
+**If you are in a tool when its new version comes in,** you go on in the new one: what you have begun to write, chosen or ticked goes over, with your cursor and how far you had scrolled. A version that a model has made waits a few seconds for you to pause. If the new one has no field for your words, Vici shows them to you, so that you can copy them. If you undo the change within ten minutes, they are in their field again. What stands in a password field does not go over: the new version may be by somebody else.
 
 Tools share what is in the canvas. Ask for a calendar beside the board and it can show the same tasks, and when you move a task in one it moves in the other.
 

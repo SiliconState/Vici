@@ -1,5 +1,45 @@
 # Changelog
 
+## Not released yet
+
+All that has been new since 0.0.6 was read once more, line by line. This is what came of it.
+
+**Only for me**
+- What you ask for only for yourself stays only for you: when you load the page again, when you press another tool, and when the tool it was for is gone. Until now it could turn into a request for everyone
+- The next request is no longer for you alone just because the last one was
+
+**When a tool changes while you are in it**
+- Your words go into the field they were meant for, and into no other. If you undo the change, they are in it again
+- What you have chosen in a list or ticked goes over as well, as long as you have not sent it. Nothing is done twice: not what was added when you left a field, and not a slider that somebody else has moved since
+- `Enter` presses nothing in the new version that is called something else than what you had before you
+- What a tool keeps for you, such as a high score, goes on from where it was at the last moment
+- The view stays where you have moved it, and the cursor at its letter, also in text with a form of its own
+
+**Looking back**
+- On a phone you see what you are looking at. Until now the panel lay over all of it, and closing the panel led back to today
+- What you had begun to write waits until you are back
+- A tool as it was then can no longer change anything today, such as its place, its name, the look or what it keeps for you
+
+**What you ask for**
+- No other tab makes a request again when the one that made it was closed, and one that takes long is not forgotten over all that is asked meanwhile
+- A message in the chat that could not be saved is back in its field, and you read why
+
+**People and links**
+- You can change your name: press it in the panel. All your devices go by it, and your cards and votes stay yours
+- Whoever comes with a link of which a piece got lost, or with what stood in somebody's address bar, reads what is wrong with it. Until now they simply had an empty canvas of their own
+- Whoever has lost the device they began with is still in the list of people, for all to see
+
+**On the canvas**
+- On a canvas with many tools, now and then one of them did not start. Each of them does now
+- **Show everything** shows everything, however far apart it lies
+- `Ctrl+Z` in a tool with an undo of its own takes back one thing, not two
+- If two people have changed a tool at the same moment, the version you take keeps the libraries it was tried with
+
+**The desktop program**
+- On Windows, commands such as `status` have an answer: `.\vici-windows-x64.exe status | more`
+- No canvas grows larger than what the program can read again when it starts, which is half a gigabyte without its files
+- One model alone in `models.json` needs no list around it. Until now the program did not start then
+
 ## 0.0.8 (2026-12-23)
 
 What you ask for is no longer lost with the page you asked it in, nor what you have begun to write in a tool when a new version of it comes in. A new canvas is there at once. The guard that keeps tools from taking your keyboard, new in 0.0.7, no longer sends anybody back who has only gone somewhere else.
