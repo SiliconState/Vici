@@ -178,8 +178,8 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
       const only = had.length === 1 && has.length === 1 ? like(has[0]) : 0; if (only) return is(has[0], only); // all others are there, and one that says something new
       const here = old.length === now.length && own(now[i][4]) ? like(i) : 0; return here ? is(i, here) : null;
     };
-    // A tool may use the same thing again for something else. `stays`: it is what it was. `taken`: it has become one of the others
-    find.stays = (see, said = now_) => i < 0 || me(look(see, el, holds(el)), 0, owner(said)); find.taken = (see) => { if (i < 0) return false; const y = look(see, el, holds(el)); return y[0] !== old[i][0] || y[4] !== old[i][4] ? old.some((x, k) => k !== i && x[0] === y[0] && x[4] === y[4]) : false; }; return find;
+    // A tool may use the same thing again for something else. `stays`: it is what it was. `taken`: it has become one of the others, or the tool says itself that it is about another record now
+    find.stays = (see, said = now_) => recordOf(el) === record && (i < 0 || me(look(see, el, holds(el)), 0, owner(said))); find.taken = (see) => { if (recordOf(el) !== record) return true; if (i < 0) return false; const y = look(see, el, holds(el)); return y[0] !== old[i][0] || y[4] !== old[i][4] ? old.some((x, k) => k !== i && x[0] === y[0] && x[4] === y[4]) : false; }; return find;
   }
   /** Whether the fields in `x` are those of one row, and not a list of rows with a field in each: it is one of several that are made alike. */
   function inRow(el, x, outer, see) {

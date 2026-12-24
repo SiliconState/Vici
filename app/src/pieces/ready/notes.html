@@ -62,7 +62,7 @@ aside{width:186px;flex:none;background:var(--wash);border-right:1px solid var(--
 <script>
 const D=document,S=space,P=piece,$=s=>D.querySelector(s),el=(t,p={},...k)=>{const e=Object.assign(D.createElement(t),p);e.append(...k);return e};
 const cid=Math.random().toString(36).slice(2,9),pEls=new Map(),pres=new Map(),dirty=new Map();
-let pages=[],paras=[],ppl=[],curPg=P.kept.page||'',focId='',delArm=0,ptTimer=0;
+let pages=[],paras=[],ppl=[],curPg=P.kept.page||'',focId='',delArm=0,delOf='',ptTimer=0;
 if(P.name)$('h1').textContent=P.name;
 const pCol=n=>ppl.find(p=>p.name===n)?.color||'var(--accent)';
 
@@ -162,7 +162,8 @@ function drawParas(){
   const pg=pages.find(p=>p.id===curPg),has=!!pg;
   $('#emp').hidden=has;$('#sheet').hidden=!has;$('#delPg').hidden=!has;
   if(!has){$('#meta').textContent='';return}
-  const pt=$('#ptitle');if(D.activeElement!==pt&&pt.value!==(pg.title||''))pt.value=pg.title||'';
+  const pt=$('#ptitle');if(pt.dataset.record!==pg.id||(D.activeElement!==pt&&pt.value!==(pg.title||''))){pt.dataset.record=pg.id;pt.value=pg.title||''} // it says whose title it is: if somebody deletes that page, what is typed there must not become the title of the next one
+  if(delArm&&delOf!==pg.id)disarm();
   const list=pgParas(),box=$('#paras'),keep=new Set(list.map(p=>p.id));
   for(const[id,node]of pEls)if(!keep.has(id))node.remove(),pEls.delete(id);
   const now=Date.now(),otherAt=new Map();
@@ -190,14 +191,15 @@ const drawAll=()=>{drawPages();drawParas()};
 
 $('#newPg').onclick=$('#newPg2').onclick=makePage;
 $('#mob').onclick=()=>$('#side').classList.toggle('open');
-const svTitle=()=>{clearTimeout(ptTimer);const pg=pages.find(p=>p.id===curPg),v=$('#ptitle').value.trim();pg&&v!==(pg.title||'')&&S.set(pg.id,{title:v})};
+const svTitle=()=>{clearTimeout(ptTimer);const pt=$('#ptitle'),pg=pages.find(p=>p.id===pt.dataset.record),v=pt.value.trim();pg&&v!==(pg.title||'')&&S.set(pg.id,{title:v})};
 $('#ptitle').oninput=()=>{clearTimeout(ptTimer);ptTimer=setTimeout(svTitle,200)};$('#ptitle').onblur=svTitle;
 $('#ptitle').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const l=pgParas();if(l.length)focusPara(l[0].id,0);else{const id=S.add('para',{page:curPg,rank:1000,text:''});queueMicrotask(()=>focusPara(id,0))}}};
 $('#sheet').onclick=e=>{if(e.target!==$('#sheet')&&e.target!==$('.doc'))return;const l=pgParas();if(l.length&&!(l.at(-1).text||''))focusPara(l.at(-1).id,0);else{const rk=l.length?(l.at(-1).rank??0)+1000:1000,id=S.add('para',{page:curPg,rank:rk,text:''});queueMicrotask(()=>focusPara(id,0))}};
+function disarm(){clearTimeout(delArm);delArm=0;const b=$('#delPg');b.textContent='Delete';b.classList.remove('bad')} // “Sure?” is about this page alone
 $('#delPg').onclick=()=>{
   const b=$('#delPg');
-  if(!delArm){delArm=setTimeout(()=>{delArm=0;b.textContent='Delete';b.classList.remove('bad')},2500);b.textContent='Sure?';return b.classList.add('bad')}
-  clearTimeout(delArm);delArm=0;b.textContent='Delete';b.classList.remove('bad');
+  if(!delArm){delArm=setTimeout(disarm,2500);delOf=curPg;b.textContent='Sure?';return b.classList.add('bad')}
+  disarm();
   const id=curPg;if(!id)return;pgParas(id).forEach(p=>S.remove(p.id));S.remove(id);curPg='';
 };
 
