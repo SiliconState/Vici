@@ -168,7 +168,7 @@ async function tryOut(host, p, signal, { first, pieces }) {
   else if (!seen) { t.broken = true; t.problems.push({ text: 'It did not finish loading: something in it runs forever, or never lets the page load.', line: null }); }
   else if (seen.things === 0 && !p.dock) { t.broken = true; t.problems.push({ text: 'The page is empty: nothing was drawn.', line: null }); }
   if (seen && frame.problems.length && !seen.text.trim() && seen.things < 3) t.broken = true;
-  for (const x of drift([...frame.held, ...poke.held], (kind) => (host.hidden(kind) ? [] : host.rows(kind).slice(-300)), (kind) => usedBy(pieces.filter((o) => o.id !== p.id), kind))) t.problems.push({ text: x, line: null });
+  for (const x of drift([...frame.held, ...poke.held].map(([v]) => v), (kind) => (host.hidden(kind) ? [] : host.rows(kind).slice(-300)), (kind) => usedBy(pieces.filter((o) => o.id !== p.id), kind))) t.problems.push({ text: x, line: null });
   if (first && seen && !p.dock && seen.wide > 12) t.problems.push({ text: `What it shows is ${Math.round(seen.wide)} pixels wider than the piece (${p.w} pixels), so part of it is cut off. Make it fit, and scroll only where that is meant.`, line: null });
   if (old && seen) { const before = await old.look(), after = (await frame.look()) ?? seen; if (before) Object.assign(t, compare(host, old, before, after)); }
   return t;

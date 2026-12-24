@@ -57,7 +57,7 @@ export class Canvas {
    * shell: how the tools every canvas begins with lie at its edges. renewed: today's code for one of our own tools as it was before. */
   constructor({ space, root, keep, models, starters = [], shell = {}, renewed = (code) => code, isOurs = () => false, frameUrl = 'frame.html', boxed = false, web = null, linux = null, contained = null, kit = null, near = null }) {
     this.near = near; this.kit = kit; // the pieces the canvas puts files in: { files, picture }
-    Object.assign(this, { space, root, keep, models, shell, renewed, isOurs, frameUrl, boxed, web, linux, starters: new Set(starters), frames: new Map(), coming: new Map(), stale: new Map(), works: [], looking: null, others: new Map(), carets: new Map(), asking: [], cam: { x: 0, y: 0, k: 1 }, focused: null, aim: null, went: 0, looked: null, clear: [0, innerHeight], hovered: null, top: 10, contained, written: new Map(), mine: { grants: {}, kept: {}, lens: {}, drafts: {}, asked: {}, cam: null } });
+    Object.assign(this, { space, root, keep, models, shell, renewed, isOurs, frameUrl, boxed, web, linux, starters: new Set(starters), frames: new Map(), coming: new Map(), stale: new Map(), aside: new Map(), works: [], looking: null, others: new Map(), carets: new Map(), asking: [], cam: { x: 0, y: 0, k: 1 }, focused: null, aim: null, went: 0, looked: null, clear: [0, innerHeight], hovered: null, top: 10, contained, written: new Map(), mine: { grants: {}, kept: {}, lens: {}, drafts: {}, asked: {}, cam: null } });
     this.stage = el('div', { id: 'stage' }); this.hand = el('div', { id: 'hand' }); this.cards = el('div', { id: 'cards' }); this.signs = el('div'); this.hand.append(this.signs); this.boxes = new Map(); this.handle = this.naming = this.pressed = null; this.voice = el('div', { className: 'voice', role: 'status' }); // notices, for whoever hears the page instead of seeing it
     const press = (textContent, title, onclick, className = '') => el('button', { textContent, title, ariaLabel: title, onclick, className }); this.zoomed = press('100%', 'Show everything', () => { this.went = Date.now(); this.fit(); }, 'now'); this.zoomBox = el('div', { id: 'zoom' }, press('−', 'Further away', () => this.zoom(1 / 1.25)), this.zoomed, press('+', 'Closer', () => this.zoom(1.25)));
     root.append(this.stage, this.hand, this.zoomBox, this.cards, this.voice); this.home = root.querySelector('#home'); this.large = new Large(this);
@@ -132,7 +132,7 @@ export class Canvas {
   /** Tries it out of sight. With nothing wrong it takes the tool's place, and what it writes by itself is held back until they touch it. Gives what went wrong, or null if something else came in between. */
   async draft(id, code) {
     const p = this.piece(id), now = this.frames.get(id); if (!p || this.looking) return null; this.instead(id); const f = (this.drafting = new Frame(this, { ...p, code }, { trial: true })); this.coming.set(id, f); this.stage.append(f.el); f.el.classList.add('trying'); this.lay(p, f);
-    const seen = await f.drawn(8000); if (seen) await new Promise((r) => setTimeout(r, 150)); if (this.drafting === f) this.drafting = null; const begun = await this.begunIn(id); if (this.coming.get(id) !== f) { f.close(); return null; } this.coming.delete(id); // some things fail only just after the start
+    const seen = await f.drawn(8000); if (seen) await new Promise((r) => setTimeout(r, 150)); if (this.drafting === f) this.drafting = null; const begun = await this.begunIn(id); if (this.coming.get(id) !== f || this.looking) { f.close(); if (this.coming.get(id) === f) this.coming.delete(id); return null; } this.coming.delete(id); // some things fail only just after the start
     const known = new Set(now?.problems.map((x) => x.text)), bad = f.problems.filter((x) => !known.has(x.text)); if (!seen && !f.dead) { bad.push({ text: 'It never finished loading: something in it goes on for ever.', line: null }); this.hurry(); } else if (seen && !seen.things && !p.dock) bad.push({ text: 'It draws nothing.', line: null });
     if (bad.length) { f.close(); this.due(id); return bad; } const first = !this.written.has(id); this.written.set(id, code); f.stand(); this.settle(p, f, begun); this.tellAll('pieces'); if (first) this.tellOthers(); return [];
   }
@@ -191,16 +191,16 @@ export class Canvas {
   /** The browser’s own bars, on a phone, in the colour of what is under them. */
   bars() { document.querySelector('meta[name=theme-color]')?.setAttribute('content', this.large.id ? this.theme.card : this.theme.desk); }
   refresh() {
-    const now = this.pieces(), ids = new Set(now.map((p) => p.id));
-    for (const [id, f] of this.frames) if (!ids.has(id)) { f.close(); this.frames.delete(id); this.stale.delete(id); if (this.focused === id) this.focused = null; if (this.aim === id) this.aim = null; if (this.hovered === id) this.hovered = null; }
-    for (const [id, f] of this.coming) { const p = now.find((x) => x.id === id); if (!f.trial && (!p || (f.code !== p.code && this.frames.get(id)?.code === p.code))) { this.coming.delete(id); f.close(); } } // taken away again, or taken back, before it had started
+    const now = this.pieces(), ids = new Set(now.map((p) => p.id)), fits = (f, p) => f?.code === p.code && !(f.past && !this.looking); // what was there while somebody looked back is not there now, though it may be the same
+    for (const [id, f] of this.frames) if (!ids.has(id)) { if (this.looking && f.asked) { f.el.style.visibility = 'hidden'; f.asked.finally(() => f.close()); } /* it has something to say yet: see aside() */ else f.close(); this.frames.delete(id); this.stale.delete(id); if (this.focused === id) this.focused = null; if (this.aim === id) this.aim = null; if (this.hovered === id) this.hovered = null; }
+    for (const [id, f] of this.coming) { const p = now.find((x) => x.id === id); if (!f.trial && (!p || (!fits(f, p) && fits(this.frames.get(id), p)))) { this.coming.delete(id); f.close(); } } // taken away again, or taken back, before it had started
     for (const p of now) {
       const f = this.frames.get(p.id);
       if (this.mine.rest?.[p.id] === p.code) continue; // put to rest, until someone wakes or changes it
       if (f) f.name = p.name;
       if (this.tried(p.id)) continue; // a wish is trying out its own version of it just now, and says when it has finished
-      if (f?.code !== p.code && this.coming.get(p.id)?.code !== p.code && this.stale.get(p.id)?.code !== p.code) this.bring(p, f);
-      else if (f?.code === p.code) this.stale.delete(p.id);
+      if (!fits(f, p) && !fits(this.coming.get(p.id), p) && this.stale.get(p.id)?.code !== p.code) this.bring(p, f);
+      else if (fits(f, p)) this.stale.delete(p.id);
       for (const x of [f, this.coming.get(p.id)]) if (x?.code === p.code && !x.trial) x.from = this.author(p.id); // the same words, in a newer change
     }
     this.layAll(); this.tellAll('pieces');
@@ -213,18 +213,18 @@ export class Canvas {
   due(id) { const p = this.piece(id); if (p && this.frames.get(id)?.code !== p.code) this.refresh(); }
   /** Runs a version of a piece out of sight, and puts it in place once it has drawn itself. One that fails leaves the last good one where it was. */
   async bring(p, now = null, { pause = 3500, most = 60_000, again = 2 } = {}) {
-    this.coming.get(p.id)?.close(); this.stale.delete(p.id);
-    const f = new Frame(this, p, { quiet: p.unsaved, later: !now && !p.dock && !p.unsaved }), slow = () => setTimeout(() => { if (this.coming.get(p.id) === f) { this.drawHands(); this.startSoon(); } }, 1500); this.coming.set(p.id, f); if (!f.later) this.stage.append(f.el); f.el.classList.add(now ? 'trying' : 'fresh'); this.lay(p, f);
+    this.coming.get(p.id)?.close(); this.stale.delete(p.id); const past = !!this.looking, back = past || !!now?.past;
+    const f = new Frame(this, p, { quiet: p.unsaved || past, later: !now && !p.dock && !p.unsaved, past }), slow = () => setTimeout(() => { if (this.coming.get(p.id) === f) { this.drawHands(); this.startSoon(); } }, 1500); this.coming.set(p.id, f); if (!f.later) this.stage.append(f.el); f.el.classList.add(now ? 'trying' : 'fresh'); this.lay(p, f);
     if (f.later) { f.slow = slow; this.startSoon(); } else if (!now) slow(); const seen = await f.drawn(now ? 7000 : 12_000); this.startSoon();
     const good = seen && (seen.things > 0 || p.dock);
-    if (good && now) { const end = Date.now() + most; f.ready = true; for (let told = false; this.coming.get(p.id) === f && !f.dead && Date.now() - Math.max(now.lastInput, now.busy) < pause && Date.now() < end; told = true) { if (!told) this.drawHands(); await new Promise((r) => setTimeout(r, 200)); } } // someone is in the middle of something: it changes when they pause
-    const begun = good && now && !f.dead ? await this.begunIn(p.id) : null; if (this.coming.get(p.id) !== f) return f.close();
+    if (good && now && !back) { const end = Date.now() + most; f.ready = true; for (let told = false; this.coming.get(p.id) === f && !f.dead && Date.now() - Math.max(now.lastInput, now.busy) < pause && Date.now() < end; told = true) { if (!told) this.drawHands(); await new Promise((r) => setTimeout(r, 200)); } } // someone is in the middle of something: it changes when they pause
+    let begun = good && now && !f.dead ? await this.begunIn(p.id) : null; if (this.coming.get(p.id) !== f) return f.close(); if (begun && back) begun = { ...begun, words: [], on: null }; // between now and then nothing goes but how far they have scrolled
     if (good && now && f.behind && !f.dead && again) return this.bring(this.piece(p.id) ?? p, this.frames.get(p.id), { pause, most, again: again - 1 }); // while they went on in the one before, that has kept something for them, and this one began without it
     this.coming.delete(p.id);
     if (good && !f.dead) return this.settle(p, f, begun); // dead: it was turned away meanwhile
     f.close(); this.stale.set(p.id, { code: p.code, ...this.whose(f), problems: f.problems, started: !!f.port, refused: !!f.refused });
     if (!now && !f.refused && !this.frames.has(p.id)) { // nothing of it ever ran here: the newest earlier version that does
-      for (const v of this.versions(p.id)) if (v.code !== p.code) { const old = new Frame(this, { ...p, code: v.code, libs: v.libs ?? null, from: { by: v.by, change: v.change } }); this.stage.append(old.el); this.lay(p, old); const ok = await old.drawn(5000); if (!this.piece(p.id) || this.frames.has(p.id)) { old.close(); break; } if (ok?.things > 0) { this.settle(p, old); break; } old.close(); }
+      for (const v of this.versions(p.id)) if (v.code !== p.code) { const old = new Frame(this, { ...p, code: v.code, libs: v.libs ?? null, from: { by: v.by, change: v.change } }, { past, quiet: past }); this.stage.append(old.el); this.lay(p, old); const ok = await old.drawn(5000); if (!this.piece(p.id) || this.frames.has(p.id)) { old.close(); break; } if (ok?.things > 0) { this.settle(p, old); break; } old.close(); }
     }
     this.drawHands(); this.tellAll('pieces');
   }
@@ -244,15 +244,28 @@ export class Canvas {
    * One that does not answer hangs, or has just gone. */
   async begunIn(id, pause = 0, most = 0) {
     const f = this.frames.get(id), end = Date.now() + most; while (this.frames.get(id) === f && Date.now() < end && Date.now() - Math.max(f?.busy ?? 0, f?.lastInput ?? 0) < pause) await new Promise((r) => setTimeout(r, 100));
-    return f?.seen && f.port && !f.dead ? f.request('over', 1200) : null;
+    if (!f?.seen || !f.port || f.dead) return null; const begun = await f.request('over', 1200, { quiet: f.quiet }); await Promise.race([f.sent, new Promise((r) => setTimeout(r, 1000))]); return begun; // what was typed for all is in the canvas by then
   }
-  /** The new version of a tool has no field for what somebody had begun to write in the one before. */
-  homeless(f, words) { const text = words.filter((w) => typeof w === 'string' && w.trim()).join('\n\n'), first = [...text.trim().replace(/\s+/g, ' ')]; if (text) this.note(`${f.name} has changed, and has no place any more for what you had begun to write: “${first.slice(0, 60).join('')}${first.length > 60 ? '…' : ''}”`, 'Copy it', () => toClipboard(text).then(() => this.note('Copied.')), 120_000); }
+  /** The new version of a tool has no field for what somebody had begun to write in the one before, or one where it would not be theirs alone. If a version comes soon that has a place for it, as when they undo the change, it is there again. */
+  homeless(f, words) {
+    const all = words.filter((d) => typeof d?.now === 'string' && d.now.trim()).slice(0, 50), text = all.filter((d) => !d.again).map((d) => d.now).join('\n\n'), first = [...text.trim().replace(/\s+/g, ' ')]; if (all.length) this.aside.set(f.id, { words: all.map((d) => ({ ...d, again: true })), on: null, until: Date.now() + 600_000 });
+    if (text) this.note(`${f.name} has changed, and what you had begun to write is not in it: “${first.slice(0, 60).join('')}${first.length > 60 ? '…' : ''}”`, 'Copy it', () => { this.aside.delete(f.id); toClipboard(text).then(() => this.note('Copied.')); }, 120_000);
+  }
+  /** Somebody begins to look back. What they have begun to write in the tools of now waits here, until they are back. */
+  putAside() {
+    for (const f of this.frames.values()) if (!f.past && f.seen && f.port) f.asked ??= f.request('over', 1200, { quiet: f.quiet }).then((b) => { f.asked = null; if (b?.words.length || b?.on) this.aside.set(f.id, { words: [...b.words, ...(this.aside.get(f.id)?.words ?? [])], on: b.on, until: Infinity }); });
+  }
+  /** They are back, maybe before a tool has said what was in it. Most tools of now have been here all the time, but they were shown what was there then, and what somebody had not saved yet may have gone from its field. */
+  giveBack() {
+    for (const f of this.frames.values()) if (!f.past && !this.coming.has(f.id)) (f.asked ?? Promise.resolve()).then(() => { if (this.looking || this.frames.get(f.id) !== f) return; const a = this.setAside(f.id); if (a?.words.length) f.post({ takes: { words: a.words, on: null, rolls: [], page: [0, 0] } }); });
+  }
+  setAside(id) { const a = this.aside.get(id); this.aside.delete(id); return a && a.until > Date.now() ? a : null; }
   /** It has started, and takes its place: the one it has now, for somebody may have moved or renamed it meanwhile. `begun`: what somebody was in the middle of in the one before. */
   settle(p, f, begun = null) {
+    const known = !!begun && !begun.secret, a = f.past ? null : this.setAside(p.id); if (a) begun = { rolls: [], page: [0, 0], ...begun, words: [...(begun?.words ?? []), ...a.words], on: begun?.on ?? a.on };
     const old = this.frames.get(p.id), now = this.piece(p.id) ?? p, { classList: is, style } = f.el, had = !!old && old !== f && this.where === old.el; this.frames.set(p.id, f); f.name = now.name; for (const k of ['tabindex', 'aria-hidden']) f.el.removeAttribute(k);
     if (is.contains('trying')) { is.replace('trying', 'fresh'); this.lay(now, f); style.transition = 'none'; f.el.getBoundingClientRect(); style.transition = ''; } // it was tried out in a corner, unseen: it appears where it belongs, and does not fly there
-    const large = this.large.id === p.id && old !== f; if (large) is.add('sizing'); is.remove('fresh', 'stood'); this.lay(now, f); if (f.behind) f.post({ kept: this.keptFor(p.id) }); if (begun && old !== f) f.post({ takes: begun }); if (had && begun && !begun.secret) this.goTo(f.el); /* half a key is not for a version that may be by somebody else, and without an answer nobody knows whether it was one */ if (old && old !== f) old.close(large ? 3000 : this.narrow ? 0 : 300); if (large) this.large.anew(old); if (EDGES.has(now.dock) || this.narrow) this.layAll(); if (f.code === this.piece(p.id)?.code) this.stale.delete(p.id); this.drawHands();
+    const large = this.large.id === p.id && old !== f; if (large) is.add('sizing'); is.remove('fresh', 'stood'); this.lay(now, f); if (f.behind) f.post({ kept: this.keptFor(p.id) }); if (begun && old !== f) f.post({ takes: begun }); if (had && known) this.goTo(f.el); /* half a key is not for a version that may be by somebody else, and without an answer nobody knows whether it was one */ if (old && old !== f) old.close(large ? 3000 : this.narrow ? 0 : 300); if (large) this.large.anew(old); if (EDGES.has(now.dock) || this.narrow) this.layAll(); if (f.code === this.piece(p.id)?.code) this.stale.delete(p.id); this.drawHands();
     const l = this.looked; if (l?.id === p.id && this.went <= l.at && Date.now() - l.at < 15_000) this.look_(l.id, l.born);
   }
 
@@ -310,7 +323,7 @@ export class Canvas {
   /** Moves the view. All pieces go with it; what is fixed to the screen stays. */
   move(cam, soft = false) {
     if (!soft) this.went = Date.now(); // by hand: whatever is finished meanwhile must not pull the view away
-    this.cam = { x: num(cam.x, 0), y: num(cam.y, 0), k: clamp(num(cam.k, 1), 0.1, 3) }; this.zoomed.textContent = `${Math.round(this.cam.k * 100)}%`; this.stage.classList.toggle('soft', soft); clearTimeout(this.glides); this.glides = soft ? setTimeout(() => { this.glides = null; this.stage.classList.remove('soft'); this.drawHands(); }, 420) : null;
+    this.cam = { x: num(cam.x, 0), y: num(cam.y, 0), k: clamp(num(cam.k, 1), 0.02, 3) }; this.zoomed.textContent = `${Math.round(this.cam.k * 100)}%`; this.stage.classList.toggle('soft', soft); clearTimeout(this.glides); this.glides = soft ? setTimeout(() => { this.glides = null; this.stage.classList.remove('soft'); this.drawHands(); }, 420) : null;
     if (!this.redraw) this.redraw = requestAnimationFrame(() => { this.redraw = null; for (const p of this.pieces()) if (!p.dock) { const f = this.frames.get(p.id); if (f) this.lay(p, f); const c = this.coming.get(p.id); if (c) this.lay(p, c); } this.paper(); this.drawHands(); this.tellAll('camera'); this.startNext(); });
     this.mine.cam = this.cam; this.saveMine();
   }
@@ -326,15 +339,15 @@ export class Canvas {
   nudge(l, t, r, b) {
     const { x, y, k } = this.cam, near = (a, z, from, to) => (a < from && z < to ? Math.min(from - a, to - z) : a > from && z > to ? Math.max(from - a, to - z) : 0), dx = near(l, r, 24 + this.side, innerWidth - 24), dy = near(t, b, 90, innerHeight - this.foot); if (dx || dy) this.move({ x: x + dx, y: y + dy, k });
   }
-  zoom(by, at = [innerWidth / 2, innerHeight / 2]) { const k = clamp(this.cam.k * by, 0.1, 3), f = k / this.cam.k; this.move({ x: at[0] - (at[0] - this.cam.x) * f, y: at[1] - (at[1] - this.cam.y) * f, k }); }
+  zoom(by, at = [innerWidth / 2, innerHeight / 2]) { const k = clamp(this.cam.k * by, Math.min(0.1, this.cam.k), 3), f = k / this.cam.k; this.move({ x: at[0] - (at[0] - this.cam.x) * f, y: at[1] - (at[1] - this.cam.y) * f, k }); }
   /** Brings pieces into view: one, or all of them. The room kept free at the top is for the people who are here and a piece's own name. */
   fit(soft = true, id = null) {
     const list = this.pieces().filter((p) => !p.dock && (!id || p.id === id)); if (!list.length) return this.move({ x: innerWidth / 2, y: innerHeight / 3, k: 1 }, soft);
     const { x, y, w, h, k } = this.span(list), { room, side } = this;
     this.move({ k, x: side + (innerWidth - side - w * k) / 2 - x * k, y: 88 + Math.max(0, (room.h - h * k) / 2) - y * k }, soft);
   }
-  /** The box around these pieces, and how close all of it can be seen. */
-  span(list) { const x = Math.min(...list.map((p) => p.x)), y = Math.min(...list.map((p) => p.y)), w = Math.max(...list.map((p) => p.x + p.w)) - x, h = Math.max(...list.map((p) => p.y + p.h)) - y; return { x, y, w, h, k: clamp(Math.min(this.room.w / w, this.room.h / h), 0.1, 1) }; }
+  /** The box around these pieces, and how close all of it can be seen: from further off than anybody goes by hand, if they lie that far apart. */
+  span(list) { const x = Math.min(...list.map((p) => p.x)), y = Math.min(...list.map((p) => p.y)), w = Math.max(...list.map((p) => p.x + p.w)) - x, h = Math.max(...list.map((p) => p.y + p.h)) - y; return { x, y, w, h, k: clamp(Math.min(this.room.w / w, this.room.h / h), 0.02, 1) }; }
   show(id) { const p = this.piece(id); if (!p) return; if (this.large.id !== id) this.large.close(true, true); this.focus(id); if (this.narrow) this.lookAt(id, true); else if (!p.dock) this.fit(true, id); }
   /** Moves the view just enough for a box to be seen whole; closer or further only when it would not fit. */
   reveal(b, room = { l: 24 + this.side, t: 90, r: innerWidth - 24, b: innerHeight - this.foot + 4 }) {
@@ -717,7 +730,7 @@ export class Canvas {
     // While a window changes, what lies in a frame can measure nothing. A tool that took that for its size would never be drawn again, and so never measure anything else.
     const p = this.piece(id); if (!p || where === null || typeof where !== 'object') return; const size = (k) => k === 'w' || k === 'h', at = Object.fromEntries(['x', 'y', 'w', 'h'].filter((k) => Number.isFinite(where[k]) && (!size(k) || where[k] >= 1)).map((k) => [k, Math.round(size(k) ? Math.min(where[k], 3000) : where[k])]));
     if (id === f.id && p.dock) { f.want = { w: at.w ?? f.want?.w, h: at.h ?? f.want?.h }; return this.layAll(); } // its own room at the edge of this screen is nobody else's business
-    if (f.trial || (id === f.id && this.large.id === id)) return; /* as large as the screen it is for one person only: that is not its size on the canvas */ if (id !== f.id) await this.allow(f, 'canvas', { title: `Let “${f.name}” move other pieces?` }); if (Object.keys(at).some((k) => at[k] !== p[k])) await this.space.set({ [id]: at }, `${f.name} moved ${p.name}`);
+    if (f.trial || this.looking || (id === f.id && this.large.id === id)) return; /* as large as the screen it is for one person only: that is not its size on the canvas */ if (id !== f.id) await this.allow(f, 'canvas', { title: `Let “${f.name}” move other pieces?` }); if (Object.keys(at).some((k) => at[k] !== p[k])) await this.space.set({ [id]: at }, `${f.name} moved ${p.name}`);
   }
   async closeFor(f, id) { if (id !== f.id) await this.allow(f, 'canvas', { title: `Let “${f.name}” remove other pieces?` }); this.remove(id); }
   async styleFor(f, tokens) { await this.allow(f, 'canvas', { title: `Let “${f.name}” change how the canvas looks?` }); await this.style(tokens); }
@@ -780,8 +793,8 @@ export class Canvas {
   // --- looking back
   /** Shows the canvas as it was after the first `n` changes: the pieces of then, with the data of then. Null comes back to now. */
   look(n, order = this.space.history.order()) {
-    if (n === null && !this.looking) return; this.large.close(); this.looking = n === null || n >= order.length ? null : { n, last: order[n - 1]?.id, state: this.space.history.past(n, order) }; this.root.classList.toggle('past', !!this.looking);
-    this.dress(); this.refresh(); for (const f of this.running()) f.whole(); this.tellAll('people'); this.onWhen?.();
+    const was = this.looking; if (n === null && !was) return; this.large.close(); this.looking = n === null || n >= order.length ? null : { n, last: order[n - 1]?.id, state: this.space.history.past(n, order) }; this.root.classList.toggle('past', !!this.looking);
+    if (this.looking && !was) this.putAside(); this.dress(); this.refresh(); for (const f of this.running()) f.whole(); if (was && !this.looking) this.giveBack(); this.tellAll('people'); this.onWhen?.();
   }
   /** Makes then into now, as a new change: nothing in between is lost. `only` limits it to one kind, such as the pieces. */
   async bringBack(n, only = null) {

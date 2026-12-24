@@ -67,7 +67,7 @@ export class Code {
   /** Somebody else has changed the tool, or it was changed by a wish while this is open. Both go together where they touched different lines. */
   follow() {
     const { canvas, id } = this, p = canvas.piece(id), was = this.locked; this.locked = !!canvas.looking; if (!p) { if (!this.locked) { this.gone = true; this.tell(); } return; } this.gone = false; this.names();
-    if (this.locked) { if (this.text === this.base) { this.base = this.text = p.saved; this.ed?.back(); this.ed?.put(p.saved); this.ed?.base(p.saved); } this.ed?.lock(true); return this.tell(); } if (was) this.ed?.lock(false);
+    if (this.locked) { if (this.text === this.base) { this.base = this.text = p.saved; this.ed?.back(); this.ed?.put(p.saved); this.ed?.base(p.saved); } this.ed?.lock(true); return this.tell(); } if (was) { this.ed?.lock(false); if (this.tried !== this.text) this.later(0); } // it was being tried out when they began to look back
     if (p.saved === this.base) return this.tell(); const mine = this.text, by = canvas.author(id, true).by, both = mine === this.base || mine === p.saved ? p.saved : p.saved === this.sent ? mine : join(this.base, mine, p.saved); // what was written on while it was being saved goes on from there
     if (both === null) { this.clash = p.saved; this.by = by; return this.tell(); } const more = mine !== this.base && both !== p.saved; this.clash = this.saved = null; this.base = p.saved; this.text = both; if (this.version) this.look(''); this.ed?.put(both); this.ed?.base(p.saved); this.went = by && !this.space.isMe(by) ? [canvas.nameOf(by), more] : null; this.clean(); if (more) this.later(0); else { canvas.undraft(id); this.tried = both; } this.tell();
   }

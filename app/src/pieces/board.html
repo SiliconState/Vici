@@ -41,7 +41,9 @@
   $('h1').textContent = piece.name;
   const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const text = (el, value) => { if (el.textContent !== value) el.textContent = value; };
-  const colour = (name) => people.find((p) => p.name === name)?.color || 'var(--accent)';
+  // A card carries the name of whoever has it, and which person that was: they may go by another name since. If the two do not fit each other, somebody has only written a name, and that counts.
+  const holder = (t) => t.who ? people.find((p) => t.person === `${p.id} ${t.who}`) ?? people.find((p) => p.name === t.who) : null;
+  const nameOf = (t) => holder(t)?.name ?? (t.who || ''), isMine = (t) => holder(t)?.me ?? (!!t.who && t.who === space.me.name);
   const stateOf = (t) => COLS.some(([s]) => s === t.state) ? t.state : 'next';
   const inColumn = (tasks, state) => tasks.filter((t) => stateOf(t) === state).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
 
@@ -69,8 +71,8 @@
     const el = make('div', { className: 'task' }, make('div', { className: 'words' }, title, note), who, more); el.dataset.record = id;
     who.onclick = () => {
       const t = space.get(id); if (!t) return;
-      const names = [space.me.name, ...people.filter((p) => !p.me && !p.machine).map((p) => p.name), ''];
-      space.set(id, { who: names[(names.indexOf(t.who ?? '') + 1) % names.length] });
+      const all = [people.find((p) => p.me && !p.machine) ?? space.me, ...people.filter((p) => !p.me && !p.machine), null], next = all[(all.indexOf(holder(t)) + 1) % all.length];
+      space.set(id, { who: next?.name ?? '', person: next ? `${next.id} ${next.name}` : null });
     };
     more.onclick = () => opener === more ? closeMenu() : openMenu(more, id);
     el.ondblclick = (e) => { if (!e.target.closest('button,input')) rename(el); };
@@ -78,7 +80,7 @@
     cards.set(id, el);
     el.update = (t) => {
       text(title, t.title ?? ''); text(note, t.note ?? ''); el.toggleAttribute('data-done', t.state === 'done');
-      const name = t.who || '', c = name && colour(name), label = name ? `${name} has it. Pass it on` : 'Take it';
+      const name = nameOf(t), c = name && (holder(t)?.color || 'var(--accent)'), label = name ? `${name} has it. Pass it on` : 'Take it';
       if (who.title !== label) { who.title = who.ariaLabel = label; who.classList.toggle('no', !name); text(who, (name || '+').slice(0, 1).toUpperCase()); }
       if (who.style.getPropertyValue('--person') !== c) who.style.setProperty('--person', c);
       const actions = `Actions for ${t.title}`; if (more.ariaLabel !== actions) more.ariaLabel = actions;
@@ -105,7 +107,7 @@
   $('#clear').onclick = () => remove(space.list('task').filter((t) => t.guide === true));
   $('#copy').onclick = async () => {
     const tasks = space.list('task'), copy = $('#copy');
-    const lines = COLS.map(([s, title]) => [title, ...inColumn(tasks, s).map((t) => `- ${t.title}${t.who ? ' (' + t.who + ')' : ''}${t.note ? '\n  ' + t.note : ''}`)].join('\n'));
+    const lines = COLS.map(([s, title]) => [title, ...inColumn(tasks, s).map((t) => `- ${t.title}${t.who ? ' (' + nameOf(t) + ')' : ''}${t.note ? '\n  ' + t.note : ''}`)].join('\n'));
     try { await navigator.clipboard.writeText(lines.join('\n\n')); copy.textContent = 'Copied'; } catch { copy.textContent = 'Could not copy'; }
     clearTimeout(copied); copied = setTimeout(() => copy.textContent = 'Copy as text', 2200);
   };
@@ -159,7 +161,7 @@
   function schedule() { if (!held && !frame) frame = requestAnimationFrame(draw); }
   function draw() {
     frame = 0; if (held) return;
-    const tasks = space.list('task'), only = !!piece.kept.mine, me = space.me.name, shown = only ? tasks.filter((t) => t.who === me) : tasks;
+    const tasks = space.list('task'), only = !!piece.kept.mine, shown = only ? tasks.filter(isMine) : tasks;
     const ids = new Set(shown.map((t) => t.id)), real = tasks.filter((t) => t.guide !== true), active = document.activeElement;
     const before = boxes(); placing = true;
     for (const animation of cols.getAnimations({ subtree: true })) if (animation.effect.target.matches('.task')) animation.cancel();

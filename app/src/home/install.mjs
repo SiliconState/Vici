@@ -11,6 +11,15 @@ export function log(dir, ...args) {
   fs.appendFileSync(path.join(dir, short + '.log'), format(...args) + '\n', { mode: 0o600 });
 }
 
+/** Answers whoever reads one of these, such as `vici status | more`, the first of them that is read. A program without a console has nowhere else to say something. Most consoles there know only plain quotes. */
+export function reply(text, fds) {
+  for (const fd of fds) try {
+    const to = fs.fstatSync(fd); if (!to.isFIFO() && !to.isFile()) continue;
+    fs.writeSync(fd, text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"') + '\n'); return true;
+  } catch { /* whoever it was has gone */ }
+  return false;
+}
+
 const xml = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 export function plist(values) {
   function value(v) {

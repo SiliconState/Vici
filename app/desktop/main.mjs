@@ -1,8 +1,8 @@
 // Entry point of the downloads only. The program run with Node is also a library for the tests.
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite'; import { spawn } from 'node:child_process'; import { pathToFileURL } from 'node:url';
+import { DatabaseSync } from 'node:sqlite'; import { spawn } from 'node:child_process'; import { pathToFileURL } from 'node:url'; import { format } from 'node:util';
 import { NAME, VERSION } from '../src/name.mjs'; import { HELP, folder, options, start } from '../src/home/home.mjs';
-import { install, log, short } from '../src/home/install.mjs'; import { openWindow } from '../src/home/window.mjs';
+import { install, log, reply, short } from '../src/home/install.mjs'; import { openWindow } from '../src/home/window.mjs';
 import icon from '../src/extension/icons/icon-128.png';
 
 const help = HELP.replace('node home.mjs [options]', `${short} [options]      with no options, open a window
@@ -10,8 +10,12 @@ const help = HELP.replace('node home.mjs [options]', `${short} [options]      wi
   ${short} uninstall
   ${short} status | stop [--dir FOLDER]`);
 const home = folder();
-let logDir = home;
-if (process.platform === 'win32') console.log = console.warn = console.error = (...a) => log(logDir, ...a);
+let logDir = home, brief = /^(?:install|uninstall|status|stop)$/.test(process.argv[2]) || process.argv.slice(2).some((x) => /^(?:--help|-h|--version|-v)$/.test(x));
+// There is no console on Windows, so all it says is written down. What ends at once also answers whoever reads it. What goes on running does not: nobody might take it, and then it would stand still.
+if (process.platform === 'win32') {
+  const says = (...fds) => (...a) => { log(logDir, ...a); if (brief) reply(format(...a), fds); };
+  console.log = says(1); console.warn = console.error = says(2, 1);
+}
 
 // Node's own SQLite can hold an empty file until the computer releases it, even after a crash.
 // A process number in a file, on the other hand, might belong to someone else by now.
@@ -132,5 +136,5 @@ async function main(args) {
 
 main(process.argv.slice(2)).catch((e) => {
   if (process.send) process.send({ error: e.message }, () => process.exit(1));
-  else { console.error(e.message); if (process.argv.length > 2) process.exit(1); tell(e.message); setTimeout(() => process.exit(1), 700); } // time for another browser to take over from one that cannot be run
+  else { brief = true; console.error(e.message); if (process.argv.length > 2) process.exit(1); tell(e.message); setTimeout(() => process.exit(1), 700); } // time for another browser to take over from one that cannot be run
 });

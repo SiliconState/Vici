@@ -52,7 +52,7 @@ export class Files {
   async part(h, signal = null) {
     for (let wait = 400; ; wait = Math.min(wait * 2, 15_000)) { // whoever adds a file writes that down first, so it may still be on its way
       const found = (await this.store.get(h)) ?? (await this.fetch(h)); if (found) return found;
-      if (this.over || signal?.aborted) throw Error('Stopped.'); this.space.tell('files', { waits: h }); await Promise.race([sleep(wait), new Promise((ok) => { const off = [this.space.on('ready', () => { off.forEach((f) => f()); ok(); }), this.space.on('met', () => { off.forEach((f) => f()); ok(); })]; })]);
+      if (this.over || signal?.aborted) throw Error('Stopped.'); this.space.tell('files', { waits: h }); let off; await Promise.race([sleep(wait), new Promise((ok) => { off = ['ready', 'met'].map((e) => this.space.on(e, ok)); })]); off.forEach((f) => f());
     }
   }
   /** Asks those who are here now, the quickest first, and keeps what comes. Null when none of them has it. With `far`, whoever lacks it asks around for us; without, for

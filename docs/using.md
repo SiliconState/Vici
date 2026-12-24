@@ -21,7 +21,7 @@ You can go on using everything while a tool is being made. If the new version fa
 
 **If somebody else changes the same tool meanwhile,** both changes are put together. Where they touch the same lines, the model begins again with the other one's version. Nobody's work is written over unseen.
 
-**If you are in a tool when its new version comes in,** you go on in the new one: what you have begun to write goes over, with your cursor and how far you had scrolled. A version that a model has made waits a few seconds for you to pause. If the new one has no field for your words, Vici shows them to you, so that you can copy them. What stands in a password field does not go over: the new version may be by somebody else.
+**If you are in a tool when its new version comes in,** you go on in the new one: what you have begun to write goes over, with your cursor and how far you had scrolled. A version that a model has made waits a few seconds for you to pause. If the new one has no field for your words, Vici shows them to you, so that you can copy them. If you undo the change within ten minutes, they are in their field again. What stands in a password field does not go over: the new version may be by somebody else.
 
 Tools share what is in the canvas. Ask for a calendar beside the board and it can show the same tasks, and when you move a task in one it moves in the other.
 
@@ -69,7 +69,7 @@ Like the panel, it is a window: drag it by its top, and pull any edge or corner.
 
 ## Only for you
 
-Tick **Only for me** in the bar and the change is yours alone. Everyone else keeps their version, and you all go on sharing what is in it. Your tool says **Yours**; press that to give your version to everyone, or to return to theirs. Until then it stays on this device, and nobody else is told what is in it. If you then ask for a change for everyone, it starts from everyone's version, not from yours.
+Tick **Only for me** in the bar and the change is yours alone. Everyone else keeps their version, and you all go on sharing what is in it. Your tool says **Yours**; press that to give your version to everyone, or to return to theirs. Until then it stays on this device, and nobody else is told what is in it. If you then ask for a change for everyone, it starts from everyone's version, not from yours. The tick belongs to the words beside it: if they come back into the bar because something went wrong, so does the tick.
 
 ## The code behind a tool
 
@@ -93,7 +93,7 @@ Drag the window by its top, pull any edge or corner, or double-click the top to 
 Everything is kept: every tool, every version of it, and everything in it.
 
 - **Undo** with `Ctrl+Z`. It takes back your own last change, not somebody else's. What a tool writes in one go counts as one change, however much it is.
-- **Look back** at the whole canvas as it was at any moment: open the panel and move through its history. You can bring all of it back, or only the tools.
+- **Look back** at the whole canvas as it was at any moment: open the panel and move through its history. You can bring all of it back, or only the tools. As long as you look, nothing you do in a tool changes the canvas of today, and what you had begun to write waits until you are back. On a phone the panel makes room for what you look at.
 - **Erase for good** when something must not stay in the history, such as a password that ended up in a note. The copies of everyone else erase it too, as soon as they hear of it.
 
 ## People
@@ -108,6 +108,12 @@ Everything is kept: every tool, every version of it, and everything in it.
 | another device of yours | everything, as you |
 
 The same place shows who is in. There you can end a link, take somebody out, or make them an admin. Until a link is ended, whoever has it can come in.
+
+Only **Invite** makes such a link. The address at the top of your browser is none: it holds no key, and opens the canvas only in the browser that has it already.
+
+**Your name** is what the others see. Press it in the panel to change it, on whichever of your devices you like: all of them go by the name you chose last, and what you have made stays yours.
+
+**A lost device** can be taken out by an admin, also the one you began with. You stay who you were on the others, and the lost one sees nothing new from then on.
 
 **From another place.** Tick **It works in other places too** before you copy the link. Your computers then find each other through public servers, the ones BitTorrent uses, and talk directly from there on. Those servers see network addresses and a number that means nothing to them, and nothing of the canvas.
 

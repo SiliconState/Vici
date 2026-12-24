@@ -24,6 +24,10 @@ test('the machine cannot read it, and keeps it when everyone has gone', async ()
 test('small files come to every copy by themselves; large ones when somebody opens them', async () => {
   const m = await machine(), { a, link } = await begin(m), b = await member(link, 'Bo', m); b.files.small = 1_000_000; const s = await a.files.add(some(300_000)), l = await a.files.add(some(1_500_000)); await kept(m, a, l); await until('the small one is here', () => b.files.here(s)); await sleep(500); assert.equal(await b.files.here(l), false); await b.files.open(l); assert.equal(await b.files.here(l), true); await close(m, a, b);
 });
+test('whoever waits for a file listens once, however long it takes, and not at all afterwards', async () => {
+  const m = await machine(), { a, link } = await begin(m), b = await member(link, 'Bo', m), ears = () => ['ready', 'met'].map((e) => b.hears.get(e)?.size ?? 0), id = 'file:lost'; await a.set({ [id]: { name: 'lost.bin', type: '', size: 1, key: b64(randomBytes(32)), step: STEP, parts: [b64(randomBytes(32))] } }); await until('Bo knows of it', () => b.state.get(id));
+  const before = ears(), stop = new AbortController(), got = b.files.open(id, { signal: stop.signal }).then(() => 'came', (e) => e.message); await sleep(1600); const now = ears(); assert(now.every((n, i) => n <= before[i] + 1), JSON.stringify([before, now])); stop.abort(); assert.equal(await got, 'Stopped.'); assert.deepEqual(ears(), before); await close(m, a, b);
+});
 test('nobody has it now: it waits, and comes when somebody does', async () => {
   const { a } = await begin(), b = await welcome(a), id = await a.files.add(some(700_000)); await give(a, b); let got = null; const p = b.files.open(id).then((f) => { got = f; }); await sleep(150); assert.equal(got, null); const apart = wire(a, b); await p; assert.equal(got.size, 700_000); apart(); await a.close(); await b.close();
 });

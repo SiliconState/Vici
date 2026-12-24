@@ -124,7 +124,7 @@
     const opts = options, by = ballots(), points = new Map(opts.map((o) => [o.id, 0]));
     const all = new Map(people.filter((p) => !p.machine && p.here !== false && p.role !== 'viewer').map((p) => [p.id || p.name, p]));
     for (const [key, v] of by) {
-      if (!all.has(key)) all.set(key, { name: author(v) });
+      if (!all.has(key)) all.set(key, people.find((p) => p.id === key) ?? { name: author(v) }); // they may be away, or gone
       const seen = new Set(); let k = opts.length;
       for (const id of v.order || []) if (points.has(id) && !seen.has(id)) { seen.add(id); points.set(id, points.get(id) + --k); }
     }

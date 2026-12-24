@@ -268,7 +268,7 @@ html[data-look=dark] #welcome { background-color: var(--desk); }
 /* --- a phone: one piece under another */
 .narrow #stage { display: flex; flex-direction: column; gap: 34px; overflow: auto; padding: var(--head, 96px) 8px var(--foot, 96px); scroll-padding: var(--head, 96px) 0 var(--foot, 96px); background-image: none; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
 .narrow #stage .making.in { position: relative; flex: none; min-height: 150px; padding: 14px; }
-.narrow:has(.code) #stage { padding-bottom: 62dvh; }
+.narrow:has(.code, #sheet.brief:not([hidden])) #stage { padding-bottom: 62dvh; }
 .narrow #stage iframe[data-dock=''] { position: relative; width: 100% !important; flex: none; }
 .narrow #stage iframe:not([data-dock='']) { position: fixed; }
 .narrow #stage iframe:is(.trying, .stood)[data-dock=''] { position: fixed; left: 8px; top: 0; width: calc(100% - 16px) !important; }
@@ -283,7 +283,10 @@ html[data-look=dark] #welcome { background-color: var(--desk); }
 /* A window is as wide as the tools there, and the frame around the one that is meant would look out from behind it on both sides. The bar says which one it is. */
 .narrow:has(:is(#chat, #sheet):not([hidden])) #stage iframe.aimed { box-shadow: 0 0 0 1px var(--line), 0 10px 30px -14px var(--shade); }
 .narrow #sheet { left: 8px; top: 60px; width: min(480px, calc(100vw - 16px)); max-height: calc(100dvh - 68px); }
+.narrow #sheet.brief { top: auto; bottom: 8px; max-height: 60dvh; animation: settle .2s ease-out; } @keyframes settle { from { opacity: 0; transform: translateY(20px); } } /* while somebody looks back: see brief() in sheet.mjs */
+.narrow #sheet.brief :is(.body > :not(:has([data-part=back])), .half > :not([data-part=back]), [data-part=back] > .row:last-child) { display: none; } .narrow #sheet.brief section { border-top: 0; margin-top: 0; padding-top: 4px; }
 .narrow #cards { right: 8px; width: min(480px, calc(100vw - 16px)); bottom: var(--low, 84px); }
 .narrow #gone { left: 8px; right: 8px; translate: none; max-width: none; }
+.narrow.past #stage { filter: none; } .narrow.past #stage > * { filter: saturate(.72); } /* what is fixed inside something with a filter scrolls along with it, and the bar would lie across the tools */
 .narrow.past::after { top: 60px; width: max-content; max-width: calc(100vw - 16px); padding: 5px 12px; font-size: 12.5px; }
 @media (prefers-reduced-motion: reduce) { :where(*), *::before, *::after { transition-property: none; } *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }

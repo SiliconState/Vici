@@ -28,13 +28,21 @@ for (const w of [1020, 340]) {
     assert.equal(name, 'BUTTON');
   });
 }
+const rename = (x, name) => x.p.run((n) => app.sheet.rename(n), name);
+await check('whoever goes by another name keeps their cards, and a board from before can still pass one on', async () => {
+  const says = () => board(() => document.querySelector('.who').ariaLabel), shown = () => board(() => document.querySelectorAll('.task').length), colour = () => board(() => document.querySelector('.who').style.getPropertyValue('--person'));
+  assert(!(await get('task:ice')).who); await click(a, 'Board', '.who'); await until('hers', async () => (await says()) === 'Ana has it. Pass it on'); await rename(a, 'Anna Berg'); await until('under the name she has now', async () => (await says()) === 'Anna Berg has it. Pass it on');
+  assert.equal((await get('task:ice')).who, 'Ana', 'nothing was written for that'); assert.equal(await colour(), await p.run(() => app.canvas.meFor().color)); await click(a, 'Board', '#mine'); await until('only hers', () => board(() => document.querySelector('#mine').ariaPressed === 'true')); await sleep(250); assert.equal(await shown(), 1); await click(a, 'Board', '#mine');
+  await set({ 'task:ice': { who: 'Bo' } }); await until('whoever is written there now', async () => (await says()) === 'Bo has it. Pass it on'); await click(a, 'Board', '.who'); await until('hers again', async () => (await says()) === 'Anna Berg has it. Pass it on');
+  await rename(a, 'Ana'); await until('and under the first name', async () => (await says()) === 'Ana has it. Pass it on'); await click(a, 'Board', '.who'); await until('nobody’s', async () => (await says()) === 'Take it'); await until('also in the canvas', async () => (await get('task:ice')).who === ''); assert.equal((await get('task:ice')).person, undefined);
+});
 await check('the card menu by keyboard: arrows, Tab, Escape, rename, move and return focus', async () => {
   const active = () => board(() => document.activeElement.textContent);
   await board(() => document.querySelector('.who').focus()); await keys('Tab', 'Enter'); assert.equal(await active(), 'Rename');
   await keys('ArrowDown'); assert.equal(await active(), 'Move to Next'); await keys('Tab'); assert.equal(await active(), 'Move to Doing');
   await keys('Escape'); assert.equal(await active(), '⋯'); await keys('Enter', 'Enter'); await p.type('Buy more ice'); await keys('Enter');
   await until('renamed', async () => (await get('task:ice')).title === 'Buy more ice');
-  await keys('Enter', 'ArrowDown', 'Enter'); await until('moved', () => board(() => document.activeElement.closest('.col')?.dataset.state === 'next'));
+  await keys('Enter', 'ArrowDown', 'Enter'); await until('moved', () => board(() => document.activeElement.closest('.col')?.dataset.state === 'next')); await until('also in the canvas', async () => (await get('task:ice')).state === 'next');
   assert.equal(await active(), '⋯');
 });
 await check('a rename keeps its field, focus, caret and scroll while someone else changes the board', async () => {
@@ -164,7 +172,10 @@ await check('the end sounds once for both, not again on a redraw or reload', asy
   await p.afresh(); await until('back', () => p.run(() => globalThis.app?.canvas.frames.size >= 5).catch(() => false)); await state('Time’s up');
   await watchSound(a); await fit(a, 'Timer'); await click(a, 'Timer', '#time'); await p.run(() => app.canvas.tellAll('people')); await sleep(1200); assert.equal(await timer(a, () => rings), 0);
 });
-await b.end();
+await check('a vote of somebody who is away stands under the name they have now', async () => {
+  await rename(b, 'Bo Berg'); const id = await b.p.run(() => app.canvas.meFor().id); await until('Ana knows', () => p.run(() => app.space.everyone().some((x) => x.name === 'Bo Berg'))); await b.end(); await until('Bo has gone', () => p.run(() => app.space.everyone().find((x) => x.name === 'Bo Berg')?.there === false), 20_000);
+  await p.run((id) => app.space.set({ ['vote:' + id]: { by: 'Bo', person: id, round: +app.space.state.get('poll:main')?.round || 1, order: app.space.state.list('opt').map((o) => o.id) } }), id); await until('it is told', async () => /Bo Berg/.test(await a.seen('Decide'))).catch(async (e) => { throw Error(`${e.message}: ${await a.seen('Decide')}`); });
+}, 40_000);
 await check('a viewer sees the time but cannot change it', async () => {
   const c = await visit('clock-view', { url: here(await p.run(() => app.space.invite({ role: 'viewer' })), a.home), who: 'Vi', ...size });
   try { await until('viewer sees timer', () => c.piece('Timer')); await until('time up', () => timer(c, () => document.querySelector('#time').textContent === '00:00')); assert(await timer(c, () => [...document.querySelectorAll('button,input')].every((e) => e.disabled))); } finally { await c.end(); }

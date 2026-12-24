@@ -30,9 +30,9 @@ It opens the canvas in a window of its own, made by the Chrome, Edge, Brave or C
 | `vici stop` | stops it |
 | `vici uninstall` | removes the program and keeps your canvases, which are in the folder `.vici` in your home folder |
 
-`vici` stands for whatever the file is called on your computer. On Windows the program has no console, so it writes what it has to say into `.vici\vici.log` in your user folder.
+`vici` stands for whatever the file is called on your computer. On Windows the program has no console of its own. To read what a command answers, send it on: `.\vici-windows-x64.exe status | more`. All it says is also in the file `vici.log`, in the folder with your canvases.
 
-Up to version 0.0.2 it was called Vicus. If you have used that, the new program goes on with the folder `.vicus` and everything in it, and `vici install` takes the place of an installed Vicus.
+Up to version 0.0.2 it was called Vicus. If you have used that, the new program goes on with the folder `.vicus` and everything in it, also with its log, and `vici install` takes the place of an installed Vicus.
 
 ### A newer version
 

@@ -6,13 +6,15 @@ import { createHash, randomBytes } from 'node:crypto';
 import { addressOf, dropCounts, emptied, firstLock, follows, nextLock, orderCounts, parts } from '../core/door.mjs'; import { verify } from '../core/crypto.mjs'; import { isPart } from '../core/files.mjs'; import { Shelf, replace, tight, write } from './shelf.mjs';
 
 const text = (x, most = 100) => typeof x === 'string' && x.length <= most, KEY = /^[\w-]{43}$/, MOST = 6_000_000, FORGED = 50; // so many forged cards, and a visit is over
+/** The most it takes in for one canvas, without its files. It is read as one text after a start, and none can be longer than about 536 million letters: what is kept has to be there again tomorrow. */
+export const LARGEST = 500_000_000;
 const hash = (s) => createHash('sha256').update(s).digest('base64url'), mark = (s) => hash(s).slice(0, 12), headOf = (p) => hash(`${p.kid}.${p.head}`).slice(0, 16);
 const signed = async (pub, said, sig) => { try { return await verify(Buffer.from(pub, 'base64url'), Buffer.from(sig, 'base64url'), Buffer.from(said)); } catch { return false; } };
 
 export class Holder {
   /** may(address, visitor) decides whether a canvas that is not here yet may be kept here. own(address) says which ones its owner gave it: those of others, whom it only lets in, get less room, and there are only so many of them.
    * A canvas nobody has been connected to for a while (`rest`) is on the disk alone. */
-  constructor({ dir, name = 'Holder', id = null, may = () => true, own = () => true, most = 1_000_000_000, files = 50_000_000_000, few = { most: 100_000_000, files: 5_000_000_000, rooms: 2000 }, rest = 60_000 }) {
+  constructor({ dir, name = 'Holder', id = null, may = () => true, own = () => true, most = LARGEST, files = 50_000_000_000, few = { most: 100_000_000, files: 5_000_000_000, rooms: 2000 }, rest = 60_000 }) {
     Object.assign(this, { dir, name, may, own, most, files, few, rooms: new Map(), loading: new Map(), shelves: new Map() }); fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.sweep = setInterval(() => { const now = performance.now(); for (const r of [...this.rooms.values()]) if (!r.live.size && !r.wait.length && now - r.used > rest) this.leave(r); }, rest / 2); this.sweep.unref?.();
     this.id = id ?? (() => { const f = path.join(dir, 'id'); try { return fs.readFileSync(f, 'utf8').trim(); } catch { const made = randomBytes(9).toString('base64url').slice(0, 10); fs.writeFileSync(f, made + '\n'); return made; } })(); // the same after every start, whatever its address
