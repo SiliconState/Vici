@@ -94,7 +94,7 @@ sections.alone = async () => {
     const b = await visit('alone-bo', { url: here(await a.p.run(() => app.space.invite()), a.home), who: 'Bo' }); await until('with Bo', async () => (await parts()).includes('heavy')); await b.end();
   });
   await check('one’s first canvas has one’s own name, and each further one a name of its own', async () => {
-    const name = () => a.p.run(() => app.sheet.title), next = async (want) => { await a.p.run(() => { globalThis.was = true; app.sheet.create(); }); await until(want, () => a.p.run((w) => !globalThis.was && globalThis.app?.sheet?.title === w, want).catch(() => false), 20_000); };
+    const name = () => a.p.run(() => app.sheet.title), next = async (want) => { let waited = false; await a.p.run(() => { globalThis.was = true; app.sheet.create(); }); await until(want, () => a.p.run((w) => [!globalThis.was && globalThis.app?.sheet?.title === w && app.canvas.frames.size >= 4, /Getting/.test(document.querySelector('#welcome')?.innerText ?? '')], want).then(([there, waits]) => { waited ||= waits; return there; }).catch(() => false), 20_000); assert(!waited, 'it waits for others, who can have nothing of it'); await until('the program on this computer holds it, like the first one', () => a.p.run(() => [...app.space.state.records.keys()].some((k) => k.startsWith('_canvas:home-')))); };
     assert.equal(await name(), 'Ana’s canvas'); await next('New canvas'); await next('New canvas 2'); assert.deepEqual(await a.p.run(async () => (await app.sheet.spaces.all()).map((s) => s.name).sort()), ['Ana’s canvas', 'New canvas', 'New canvas 2']);
   });
   await a.end();

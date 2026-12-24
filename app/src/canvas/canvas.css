@@ -44,6 +44,7 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 18px; border: 0; bord
 #stage.soft .making.in, #stage.soft iframe[data-dock=''] { transition: transform .38s cubic-bezier(.22, 1, .36, 1), opacity .22s; }
 #stage iframe:is([data-dock='back'], [data-dock='over']) { inset: 0; width: 100%; height: 100%; border-radius: 0; background: none; box-shadow: none; pointer-events: none; }
 #stage iframe:is([data-dock='top'], [data-dock='bottom'], [data-dock='left'], [data-dock='right']) { left: auto; top: auto; background: none; box-shadow: none; }
+.sunk:not(.narrow) #stage::before { content: ''; position: absolute; inset: 0; z-index: 0; } /* so that a finger on the empty canvas gets to the canvas; see sink() */
 #stage iframe.fresh, #stage iframe.trying { opacity: 0; pointer-events: none; }
 .panning iframe, .grabbing iframe { pointer-events: none; }
 .grabbing { cursor: grabbing; -webkit-user-select: none; user-select: none; }

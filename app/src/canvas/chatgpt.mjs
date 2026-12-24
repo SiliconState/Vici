@@ -32,7 +32,7 @@ export class ChatGPT {
     if (!x) return choice.show(this.elsewhere());
     const same = own(x) && location.protocol.startsWith('http'), tab = same ? null : window.open('', '_blank'); if (tab) tab.opener = null; // on the very computer that runs the program, the browser comes back to this page by itself
     try {
-      const { url, back } = await plans.ask(x.sid, 'begin', { other, ...(same && { back: `${location.origin}${location.pathname}${location.hash}` }) }); if (back) { await canvas.saveNow(); away({ on: sheet.address, by: x.by, at: Date.now() }); location.href = url; return; }
+      const { url, back } = await plans.ask(x.sid, 'begin', { other, ...(same && { back: `${location.origin}${location.pathname}${location.hash}` }) }); if (back) { canvas.goes(); await canvas.saveNow(); away({ on: sheet.address, by: x.by, at: Date.now() }); location.href = url; return; }
       this.began = { by: x.by }; tab?.location.replace(url); choice.show(this.waits(x, url));
     } catch (e) { tab?.close(); choice.say(e.message); }
   }

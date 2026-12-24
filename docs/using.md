@@ -17,9 +17,11 @@
 
 **Make one:** type what you want into the bar. **Change one:** click it and say what should be different. If you click nothing, the model works out from your words which tool you mean. **Rename one:** double-click its name, or choose **Rename** under ··· above it.
 
-You can go on using everything while a tool is being made. If the new version fails, the one that works stays, and what went wrong goes back to the model so that it can mend it. If nothing comes of it, the bar says why, and your words are in it again.
+You can go on using everything while a tool is being made. If the new version fails, the one that works stays, and what went wrong goes back to the model so that it can mend it. If nothing comes of it, the bar says why, and your words are in it again. That is so too when the page was closed in the middle of it, or when your phone threw it out to make room: you find your words the next time you open the canvas.
 
 **If somebody else changes the same tool meanwhile,** both changes are put together. Where they touch the same lines, the model begins again with the other one's version. Nobody's work is written over unseen.
+
+**If you are in a tool when its new version comes in,** you go on in the new one: what you have begun to write goes over, with your cursor and how far you had scrolled. A version that a model has made waits a few seconds for you to pause. If the new one has no field for your words, Vici shows them to you, so that you can copy them. What stands in a password field does not go over: the new version may be by somebody else.
 
 Tools share what is in the canvas. Ask for a calendar beside the board and it can show the same tasks, and when you move a task in one it moves in the other.
 
@@ -154,5 +156,7 @@ The name of the canvas at the top left opens the panel: people, models, machines
 | `Tab` | go on to the next thing. The view comes along, also to a tool that was out of sight |
 
 **With the keyboard alone:** when a tool asks for something, `Escape` takes you to the question and once more says no. In the code window `Tab` indents, so press `Escape` first to leave the text.
+
+**With a screen reader** you can go from any field to any other, also into another tool. If you move on within a second of typing you may be brought back once. The next time you get there.
 
 **On a phone** the tools stand one under another, and a swipe scrolls through them. Tap one to say what should change about it. The small box over each one gives it [the whole screen](#as-large-as-the-screen).

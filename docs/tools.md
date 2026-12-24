@@ -194,6 +194,7 @@ A tool should work from 320 pixels wide and up, and scroll inside itself.
 Every tool runs in a sealed frame. It cannot see other tools, your files or the page around it, it stores nothing by itself, and it reaches the network only through `space`.
 
 - **Put `data-record="…"`** on the element that shows a record. If the list is drawn anew while somebody is typing in it, their words and their cursor stay.
+- **Give each field a `name`,** an `id` or a `placeholder`, and keep it from version to version. By that Vici finds the field again when your next version comes in while somebody is writing, and their words go on there. What stands in a `type="password"` field never goes over.
 - **Show text from records with `textContent`**, or escape it. Others wrote it.
 - **Change records when a person does something,** not inside `watch`. A tool that writes whenever it is told of a change would go round in circles, and is stopped.
 - **No `alert`, `confirm` or `prompt`,** and no modules or imports.

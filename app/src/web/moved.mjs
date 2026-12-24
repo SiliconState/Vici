@@ -9,7 +9,7 @@ const way = (site, more = {}) => { const u = new URL(`${site}/`); u.search = loc
 
 /** A line to the page at an old address. The browser delivers the first word to that address alone, and with it a door that nobody else has. */
 function call(was) {
-  const f = Object.assign(el('iframe'), { hidden: true, src: `${was}/carry.html` }), { port1: door, port2 } = new MessageChannel(), open = new Map(); let n = 0;
+  const f = Object.assign(el('iframe'), { hidden: true, allow: 'unload', src: `${was}/carry.html` }), { port1: door, port2 } = new MessageChannel(), open = new Map(); let n = 0;
   door.onmessage = ({ data: [i, value, wrong] }) => { const w = open.get(i); open.delete(i); if (wrong) w?.no(Error(wrong)); else w?.ok(value); };
   f.addEventListener('load', () => f.contentWindow.postMessage('carry', was, [port2]), { once: true }); document.body.append(f);
   return { ask: (what, ...more) => new Promise((ok, no) => { const i = ++n; open.set(i, { ok, no }); door.postMessage([i, what, ...more]); setTimeout(() => { if (open.delete(i)) no(Error(`${host(was)} does not answer.`)); }, i > 1 ? 30_000 : 7000); }), end: () => { f.remove(); door.close(); } };

@@ -18,7 +18,7 @@ import { newSpace, readLink } from '../src/core/invite.mjs';
 import { holder, tabs } from '../src/core/links.mjs';
 import { greet } from '../src/core/pair.mjs';
 import { memory, Space } from '../src/core/space.mjs';
-import { CARRY_CSP, FRAME_HEADERS, PAGE_CSP } from '../src/extension/sealed.mjs';
+import { CARRY_CSP, FRAME_HEADERS, PAGE_CSP, HEARS } from '../src/extension/sealed.mjs';
 import { FORMER, SITE } from '../src/name.mjs';
 import { check, done, freePort, halfTaken } from './check.mjs';
 import { Holder as RefHolder } from '../src/home/holder.mjs';
@@ -638,11 +638,11 @@ test('HTTP /health, --web static files, /frame.html exact headers, no directory 
   for (const r of [frame, named]) for (const [name, val] of Object.entries(FRAME_HEADERS)) assert.equal(r.headers[name], val, name);
   assert.equal(frame.headers['cache-control'], 'no-cache'); assert.match(named.headers['cache-control'], /immutable/);
   const front = await httpGet(m.port, '/');
-  assert.equal(front.headers['content-security-policy'], PAGE_CSP); assert.match(front.headers['cache-control'], /no-cache/);
+  assert.equal(front.headers['content-security-policy'], PAGE_CSP); assert.equal(front.headers['permissions-policy'], HEARS['permissions-policy']); assert.match(front.headers['cache-control'], /no-cache/);
 
   // What stands in frames of the page itself may be there, and nowhere else
   assert.equal((await httpGet(m.port, '/show.html')).headers['content-security-policy'], PAGE_CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'"));
-  assert.equal((await httpGet(m.port, '/carry.html')).headers['content-security-policy'], CARRY_CSP);
+  { const { headers } = await httpGet(m.port, '/carry.html'); assert.equal(headers['content-security-policy'], CARRY_CSP); assert.equal(headers['permissions-policy'], HEARS['permissions-policy']); }
 
   // No directory listing
   const dirReq = await httpGet(m.port, '/sub');

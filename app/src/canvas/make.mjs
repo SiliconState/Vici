@@ -15,7 +15,7 @@ const brief_ = (says, most = 240) => { const l = says.split('\n')[0]; if (l.leng
 export async function make(host, { text, words = text, target = null, recent = null, near = null, just = false, anyone = false, signal, show, tells = () => null }) {
   // What goes to everyone grows out of what everyone has. A version that only this person sees, or has not saved yet, is shown to no model for it, and so gets into no answer. `from`: the change that version came with.
   const basis = (p) => ({ ...p, code: just ? p.code : p.shared, from: madeIn(host, p.id) }), state = host.space.state, pieces = host.pieces(state).map(basis), here = (p) => (p && pieces.find((x) => x.id === p.id)) ?? null; target = here(target); recent = here(recent); const kinds = [...state.kinds()].filter(([k]) => !host.hidden(k) && !k.startsWith('_')).map(([kind, count]) => ({ kind, count, rows: state.list(kind).slice(-300).map((r) => { const { key, parts, step, ...plain } = r; return { ...(kind === 'file' ? plain : r), $by: host.nameOf(r.$by) }; }), used: usedBy(pieces, kind) }));
-  const room = host.models.room?.() ?? 60_000; let { system, messages, shown } = brief({ text, pieces, kinds, people: host.space.everyone().filter((p) => !p.machine), target, recent, before: host.chat?.before(just) ?? [], look: worn_(state), budget: room });
+  const room = host.models.room?.() ?? 60_000, budget = Math.max(Math.min(room, 8000), room - Math.max(0, text.length - 4000)); let { system, messages, shown } = brief({ text, pieces, kinds, people: host.space.everyone().filter((p) => !p.machine), target, recent, before: host.chat?.before(just) ?? [], look: worn_(state), budget }); // a long request takes its room from what is shown along with it
   const box = spotFor(host, near ?? (target && !target.dock ? [target.x + target.w + 24, target.y] : null)); let live = [], asked = false, tried = false, told = '', wears = null; const drop = () => { for (const t of live.splice(0)) { t.frame?.close(); t.poke?.close(); if (t.frame && host.coming.get(t.id) === t.frame) host.coming.delete(t.id); host.due(t.id); } };
   // The view goes to where something new will stand once the model begins to write it. Until then nobody knows: it may change what is here, or only say something.
   // Whoever has gone somewhere else meanwhile is left there: the bar tells them when it is finished, and takes them to it.
@@ -75,7 +75,11 @@ export async function make(host, { text, words = text, target = null, recent = n
           const [has, they] = who(by(moved[0], 'code')); throw Error(`${has} changed ${moved[0].name} meanwhile. It is as ${they} left it: ask again.`);
         }
         for (const t of worn) host.wear(t.id, t.code, t.libs);
-        for (const t of now) { host.coming.delete(t.id); const is = host.piece(t.id); if (t.was && is && is.code !== t.code) { t.frame.close(); continue; } /* what this person sees is a version of their own, and stays */ t.frame.at = null; t.frame.accept(); host.settle(host.piece(t.id) ?? { id: t.id, dock: null, x: 0, y: 0, w: 400, h: 400, z: 0 }, t.frame); }
+        await Promise.all(now.map(async (t) => { // each as soon as nobody is busy in the one before it
+          const begun = t.was ? await host.begunIn(t.id, 1200, 8000) : null, is = host.piece(t.id); if (host.coming.get(t.id) === t.frame) host.coming.delete(t.id);
+          if (t.frame.dead || (t.was && is?.code !== t.code)) return t.frame.close(); // turned away, changed again or removed meanwhile, or this person sees a version of their own, and that stays
+          t.frame.at = null; t.frame.accept(); host.settle(is ?? { id: t.id, dock: null, x: 0, y: 0, w: 400, h: 400, z: 0 }, t.frame, begun);
+        }));
         host.refresh(); const born = now.filter((t) => !t.was && !t.dock).at(-1), other = now.find((t) => !t.dock); let away = null;
         if (born ?? (!target && other)) { const { id } = born ?? other; if (!born) back(); stay = true; if (gone()) away = host.inView(id) ? null : id; else host.lookAt(id, !!born); if (born && !gone()) host.focus(id, target?.id ?? null); }
         return { ok: true, says, whole, pieces: now.map((t) => t.id), made, away };
@@ -159,7 +163,8 @@ async function tryOut(host, p, signal, { first, pieces }) {
   if (!tried && !signal.aborted) t.problems.push({ text: `It stopped answering${poke.doing ? ` when I ${poke.doing}` : ''}: something in it goes on for ever.`, line: null });
   const did = new Set(); for (const x of [...frame.problems, ...poke.problems]) { const words = x.text + (x.doing ? ` This happened when I ${x.doing}.` : ''); if (!did.has(x.text)) { did.add(x.text); t.problems.push({ text: words, line: x.line }); } }
   if (!seen || !tried) { t.broken = !signal.aborted; host.beatAt = Date.now(); for (const f of host.frames.values()) if (f.port) { f.heard = Math.min(f.heard, Date.now() - 6000); f.post({ ping: true }); } } // the others may be held up too: see soon
-  if (!seen) { t.broken = true; t.problems.push({ text: 'It did not finish loading: something in it runs forever, or never lets the page load.', line: null }); }
+  if (frame.dead) t.broken = true; // turned away, and why is among its problems
+  else if (!seen) { t.broken = true; t.problems.push({ text: 'It did not finish loading: something in it runs forever, or never lets the page load.', line: null }); }
   else if (seen.things === 0 && !p.dock) { t.broken = true; t.problems.push({ text: 'The page is empty: nothing was drawn.', line: null }); }
   if (seen && frame.problems.length && !seen.text.trim() && seen.things < 3) t.broken = true;
   for (const x of drift([...frame.held, ...poke.held], (kind) => (host.hidden(kind) ? [] : host.rows(kind).slice(-300)), (kind) => usedBy(pieces.filter((o) => o.id !== p.id), kind))) t.problems.push({ text: x, line: null });

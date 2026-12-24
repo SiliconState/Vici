@@ -112,7 +112,7 @@ export const isQuestion = (text) => /[?？؟]\s*$/.test(text) && !/^\s*(can|coul
 
 /** How much each piece has to do with what was said: the words they share, those that few pieces have counting more. */
 function about_(text, pieces) {
-  const has = pieces.map((p) => `${p.name} ${p.code}`.toLowerCase()), score = new Map(pieces.map((p) => [p, 0])); for (const w of new Set((text.toLowerCase().match(/\p{L}{3,}/gu) ?? []).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w)))) { const at = pieces.filter((_, i) => has[i].includes(w)); for (const p of at) score.set(p, score.get(p) + (at.length < pieces.length ? 1 / at.length : 0)); } return score;
+  const has = pieces.map((p) => `${p.name} ${p.code}`.toLowerCase()), score = new Map(pieces.map((p) => [p, 0])); for (const w of [...new Set((text.toLowerCase().match(/\p{L}{3,}/gu) ?? []).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w)))].slice(0, 500)) { /* in a very long request the first words say what it is about */ const at = pieces.filter((_, i) => has[i].includes(w)); for (const p of at) score.set(p, score.get(p) + (at.length < pieces.length ? 1 / at.length : 0)); } return score;
 }
 /** Whether a text has this name in it: as a word of its own, in any language, and anywhere in one that puts no spaces between words or adds endings to them. */
 const RUNS_ON = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;

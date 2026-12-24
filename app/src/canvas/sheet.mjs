@@ -7,7 +7,7 @@ import { homesOf } from '../core/connect.mjs'; import { MEET } from '../core/mee
 import { greet, handOver, readPair } from '../core/pair.mjs';
 import { shortId } from '../core/space.mjs';
 import { later } from '../core/state.mjs';
-import { el, listed } from './canvas.mjs'; import { Floating } from './float.mjs'; import { choose, chosen } from './look.mjs'; import { houseLink } from './front.mjs'; import { ask } from './nearby.mjs';
+import { el, listed, toClipboard } from './canvas.mjs'; import { Floating } from './float.mjs'; import { choose, chosen } from './look.mjs'; import { houseLink } from './front.mjs'; import { ask } from './nearby.mjs';
 import { Code } from './code.mjs'; import { Find, LENS } from './find.mjs'; import { Chat } from './chat.mjs'; import { Work } from './work.mjs'; import { Loans } from './lend.mjs'; import { Choice } from './choose.mjs';
 import { another } from './make.mjs'; import { SHELL } from './start.mjs'; import { TOKENS } from './theme.mjs'; import { READY, alike, apart, free, numberOf } from './ready.mjs';
 const when = (at) => { const d = new Date(at), today = new Date().toDateString() === d.toDateString(); return d.toLocaleString([], today ? { hour: '2-digit', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
@@ -19,7 +19,7 @@ const LOOKS = { auto: 'As this device', light: 'Light', dark: 'Dark' };
 const ROLE = { admin: 'admin', member: 'member', guest: 'guest', viewer: 'looks on' };
 /** Whom a link is for, and what they may do then. */
 const PASS = { member: ['Someone who can change everything', 'They can see and change everything here, and let others in.'], guest: ['A guest, who uses the tools', 'They can see everything and use the tools, but not change the tools.'], viewer: ['Someone who only looks', 'They can see everything here and change nothing.'], device: ['Another device of mine', 'Whoever opens this is you, with everything you may do here. Send it to nobody but yourself.'] };
-const copy = async (text, by) => { try { await navigator.clipboard.writeText(text); } catch { const t = el('textarea', { value: text }); document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); } const c = copied.get(by) ?? { was: by.textContent }; copied.set(by, c); clearTimeout(c.soon); by.textContent = 'Copied'; c.soon = setTimeout(() => { copied.delete(by); by.textContent = c.was; }, 1500); }, copied = new WeakMap(); // what a button said before, though it is pressed twice
+const copy = async (text, by) => { await toClipboard(text); const c = copied.get(by) ?? { was: by.textContent }; copied.set(by, c); clearTimeout(c.soon); by.textContent = 'Copied'; c.soon = setTimeout(() => { copied.delete(by); by.textContent = c.was; }, 1500); }, copied = new WeakMap(); // what a button said before, though it is pressed twice
 
 export class Sheet {
   constructor(o) {
@@ -199,7 +199,7 @@ export class Sheet {
   }
   /** Who this browser is. In a canvas that came from elsewhere it may go by another key: see restore. */
   async me() { return (await this.kv.get('me')) ?? this.space.me; }
-  async create() { const all = new Set((await this.spaces.all()).map((s) => s.name)); let name = 'New canvas'; for (let n = 2; all.has(name); n++) name = `New canvas ${n}`; this.open(await newSpace(await this.me(), { name })); }
+  async create() { const all = new Set((await this.spaces.all()).map((s) => s.name)); let name = 'New canvas'; for (let n = 2; all.has(name); n++) name = `New canvas ${n}`; this.open(await newSpace(await this.me(), { name }), true); }
   async pick() { const all = (await this.spaces.all()).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)), d = this.dialog('Your canvases', el('div', { className: 'list' }, all.map((s) => el('div', { className: 'item' }, el('button', { className: 'item grow', onclick: () => this.open(s.address.slice(0, 12)) }, el('b', { textContent: s.name ?? 'Canvas' }), el('small', { textContent: s.address === this.address ? 'open now' : s.at ? when(s.at) : '' })), this.button('Delete', () => { d.remove(); this.forget(s); }))))); }
 
   // --- looking back
@@ -218,8 +218,8 @@ export class Sheet {
 
   /** A box in the middle, to read or decide one thing. The keyboard goes into it, and then back to where it was; but it is never taken from somebody who is typing. */
   dialog(title, ...kids) {
-    const from = document.activeElement, d = el('div', { className: 'card dialog', role: 'dialog', ariaLabel: title, tabIndex: -1 }, el('header', {}, el('b', { textContent: title }), this.button('×', () => d.remove(), 'plain')), ...kids), gone = d.remove.bind(d);
-    d.remove = () => { const inside = d.contains(document.activeElement); gone(); if (inside) (from?.isConnected ? from : this.el.hidden ? null : this.el)?.focus(); }; // the panel may have been drawn anew meanwhile
+    const from = this.canvas.where, d = el('div', { className: 'card dialog', role: 'dialog', ariaLabel: title, tabIndex: -1 }, el('header', {}, el('b', { textContent: title }), this.button('×', () => d.remove(), 'plain')), ...kids), gone = d.remove.bind(d);
+    d.remove = () => { const inside = d.contains(document.activeElement); gone(); const to = from?.isConnected ? from : this.el.hidden ? null : this.el; if (inside && to) this.canvas.goTo(to); }; // the panel may have been drawn anew meanwhile
     this.canvas.cards.append(d); new Floating(d, { head: d.firstChild, narrow: () => this.canvas.narrow, hold: (on) => this.canvas.grabbing(on) }); if (!/^(IFRAME|INPUT|TEXTAREA|SELECT)$/.test(from?.tagName)) d.focus({ preventScroll: true }); return d;
   }
   versions(p) {

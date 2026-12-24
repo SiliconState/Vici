@@ -6,7 +6,7 @@ import { EARLIER, FORMER, NAME, SITE, VERSION } from '../name.mjs';
 import { box as box_, newKey, random } from '../core/crypto.mjs'; import { b64, unb64 } from '../core/bytes.mjs';
 import { readLink } from '../core/invite.mjs'; import { Space, memory } from '../core/space.mjs'; import { holder } from '../core/links.mjs'; import { homesOf, outside, wsOf } from '../core/connect.mjs'; import { isNear } from '../core/near.mjs'; import { box, pairLine, unbox } from '../core/pair.mjs';
 import { Holder } from './holder.mjs'; import { replace } from './shelf.mjs'; import { accept } from './ws.mjs'; import { stun } from './stun.mjs'; import { Lend } from './lend.mjs'; import { CALLBACK, Plan, page as plain } from './plan.mjs'; import { kindOf } from '../models/lend.mjs'; import { openWindow } from './window.mjs';
-import { FRAME_HEADERS as FRAME, FRAME_KEPT, PAGE_CSP } from '../extension/sealed.mjs';
+import { FRAME_HEADERS as FRAME, FRAME_KEPT, HEARS, PAGE_CSP } from '../extension/sealed.mjs';
 import { work } from './work.mjs'; import { Crew } from '../core/crew.mjs'; import { Power } from './power.mjs'; import { peers } from './lines.mjs';
 import FILES from 'web-files'; // the canvas itself: [path, type, base64], put in by build.mjs
 import FRAME_URL from 'frame-url';
@@ -192,7 +192,7 @@ async function begin(o) {
       return void plan.finish(new URL(req.url, 'http://here').searchParams).then((r) => (!r ? show('This sign-in did not begin here', 'If you began it for another machine: copy the address of this page, go back to your canvas, and paste it there.', 404) : r.back ? send(303, '', { location: r.back, 'cache-control': 'no-store' }) : r.wrong ? show('You are not signed in', r.wrong) : show('You are signed in', 'ChatGPT answers in your canvas now. You can close this tab.')), () => send(500, '{}'));
     }
     const file = pages.get(url === '/' ? '/index.html' : url); if (!file) return send(404, '{}');
-    send(200, file.body, { 'content-type': file.type, 'cache-control': 'no-cache', ...(req.url === '/' + FRAME_URL && FRAME_KEPT), ...(url === '/frame.html' ? FRAME : file.type.startsWith('text/html') ? { 'content-security-policy': PAGE_CSP } : {}) });
+    send(200, file.body, { 'content-type': file.type, 'cache-control': 'no-cache', ...(req.url === '/' + FRAME_URL && FRAME_KEPT), ...(url === '/frame.html' ? FRAME : file.type.startsWith('text/html') ? { 'content-security-policy': PAGE_CSP, ...HEARS } : {}) });
   }
   const make = () => (o.cert ? https.createServer({ cert: fs.readFileSync(o.cert), key: fs.readFileSync(o.key ?? o.cert) }, serve) : http.createServer(serve)), server = make(); Object.assign(server, { headersTimeout: 10_000, requestTimeout: 15_000, keepAliveTimeout: 5000, maxHeadersCount: 60 }); server.maxConnections = 5000;
   const visiting = new Set(); // Node leaves upgraded sockets open, even visitors who have not yet asked for a canvas.

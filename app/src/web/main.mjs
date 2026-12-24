@@ -1,6 +1,6 @@
 // The canvas in any browser, from the web or served by a machine that holds it.
 import FRAME from 'frame-url'; // frame.html under a name of its own, which browsers keep: new pieces start even when the machine is off
-import { boot } from '../canvas/app.mjs'; import { Canvas, el } from '../canvas/canvas.mjs'; import { Code } from '../canvas/code.mjs'; import { renewed } from '../canvas/former.mjs'; import { Front } from '../canvas/front.mjs'; import { settle } from '../canvas/look.mjs'; import { give } from '../canvas/nearby.mjs'; import { FILES, READY } from '../canvas/ready.mjs'; import { SHELL, STARTERS } from '../canvas/start.mjs';
+import { boot } from '../canvas/app.mjs'; import { Canvas, el } from '../canvas/canvas.mjs'; import { Code } from '../canvas/code.mjs'; import { renewed } from '../canvas/former.mjs'; import { Front, ready } from '../canvas/front.mjs'; import { settle } from '../canvas/look.mjs'; import { give } from '../canvas/nearby.mjs'; import { FILES, READY } from '../canvas/ready.mjs'; import { SHELL, STARTERS } from '../canvas/start.mjs';
 import { newKey } from '../core/crypto.mjs'; import { newSpace } from '../core/invite.mjs'; import { tabs } from '../core/links.mjs'; import { Space, memory } from '../core/space.mjs'; import { SITE } from '../name.mjs'; import { moved, soon } from './moved.mjs';
 
 /** What stands under the first screen, for whoever comes from the web: canvases at work, and how it all hangs together. */
@@ -13,7 +13,7 @@ else if (page === 'tour') { settle(); new Front(document.body, true, tour(({ mak
 else await open();
 
 async function open() {
-  const { coming = null, say = null } = await moved().catch(() => ({})); // it had other addresses before
+  await ready(document.body, true); const { coming = null, say = null } = await moved().catch(() => ({})); // it had other addresses before
   /** It asks twice, because a network that changes at this moment drops what is on its way, and the page would take its own machine for some web server. */
   const ask = (what) => fetch(what).catch(() => new Promise((r) => setTimeout(r, 300)).then(() => fetch(what)));
   const told = location.origin === SITE ? null : await ask('health').then((r) => r.json()).catch(() => null), home = told?.holds === true && typeof told.id === 'string'; // or some plain web server, which holds nothing. Of its own address it knows that already, and need not ask

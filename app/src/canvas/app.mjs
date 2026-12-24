@@ -10,7 +10,7 @@ import { Canvas, el } from './canvas.mjs';
 import { Sheet } from './sheet.mjs';
 import { SHELL, STARTERS, firstBoard } from './start.mjs';
 import { FILES, READY } from './ready.mjs'; import { isOurs, renewed } from './former.mjs'; import { reach } from './reach.mjs'; import { signedIn } from '../models/signin.mjs'; import PICTURE from '../pieces/picture.html';
-import { settle } from './look.mjs'; import { Front } from './front.mjs'; import { given } from './nearby.mjs';
+import { settle } from './look.mjs'; import { Front, ready } from './front.mjs'; import { given } from './nearby.mjs';
 /** The canvas itself is black on white: colour belongs to the people on it. White can be read on each of these. */
 const COLORS = ['#2f7d3b', '#c84a12', '#0a66d0', '#8a43d3', '#946100', '#0b7a75', '#c22a68', '#4a55c8'], sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -35,13 +35,13 @@ async function whoAmI(front, invited, brings, as, coming) {
  * the web, and whoever opens it may know nothing about this yet. coming(): waits for what this browser may have at another address, before anybody new is written down.
  * tour(front): puts under the first screen what shows a newcomer around. */
 export async function boot({ root = document.body, frameUrl, boxed = false, sources = () => [], web = null, linux = null, here = null, network = true, guest = false, site = SITE, coming = null, tour = null, extras = {} }) {
-  settle(); const front = new Front(root, guest, tour); let brings = brought(); const back = await signedIn(kv), joins = await given(kv); let want = await asked(), me = await whoAmI(front, want.link && (want.link.hints.name || 'a canvas'), brings, want.link?.hints.as, coming); brings = front.brings ?? brings; if (!front.el) front.leave();
+  await ready(root, guest); settle(); const front = new Front(root, guest, tour); let brings = brought(); const back = await signedIn(kv), joins = await given(kv); let want = await asked(), me = await whoAmI(front, want.link && (want.link.hints.name || 'a canvas'), brings, want.link?.hints.as, coming); brings = front.brings ?? brings; if (!front.el) front.leave();
   if (document.prerendering) await new Promise((ok) => document.addEventListener('prerenderingchange', ok, { once: true })); // made ready in case somebody comes: until they do, no canvas is opened and nobody is called
   if (!want.link) want = await asked(); // meanwhile another tab may have changed or deleted some
   let address, text = want.text ?? want.have?.link, fresh = false;
   if (!text) { text = await newSpace(me, { name: `${me.name}’s canvas` }); fresh = true; }
-  address = readLink(text).address; let links = [text];
-  let had = null; const first = !(await spaces.all()).length; await spaces.update(address, (r) => { had = r ?? null; links = [...new Set([text, ...(r ? [r.link, ...(r.older ?? [])] : [])])].slice(0, 8); return { cursors: {}, name: readLink(text).hints.name ?? 'Canvas', ...r, link: links[0], older: links.slice(1), address, at: Date.now() }; }); await dropped.back(address); // whoever was taken out and is let in again comes with a new link
+  address = readLink(text).address; const made = justMade(address); let links = [text];
+  let had = null; const first = !(await spaces.all()).length; await spaces.update(address, (r) => { had = r ?? null; links = [...new Set([text, ...(r ? [r.link, ...(r.older ?? [])] : [])])].slice(0, 8); return { cursors: {}, name: readLink(text).hints.name ?? 'Canvas', ...r, link: links[0], older: links.slice(1), address, at: Date.now() }; }); await dropped.back(address); fresh ||= made && !had; // whoever was taken out and is let in again comes with a new link
   if (had?.me) me = { ...had.me, name: me.name, color: me.color }; // a canvas that came from elsewhere, where they go by the key they had then
   const bar = new URL(location.href); bar.searchParams.delete('theme'); bar.hash = address.slice(0, 12); history.replaceState(history.state?.large ? { large: history.state.large } : null, '', bar); // the link holds the key: it does not stay in the address bar
   const doors = reach(kv), local = await doors.may(), near = here ?? (local ? await kv.get('near') : null) ?? null, space = await Space.open({ link: links, me, store: storeFor(address), offers: network ? null : { direct: false } }), net = connect(space, { here: near, network, secure: location.protocol === 'https:', local });
@@ -78,5 +78,6 @@ async function arrive(space, me, front, asked, had) {
   const ready = new Promise((ok) => { const off = [space.on('ready', () => end()), space.on('change', () => setTimeout(end, 400)), space.on('links', () => { if (space.why) end(); })], end = () => ok(off.forEach((f) => f())); });
   await Promise.race([ready, sleep(space.history.log.size ? 800 : 7000)]); while (!space.member) { tint(space, me); await space.join(); if (space.member || was()) break; wait(); say.hidden = other.hidden = false; say.textContent = space.why ?? (space.blocked ? 'Somebody who has this canvas is there, but one of your two networks lets no direct line through. Another network helps, such as your phone’s, or a machine that both of you can reach.' : 'Nobody with this canvas can be reached yet. It opens as soon as someone is.'); await sleep(500); } // invited by a member we have not heard of yet
 }
-/** Opens another canvas in this tab. */
-export function go(hash) { location.hash = '#' + hash; location.reload(); }
+/** Opens another canvas in this tab. `made`: it has only just been made here, so nobody else can have anything of it, and there is nobody to wait for. That is told to this tab alone: a link that somebody sends could claim it too. */
+export function go(hash, made = false) { if (made) try { sessionStorage.setItem('made', readLink(hash).address); } catch { /* then it waits for others first, in vain */ } location.hash = '#' + hash; location.reload(); }
+const justMade = (address) => { try { const was = sessionStorage.getItem('made'); sessionStorage.removeItem('made'); return was === address; } catch { return false; } };

@@ -62,7 +62,7 @@ export class Work {
   /** `typed`: somebody wrote it themselves, in the bar or in the chat, and not a tool for them. The bar may be closed then, so `frame` may be null. */
   async hand(frame, name, text, typed = false) {
     const { canvas, space } = this, { state } = space, gone = () => (frame ? frame.trial || frame.dead || canvas.frames.get(frame.id) !== frame : !typed);
-    if (gone() || canvas.looking || typeof name !== 'string' || typeof text !== 'string' || !text.trim() || text.length > 12000) throw Error('Give an agent and a short job from a live piece.');
+    if (gone() || canvas.looking || typeof name !== 'string' || typeof text !== 'string' || !text.trim()) throw Error('Give an agent and a short job from a live piece.'); if (text.trim().length > 12000) throw Error(`That is ${text.trim().length.toLocaleString()} characters long. A job can have 12,000.`);
     const all = names(state), exact = all.find((a) => a.id === name), found = exact ? [exact] : all.filter((a) => a.name.toLowerCase() === name.toLowerCase());
     if (found.length !== 1) throw Error(found.length ? 'Two agents have that name. Use the agent id instead.' : 'No agent has that name.');
     const a = found[0], home = machine(state, a.on), problem = trouble(state, a, home?.owner), was = state.records.get(a.id).last;

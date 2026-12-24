@@ -21,10 +21,10 @@ export class Frame {
    * One for `later` has its place already, and starts when go() says so.
    * `from`: who wrote the code that runs in here, in which change. What somebody has allowed holds for that, and not for whoever has changed the tool since. */
   constructor(host, piece, { trial = false, poke = false, quiet = false, later = false } = {}) {
-    Object.assign(this, { host, id: piece.id, name: piece.name, code: piece.code, libs: piece.libs ?? null, lent: null, pins: {}, from: trial ? { by: host.space?.me.pub ?? null, change: 'mine' } : piece.from ?? host.author?.(piece.id) ?? { by: null, change: null }, trial, poke, quiet, later, waits: trial || quiet ? [] : null, problems: [], held: [], feeds: new Set(), kinds: new Set(), doing: null, contained: null, dead: false, out: {}, based: new Map(), timer: null, wrote: [], going: new Set(), lastInput: 0, busy: 0, pressed: 0, grabs: 0, looks: new Map(), n: 0, back: (n) => n });
+    Object.assign(this, { host, id: piece.id, name: piece.name, code: piece.code, libs: piece.libs ?? null, lent: null, pins: {}, from: trial ? { by: host.space?.me.pub ?? null, change: 'mine' } : piece.from ?? host.author?.(piece.id) ?? { by: null, change: null }, trial, poke, quiet, later, waits: trial || quiet ? [] : null, problems: [], held: [], feeds: new Set(), kinds: new Set(), doing: null, contained: null, dead: false, out: {}, based: new Map(), timer: null, wrote: [], going: new Set(), lastInput: 0, busy: 0, pressed: 0, grabs: 0, grabbed: 0, looks: new Map(), n: 0, back: (n) => n });
     this.made = Date.now(); this.shown = new Promise((ok) => { this.show = ok; });
     this.el = document.createElement('iframe');
-    Object.assign(this.el, { title: piece.name, allow: 'autoplay *; gamepad *; clipboard-write *' + STAYS });
+    Object.assign(this.el, { title: piece.name, allow: 'autoplay *; gamepad *; clipboard-write *' + STAYS, tabIndex: -1, tool: this }); this.el.setAttribute('aria-hidden', 'true'); // until it has its place (see settle), neither Tab nor a screen reader leads into what nobody can see
     if (host.boxed) this.el.setAttribute('sandbox', 'allow-scripts allow-forms');
     this.start = (e) => { if (e.source !== this.el.contentWindow || !e.data?.sealed || this.port) return; const c = new MessageChannel(); this.port = c.port1; this.heard = Date.now(); this.port.onmessage = ({ data }) => { try { this.hear(data); } catch (x) { console.error(x); } }; this.el.contentWindow.postMessage({ piece: true }, '*', [c.port2]); };
     addEventListener('message', this.start);
@@ -36,7 +36,7 @@ export class Frame {
   again() {
     const el = this.el, next = () => {
       if (this.port || this.dead || this.el !== el) return; if (++this.tries > 4) { this.trouble('This browser could not start it in a sealed frame.'); return this.show(null); }
-      this.el = el.cloneNode(); el.replaceWith(this.el); this.again();
+      this.el = el.cloneNode(); this.el.tool = this; el.replaceWith(this.el); this.again();
     };
     el.addEventListener('load', () => { if (this.el !== el) return; clearTimeout(this.watch); this.watch = setTimeout(next, 1000 * 2 ** this.tries); }); this.watch = setTimeout(next, 20_000);
   }
@@ -44,7 +44,7 @@ export class Frame {
   drawn(ms) { return Promise.race([this.shown, this.began.then(() => new Promise((r) => setTimeout(r, ms, null)))]); }
   post(m) { this.port?.postMessage(m); }
   /** Gives it the keyboard. */
-  give() { this.pressed = Date.now(); this.el.focus({ preventScroll: true }); }
+  give() { this.host.goTo(this.el); }
   trouble(text, line = null) { const p = { text: String(text).slice(0, 500), line: line ? this.back(line) : null, doing: this.doing }; if (this.problems.length < 30) this.problems.push(p); this.host.trouble(this, p); }
   /** `linger`: what it shows stays that long under what takes its place, so that nothing blinks. */
   close(linger = 0) { clearTimeout(this.timer); this.timer = -1; if (!this.trial && !this.dead) this.flush(); this.dead = true; // what it wrote last is still saved
@@ -70,9 +70,12 @@ export class Frame {
     if (m.answer) { this.looks.get(m.answer)?.(m.value); return this.looks.delete(m.answer); }
     if (this.poke) return this.pretend(m);
     if (m.at) return host.pointer(this, m.at);
+    if ((m.finger || m.down) && (this.trial || this.dock === 'back' || this.dock === 'over')) return m.finger && !this.trial ? host.sink() : null; // nobody can press what is out of sight or see-through, whatever the browser says
     if (m.finger) { this.pressed = Date.now(); if (!this.dock) host.went = this.pressed; return; } // it may only scroll past, but the view is theirs now
-    if (m.left) return host.backTo(this.el, this);
+    if ('left' in m) return host.backTo(this.el, this, Math.min(m.left, Date.now() - this.pressed), m.key && 'key');
+    if (m.has) { host.holds = this; return host.backAgain(); }
     if (m.lead) return host.leadTo(this, m.lead);
+    if (Array.isArray(m.homeless)) return host.homeless(this, m.homeless);
     if (m.down) { this.pressed = Date.now(); this.touched(); if (this.quiet) this.free(); host.suspect = this.id; host.onHand?.(); return host.focus(this.id); }
     if ('typing' in m) { this.busy = Date.now(); host.typing(this); if (m.typing !== true) return; this.touched(); if (this.quiet) this.free(); return; } // not true: letters came, and nobody has pressed anything
     if (m.wheel) return host.wheel(this, m.wheel);
@@ -180,5 +183,5 @@ export class Frame {
   stand() { this.trial = false; this.quiet = true; this.post({ real: true }); for (const m of this.waits.splice(0)) this.does(m); if (this.keptHere) this.host.keepFor(this.id, this.keptHere); }
   free() { this.quiet = false; const w = this.waits ?? []; this.waits = null; for (const m of w) this.does(m); for (const v of this.held.splice(0)) this.write(++this.n + 1e9, v); }
   /** The trial went well: it is the real piece now, and what it wrote while being tried is written. */
-  accept() { this.trial = false; this.post({ real: true }); this.free(); if (this.keptHere) this.host.keepFor(this.id, this.keptHere); }
+  accept() { this.trial = false; this.from = this.host.author?.(this.id) ?? this.from; /* what it may do hangs on the change it came with, and it may ask for something this very moment */ this.post({ real: true }); this.free(); if (this.keptHere) this.host.keepFor(this.id, this.keptHere); }
 }

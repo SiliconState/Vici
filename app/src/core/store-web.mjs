@@ -1,7 +1,19 @@
 // This browser's own disk. Changes are kept sealed and under their own names, so several tabs can save the same one without harm.
 import { both, noted } from './notes.mjs';
-const NAME = 'canvases'; let opening = null;
-const base = () => (opening ??= new Promise((ok, no) => { const r = indexedDB.open(NAME, 2); r.onupgradeneeded = () => { for (const s of ['spaces', 'changes', 'kv', 'parts']) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s); }; r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); opening = null; }; ok(r.result); }; r.onerror = () => no(r.error); }).catch((e) => { opening = null; throw e; }));
+const NAME = 'canvases', stay = () => {}; let opening = null;
+/** Chrome keeps a page that somebody has just left, as it stands, in case they come back. One that is left at the very moment it asks for this disk is kept along with its question, and as long as it is, no other
+ * page of this address gets an answer: they would all stay empty. A page that wants to hear when it is unloaded is not kept, so this one does until it has its answer. Chrome is giving that up, except for pages
+ * that ask for it with a header, so every server of ours sends it: HEARS in extension/sealed.mjs. */
+const base = () => {
+  if (opening) return opening; globalThis.addEventListener('unload', stay); const heard = () => globalThis.removeEventListener('unload', stay);
+  opening = new Promise((ok, no) => {
+    const r = indexedDB.open(NAME, 2); r.onupgradeneeded = () => { for (const s of ['spaces', 'changes', 'kv', 'parts']) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s); };
+    r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); opening = null; }; ok(r.result); }; r.onerror = () => no(r.error);
+  }).catch((e) => { opening = null; throw e; });
+  opening.then(heard, heard); return opening;
+};
+/** When this disk can be read. */
+export const opened = async () => { await base(); };
 const run = async (stores, mode, work, how) => { const db = await base(); return new Promise((ok, no) => { const all = [stores].flat(), tx = db.transaction(all, mode, how), r = work(...all.map((s) => tx.objectStore(s))); tx.oncomplete = () => ok(r?.result); tx.onerror = tx.onabort = () => no(tx.error ?? Error('The browser could not save.')); }); };
 export const kv = { get: (k) => run('kv', 'readonly', (s) => s.get(k)), set: (k, v) => run('kv', 'readwrite', (s) => s.put(v, k)),
   /** Changes a value in one step, so two tabs never undo each other. Gives back what it is now. */

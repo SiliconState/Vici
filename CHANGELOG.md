@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.0.8 (2026-12-23)
+
+What you ask for is no longer lost with the page you asked it in, nor what you have begun to write in a tool when a new version of it comes in. A new canvas is there at once. The guard that keeps tools from taking your keyboard, new in 0.0.7, no longer sends anybody back who has only gone somewhere else.
+
+**What you ask for**
+- **When the page is closed or loaded again** while a model is at work, your words are in the bar the next time, for the same tool, and the chat says what became of them. Until now they were gone. A phone throws a page out by itself when it needs the room
+- **What you had asked for before signing in with ChatGPT** is made when you are back, also when the sign-in takes only a moment
+- **A long request** goes to the model whole, up to 100,000 characters. Until now all after the first 4,000 was left out, and nobody said so. A message or a job that is too long says so as well, and stays where you wrote it
+- **If the same canvas is open in two tabs,** a request that waited for a model is made once. On one canvas in sixty-four both tabs made it
+
+**When a tool changes while you are in it**
+- **What you have begun to write** goes over into the new version, with your cursor and how far you had scrolled. Until now it was gone, also when somebody else had made the change. A version that a model has made waits a few seconds for you to pause
+- **If the new version has no field for it,** you see your words and can copy them. What stands in a password field does not go over
+
+**Opening a canvas**
+- **New canvas** in the panel takes a fraction of a second. It took seven: the page waited for others to send a canvas that nobody else could have yet
+- **On your own computer,** the program there now holds every canvas you begin on its page, and lends it its models. Until now it did that by itself for the first one only
+- **In Chrome** the page could stay empty for ten minutes, if you had left it before in the very moment in which it was opening. And should a browser ever take long to open what it keeps, the page tells you
+
+**The keyboard,** now the same in Chrome, Firefox and the engine of Safari
+- **While a model builds,** Vici clicks through each new version out of sight, to see whether it works. That could take your keyboard, and what you typed meanwhile went into that copy. Now these clicks leave your keyboard alone, a copy that takes it all the same loses it at once, and `Tab` does not lead into one
+- **With a screen reader** you get from one tool to another again. 0.0.7 brought you back every time
+- **On phones with the engine of Safari,** a tap on the bar could leave the keyboard in the tool where you had typed before. Drawing and dragging with a finger now also works where the browser tells only the topmost layer about it
+- **A field for a key** keeps the keyboard until you leave it yourself, also while you copy the key in another window. A tool could take it meanwhile, and would have been given what you pasted
+- **In Firefox** the keyboard goes back to where it was after a question, the finder or the code window
+- **After `Ctrl+K`** and a click into another tool, the view follows `Tab` there again, and a question that you have answered gives the keyboard back to that tool, not to the bar
+
+**Tools**
+- **A tool that does something whenever a record changes,** such as asking your model, did it once for nothing when it was new, and again when you looked back. Now it hears only of what is different
+
 ## 0.0.7 (2026-12-23)
 
 Two readers who had not written it went through all of Vici. One looked for holes, the other for what is slow, confusing or missing. Each thing they found was tried out, and what held up is mended here.

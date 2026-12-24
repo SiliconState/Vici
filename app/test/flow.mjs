@@ -74,7 +74,7 @@ sections.former = async () => {
   if (!bar) return console.log('  left out: there is no history here to take an old tool from');
   const x = await visit('former', size), { p } = x;
   await check('a canvas from before shows our own tools as they are today, and a tool that somebody changed as they changed it', async () => {
-    const n = await p.run(() => app.space.history.log.size); await p.run((bar, board) => app.space.set({ '_piece:bar': { code: bar }, '_piece:board': { code: board.replace('</style>', '/* ours */</style>') } }), bar, board);
+    await until('the machine at home is in', () => p.run(() => [...app.space.people.values()].some((q) => q.machine))); const n = await p.run(() => app.space.history.log.size); await p.run((bar, board) => app.space.set({ '_piece:bar': { code: bar }, '_piece:board': { code: board.replace('</style>', '/* ours */</style>') } }), bar, board);
     await until('the plain one, as it is today', () => p.inside('Bar', () => !!document.querySelector('#who'))); assert.deepEqual(await p.run((bar) => [app.space.state.get('_piece:bar').code === bar, app.canvas.pieces().find((q) => q.name === 'Bar').code === bar], bar), [true, false], 'it is kept as it was'); await until('the changed one', () => p.run(() => app.canvas.pieces().find((q) => q.name === 'Board').code.includes('/* ours */'))); assert.equal(await p.run(() => app.space.history.log.size), n + 1, 'nothing is written for it');
   });
   await x.end();

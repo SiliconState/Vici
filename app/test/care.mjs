@@ -1,6 +1,6 @@
 // What must not happen to what somebody has in hand, has made, or has begun to write: while others go on, a tool changes, or they think better of it.
-import assert from 'node:assert/strict';
-import { waiting } from '../src/core/jobs.mjs'; import { chat } from '../src/models/models.mjs'; import { MOUSE, sleep, until } from './chrome.mjs'; import { fakeModel } from './fake-model.mjs'; import { check, done } from './check.mjs'; import { here, html, visit } from './visit.mjs';
+import assert from 'node:assert/strict'; import path from 'node:path';
+import { waiting } from '../src/core/jobs.mjs'; import { newSpace, readLink } from '../src/core/invite.mjs'; import { chat } from '../src/models/models.mjs'; import { MOUSE, sleep, until } from './chrome.mjs'; import { fakeModel } from './fake-model.mjs'; import { check, done } from './check.mjs'; import { here, html, tmp, visit } from './visit.mjs';
 const sections = {}, only = process.argv.slice(2), size = { size: [1280, 800], width: 1280, height: 800 }, phone = { size: [390, 780], width: 390, height: 780 };
 const mouse = (p, type, x, y) => p.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 }), finger = (p, type, ...at) => p.send('Input.dispatchTouchEvent', { type, touchPoints: at.map(([x, y], id) => ({ x, y, id })) });
 const get = (p, id) => p.run((id) => app.space.state.get(id), id), set = (p, v, why) => p.run((v, why) => app.space.set(v, why).then(() => null), v, why);
@@ -61,6 +61,73 @@ sections.swap = async () => {
     await set(c.p, { '_piece:t3': { code: '<p>changed</p>' } }); await runs(c.p, '_piece:t3', 'changed'); assert.deepEqual(await order(), ['Board', 'Two', 'Three']);
   });
   await c.end();
+};
+
+/** A tool changes while somebody has begun to write something in it. */
+sections.begun = async () => {
+  const LIST = (n, fields, more = '') => `<h2>List ${n}</h2>${fields}<p id="n">0</p><div id="long" style="height:90px;overflow:auto">${'<p>line</p>'.repeat(40)}</div>${more}<script>for (const e of document.querySelectorAll('input, textarea')) e.oninput = () => { document.querySelector('#n').textContent = e.value.length; }; for (const e of document.querySelectorAll('.loud')) e.oninput = () => { e.value = e.value.toUpperCase(); };</script>`;
+  const FIND = '<input placeholder="Find">', ADD = '<input name="add" placeholder="Add something">', NOTE = '<textarea placeholder="A note"></textarea>', KEY = '<input type="password" placeholder="Key">';
+  const model = await fakeModel([[/both of them/i, `${html('List', LIST(14, ADD))}\n\n${html('Other', '<p>Other 2</p>')}`], [/larger letters/i, html('List', LIST(3, `<h3>New</h3>${NOTE}${FIND}${ADD}`))]], { slow: 40, bit: 60 }), a = await visit('begun', { ...size, model }), { p } = a, id = '_piece:l', runs_ = (n) => runs(p, id, `List ${n}<`), change = async (n, code) => { await set(p, { [id]: { code } }); await runs_(n); };
+  const field = (words) => `[placeholder="${words}"]`, value = (words) => p.inside('List', (s) => document.querySelector(s)?.value ?? null, field(words)), at = () => p.run(() => document.activeElement.title || document.activeElement.tagName), clear = () => p.inside('List', () => { for (const e of document.querySelectorAll('input, textarea')) { e.value = ''; e.dispatchEvent(new Event('input')); } });
+  await set(p, { [id]: { name: 'List', code: LIST(1, FIND + ADD + NOTE), x: 900, y: 0, w: 320, h: 420 } }); await runs_(1); await a.fit(); await a.still();
+  await check('it goes on in the new version, at the same letter, though the fields stand elsewhere there', async () => {
+    await p.click(...(await p.find('List', field('A note')))); await p.type('Soup'); await p.click(...(await p.find('List', field('Add something')))); await p.type('Mlk'); await p.inside('List', () => { document.activeElement.setSelectionRange(1, 1); document.querySelector('#long').scrollTop = 200; }); await sleep(100);
+    await change(2, LIST(2, `<h3>More</h3>${NOTE}${ADD}${FIND}`)); await until('the keyboard is in it', async () => (await at()) === 'List'); await p.type('i'); assert.deepEqual([await value('Add something'), await value('A note'), await value('Find')], ['Milk', 'Soup', '']);
+    assert.deepEqual(await p.inside('List', () => [document.querySelector('#n').textContent, Math.round(document.querySelector('#long').scrollTop)]), ['4', 200], 'the tool has heard of it, and has not jumped back to its beginning'); await p.run(() => app.space.undo().then(() => null)); await runs_(1);
+  }, 30_000);
+  await check('also when somebody goes on writing while a model changes that very tool for them', async () => {
+    await sleep(3800); await clear(); await p.click(...(await p.find('List', field('Add something')))); const all = 'eggs, bread, butter, apples, pears, and a long loaf', did = a.build('larger letters', id); for (const c of all) { await p.type(c); await sleep(70); } assert((await did).ok); await runs_(3); await until('the keyboard is in it', async () => (await at()) === 'List'); await p.type('!'); assert.equal(await value('Add something'), all + '!');
+  }, 40_000);
+  await check('a key does not go into a version that may be by somebody else, nor does the keyboard', async () => {
+    await clear(); await change(4, LIST(4, KEY + ADD)); await a.still(); await p.click(...(await p.find('List', field('Key')))); await p.type('sk-secret'); await change(5, LIST(5, KEY + ADD)); await sleep(400); assert.equal(await at(), 'BODY'); await p.type('more'); assert.deepEqual([await value('Key'), await value('Add something')], ['', '']);
+  }, 30_000);
+  await check('nor if the version before it does not say what was being typed: it may have been a key', async () => {
+    await p.click(...(await p.find('List', field('Key')))); await p.type('sk'); await p.run((id) => { app.canvas.frames.get(id).request = async () => null; }, id); await change(4.5, LIST(4.5, KEY + ADD)); await sleep(400); assert.equal(await at(), 'BODY');
+  }, 30_000);
+  await check('what the new version has no field for is not lost without a word', async () => {
+    await p.click(...(await p.find('List', field('Add something')))); await p.type('Three words here'); await change(6, LIST(6, '<label><input type="checkbox"> Only a box</label>')); const said = await until('it is said', () => p.run(() => [...document.querySelectorAll('#cards .note')].map((n) => n.textContent).find((t) => t.includes('Three words here')))); assert.match(said, /^List has changed, and has no place any more/);
+    await p.run(() => { navigator.clipboard.writeText = async (t) => { globalThis.copied = t; }; }); await press(p, 'Copy it', '#cards'); assert.equal(await until('it is copied', () => p.run(() => globalThis.copied)), 'Three words here');
+  }, 30_000);
+  await check('somebody on a button stays on it, what a tool has made of the words goes along, and a version that goes to its newest line is left there', async () => {
+    const LOUD = '<input class="loud" name="loud" placeholder="Loud">', END = '<script>document.querySelector("#long").scrollTop = 1e6;</script>'; await change(9, LIST(9, LOUD, '<button>One</button><button>Two</button>')); await a.still(); await p.click(...(await p.find('List', field('Loud')))); await p.type('soup'); assert.equal(await value('Loud'), 'SOUP'); await p.inside('List', () => { document.querySelector('#long').scrollTop = 100; }); 
+    for (let i = 0; i < 5 && (await p.inside('List', () => document.activeElement.textContent)) !== 'Two'; i++) await p.key('Tab'); assert.equal(await p.inside('List', () => document.activeElement.textContent), 'Two'); await change(10, LIST(10, `<h3>x</h3>${LOUD}`, '<button>Zero</button><button>One</button><button>Two</button>' + END)); await until('the button has it', () => p.inside('List', () => document.hasFocus() && document.activeElement.textContent === 'Two')); assert.equal(await value('Loud'), 'SOUP'); assert(await p.inside('List', () => document.querySelector('#long').scrollTop > 500), 'where the new version went by itself');
+  }, 30_000);
+  await check('words go into no other field than they were meant for, and a button of another name is not pressed for the one that was there', async () => {
+    await change(11, LIST(11, `${ADD}${NOTE}`, '<button>Save</button><button>Close</button>')); await a.still(); await clear(); await p.click(...(await p.find('List', field('Add something')))); await p.type('Only here'); await p.click(...(await p.find('List', field('A note')))); await p.type('Notiz'); for (let i = 0; i < 5 && (await p.inside('List', () => document.activeElement.textContent)) !== 'Save'; i++) await p.key('Tab');
+    await change(12, LIST(12, `${FIND}<input placeholder="Name"><textarea placeholder="Eine Notiz"></textarea>`, '<button>Delete all</button><button>Close</button>')); await until('it is said', () => p.run(() => [...document.querySelectorAll('#cards .note')].some((n) => n.textContent.includes('Only here')))); assert.deepEqual([await value('Find'), await value('Name'), await value('Eine Notiz')], ['', '', 'Notiz'], 'the only field of its kind, in another language'); assert.equal(await p.inside('List', () => document.activeElement.tagName), 'BODY');
+  }, 30_000);
+  await check('in a field of free text the words go over as well, but only into an empty one, and what is saved already is not offered again', async () => {
+    const FREE = (id, words = '', more = '') => `<div contenteditable id="${id}" data-placeholder="${id}" style="min-height:30px;border:1px solid" ${more}>${words}</div>`, SAVES = `oninput="space.set('free:a', { text: this.innerText })"`, words = (id) => p.inside('List', (id) => document.getElementById(id).innerText, id), notes = () => p.run(() => [...document.querySelectorAll('#cards .note')].map((n) => n.textContent).filter((t) => t.includes('no place any more')));
+    await change(15, LIST(15, FREE('letter') + FREE('kept', '', SAVES) + FREE('formed', '<b>Bold</b> beginning'))); await a.still(); await p.run(() => { for (const n of document.querySelectorAll('#cards .note')) n.remove(); });
+    await p.click(...(await p.find('List', '#kept'))); await p.type('Saved words'); await until('saved', async () => (await get(p, 'free:a'))?.text === 'Saved words'); await p.click(...(await p.find('List', '#formed'))); await p.key('End', 2); await p.type(' and more'); await p.click(...(await p.find('List', '#letter'))); await p.type('Dear <b>all</b>');
+    await change(16, LIST(16, `<h3>x</h3>${FREE('formed', '<b>Bold</b> beginning')}${FREE('letter')}`)); await until('the keyboard is in it', async () => (await at()) === 'List'); await p.type(', hi'); assert.equal(await words('letter'), 'Dear <b>all</b>, hi'); assert.equal(await p.inside('List', () => document.querySelector('#formed').innerHTML), '<b>Bold</b> beginning');
+    const said = await until('it is said', async () => { const all = await notes(); return all.length ? all : null; }); assert.equal(said.length, 1); assert.match(said[0], /Bold beginning and more/); assert(!said[0].includes('Saved words'));
+  }, 30_000);
+  await check('of two tools that a model changes, the one where nobody is busy does not wait for the other, and one that is removed meanwhile does not come back', async () => {
+    await change(13, LIST(13, ADD)); await set(p, { '_piece:o': { name: 'Other', code: '<p>Other 1</p>', x: 1300, y: 0, w: 200, h: 160 } }); await runs(p, '_piece:o', 'Other 1'); await a.fit(); await a.still(); await p.run(() => { globalThis.settled = []; const was = app.canvas.settle; app.canvas.settle = function (p, ...more) { settled.push(p.id); return was.call(this, p, ...more); }; });
+    await p.click(...(await p.find('List', field('Add something')))); const did = a.build('both of them'); let other = false; for (let i = 0; i < 90 && !other; i++) { await p.type('x'); await sleep(70); other = await p.run(() => settled.includes('_piece:o')); } assert(other, 'the other one is there while somebody is busy in the list'); assert.deepEqual(await p.run((id) => [settled.includes(id), app.canvas.frames.get(id).code.includes('List 13<')], id), [false, true]);
+    await p.run((id) => app.canvas.remove(id).then(() => null), id); await did; await sleep(300); assert.deepEqual(await p.run((id) => [settled.includes(id), app.canvas.frames.has(id), app.canvas.coming.has(id)], id), [false, false, false]);
+  }, 40_000);
+  await check('nor is it lost while one writes the code of a tool and tries it out', async () => {
+    await change(7, LIST(7, FIND + ADD)); await clear(); await a.still(); await p.click(...(await p.find('List', field('Add something')))); await p.type('to try'); assert.deepEqual(await p.run((id, code) => app.canvas.draft(id, code), id, LIST(8, FIND + ADD)), []); await runs_(8); assert.equal(await value('Add something'), 'to try');
+  }, 30_000);
+  await a.end(); model.close();
+};
+
+/** A tool has just been made, and takes its place. */
+sections.born = async () => {
+  const EAGER = `<button>Ask</button><p></p><script>const p = document.querySelector('p'), ask = async () => { try { p.textContent = await space.ask('Sum it up'); } catch (e) { p.textContent = 'No: ' + e.message; } }; ask(); document.querySelector('button').onclick = ask;</script>`;
+  const COUNTS = `<p>0</p><script>let n = 0; space.watch('plum', () => { document.querySelector('p').textContent = ++n; });</script>`;
+  const model = await fakeModel([[/Sum it up/, 'It is summed up.'], [/asks at once/i, html('Eager', EAGER)], [/counts its calls/i, html('Counts', COUNTS)]]), a = await visit('born', { ...size, model }), { p } = a;
+  const asks = () => p.run(() => [...document.querySelectorAll('#cards .asks b')].map((b) => b.textContent)), says = (name) => p.inside(name, () => document.querySelector('p').textContent);
+  await check('what it asks for at its very start is asked once, also when somebody presses its button before they answer', async () => {
+    await p.run(() => { app.models.free = () => false; }); /* nobody is asked about a model that costs nothing */ assert((await a.build('something that asks at once')).ok); await until('it asks', async () => (await asks()).length > 0); await a.fit(); await a.still(); await p.click(...(await p.find('Eager', 'button'))); await sleep(500); assert.deepEqual(await asks(), ['Let “Eager” use your model?']); await press(p, 'Allow', '#cards'); await until('the answer', async () => (await says('Eager')) === 'It is summed up.'); await sleep(200); assert.deepEqual(await asks(), []);
+  }, 30_000);
+  await check('it is told once of what there is, and again only when that is different: also when somebody looks back', async () => {
+    await set(p, { 'plum:a': { n: 1 } }); assert((await a.build('something that counts its calls')).ok); await sleep(600); assert.equal(await says('Counts'), '1'); await set(p, { 'pear:a': { n: 1 } }); await set(p, { 'pear:a': { n: 2 } }); const n = await p.run(() => app.space.history.order().length);
+    await p.run((n) => app.canvas.look(n - 1), n); await sleep(400); assert.equal(await says('Counts'), '1', 'nothing it shows was any different then'); await p.run(() => app.canvas.look(null)); await sleep(400); assert.equal(await says('Counts'), '1'); await set(p, { 'plum:a': { n: 2 } }); await until('told', async () => (await says('Counts')) === '2');
+  }, 30_000);
+  await a.end(); model.close();
 };
 
 /** Two agents on a machine of one’s own have questions, and somebody is at the canvas. */
@@ -144,6 +211,46 @@ sections.first = async () => {
   await check('what somebody types is kept while the view is still moving', async () => {
     await p.click(...(await p.find('Bar', 'textarea'))); await sleep(400); await p.run(() => { globalThis.moving = setInterval(() => app.canvas.saveMine(), 60); }); await p.type('a map of our trip'); await sleep(450); await p.afresh(); await until('back', () => p.run(() => globalThis.app?.canvas.frames.size >= 5 && !document.querySelector('#welcome')).catch(() => false), 15_000); await until('the words', async () => (await stands()) === 'a map of our trip', 3000);
   }, 25_000);
+  await a.end(); model.close();
+};
+
+sections.cut = async () => {
+  let go = null; const slow = (answer) => async () => { await new Promise((ok) => { go = ok; }); return answer; }, model = await fakeModel([[/tide table/i, slow(html('Tides | 300x200', '<p>high at noon</p>'))], [/more columns/i, slow(html('Board', '<p>columns</p>'))], [/to begin with/i, html('Board | 300x200', '<p>a board</p>')], [/the end of it/i, slow(html('Long | 300x200', '<p>long</p>'))], [/packing list/i, html('Packing | 300x200', '<p>socks</p>')]]), a = await visit('cut', { ...size, model }), { p } = a;
+  // The tabs of a browser agree by a name who is at what, and no such name may begin with a dash. One canvas in sixty-four has an address that does. All of this happens on one of those.
+  const pub = await p.run(() => app.space.me.pub); let link; do link = await newSpace({ pub }); while (readLink(link).address[0] !== '-');
+  await p.run((l) => { globalThis.old = true; app.sheet.open(l, true); }, link); await until('on that canvas', () => p.run((at) => !globalThis.old && app.space.address === at && app.canvas.frames.size >= 4 && app.models.ready(), readLink(link).address).catch(() => false), 15_000);
+  await a.made('a board to begin with');
+  const back = (q = p) => until('the page is there again', () => q.run(() => globalThis.app?.canvas.frames.size >= 5 && !document.querySelector('#welcome')).catch(() => false), 15_000), stands = (q = p) => q.inside('Bar', () => [document.querySelector('textarea').value, document.querySelector('#says').hidden ? null : document.querySelector('#says p').innerText, document.querySelector('#about').hidden ? null : document.querySelector('#about span').textContent]), notes = (q = p) => q.run(() => Object.values(app.canvas.mine.asked ?? {}).map((x) => [x.text, !!x.on, x.ok])), WHY = 'The page was closed or loaded again before this was done.';
+  await back(); const empty = async () => { await p.click(...(await p.find('Bar', 'textarea'))); await sleep(120); await p.key('a', 2); await p.key('Backspace'); await a.nobody(); }, asks = (n) => until('the model is asked', () => model.asked.length >= n && !!go);
+  await check('whoever loads the page again while a model is at work finds their words in the bar, for the same tool, and reads why', async () => {
+    await a.aim('Board'); await a.say('more columns please'); await asks(1); await p.afresh(); await back(); await until('the words stand there', async () => (await stands())[0] === 'more columns please', 5000); assert.deepEqual(await stands(), ['more columns please', WHY, 'Board']); go(); await a.shot('cut-short'); await p.run(() => app.sheet.toggle(false));
+    await p.run(() => app.canvas.panel('chat')); const turn = await until('the chat says so too', () => p.run(() => [...document.querySelectorAll('#chat .turn')].at(-1)?.innerText)); assert.match(turn, /more columns please/); assert(turn.includes(WHY), turn); assert.match(turn, /Try again/); await a.shot('cut-short-chat'); await p.run(() => app.canvas.chat.toggle(false)); assert.deepEqual(await notes(), [['more columns please', false, false]]); await empty();
+  }, 40_000);
+  await check('another tab leaves it alone as long as this one is at it, and has the words when this one is closed', async () => {
+    const at = await p.run(() => location.href), open = async () => { const q = await a.c.open(at, { width: 1280, height: 800 }); await back(q); return q; }, one = await open(), ask = async () => { const n = model.asked.length; go = null; await one.click(...(await one.find('Bar', 'textarea'))); await sleep(150); await one.type('a tide table'); await one.key('Enter'); await asks(n + 1); await sleep(500); };
+    await ask(); let two = await open(); await sleep(1500); assert.deepEqual((await stands(two)).slice(0, 2), ['', null], 'it is still being made in the other tab'); go(); await until('it is made', () => two.run(() => app.canvas.pieces().some((x) => x.name === 'Tides'))); await sleep(700); assert.equal((await stands(two))[0], ''); assert(!(await notes(two)).some(([, on]) => on)); await two.close();
+    await ask(); two = await open(); await sleep(800); assert.equal((await stands(two))[0], ''); await one.close(); await until('the words are here now', async () => (await stands(two))[0] === 'a tide table', 8000); assert.equal((await stands(two))[1], WHY); go(); await two.close();
+  }, 60_000);
+  await check('and where two tabs have waited for the same, it is done once there too', async () => { assert.deepEqual(await p.run(() => Promise.all([1, 2].map(() => app.canvas.buildFor(app.canvas.bar, 'a packing list', null, false, 7))).then((all) => all.map((r) => r.pieces.length).sort())), [0, 1]); }, 30_000);
+  await check('what was finished in the last moment is not said to have been cut short', async () => {
+    await p.send('Page.bringToFront'); await p.afresh(); await back(); await sleep(600); await empty(); await until('the bar is empty', async () => (await stands())[0] === ''); await p.run(async () => { app.canvas.mine.asked.late = { text: 'a late one', typed: true, at: Date.now(), on: true }; await app.space.set({ '_said:late': { text: 'a late one', says: 'Made it.', took: 5, made: [] } }, 'a late one', false); await app.canvas.saveNow(); }); await p.afresh(); await back(); await until('it is struck out', async () => !(await notes()).some(([text]) => text === 'a late one')); await sleep(600); assert.equal((await stands())[0], '');
+  }, 40_000);
+  await check('a long request gets to the model whole, and is whole again in the bar when nothing came of it', async () => {
+    const long = `${'A page for every plant in the garden. '.repeat(800)}This is the end of it`, paste = (text) => p.inside('Bar', (text) => { const e = document.querySelector('textarea'); e.focus(); e.value = text; e.dispatchEvent(new Event('input')); }, text), n = model.asked.length; go = null; assert(long.length > 30_000);
+    await paste(long); await p.inside('Bar', () => document.querySelector('form').requestSubmit()); await asks(n + 1); assert(model.asked.at(-1).messages.at(-1).content.includes(long), 'some of it was left out'); await p.afresh(); await back(); await until('the words stand there', async () => (await stands())[0] !== '', 5000); assert.equal((await stands())[0] === long, true); go(); await empty();
+    await p.run(() => app.canvas.panel('chat')); const turn = await until('it is in the chat', () => p.run(() => [...document.querySelectorAll('#chat .turn')].find((x) => /A page for every plant/.test(x.innerText))?.querySelector('.words').innerText)); assert.equal(turn.length, 4000); assert.match(turn, / …$/); await p.run(() => [...document.querySelectorAll('#chat .turn')].find((x) => /A page for every plant/.test(x.innerText)).querySelector('.by button').click()); await until('all of it is in the bar', async () => (await stands())[0] === long); await p.run(() => app.canvas.chat.toggle(false));
+    const far = 'x'.repeat(100_001), m = model.asked.length; await empty(); await paste(far); await p.inside('Bar', () => document.querySelector('form').requestSubmit()); await until('it is not taken', async () => /^That is 100,001 characters long\. A request can have 100,000\.$/.test((await stands())[1] ?? '')); assert.equal((await stands())[0] === far, true); assert.equal(model.asked.length, m);
+  }, 60_000);
+  await check('a message or a job that is too long is not cut off either: it stays where it was written, and one reads why', async () => {
+    const say = `@everyone ${'y'.repeat(4001)}`, n = await p.run(() => app.space.history.log.size); await empty(); await p.type(say); await p.key('Enter'); await until('it says so', async () => (await stands())[1] === 'That is 4,001 characters long. A message can have 4,000.'); assert.equal((await stands())[0], say);
+    assert.deepEqual(await p.run(async () => { const { chat } = app.canvas; chat.toggle(true); chat.field.value = 'z'.repeat(4002); chat.send(); await new Promise((r) => setTimeout(r, 300)); return [chat.field.value.length, [...document.querySelectorAll('#cards .note')].some((x) => /That is 4,002 characters long\. A message can have 4,000\./.test(x.innerText))]; }), [4002, true]); await p.run(() => { app.canvas.chat.field.value = ''; app.canvas.chat.toggle(false); });
+    assert.match(await p.run(() => app.canvas.work.hand(app.canvas.bar, 'Scout', 'x'.repeat(12_001), true).catch((e) => e.message)), /That is 12,001 characters long\. A job can have 12,000\./); assert.equal(await p.run(() => app.space.history.log.size), n); await empty();
+  }, 30_000);
+  await check('nor is anything lost when the browser itself is gone the moment after one has asked, as on a phone that needs the room', async () => {
+    const keep = path.join(tmp, 'cut-gone'), one = await visit('cut-gone', { ...phone, model, home: a.home, keep }), at = await one.p.run(() => location.href), n = model.asked.length;
+    await one.p.click(...(await one.p.find('Bar', 'textarea'))); await sleep(200); await one.p.type('a tide table for the bay'); await one.p.key('Enter'); await until('the model is asked', () => model.asked.length > n); await one.c.kill(); await sleep(800); // no page hears a word of that
+    const two = await visit('cut-gone-again', { ...phone, home: a.home, keep, url: at, quick: false }); await back(two.p); await until('the words stand there', async () => (await stands(two.p))[0] !== '', 8000); assert.deepEqual((await stands(two.p)).slice(0, 2), ['a tide table for the bay', WHY]); go?.(); await two.c.kill();
+  }, 60_000);
   await a.end(); model.close();
 };
 

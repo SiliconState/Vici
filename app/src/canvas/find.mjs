@@ -24,10 +24,10 @@ export class Find {
     addEventListener('pointerdown', (e) => { if (!this.el.contains(e.target) && !this.door.contains(e.target)) this.close(); });
   }
   toggle(on = this.el.hidden) {
-    if (!on) return this.close(true); const at = document.activeElement; if (this.el.hidden) this.from = this.el.contains(at) ? null : at; if (this.canvas.narrow) this.sheet.toggle(false); else this.sheet.aside(); this.el.hidden = false; this.door.classList.add('open'); this.field.select(); this.field.focus({ preventScroll: true }); this.draw();
+    if (!on) return this.close(true); const at = this.canvas.where; if (this.el.hidden) this.from = this.el.contains(at) ? null : at; if (this.canvas.narrow) this.sheet.toggle(false); else this.sheet.aside(); this.el.hidden = false; this.door.classList.add('open'); this.field.select(); this.field.focus({ preventScroll: true }); this.draw();
   }
   /** `back`: the keyboard goes back to where it was. Not when somebody goes on to something else: then it is there already. */
-  close(back = false) { if (this.el.hidden) return; this.el.hidden = true; this.door.classList.remove('open'); this.list.replaceChildren(); this.hits = []; if (back) (this.from?.isConnected && this.from !== document.body ? this.from : this.door.offsetWidth ? this.door : null)?.focus({ preventScroll: true }); this.from = null; }
+  close(back = false) { if (this.el.hidden) return; this.el.hidden = true; this.door.classList.remove('open'); this.list.replaceChildren(); this.hits = []; if (back) { const to = this.from?.isConnected && this.from !== document.body ? this.from : this.door.offsetWidth ? this.door : null; if (to) this.canvas.goTo(to); } this.from = null; }
   key(e) {
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (step) { e.preventDefault(); const n = this.hits.length; if (n) this.mark((this.on + step + n) % n); }
     else if (e.key === 'Enter') { e.preventDefault(); this.hits[Math.max(0, this.on)]?.click(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (this.field.value) { this.field.value = ''; this.draw(); } else this.close(true); }

@@ -1,5 +1,5 @@
 // The way in, laid out as stackhaus.xyz is: the same floor, the same type, the name in the same place, and one thing to do.
-import { GET, HOUSE } from '../name.mjs'; import { el } from './canvas.mjs'; import { isDark, onLook } from './look.mjs'; import { scene } from './scene.mjs';
+import { opened } from '../core/store-web.mjs'; import { GET, HOUSE, NAME } from '../name.mjs'; import { el } from './canvas.mjs'; import { isDark, onLook, settle } from './look.mjs'; import { scene } from './scene.mjs';
 
 /** A way to the house, which then has the look one is in now. Where this is a program and not a page, it opens beside it. */
 export function houseLink(text, beside = false) { const a = el('a', { textContent: text, ...(beside && { target: '_blank', rel: 'noopener' }) }), aim = () => { a.href = `${HOUSE.site}/?theme=${isDark() ? 'dark' : 'light'}${HOUSE.at}`; }; aim(); onLook(aim); return a; }
@@ -28,4 +28,11 @@ export class Front {
   around(go) { this.open('A shared canvas', HEAD(), el('p', { className: 'lede', textContent: `${LEDE} Everything below is at work right now, so reach in.` }), el('div', { className: 'choice' }, el('button', { type: 'button', className: 'primary', textContent: 'Open your canvas', onclick: go })), facts()); this.tour(this); }
   /** The canvas is there: the page goes, and the name moves to its corner. */
   leave() { document.documentElement.classList.remove('entering'); try { localStorage.setItem('been', '1'); } catch { /* see look-first.mjs */ } const was = this.el; this.el = null; if (!was) return; was.classList.add('leaving'); setTimeout(() => was.remove(), 300); }
+}
+/** Nothing can be shown before the browser has opened what it keeps. Should that ever take long, for whatever reason, nobody is to sit before an empty page and wonder. */
+export async function ready(root, page) {
+  let front = null; const slow = setTimeout(() => {
+    settle(); front = new Front(root, page); front.open('One moment', ['Your browser has not opened ', el('em', { textContent: 'its storage' }), ' yet.'], el('p', { className: 'lede', textContent: `What you made is in there, and it is safe. This goes on by itself as soon as it can. If it takes long, close other tabs of ${NAME} or start your browser again.` }));
+  }, 4000);
+  await opened().catch(() => {}); clearTimeout(slow); if (front) { front.el.remove(); document.documentElement.classList.remove('entering'); } // if it cannot be opened at all, whoever asks for it next is told why
 }
