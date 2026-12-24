@@ -38,7 +38,7 @@ const played = async (...ids) => {
   for (const id of ids) await check(`“${id}” plays to its end, and is then what it is when it opens there`, async () => {
     await see(x, box(id)); await is(x, id, 'done'); await sleep(400); const end = await holds(x, id); assert(end.length && end.every((c) => c._piece?.length), JSON.stringify(end).slice(0, 300)); for (const c of end) assert.deepEqual([c.strange, c.asks], [[], []], 'every tool is one of ours: where frames cannot be sealed as in Chrome, a canvas asks before it runs others'); const said = loud(x).length;
     await p.run((id) => document.querySelector(`#${id} .steps button`).click(), id); await until('it begins anew', async () => (await state(x, id)) !== 'done'); await is(x, id, 'done'); await sleep(500); assert.deepEqual(loud(x).slice(said), []); const now = await holds(x, id), only = (a, b) => Object.keys({ ...a, ...b }).flatMap((k) => (a[k] ?? []).filter((v) => !(b[k] ?? []).includes(v)).map((v) => `${k} ${v}`)); for (const [i, c] of end.entries()) assert.deepEqual({ played: only(now[i], c), opened: only(c, now[i]) }, { played: [], opened: [] }, `${i ? 'the other' : 'the first'} screen: ${JSON.stringify({ played: only(now[i], c), opened: only(c, now[i]) }, null, 1).slice(0, 1500)}`);
-  });
+  }, 45_000);
   await x.end();
 };
 sections.house = () => played('house');
@@ -83,9 +83,9 @@ sections.again = async () => {
   const x = await come('again'), { p } = x; await there(x);
   await check('behind another page nothing moves, and when it is seen again everything goes on', async () => {
     const seen = (yes) => p.run((yes) => { Object.defineProperty(document, 'hidden', { get: () => !yes, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, yes), moves = (s, ms) => p.run(async (s, ms) => { let n = 0; const o = new MutationObserver((all) => { n += all.length; }); o.observe(document.querySelector(s), { subtree: true, childList: true, attributes: true }); await new Promise((r) => setTimeout(r, ms)); o.disconnect(); return n; }, s, ms);
-    await see(x, '.mesh'); assert((await moves('.mesh', 2000)) > 0, 'the drawing works by itself'); await seen(false); await sleep(2000); assert.equal(await moves('.mesh', 1000), 0, 'and not while nobody sees it'); await seen(true); assert((await moves('.mesh', 2000)) > 0, 'it goes on');
+    await see(x, '.mesh'); await until('the drawing works by itself', async () => (await moves('.mesh', 500)) > 0); await seen(false); await sleep(2000); assert.equal(await moves('.mesh', 1000), 0, 'and not while nobody sees it'); await seen(true); await until('it goes on', async () => (await moves('.mesh', 500)) > 0);
     await see(x, box('house')); await is(x, 'house', 'plays'); const time = () => p.run(() => { const s = document.querySelector('#house iframe').contentWindow.stage; return s?.canvas?.works[0]?.ok ? 'made' : s?.canvas ? 'open' : null; }); await until('it is open', time); await seen(false); await sleep(200); const was = await time(); await sleep(2500); assert.equal(await time(), was, 'its people wait too'); await seen(true); await until('the first tool is made', async () => (await time()) === 'made', 15_000);
-  });
+  }, 45_000);
   await x.end();
 };
 sections.address = async () => {

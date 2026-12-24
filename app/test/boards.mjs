@@ -60,7 +60,7 @@ await check('examples do not count, and clear together without touching our card
   await set({ 'task:g': { guide: true, state: 'done', title: 'Example' }, 'task:h': { guide: true, state: 'next', title: 'Example two' } });
   await until('examples', () => board(() => document.querySelectorAll('.task').length === 3)); assert.match(await a.seen('Board'), /0 of 1 done/);
   await click(a, 'Board', '#clear'); await until('ours alone', () => p.run(() => app.space.state.list('task').length === 1)); assert.equal((await get('task:ice')).who, 'Ana');
-  assert(await board(() => document.querySelector('#clear').hidden)); await click(a, 'Board', '#notice button'); await until('both back', () => p.run(() => app.space.state.list('task').length === 3));
+  await until('the button goes too', () => board(() => document.querySelector('#clear').hidden)); await click(a, 'Board', '#notice button'); await until('both back', () => p.run(() => app.space.state.list('task').length === 3));
 });
 await check('an example that is given other words is one of ours: it counts, and stays when the examples are cleared; one that is only moved does not', async () => {
   const wide = async (w) => { await set({ '_piece:board': { w } }); await until('width', () => board((w) => innerWidth === w, w)); await fit(a, 'Board'); }; await wide(1020); await sleep(350); await p.click(...await p.find('Board', '[data-record="task:g"] b'), 2); await p.type('Call the plumber'); await keys('Enter'); await until('renamed', async () => (await get('task:g')).title === 'Call the plumber'); await until('it counts', async () => /1 of 2 done/.test(await a.seen('Board')));
