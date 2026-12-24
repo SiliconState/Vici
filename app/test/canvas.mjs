@@ -162,7 +162,7 @@ sections.hands = async () => {
     assert.deepEqual([await cam(), await aimed()], [was, 'Shopping'], 'nothing was pulled away'); await until('the bar offers it', show); await p.click(...(await p.find('Bar', '#show'))); await until('there', () => inView('Late')); assert.equal(await show(), false); await take('Late');
     await nobody(); await fit(); await say('A slow one'); await sleep(500); await p.run(() => document.querySelector('#zoom .now').click()); await sleep(500); const all = await cam(); await idle(); assert(await piece('Late')); assert.equal(await cam(), all, 'whoever asks to see everything goes on seeing it'); await take('Late');
     await nobody(); await fit(); await say('A slow one'); await idle(); await until('who waits is taken there', () => inView('Late')); assert.equal(await show(), false); await take('Late'); await fit();
-  });
+  }, 40_000); // three tools are made, and each takes its time
   await check('a model that gives a new tool the name of the background, or of the bar, does no harm: it stands beside them', async () => {
     const room = () => p.run(() => app.canvas.pieces().filter((x) => x.dock).map((x) => x.name + x.code.length).sort().join()), was = await room(); await nobody(); await made('A party plan'); assert.equal(await room(), was); const plan = await piece('Party plan'); assert(plan && !plan.dock, 'it has the name of its heading'); await nobody(); await made('A quiet corner'); assert.equal(await room(), was); assert(await piece('Quiet corner'), 'or that of the request'); await p.run((ids) => app.space.set(Object.fromEntries(ids.map((id) => [id, { $gone: true }]))), [plan.id, (await piece('Quiet corner')).id]);
   });
