@@ -131,7 +131,7 @@ export class Space {
       if (only && !only()) return null;
       v = this.state.shape(this.revive(v, unknown)); this.check(v); const back = this.now(v), before = this.origins(back), [e] = await this.put('set', v, why);
       if (!e) throw Error(this.history.refused.at(-1) === 'too large' ? 'That is too much for one change.' : 'This canvas has not let you in yet.');
-      if (undoable) this.remember(v, back, before, e, why); return e.id;
+      if (undoable && Object.keys(v).some((id) => !(unknown?.has(id) && this.state.removed(id)))) this.remember(v, back, before, e, why); return e.id; // what went into records that are gone nobody could see, so there is no step to take back
     });
   }
   /** Keeps what it takes to undo a change that was just written. */
