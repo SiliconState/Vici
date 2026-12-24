@@ -46,7 +46,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   function change(v, made = false) {
     if (!made) for (const [id, fields] of Object.entries(v)) if (tooLate(id, fields)) delete v[id]; if (!Object.keys(v).length) return;
     if (within) { if (loops || echoes > 6) { if (!loops) { loops = true; trouble(Error('It changes records inside space.watch, which runs it again, over and over. Change records only when a person does something.')); } return; } wrote = true; }
-    const n = ++seq, at = Date.now(), shared = new Map(), from = {}; if (/^(input|change)$/.test(W.event?.type) && W.event.target === desk?.a) { wroteAt = clock(); if (begins && W.event.type === 'input') hints = true; }
+    if (held_ > 1) hauls = true; const n = ++seq, at = Date.now(), shared = new Map(), from = {}; if (/^(input|change)$/.test(W.event?.type) && W.event.target === desk?.a) { wroteAt = clock(); if (begins && W.event.type === 'input') hints = true; }
     const kept_ = drafts.get(/^(input|change|blur|focusout)$/.test(W.event?.type) ? W.event.target : echo ? typedIn : null); if (kept_) kept_.put = clock(); // it has made something of what they have written there, be it a day or an amount
     for (const [id, fields] of Object.entries(v)) for (const [f, x] of Object.entries(fields)) { const now = !made && typeof x === 'string' && f[0] !== '$' ? typed(id, f, x, (was, text) => { (from[id] ??= {})[f] = was; fields[f] = text; }) : null; if (now !== null) shared.set(id + '.' + f, now); }
     const { type: why_, target: from_ } = W.event ?? {}; if (drafts.size && (why_ === 'submit' || (/^key/.test(why_) && W.event.key === 'Enter' && isWritten(from_)))) for (const e of [...drafts.keys()]) if (e === from_ || (why_ === 'submit' && e.form === from_)) { drafts.delete(e); spent.set(e, e.value); }
@@ -112,9 +112,9 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     while (ends.length < 2 && all.nextNode()) { const t = all.currentNode, l = t.data.length; while (ends.length < 2 && at[ends.length] <= n + l) ends.push([t, at[ends.length] - n]); n += l; } if (ends.length < 2) return s.collapseToEnd(); g.setStart(...ends[0]); g.setEnd(...ends[1]); s.removeAllRanges(); s.addRange(g);
   };
   /** What somebody has marked in here, to copy it. Others go on meanwhile, and the tool draws itself anew: what this gives back marks the same words again then, those that stand nearest to where they were. Not while a
-   * button is held down, nor for what the person does here right now: many a tool that things are dragged in marks words by accident, and is rid of them when it draws itself anew. */
-  let held_ = false, hand = null; function marks() { // `hand`: what the mouse is down on
-    const s = W.getSelection(), g = !held_ && D.hasFocus() && !/^(pointer|mouse|touch|click|dblclick|drag|drop)/.test(W.event?.type) && s.rangeCount ? s.getRangeAt(0) : null, words = g && !g.collapsed ? g.toString() : '', on = D.activeElement; if (!words.trim() || words.length > 100_000) return null;
+   * button is held down, nor for what the person does here right now: in many a tool that things are dragged about in, words are marked by accident, and are rid of that when it draws itself anew. */
+  let held_ = 0, hauls = false, hand = null; function marks() { // `held_`: 1 if a button is down, and 2 once the mouse has moved with it. `hauls`: the tool has changed records meanwhile, so this was no marking. `hand`: what the mouse is down on
+    const s = W.getSelection(), g = !held_ && !hauls && D.hasFocus() && !/^(pointer|mouse|touch|click|dblclick|drag|drop)/.test(W.event?.type) && s.rangeCount ? s.getRangeAt(0) : null, words = g && !g.collapsed ? g.toString() : '', on = D.activeElement; if (!words.trim() || words.length > 100_000) return null;
     const from = spot(D.body)?.[0] ?? 0, turned = s.anchorNode !== g.startContainer || s.anchorOffset !== g.startOffset; return (led) => { // `led`: where the cursor has gone along to
       const now = D.activeElement; if (g.toString() === words || (now !== on && now !== led && now !== D.body)) return; // it is as it was, or the tool has led them somewhere else
       const all = D.body.textContent, walk = D.createTreeWalker(D.body, NodeFilter.SHOW_TEXT), ends = []; let i = -1, n = 0; for (let x = all.indexOf(words); x >= 0; x = all.indexOf(words, x + 1)) if (i < 0 || Math.abs(x - from) < Math.abs(i - from)) i = x;
@@ -287,7 +287,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
       const next = t.said ? [...D.querySelectorAll('[data-text]')].find((e) => e.dataset.text === key(t.id, t.f) && !texts.has(e)) : find(t.el)?.same ? find(t.el).e : null;
       if (next && next !== t.el && next.tagName === t.el.tagName && !texts.has(next) && (t.said || mine || words !== t.base)) { texts.delete(t.el); follow(t.el, next); t.el = next; texts.set(next, t); if (next.value !== words) next.value = words; t.local = words; } else if (next !== t.el) release(t);
     }
-    if (other && !b && D.activeElement === a) a.blur(); // it is somebody else's row now, and what they write must not go there
+    if (other && !b && D.activeElement === a) { a.blur(); if (free) W.getSelection().removeAllRanges(); } // it is somebody else's row now, and what they write must not go there. In free text Safari goes on writing where the cursor stands, though nobody is in it any more
     if (!self) d.again?.(led ? null : b); return b !== a || other;
   }
   /** Whether the field with the cursor was among what was taken out of the page, be it put back since. */
@@ -363,9 +363,11 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   }
   /** The keyboard is here again: in the field where it was, at the same letter. Safari lets nobody put the cursor anywhere in a tool that has not been touched yet. There it is done with the next key, just before its letter comes. */
   function resume() {
-    if (!stood?.isConnected || !(caret || !D.activeElement || D.activeElement === D.body)) return; asked = clock(); stood.focus({ preventScroll: true }); if (!caret || D.activeElement !== stood) return; const [from, to, way] = caret; caret = null;
+    if (!stood?.isConnected || !(caret || !D.activeElement || D.activeElement === D.body)) return; asked = clock(); stood.focus({ preventScroll: true }); barred = !!caret && D.activeElement !== stood; if (!caret || barred) return; const [from, to, way] = caret; caret = null;
     if (stood.isContentEditable) toSpot(stood, Number.isInteger(from) ? [from, to] : null); else if (Number.isInteger(from)) try { place(stood, from, to, way); } catch { /* has none */ }
   }
+  /** They have gone on without another key, so the cursor never was in that field here, and no browser says that somebody has left it. Many a tool saves what was typed at just that moment. */
+  const leftIt = (to = null) => { if (!barred) return; barred = false; const e = stood; if (!e?.isConnected || e.contains(to)) return; pay(e); for (const [what, bubbles] of [['blur', false], ['focusout', true]]) e.dispatchEvent(new FocusEvent(what, { bubbles })); };
 
   // --- a text that several people may be typing in at once
   // A text field and the field of a record it shows belong together: because the piece says so, with data-text="note:x.body", or because it is
@@ -576,7 +578,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     let down_ = 0; on('pointerdown', (e) => { down_ = e.clientX; if (blind.e === e.target) { blind.at = null; blind.all = false; known = clock(); } }, true); on('click', (e) => { if (blind.e !== e.target || !isBlind(e.target)) return; known = clock(); const p = e.detail === 1 && Math.abs(e.clientX - down_) < 4 ? D.caretPositionFromPoint?.(e.clientX, e.clientY) : null; blind.all = e.detail > 1; blind.at = p?.offsetNode === e.target ? p.offset : null; }, true);
     D.addEventListener('selectionchange', () => { if (blind.e === D.activeElement && clock() - known > 300) { blind.at = null; blind.all = false; } }, true); // moved in a way that no key tells of, as with a finger
     let tab = -1e9, key_ = -1e9, press_ = -1e9, used = -1e9, heard = false; for (const what of ['pointerdown', 'mousedown', 'keydown', 'input']) on(what, () => { used = clock(); }, true); // the last time that somebody did something in here
-    on('keydown', (e) => { if (caret) resume(); key_ = clock(); if (keyOf(e) === 'Tab' && !ctrlOf(e) && !metaOf(e) && !e.altKey) tab = key_; }, true); on('pointerdown', () => { press_ = clock(); heard = held_ = true; caret = null; }, true); on('pointerup', () => { held_ = false; }, true); on('pointercancel', () => { heard = held_ = false; }, true);
+    on('keydown', (e) => { if (caret) resume(); hauls = false; key_ = clock(); if (keyOf(e) === 'Tab' && !ctrlOf(e) && !metaOf(e) && !e.altKey) tab = key_; }, true); on('pointerdown', () => { press_ = clock(); heard = true; held_ = 1; hauls = false; caret = null; }, true); on('pointermove', () => { if (held_) held_ = 2; }, true); on('pointerup', () => { held_ = 0; }, true); on('pointercancel', () => { heard = false; held_ = 0; }, true);
     // What the mouse goes down on gets the click, if it does not move until it is let go, and so does what the space bar goes down on. Others change things meanwhile, and what was pressed may be drawn anew by then, put back into its list or further
     // down: no browser makes a click of that, or it says that the whole list was clicked. In a list that several people work in, one press in ten would do nothing. And one alone who changes a text and presses a button right after that has left the field
     // by pressing: if the tool saves it then and draws itself anew, the button is another one when the mouse is let go.
@@ -611,13 +613,17 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     const PICKS = 'select:not([multiple], [size]), input:is([type=color], [type=date], [type=time], [type=datetime-local], [type=month], [type=week])', picks = (e, ms) => { picked = e?.matches?.(PICKS) && loses.get(sign(e)) !== false ? { e, until: clock() + ms } : null; };
     on('mousedown', (e) => { if (!e.button) picks(e.target, 20_000); }, true); on('keydown', (e) => { keyed = clock(); const k = keyOf(e), list = e.target.tagName === 'SELECT'; if (/^(Escape|Enter|Tab)$/.test(k)) picked = null; else if (!list || k === ' ' || (e.altKey && /^Arrow/.test(k))) picks(e.target, list || k === ' ' ? 20_000 : 1500); }, true);
     on('click', (e) => {
-      const h = up_, el = h?.again(); up_ = null; if (!h) return; if (e.target === h.el) { if (el === h.el) return; } else { if (h.key || !e.target.contains?.(h.el)) return; const now = h.el.getBoundingClientRect(); if (Math.hypot(now.x - h.spot.x, now.y - h.spot.y) < 8) return; }
+      const h = up_, el = h?.again(); up_ = null; if (!h) return; if (e.target === h.el) { if (el === h.el) return; } else {
+        if (h.key || !e.target.contains?.(h.el)) return; const { x, y, right, bottom } = h.spot, now = h.el.getBoundingClientRect(), moved = Math.hypot(now.x - x, now.y - y), still = e.clientX >= x && e.clientX <= right && e.clientY >= y && e.clientY <= bottom;
+        if (el === h.el && (moved < 1 || (moved < 8 && !still))) return; // it is where it was, and the mouse has gone off its edge, or onto something that the tool has opened there
+      }
       e.stopImmediatePropagation(); e.preventDefault(); press(el, e);
     }, true);
+    on('mousedown', ({ target }) => { if (barred) late(() => leftIt(target), 0); }, true); on('mousedown', ({ target }) => leftIt(target)); // after the tool has heard of the press, as when a field is really left
     on('mousedown', () => { if (!heard) { press_ = clock(); down(); } heard = false; }, true); // the only word of a press, where a browser tells the see-through layer on top of a finger instead of this tool
     // whoever goes about with the keyboard is led to where they are. The browser may have scrolled by then
     on('focusin', ({ target: e }) => { if (e !== stood) caret = null; if ((gone ? clock() - asked > 500 : clock() - key_ < 500) && clock() - press_ > 700) late(() => { if (D.activeElement !== e) return; const r = e.getBoundingClientRect(); send({ lead: [r.left, r.top, r.right, r.bottom] }); }, 30); tab = -1e9; /* it has led here, and not out of here */ }, true); on('focusout', ({ target: e }) => { penned = { e, at: clock() }; }, true);
-    on('blur', (e) => { if (e.target !== W) return; gone = true; const { e: at, at: when } = penned ?? {}; stood = at && clock() - when < 100 ? at : null; if (stood && (at.isContentEditable || /^(INPUT|TEXTAREA)$/.test(at.tagName)) && clock() - tab > 1000) send({ left: clock() - used, key: at.type === 'password' }); }); on('focus', (e) => { if (e.target === W) send({ has: true }); }); for (const what of ['pointerdown', 'keydown', 'focusin']) on(what, () => { gone = false; }, true); D.addEventListener('invalid', (e) => { if (!inIt()) e.preventDefault(); }, true); // which would put the cursor there
+    on('blur', (e) => { if (e.target !== W) return; leftIt(); gone = true; const { e: at, at: when } = penned ?? {}; stood = at && clock() - when < 100 ? at : null; if (stood && (at.isContentEditable || /^(INPUT|TEXTAREA)$/.test(at.tagName)) && clock() - tab > 1000) send({ left: clock() - used, key: at.type === 'password' }); }); on('focus', (e) => { if (e.target === W) send({ has: true }); }); for (const what of ['pointerdown', 'keydown', 'focusin']) on(what, () => { gone = false; }, true); D.addEventListener('invalid', (e) => { if (!inIt()) e.preventDefault(); }, true); // which would put the cursor there
     W.addEventListener('error', (e) => { if (e.target && e.target !== W && e.target.tagName) return void picture(e.target); send({ trouble: e.error ? `${e.error.name}: ${String(e.error.message).replace("Failed to execute 'write' on 'Document': ", '')}` : String(e.message), line: where(e.error, e.lineno) }); }, true);
     W.addEventListener('unhandledrejection', (e) => { if (!e.reason?.told) trouble(e.reason, ' (in a promise)'); });
     D.addEventListener('securitypolicyviolation', (e) => { const why = REACH[e.effectiveDirective]; if (why && e.blockedURI !== 'inline') send({ trouble: `${e.blockedURI} was not reached. ${why}`, line: e.lineNumber ? page.line(e.lineNumber - top) : null }); });
@@ -654,7 +660,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
 
   // --- things pages expect that a sealed page does not have
   const stored = new Map(), restore = () => { stored.clear(); for (const [k, v] of Object.entries(info.kept?.$box ?? {})) stored.set(k, v); }; // what it has in localStorage
-  let large = false, fills = null, penned = null, stood = null, caret = null; // penned: what lost the keyboard last. stood: the same, if it lost it because the keyboard has left this tool. caret: where in there the cursor was, in the version before this one
+  let large = false, fills = null, penned = null, stood = null, caret = null, barred = false; // penned: what lost the keyboard last. stood: the same, if it lost it because the keyboard has left this tool. caret: where in there the cursor was, in the version before this one. barred: this browser has not let it back there so far
   function furnish() {
     const put = (name, value) => { try { Object.defineProperty(W, name, { value, writable: true, configurable: true, enumerable: true }); } catch { /* this browser will not have it */ } };
     Object.defineProperty(W, '__go', { value: go }); put('space', space); put('piece', Object.assign(piece, { id: info.id, name: info.name })); Object.defineProperty(piece, 'kept', { get: () => clone(info.kept) ?? {} });
