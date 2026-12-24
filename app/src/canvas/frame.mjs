@@ -10,6 +10,8 @@ const pressed = () => globalThis.navigator?.userActivation?.isActive !== false;
 /** Only loads something. What a new version shows may hang on that, so it may do it while it is being tried out: for a site, the person is asked in any case. */
 const reads = (m) => m.do === 'fetch' && /^(get|head)$/i.test(m.args?.[1]?.method ?? 'get') && !m.args?.[1]?.body;
 
+/** What a tool keeps for one person, with what it has just said of it. What it had in localStorage goes by the single name, and null means that it is gone. */
+export const keeps = (was, v) => ({ ...was, ...v, ...((was?.$box || v?.$box) && { $box: { ...was?.$box, ...v?.$box } }) });
 /** What reaches others, or costs something. */
 const ACTS = new Set(['say', 'ask', 'run', 'open', 'save', 'build', 'hand', 'place', 'close', 'style', 'rename', 'large', 'use']);
 /** What a copy that is only being tried out does not do either: a version that fails must not have asked, fetched, kept or shown anything. */
@@ -21,12 +23,12 @@ export class Frame {
    * One for `later` has its place already, and starts when go() says so.
    * `from`: who wrote the code that runs in here, in which change. What somebody has allowed holds for that, and not for whoever has changed the tool since. */
   constructor(host, piece, { trial = false, poke = false, quiet = false, later = false } = {}) {
-    Object.assign(this, { host, id: piece.id, name: piece.name, code: piece.code, libs: piece.libs ?? null, lent: null, pins: {}, from: trial ? { by: host.space?.me.pub ?? null, change: 'mine' } : piece.from ?? host.author?.(piece.id) ?? { by: null, change: null }, trial, poke, quiet, later, waits: trial || quiet ? [] : null, problems: [], held: [], feeds: new Set(), kinds: new Set(), doing: null, contained: null, dead: false, out: {}, based: new Map(), timer: null, wrote: [], going: new Set(), lastInput: 0, busy: 0, pressed: 0, grabs: 0, grabbed: 0, looks: new Map(), n: 0, back: (n) => n });
+    Object.assign(this, { host, id: piece.id, name: piece.name, code: piece.code, libs: piece.libs ?? null, lent: null, pins: {}, from: trial ? { by: host.space?.me.pub ?? null, change: 'mine' } : piece.from ?? host.author?.(piece.id) ?? { by: null, change: null }, trial, poke, quiet, later, waits: trial || quiet ? [] : null, problems: [], held: [], feeds: new Set(), kinds: new Set(), doing: null, contained: null, dead: false, out: {}, based: new Map(), timer: null, wrote: [], going: new Set(), behind: false, lastInput: 0, busy: 0, pressed: 0, grabs: 0, grabbed: 0, looks: new Map(), n: 0, back: (n) => n });
     this.made = Date.now(); this.shown = new Promise((ok) => { this.show = ok; });
     this.el = document.createElement('iframe');
     Object.assign(this.el, { title: piece.name, allow: 'autoplay *; gamepad *; clipboard-write *' + STAYS, tabIndex: -1, tool: this }); this.el.setAttribute('aria-hidden', 'true'); // until it has its place (see settle), neither Tab nor a screen reader leads into what nobody can see
     if (host.boxed) this.el.setAttribute('sandbox', 'allow-scripts allow-forms');
-    this.start = (e) => { if (e.source !== this.el.contentWindow || !e.data?.sealed || this.port) return; const c = new MessageChannel(); this.port = c.port1; this.heard = Date.now(); this.port.onmessage = ({ data }) => { try { this.hear(data); } catch (x) { console.error(x); } }; this.el.contentWindow.postMessage({ piece: true }, '*', [c.port2]); };
+    this.start = (e) => { const to = this.el.contentWindow; if (!to || e.source !== to || !e.data?.sealed || this.port) return; /* one that waits for its turn has no window yet, and what a window said that has gone since comes from none: these two are not the same */ const c = new MessageChannel(); this.port = c.port1; this.heard = Date.now(); this.port.onmessage = ({ data }) => { try { this.hear(data); } catch (x) { console.error(x); } }; to.postMessage({ piece: true }, '*', [c.port2]); };
     addEventListener('message', this.start);
     this.heard = Date.now(); this.tries = 0; this.began = new Promise((ok) => { this.begin = ok; }); if (!later) this.go();
   }
@@ -108,7 +110,7 @@ export class Frame {
       case 'untype': return this.trial ? null : host.untypeFor(this, String(a[0]), String(a[1]), a[2] === true);
       case 'need': return this.need(a[0]);
       case 'feed': return this.feed(a[0]);
-      case 'keep': return this.trial ? (this.keptHere = a[0]) : host.keepFor(this.id, a[0]);
+      case 'keep': return void (this.trial ? (this.keptHere = keeps(this.keptHere, a[0])) : host.keepFor(this.id, a[0], this));
       case 'say': return host.sayFor(this, a[0], a[1]);
       case 'ask': return answer(() => host.askFor(this, String(a[0]), a[1] ?? {}, (part) => this.post({ answer: m.id, part })));
       case 'run': return answer(() => host.runFor(this, String(a[0])));
@@ -180,8 +182,8 @@ export class Frame {
   request(what, most = 3000, more = {}) { const n = 'q' + ++this.n; return new Promise((ok) => { this.looks.set(n, ok); this.post({ [what]: n, ...more }); setTimeout(() => { if (this.looks.delete(n)) ok(null); }, most); }); }
   look() { return this.request('look'); }
   /** The trial went well, and it takes the tool's place, but it is not saved yet. */
-  stand() { this.trial = false; this.quiet = true; this.post({ real: true }); for (const m of this.waits.splice(0)) this.does(m); if (this.keptHere) this.host.keepFor(this.id, this.keptHere); }
+  stand() { this.trial = false; this.quiet = true; this.post({ real: true }); for (const m of this.waits.splice(0)) this.does(m); if (this.keptHere) this.host.keepFor(this.id, this.keptHere, this); }
   free() { this.quiet = false; const w = this.waits ?? []; this.waits = null; for (const m of w) this.does(m); for (const v of this.held.splice(0)) this.write(++this.n + 1e9, v); }
   /** The trial went well: it is the real piece now, and what it wrote while being tried is written. */
-  accept() { this.trial = false; this.from = this.host.author?.(this.id) ?? this.from; /* what it may do hangs on the change it came with, and it may ask for something this very moment */ this.post({ real: true }); this.free(); if (this.keptHere) this.host.keepFor(this.id, this.keptHere); }
+  accept() { this.trial = false; this.from = this.host.author?.(this.id) ?? this.from; /* what it may do hangs on the change it came with, and it may ask for something this very moment */ this.post({ real: true }); this.free(); if (this.keptHere) this.host.keepFor(this.id, this.keptHere, this); }
 }

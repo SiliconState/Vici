@@ -64,7 +64,7 @@ export async function make(host, { text, words = text, target = null, recent = n
         const alone = `Made ${now.map((t) => t.name).join(' and ')}.`, more = [...now.filter((t) => t.beside).map((t) => `“${t.beside}” is as it was: this model could not see all of it.`), ...(left.length ? [`One thing still goes wrong: ${ended(left[0].text)}`] : [])].join(' '), own = now.filter((t) => t.was?.mine && !just).map((t) => t.name).join(' and '), says = [brief_(told) || alone, more, own && `You still see your own version of ${own}.`].filter(Boolean).join(' '), whole = [told.trim() || alone, more].filter(Boolean).join('\n\n');
         const late = () => now.filter((t) => t.was && (!host.space.state.get(t.id) || (!just && madeIn(host, t.id) !== t.was.from))); let moved = late();
         if (!moved.length) {
-          live = []; for (const t of now) { t.poke?.close(); if (host.coming.get(t.id) !== t.frame) t.frame.whole(); /* something else was tried in its place meanwhile, and it was told of nothing */ host.coming.set(t.id, t.frame); } // it is as good as done, and nobody can stop it any more
+          live = []; for (const t of now) { t.poke?.close(); if (host.coming.get(t.id) !== t.frame) { t.frame.whole(); t.frame.behind = true; } /* something else was tried in its place meanwhile, and it was told of nothing */ host.coming.set(t.id, t.frame); } // it is as good as done, and nobody can stop it any more
           let is = !Object.keys(v).length; try { is ||= !!(await host.space.set(just ? v : { ...v, ...tells(whole, made) }, just ? 'Keeps a library' : words, true, () => !(moved = late()).length)); } finally { if (!is) live = now; } // what somebody wants only for themselves is not told to all
         }
         if (moved.length) { // nobody's work is written over by an answer that did not know of it
@@ -78,6 +78,7 @@ export async function make(host, { text, words = text, target = null, recent = n
         await Promise.all(now.map(async (t) => { // each as soon as nobody is busy in the one before it
           const begun = t.was ? await host.begunIn(t.id, 1200, 8000) : null, is = host.piece(t.id); if (host.coming.get(t.id) === t.frame) host.coming.delete(t.id);
           if (t.frame.dead || (t.was && is?.code !== t.code)) return t.frame.close(); // turned away, changed again or removed meanwhile, or this person sees a version of their own, and that stays
+          if (t.was && t.frame.behind) { t.frame.close(); return host.bring(is, host.frames.get(t.id), { pause: 1200, most: 8000, again: 1 }); } // it is run once more, with all that the one before has kept for them until now
           t.frame.at = null; t.frame.accept(); host.settle(is ?? { id: t.id, dock: null, x: 0, y: 0, w: 400, h: 400, z: 0 }, t.frame, begun);
         }));
         host.refresh(); const born = now.filter((t) => !t.was && !t.dock).at(-1), other = now.find((t) => !t.dock); let away = null;

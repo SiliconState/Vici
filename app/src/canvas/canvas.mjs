@@ -1,7 +1,7 @@
 // The one part of the canvas that cannot be rewritten from inside it. It holds the keys and the history, runs every piece in a
 // sealed frame, asks the person before a piece reaches outside, and always keeps the last version that worked.
 // Everything else on screen, the bar you type in and the background too, is a piece that anyone can have changed.
-import { Frame } from './frame.mjs';
+import { Frame, keeps } from './frame.mjs';
 import { dressOf } from './theme.mjs'; import { isDark, onLook } from './look.mjs';
 import { another, make } from './make.mjs';
 import { findLibraries, putIn } from './libraries.mjs';
@@ -212,13 +212,14 @@ export class Canvas {
   /** Nothing is being tried for it any more. If what runs is not what should be there, that is brought now. */
   due(id) { const p = this.piece(id); if (p && this.frames.get(id)?.code !== p.code) this.refresh(); }
   /** Runs a version of a piece out of sight, and puts it in place once it has drawn itself. One that fails leaves the last good one where it was. */
-  async bring(p, now = null) {
+  async bring(p, now = null, { pause = 3500, most = 60_000, again = 2 } = {}) {
     this.coming.get(p.id)?.close(); this.stale.delete(p.id);
     const f = new Frame(this, p, { quiet: p.unsaved, later: !now && !p.dock && !p.unsaved }), slow = () => setTimeout(() => { if (this.coming.get(p.id) === f) { this.drawHands(); this.startSoon(); } }, 1500); this.coming.set(p.id, f); if (!f.later) this.stage.append(f.el); f.el.classList.add(now ? 'trying' : 'fresh'); this.lay(p, f);
     if (f.later) { f.slow = slow; this.startSoon(); } else if (!now) slow(); const seen = await f.drawn(now ? 7000 : 12_000); this.startSoon();
     const good = seen && (seen.things > 0 || p.dock);
-    if (good && now) { const end = Date.now() + 60_000; f.ready = true; for (let told = false; this.coming.get(p.id) === f && !f.dead && Date.now() - Math.max(now.lastInput, now.busy) < 3500 && Date.now() < end; told = true) { if (!told) this.drawHands(); await new Promise((r) => setTimeout(r, 200)); } } // someone is in the middle of something: it changes when they pause
+    if (good && now) { const end = Date.now() + most; f.ready = true; for (let told = false; this.coming.get(p.id) === f && !f.dead && Date.now() - Math.max(now.lastInput, now.busy) < pause && Date.now() < end; told = true) { if (!told) this.drawHands(); await new Promise((r) => setTimeout(r, 200)); } } // someone is in the middle of something: it changes when they pause
     const begun = good && now && !f.dead ? await this.begunIn(p.id) : null; if (this.coming.get(p.id) !== f) return f.close();
+    if (good && now && f.behind && !f.dead && again) return this.bring(this.piece(p.id) ?? p, this.frames.get(p.id), { pause, most, again: again - 1 }); // while they went on in the one before, that has kept something for them, and this one began without it
     this.coming.delete(p.id);
     if (good && !f.dead) return this.settle(p, f, begun); // dead: it was turned away meanwhile
     f.close(); this.stale.set(p.id, { code: p.code, ...this.whose(f), problems: f.problems, started: !!f.port, refused: !!f.refused });
@@ -251,7 +252,7 @@ export class Canvas {
   settle(p, f, begun = null) {
     const old = this.frames.get(p.id), now = this.piece(p.id) ?? p, { classList: is, style } = f.el, had = !!old && old !== f && this.where === old.el; this.frames.set(p.id, f); f.name = now.name; for (const k of ['tabindex', 'aria-hidden']) f.el.removeAttribute(k);
     if (is.contains('trying')) { is.replace('trying', 'fresh'); this.lay(now, f); style.transition = 'none'; f.el.getBoundingClientRect(); style.transition = ''; } // it was tried out in a corner, unseen: it appears where it belongs, and does not fly there
-    const large = this.large.id === p.id && old !== f; if (large) is.add('sizing'); is.remove('fresh', 'stood'); this.lay(now, f); if (begun && old !== f) f.post({ takes: begun }); if (had && begun && !begun.secret) this.goTo(f.el); /* half a key is not for a version that may be by somebody else, and without an answer nobody knows whether it was one */ if (old && old !== f) old.close(large ? 3000 : this.narrow ? 0 : 300); if (large) this.large.anew(old); if (EDGES.has(now.dock) || this.narrow) this.layAll(); if (f.code === this.piece(p.id)?.code) this.stale.delete(p.id); this.drawHands();
+    const large = this.large.id === p.id && old !== f; if (large) is.add('sizing'); is.remove('fresh', 'stood'); this.lay(now, f); if (f.behind) f.post({ kept: this.keptFor(p.id) }); if (begun && old !== f) f.post({ takes: begun }); if (had && begun && !begun.secret) this.goTo(f.el); /* half a key is not for a version that may be by somebody else, and without an answer nobody knows whether it was one */ if (old && old !== f) old.close(large ? 3000 : this.narrow ? 0 : 300); if (large) this.large.anew(old); if (EDGES.has(now.dock) || this.narrow) this.layAll(); if (f.code === this.piece(p.id)?.code) this.stale.delete(p.id); this.drawHands();
     const l = this.looked; if (l?.id === p.id && this.went <= l.at && Date.now() - l.at < 15_000) this.look_(l.id, l.born);
   }
 
@@ -712,7 +713,11 @@ export class Canvas {
   async renameFor(f, name) { if (!f.trial && name.trim()) await this.space.set({ [f.id]: { name: name.trim().slice(0, 60) } }, `Renamed ${f.name}`); }
   meFor() { const p = this.space.people.get(this.space.me.pub); return { name: p?.name ?? this.space.me.name, color: p?.color ?? this.space.me.color ?? null, role: this.space.role, id: this.space.self(this.space.me.pub), sid: this.space.sid }; }
   keptFor(id) { return this.mine.kept[id] ?? {}; }
-  keepFor(id, v) { if (JSON.stringify(v ?? null).length < 500_000) { this.mine.kept[id] = v; this.saveMine(); } }
+  /** `v`: what is different. Another version of the same tool may be starting just now, and does not know of it (see bring). */
+  keepFor(id, v, from = null) {
+    const was = this.mine.kept[id], now = keeps(was, v), box = now.$box ?? {}; for (const k of Object.keys(box)) if (box[k] === null) delete box[k]; const text = JSON.stringify(now); if (text.length >= 500_000 || text === JSON.stringify(was)) return;
+    this.mine.kept[id] = now; this.saveMine(); for (const f of this.running()) if (f.id === id && f !== from) f.behind = true;
+  }
   /** Where the browser cannot seal a page completely, code that someone else wrote waits for a yes. Until then, and after a no, what ran before stays where it is. */
   async mayRun(f) {
     if (this.contained === null) this.contained = f.contained;
