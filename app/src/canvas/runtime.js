@@ -72,7 +72,14 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   const isWritten = (e) => e.isContentEditable || e.tagName === 'TEXTAREA' || (e.tagName === 'INPUT' && /^(text|search|email|url|tel|number)$/.test(e.type));
   /** Something has come of what somebody has just chosen or typed: a record was changed or, if it is `made`, there is a new one, or a model was asked. A choice is done then, and no draft any more: the next version must not
    * do it again, over what others have done since. Words stay in their field, but the next version does not hear of them as if they were typed once more. */
-  const chose = (made) => { const { type, target } = W.event ?? {}, d = /^(input|change)$/.test(type) && drafts.get(target); if (!d) return; if (!isWritten(target)) drafts.delete(target); else if (type === 'change') d.chosen = false; else if (made) d.told = true; };
+  const chose = (made) => { const { type, target } = W.event ?? {}, d = /^(input|change)$/.test(type) && drafts.get(target); came(type, target); if (!d) return; if (!isWritten(target)) drafts.delete(target); else if (type === 'change') d.chosen = false; else if (made) d.told = true; };
+  /** What somebody has ticked, and when. As long as nothing has come of it, since the button that sends it has not been pressed yet, the next version goes on with it. */
+  const ticked = new Map(), isTick = (e) => !!e?.matches?.('input:is([type=checkbox], [type=radio])'); let did = { e: null, at: -1e9 };
+  /** Something was changed. Did a tick do that by itself, or has what was ticked been sent? Many a tool does so only a moment after the button was pressed. */
+  const came = (type, target) => {
+    const e = target?.closest?.('label')?.control ?? target, put = /^(input|change)$/.test(type), press = /^(click|submit|key|pointer|mouse|touch)/.test(type); if (isTick(e) && (put || press)) { ticked.delete(e); did = { e, at: clock() }; }
+    else if (press) ticked.clear(); else if (!put && !isTick(pressed.el) && !isText(pressed.el)) for (const [x, { at }] of ticked) if (at < pressed.at) ticked.delete(x);
+  };
   /** Puts something into a field the way a person does. React and others watch what a script puts there, and take it for their own. */
   const own_ = [W.HTMLInputElement, W.HTMLTextAreaElement, W.HTMLSelectElement].map((K) => [K, Object.getOwnPropertyDescriptor(K.prototype, 'value').set]), put_ = (e, v) => own_.find(([K]) => e instanceof K)[1].call(e, v);
   // Fields of free text (contenteditable), and what stood in them before somebody wrote there. What the tool has saved is no draft any more.
@@ -96,7 +103,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   }
 
   // --- a new version of this tool takes the place of this one, and somebody is in the middle of something here
-  const sortOf = (e) => (box(e) ? 'text' : e.isContentEditable ? 'free' : `${e.tagName} ${e.type}`), hintOf = (e) => (e.placeholder || e.dataset?.placeholder || e.getAttribute('aria-label') || e.labels?.[0]?.textContent || (e.tagName === 'INPUT' && /^(button|submit|reset|image)$/.test(e.type) ? e.value || e.alt : isText(e) || e.isContentEditable ? '' : e.textContent)).trim().slice(0, 80) || e.getAttribute('title') || (acts(e) ? e.innerHTML.slice(0, 2000) : ''), recordOf = (e) => e.closest('[data-record]')?.dataset.record ?? null;
+  const sortOf = (e) => (box(e) ? 'text' : e.isContentEditable ? 'free' : `${e.tagName} ${e.type}${isTick(e) ? ' ' + e.value : ''}`), hintOf = (e) => (e.placeholder || e.dataset?.placeholder || e.getAttribute('aria-label') || e.labels?.[0]?.textContent || (e.tagName === 'INPUT' && /^(button|submit|reset|image)$/.test(e.type) ? e.value || e.alt : isText(e) || e.isContentEditable ? '' : e.textContent)).trim().slice(0, 80) || e.getAttribute('title') || (acts(e) ? e.innerHTML.slice(0, 2000) : ''), recordOf = (e) => e.closest('[data-record]')?.dataset.record ?? null;
   /** Whether Enter or the space bar does something there. */
   const acts = (e) => e.matches('button, a[href], summary, input:is([type=button], [type=submit], [type=reset], [type=image], [type=checkbox], [type=radio]), [role=button], [role=link], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=option], [role^=menuitem]');
   const likes = (sort, record) => [...D.querySelectorAll('input, textarea, select, button, summary, a[href], [contenteditable], [tabindex]')].filter((e) => sortOf(e) === sort && recordOf(e) === record);
@@ -119,12 +126,13 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
       words: [...drafts].filter(([e, d]) => open(e) && typed_(e, d) && e.value.length < 200_000 && !(texts.has(e) && all(texts.get(e)))).map(([e, { was, raw, of, chosen, told }]) => ({ ...trace(e), was, now: e.value, raw, of, chosen, told, written: isWritten(e) }))
         .concat([...texts.values()].filter((b) => open(b.el) && rest(b) && b.local.length < 200_000).map((b) => ({ ...trace(b.el), was: there(b), now: b.local, into: [b.id, b.f], written: true })))
         .concat([...unsaved].map(([e, was]) => ({ ...trace(e), was, now: e.isConnected ? e.innerText : '' })).filter(({ was, now }) => flat(now) && flat(now) !== flat(was) && now.length < 200_000)),
-      on: open(a) ? { ...trace(a), sel: sel() } : null, secret: a?.type === 'password',
+      ticks: [...ticked].filter(([e, { on }]) => e.isConnected && e.checked === on).slice(0, 300).map(([e, { on }]) => ({ ...trace(e), on })), on: open(a) ? { ...trace(a), sel: sel() } : null, secret: a?.type === 'password',
       rolls: [...scrolled].filter((e) => e.isConnected && (e.scrollTop || e.scrollLeft)).slice(0, 40).map((e) => ({ path: pathTo(e), top: e.scrollTop, left: e.scrollLeft })), page: [page?.scrollLeft ?? 0, page?.scrollTop ?? 0],
     };
   }
   /** This is the new version, and goes on from there. What it has no field for is told to the canvas. */
-  function goOn({ words, on, rolls, page }) {
+  function goOn({ words, ticks = [], on, rolls, page }) {
+    for (const t of ticks) { const e = like(t); if (!e) continue; ticked.set(e, { on: t.on, at: clock() }); if (e.checked !== t.on) e.click(); }
     const homeless = [], tell = (e, whats) => { const path = pathTo(e), { value } = e; for (const what of whats) { const to = e.isConnected ? e : at(path); if (to?.value === value) safely(() => to.dispatchEvent(new Event(what, { bubbles: true }))); } }; for (const d of words) {
       const e = like(d), { was, now } = d; if (d.sort === 'free') { // its words alone, for the rest of it could be a script by somebody else; and into an empty field alone, for they would replace what has a form of its own there
         const own = d.record && !e ? D.querySelector(`[data-record="${CSS.escape(d.record)}"]`) : null; if ([e, own, ...(own?.querySelectorAll('*') ?? [])].some((x) => x && flat(x.innerText ?? '') === flat(now))) continue; // it is saved, and stands there
@@ -233,7 +241,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   const repaint = () => { for (const b of texts.values()) if (b.marks.length) paint(b); };
   function shared() { // listens to what happens in text fields
     new MutationObserver((list) => {
-      if (list.some((m) => m.removedNodes.length)) { for (const b of texts.values()) if (!b.el.isConnected) release(b); for (const e of drafts.keys()) if (!e.isConnected) drafts.delete(e); for (const e of scrolled) if (!e.isConnected) scrolled.delete(e); for (const e of unsaved.keys()) if (!e.isConnected) unsaved.delete(e); }
+      if (list.some((m) => m.removedNodes.length)) { for (const b of texts.values()) if (!b.el.isConnected) release(b); for (const e of drafts.keys()) if (!e.isConnected) drafts.delete(e); for (const e of scrolled) if (!e.isConnected) scrolled.delete(e); for (const e of unsaved.keys()) if (!e.isConnected) unsaved.delete(e); for (const e of ticked.keys()) if (!e.isConnected) ticked.delete(e); }
       for (const m of list) if (m.type === 'attributes') { if (m.target.isConnected) attach(m.target); } else for (const n of m.addedNodes) if (n instanceof HTMLElement && n.isConnected) { if (n.dataset.text) attach(n); for (const e of n.querySelectorAll('[data-text]')) attach(e); }
     }).observe(D, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-text'] });
     D.addEventListener('beforeinput', ({ target: e }) => { // what is there before the first letter; and whether the piece has put something else there meanwhile
@@ -242,6 +250,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     }, true);
     for (const what of ['click', 'submit']) D.addEventListener(what, ({ target: el }) => { pressed = { at: clock(), el }; }, true); D.addEventListener('keydown', (e) => { if (keyOf(e) === 'Enter' || ctrlOf(e) || metaOf(e)) pressed = { at: clock(), el: null }; }, true);
     D.addEventListener('input', ({ target: e }) => { letters.set(e, clock()); const b = texts.get(e); if (!b) return; b.local = e.value; keepWhat(b, e.value); if (b.said) { const r = shelf(kindOf(b.id)).get(b.id); if (r) lay(b.id, { ...r, [b.f]: e.value }); soon(b, true); } paint(b); }, true);
+    D.addEventListener('change', ({ target: e, isTrusted }) => { if (isTrusted && isTick(e) && !(did.e === e && clock() - did.at < 1000)) ticked.set(e, { on: e.checked, at: clock() }); }, true);
     D.addEventListener('focusin', ({ target: e }) => settle(e), true); D.addEventListener('compositionstart', ({ target: e }) => { composing = e; }, true);
     D.addEventListener('compositionend', ({ target: e }) => { composing = null; const b = texts.get(e); if (!b) return; b.local = e.value; keepWhat(b, e.value); if (b.waits !== null && b.waits !== undefined) { meet(b, b.base, b.waits); show(b); } if ((b.said ? b.local : b.given) !== b.base) soon(b); }, true);
     let told = null; const tell = () => { const b = texts.get(D.activeElement), now = b && D.hasFocus() ? [b.id, b.f, b.el.selectionStart, b.el.selectionEnd, b.el.value === b.raw ? null : b.el.value] : null; if (JSON.stringify(now) !== told) { told = JSON.stringify(now); send({ do: 'caret', args: now ?? [] }); } };

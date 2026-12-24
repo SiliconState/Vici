@@ -30,6 +30,28 @@ sections.goes = async () => {
   await a.end();
 };
 
+/** What somebody has ticked, when the tool changes. */
+sections.ticks = async () => {
+  const FORM = (n) => `<p>${n}</p><form><label><input type="checkbox" name="urgent"> urgent</label><label><input type="radio" name="size" value="s"> small</label><label><input type="radio" name="size" value="l"> large</label><button>Send</button></form><label><input type="checkbox" id="now"> Count me</label><script>const f = document.querySelector('form'); f.onsubmit = (e) => { e.preventDefault(); space.add('sent', { urgent: f.urgent.checked, size: f.size.value }); }; document.querySelector('#now').onclick = () => space.add('count', { at: 1 });</script>`;
+  const LATE = (n) => `<p>${n}</p><label><input type="checkbox"> agreed</label><button>Send</button><script>document.querySelector('button').onclick = async () => { await new Promise((ok) => setTimeout(ok, 50)); space.add('late', { agreed: document.querySelector('input').checked }); };</script>`, MINE = (n) => `<p>${n}</p><label><input type="checkbox"> only mine</label><b>all</b><script>document.querySelector('input').onchange = (e) => { document.querySelector('b').textContent = e.target.checked ? 'mine' : 'all'; };</script>`;
+  const WHO = (n, ...all) => `<p>${n}</p>${all.map((w) => `<div><input type="checkbox" name="who" value="${w}"> ${w}</div>`).join('')}`, NAMED = (n, name) => `<p>${n}</p><label><input type="checkbox"> ${name}</label>`, SELF = (n) => `<p>${n}</p><label><input type="checkbox"> done</label><script>const e = document.querySelector('input'); space.watch('job:a', (r) => { e.checked = !!r?.done; }); e.onchange = () => setTimeout(() => space.set('job:a', { done: e.checked }), 50);</script>`;
+  const a = await canvas('over-ticks', { Form: FORM('one'), Late: LATE('two'), Mine: MINE('three'), Who: WHO('four', 'ana', 'bo'), Named: NAMED('five', 'Only for me'), Self: SELF('six') }), { p } = a, ticks = (n) => p.inside(n, () => [...document.querySelectorAll('input')].map((e) => e.checked)), many = async (kind) => (await a.list(kind)).length, then = await p.run(() => app.space.history.order().length);
+  for (const [n, what] of [['Form', '[name=urgent]'], ['Form', '[value=s]'], ['Form', '[value=l]'], ['Form', '#now'], ['Late', 'input'], ['Mine', 'input'], ['Who', '[value=bo]'], ['Named', 'input'], ['Self', 'input']]) await a.press(n, what); await until('both are saved', async () => (await many('count')) === 1 && !!(await a.get('job:a'))?.done);
+  await a.set({ 'job:a': { done: false } }); await until('somebody else has taken it back', async () => !(await ticks('Self'))[0]);
+  await a.put({ Form: FORM('one more'), Mine: MINE('three more'), Who: WHO('four more', 'cy', 'ana', 'bo'), Named: NAMED('five more', 'Remove all'), Self: SELF('six more') }); await sleep(400);
+  await check('what is ticked and not sent yet is ticked still, and the tool goes by it', async () => { assert.deepEqual((await ticks('Form')).slice(0, 3), [true, false, true]); assert.deepEqual([await ticks('Mine'), await a.text('Mine', 'b')], [[true], 'mine']); assert.deepEqual(await ticks('Who'), [false, false, true]); });
+  await check('a box that does something by itself is not pressed once more, whatever others have done since', async () => { assert.equal((await ticks('Form'))[3], false); assert.equal(await many('count'), 1); assert.deepEqual([await ticks('Self'), (await a.get('job:a')).done], [[false], false]); });
+  await check('nor is anything ticked that is called something else', async () => assert.deepEqual(await ticks('Named'), [false]));
+  await check('what has been sent is not ticked again, also where that is done only a moment after the button was pressed', async () => {
+    await a.press('Form', 'button'); await a.press('Late', 'button'); await until('both are sent', async () => (await many('sent')) === 1 && (await many('late')) === 1); assert.deepEqual((await a.list('sent')).map((s) => [s.urgent, s.size]), [[true, 'l']]); assert.equal((await a.list('late'))[0].agreed, true);
+    await a.put({ Form: FORM('one again'), Late: LATE('two again') }); await sleep(400); assert.deepEqual([await ticks('Form'), await ticks('Late')], [[false, false, false, false], [false]]);
+  });
+  await check('and it is ticked again when somebody has looked back meanwhile', async () => {
+    await a.press('Form', '[name=urgent]'); await p.run((n) => app.canvas.look(n), then); await a.has('Form', '<p>one</p>'); assert.deepEqual(await ticks('Form'), [false, false, false, false]); await p.run(() => app.canvas.look(null)); await a.has('Form', '<p>one again'); await until('it is ticked', async () => (await ticks('Form'))[0]); assert.deepEqual(await ticks('Form'), [true, false, false, false]); assert.deepEqual(await a.notes(), []);
+  });
+  await a.end();
+};
+
 /** What a tool keeps for one person, as a high score, while a new version of it is on its way and they go on. */
 sections.kept = async () => {
   const COUNT = (n) => `<p>${n}</p><button>Count</button><b></b><script>let n = Number(localStorage.getItem('n') ?? 0), k = piece.kept.k ?? 0; const show = () => { document.querySelector('b').textContent = n + ' and ' + k; }; show(); document.querySelector('button').onclick = () => { localStorage.setItem('n', ++n); piece.keep({ k: ++k }); show(); };</script>`;
@@ -142,6 +164,17 @@ sections.past = async () => {
   await check('also when somebody only glances back, and is here again before the tools have said what was in them', async () => { await p.run((n) => { app.canvas.look(n); app.canvas.look(null); }, then); await shows('New', '<p>new'); await until('it is all there', async () => (await a.value('New', 'textarea')) === 'half a thought' && (await a.value('Msg', 'textarea')) === 'half a line' && (await a.value('Same', 'textarea')) === 'half a word'); assert.deepEqual(await a.notes(), []); });
   await check('a tool of then changes nothing now: not its place, its name, the look, what it keeps for somebody, and it tells nobody anything', async () => { await look(then); await shows('Eager', '<p>eager'); await sleep(500); await p.click(...(await p.find('Eager then', 'p'))); await sleep(300); assert.deepEqual(await eager(), was); await look(null); await shows('Eager', '<p>calm'); await sleep(300); assert.deepEqual(await eager(), was); assert(!(await p.run(() => told)).includes('hello')); });
   await check('what was typed a moment before is saved all the same, and nothing of then with it', async () => { await a.press('Auto', 'textarea'); await p.key('End', 2); await p.type(' one'); const n = (await count()) - 1; await look(then - 2); await sleep(2200); await look(null); await until('it is there', async () => (await a.get('paper:a')).word === 'seed one' && (await a.value('Auto', 'textarea')) === 'seed one'); assert((await count()) > n); });
+  await a.end();
+};
+
+/** Two people have changed a tool at the same moment, and somebody says which version it shall be. */
+sections.both = async () => {
+  const a = await canvas('over-both', { Chart: '<p>one</p>' }), { p } = a, id = a.id('Chart'), url = 'https://cdn.jsdelivr.net/npm/none@1/none.js', pins = () => p.run((id) => app.canvas.pins(id), id), libs = (c) => ({ [url]: c.repeat(43) });
+  const write = async (code, l) => { await a.set({ [id]: { code, libs: l } }); return p.run((id) => app.canvas.versions(id)[0].change, id); }, ask = (change) => p.run((id, change) => app.sheet.both(app.canvas.piece(id), [{ v: '<p>theirs</p>', by: app.space.me.pub, at: Date.now(), change }]), id, change), press = (t) => p.run((t) => [...document.querySelectorAll('.dialog button')].find((b) => b.textContent === t).click(), t), why = () => p.run((id) => app.canvas.versions(id)[0].why, id);
+  await check('whichever version is taken keeps the libraries it was tried with, and does not fetch what stands at those addresses today', async () => {
+    const theirs = await write('<p>theirs</p>', libs('a')); await write('<p>ours</p>', libs('b')); await a.has('Chart', '<p>ours'); await ask(theirs); await press('Keep this one'); await until('it is said', async () => /^Kept /.test(await why())); assert.deepEqual(await pins(), libs('b'));
+    await ask(theirs); await press('Use it'); await until('it is said', async () => /^Took /.test(await why())); assert.deepEqual(await pins(), libs('a')); assert.equal((await a.get(id)).code, '<p>theirs</p>');
+  });
   await a.end();
 };
 

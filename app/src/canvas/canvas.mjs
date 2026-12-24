@@ -218,7 +218,7 @@ export class Canvas {
     if (f.later) { f.slow = slow; this.startSoon(); } else if (!now) slow(); const seen = await f.drawn(now ? 7000 : 12_000); this.startSoon();
     const good = seen && (seen.things > 0 || p.dock);
     if (good && now && !back) { const end = Date.now() + most; f.ready = true; for (let told = false; this.coming.get(p.id) === f && !f.dead && Date.now() - Math.max(now.lastInput, now.busy) < pause && Date.now() < end; told = true) { if (!told) this.drawHands(); await new Promise((r) => setTimeout(r, 200)); } } // someone is in the middle of something: it changes when they pause
-    let begun = good && now && !f.dead ? await this.begunIn(p.id) : null; if (this.coming.get(p.id) !== f) return f.close(); if (begun && back) begun = { ...begun, words: [], on: null }; // between now and then nothing goes but how far they have scrolled
+    let begun = good && now && !f.dead ? await this.begunIn(p.id) : null; if (this.coming.get(p.id) !== f) return f.close(); if (begun && back) begun = { ...begun, words: [], ticks: [], on: null }; // between now and then nothing goes but how far they have scrolled
     if (good && now && f.behind && !f.dead && again) return this.bring(this.piece(p.id) ?? p, this.frames.get(p.id), { pause, most, again: again - 1 }); // while they went on in the one before, that has kept something for them, and this one began without it
     this.coming.delete(p.id);
     if (good && !f.dead) return this.settle(p, f, begun); // dead: it was turned away meanwhile
@@ -253,16 +253,16 @@ export class Canvas {
   }
   /** Somebody begins to look back. What they have begun to write in the tools of now waits here, until they are back. */
   putAside() {
-    for (const f of this.frames.values()) if (!f.past && f.seen && f.port) f.asked ??= f.request('over', 1200, { quiet: f.quiet }).then((b) => { f.asked = null; if (b?.words.length || b?.on) this.aside.set(f.id, { words: [...b.words, ...(this.aside.get(f.id)?.words ?? [])], on: b.on, until: Infinity }); });
+    for (const f of this.frames.values()) if (!f.past && f.seen && f.port) f.asked ??= f.request('over', 1200, { quiet: f.quiet }).then((b) => { f.asked = null; const a = this.aside.get(f.id); if (b?.words.length || b?.ticks.length || b?.on) this.aside.set(f.id, { words: [...b.words, ...(a?.words ?? [])], ticks: [...(a?.ticks ?? []), ...b.ticks], on: b.on, until: Infinity }); });
   }
   /** They are back, maybe before a tool has said what was in it. Most tools of now have been here all the time, but they were shown what was there then, and what somebody had not saved yet may have gone from its field. */
   giveBack() {
-    for (const f of this.frames.values()) if (!f.past && !this.coming.has(f.id)) (f.asked ?? Promise.resolve()).then(() => { if (this.looking || this.frames.get(f.id) !== f) return; const a = this.setAside(f.id); if (a?.words.length) f.post({ takes: { words: a.words, on: null, rolls: [], page: [0, 0] } }); });
+    for (const f of this.frames.values()) if (!f.past && !this.coming.has(f.id)) (f.asked ?? Promise.resolve()).then(() => { if (this.looking || this.frames.get(f.id) !== f) return; const a = this.setAside(f.id); if (a?.words.length || a?.ticks?.length) f.post({ takes: { words: a.words, ticks: a.ticks, on: null, rolls: [], page: [0, 0] } }); });
   }
   setAside(id) { const a = this.aside.get(id); this.aside.delete(id); return a && a.until > Date.now() ? a : null; }
   /** It has started, and takes its place: the one it has now, for somebody may have moved or renamed it meanwhile. `begun`: what somebody was in the middle of in the one before. */
   settle(p, f, begun = null) {
-    const known = !!begun && !begun.secret, a = f.past ? null : this.setAside(p.id); if (a) begun = { rolls: [], page: [0, 0], ...begun, words: [...(begun?.words ?? []), ...a.words], on: begun?.on ?? a.on };
+    const known = !!begun && !begun.secret, a = f.past ? null : this.setAside(p.id); if (a) begun = { rolls: [], page: [0, 0], ...begun, words: [...(begun?.words ?? []), ...a.words], ticks: [...(a.ticks ?? []), ...(begun?.ticks ?? [])], on: begun?.on ?? a.on };
     const old = this.frames.get(p.id), now = this.piece(p.id) ?? p, { classList: is, style } = f.el, had = !!old && old !== f && this.where === old.el; this.frames.set(p.id, f); f.name = now.name; for (const k of ['tabindex', 'aria-hidden']) f.el.removeAttribute(k);
     if (is.contains('trying')) { is.replace('trying', 'fresh'); this.lay(now, f); style.transition = 'none'; f.el.getBoundingClientRect(); style.transition = ''; } // it was tried out in a corner, unseen: it appears where it belongs, and does not fly there
     const large = this.large.id === p.id && old !== f; if (large) is.add('sizing'); is.remove('fresh', 'stood'); this.lay(now, f); if (f.behind) f.post({ kept: this.keptFor(p.id) }); if (begun && old !== f) f.post({ takes: begun }); if (had && known) this.goTo(f.el); /* half a key is not for a version that may be by somebody else, and without an answer nobody knows whether it was one */ if (old && old !== f) old.close(large ? 3000 : this.narrow ? 0 : 300); if (large) this.large.anew(old); if (EDGES.has(now.dock) || this.narrow) this.layAll(); if (f.code === this.piece(p.id)?.code) this.stale.delete(p.id); this.drawHands();

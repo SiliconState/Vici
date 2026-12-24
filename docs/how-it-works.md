@@ -55,7 +55,7 @@ When a model makes or changes a tool:
 1. It gets your words, the last few things said in the chat, a short guide, what is on the canvas, and what the records look like.
 2. Its answer is tried out first in a frame that you do not see, with your real data and with nothing being saved.
 3. If something fails there, the model reads what went wrong, with the line, and mends it.
-4. Only then does it take the place of the old version, and what you had typed into that one moves along.
+4. Only then does it take the place of the old version, and what you had typed or ticked in that one moves along.
 
 Changes by hand go the same way: you see your version as you write it, and the others see it when you save.
 
