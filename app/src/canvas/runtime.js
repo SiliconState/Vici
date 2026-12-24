@@ -179,7 +179,8 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
       const only = had.length === 1 && has.length === 1 ? like(has[0]) : 0; if (only) return is(has[0], only); // all others are there, and one that says something new
       const here = old.length === now.length && own(now[i][4]) ? like(i) : 0; return here ? is(i, here) : null;
     };
-    // A tool may use the same thing again for something else. `stays`: it is what it was. `taken`: it has become one of the others, or the tool says itself that it is about another record now
+    // A tool may use the same thing again for something else. `stays`: it is what it was. `taken`: it has become one of the others, or the tool says itself that it is about another record now. `other`: this here was one of the others before
+    find.other = (see, e) => { if (recordOf(e) !== record) return true; const y = look(see, e, holds(e)), as = (x) => x[0] === y[0] && x[4] === y[4]; return i >= 0 && !as(old[i]) && old.some(as); };
     find.stays = (see, said = now_) => recordOf(el) === record && (i < 0 || me(look(see, el, holds(el)), 0, owner(said))); find.taken = (see) => { if (recordOf(el) !== record) return true; if (i < 0) return false; const y = look(see, el, holds(el)); return y[0] !== old[i][0] || y[4] !== old[i][4] ? old.some((x, k) => k !== i && x[0] === y[0] && x[4] === y[4]) : false; }; return find;
   }
   /** Whether the fields in `x` are those of one row, and not a list of rows with a field in each: it is one of several that are made alike. */
@@ -598,7 +599,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     // What the mouse goes down on gets the click, if it does not move until it is let go, and so does what the space bar goes down on. Others change things meanwhile, and what was pressed may be drawn anew by then, put back into its list or further
     // down: no browser makes a click of that, or it says that the whole list was clicked. In a list that several people work in, one press in ten would do nothing. And one alone who changes a text and presses a button right after that has left the field
     // by pressing: if the tool saves it then and draws itself anew, the button is another one when the mouse is let go.
-    let up_ = null, keyed = -1e9, fingers = false; const full = (e) => `${e.tagName} ${e.getAttributeNames().map((a) => `${a}=${e.getAttribute(a)}`).join(' ')} ${isTick(e) ? e.checked : ''} ${flat(e.textContent)}`.replace(/\d+/g, '0');
+    let up_ = null, keyed = -1e9, fingers = false; const tickOf = (e) => [e, e.closest?.('label')?.control].find(isTick), full = (e) => `${e.tagName} ${e.getAttributeNames().map((a) => `${a}=${e.getAttribute(a)}`).join(' ')} ${tickOf(e)?.checked ?? ''} ${flat(e.textContent)}`.replace(/\d+/g, '0');
     const press = (el, e) => { if (!el || el.closest(':disabled')) return; const { clientX, clientY, screenX, screenY, ctrlKey, shiftKey, altKey, metaKey } = e; el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, view: W, detail: e.type === 'keyup' ? 0 : 1, clientX, clientY, screenX, screenY, ctrlKey, shiftKey, altKey, metaKey })); };
     /** Whether nobody has changed anything since this press, and the tool has not drawn anything since that it had been told before. */
     const alone = (h) => Math.max(outside, laterAt) < h.at;
@@ -608,20 +609,35 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     const toLetter = (b, x, y) => { try { const p = D.caretPositionFromPoint?.(x, y); if (p && b.contains(p.offsetNode)) { if (b.isContentEditable) W.getSelection().collapse(p.offsetNode, p.offset); else place(b, p.offset, p.offset); } } catch { /* no letters in it */ } };
     /** The cursor goes into the field that somebody was on the way to when the tool drew it anew: to the letter they have pressed on or, if they came with the Tab key, with all of it marked, as browsers do. */
     const arrive = (r, e) => { const b = r && (r.sure || isText(r.e)) ? r.e : null, on = D.activeElement; if (!b || (on && on !== D.body)) return; b.focus({ preventScroll: true }); if (D.activeElement !== b) return; if (e.type === 'keydown') b.select?.(); else toLetter(b, e.clientX, e.clientY); };
-    const goes = (e, more) => {
-      const el = e.target, see = eyes(), find = recall(el, see), was = full(el), now = () => find?.(eyes(see.names)), h = hand = { ...more, e, el, at: clock(), gone: false, spot: el.getBoundingClientRect(), again: () => { // what this is by now. Null: it is gone, or it says something else
+    const taken = (el, more) => {
+      const see = eyes(), find = recall(el, see), was = full(el), h = { ...more, el, see, find, was, at: clock(), gone: false, spot: el.getBoundingClientRect(), again: () => { // what this is by now. Null: it is gone, or it says something else
         if (el.isConnected && (!find || alone(h))) return el; const s = eyes(see.names), r = find?.(s), right = r?.sure === 2 && full(r.e) === was ? r.e : null; if (!el.isConnected) return right;
         return r?.e === el || find.stays(s) ? el : right ?? (r?.sure || find.taken(s) ? null : el); // many a tool uses the same button again for another row
-      } };
-      late(() => { judge(h); if (!h.own && !h.key && !el.isConnected && (isText(el) || el.isContentEditable)) arrive(now(), e); }, 0);
+      } }; return h;
     };
-    const comes = (e) => { const h = hand; hand = null; if (!h || (!h.key && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 5)) return; up_ = h; late(() => { if (up_ !== h) return; up_ = null; const el = h.again(); if ((h.lost || h.gone || el !== h.el) && !(h.key && e.defaultPrevented)) press(el, e); }, 0); };
+    const goes = (e, more) => {
+      const el = e.target, h = hand = taken(el, { ...more, e }), now = () => h.find?.(eyes(h.see.names)); late(() => { judge(h); if (!h.own && !h.key && !el.isConnected && (isText(el) || el.isContentEditable)) arrive(now(), e); }, 0);
+    };
+    // Nobody sees what others have changed and acts on it within a quarter of a second. Whoever presses that soon means what the mouse stood on before: a list may have moved since then, and another row is under the mouse
+    const SOON = 250; let over = null, aims = [], rest_ = 0;
+    /** What the mouse stands on, just before others change something. */
+    aim = () => {
+      const t = clock(); aims = aims.filter((h) => t - h.at < SOON); if (!over || held_ || t < rest_) return; const e = D.elementFromPoint(over[0], over[1]); if (!e || isText(e) || e.isContentEditable || !(e.closest('button, a[href], label, summary, input, [role], [onclick]') || getComputedStyle(e).cursor === 'pointer')) return;
+      aims.push(taken(e, { x: over[0], y: over[1] })); rest_ = clock() + 10 * (clock() - t); // in a long list that takes its time
+    };
+    /** What is pressed, then: null if that is gone, or if it says something else since a moment that is too short for anybody. */
+    const meant = (e) => {
+      const t = clock(), h = aims.find((h) => t - h.at < SOON && Math.hypot(e.clientX - h.x, e.clientY - h.y) < 6); aims = []; if (!h?.find) return e.target; const s = eyes(h.see.names), r = h.find(s), x = e.target.closest(h.el.tagName) ?? e.target;
+      if (r?.sure === 2 && full(r.e) === h.was) { const { x: l, y: o, right, bottom } = r.e.getBoundingClientRect(); return e.clientX >= l && e.clientX <= right && e.clientY >= o && e.clientY <= bottom ? e.target : r.e; }
+      return h.find.other(s, x) || (full(x) !== h.was && t - h.at < (tickOf(x) ? SOON : 120)) ? null : e.target;
+    };
+    const comes = (e) => { const h = hand; hand = null; if (!h || (!h.key && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 5)) return; up_ = h; late(() => { if (up_ !== h) return; up_ = null; if (h.none) return; const el = h.again(); if ((h.lost || h.gone || el !== h.el) && !(h.key && e.defaultPrevented)) press(el, e); }, 0); };
     /** A press here of which only the page around has heard: on a computer with a lot to do, the browser does not know for a moment that this tool stands there. That it was let go (`up`) may be heard here again, or there as well. */
     struck = ([x, y], up) => {
       if (up) return comes({ type: 'mouseup', clientX: x, clientY: y }); const e = D.elementFromPoint(x, y), b = e?.closest('a[href], button, input, select, textarea, summary, [tabindex], [contenteditable]');
       send({ down: true }); asked = press_ = used = clock(); caret = null; if (b) b.focus({ preventScroll: true }); else D.activeElement?.blur?.(); if (b && (isText(b) || b.isContentEditable)) toLetter(b, x, y); else if (e) goes({ type: 'mousedown', target: e, clientX: x, clientY: y }, { x, y, lost: true });
     };
-    on('pointerdown', (e) => { hand = up_ = null; fingers = e.pointerType !== 'mouse'; if (!fingers && !e.button) goes(e, { x: e.clientX, y: e.clientY }); }, true); on('pointerup', (e) => { if (fingers) return; if (hand?.key) hand = null; comes(e); }, true);
+    on('pointerdown', (e) => { hand = up_ = null; fingers = e.pointerType !== 'mouse'; if (fingers || e.button) return; const { clientX: x, clientY: y } = e, to = meant(e), lost = to !== e.target; goes(lost && to ? { type: e.type, target: to, clientX: x, clientY: y } : e, { x, y, lost, none: !to }); }, true); on('pointerup', (e) => { if (fingers) return; if (hand?.key) hand = null; comes(e); }, true);
     on('mousedown', (e) => { if (fingers && !e.button) goes(e, { x: e.clientX, y: e.clientY }); }, true); on('mouseup', (e) => { if (fingers) comes(e); }, true); // a finger leaves a field only with these, which come together when it goes up again
     on('keydown', (e) => { if (e.repeat) return; hand = up_ = null; if (keyOf(e) === ' ' && e.target.matches?.('button, summary, input:is([type=button], [type=submit], [type=reset], [type=image], [type=checkbox], [type=radio])')) goes(e, { key: true }); }, true); on('keyup', (e) => { if (hand?.key && keyOf(e) === ' ') comes(e); }, true);
     on('keydown', (e) => {
@@ -633,7 +649,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     const PICKS = 'select:not([multiple], [size]), input:is([type=color], [type=date], [type=time], [type=datetime-local], [type=month], [type=week])', picks = (e, ms) => { picked = e?.matches?.(PICKS) && loses.get(sign(e)) !== false ? { e, until: clock() + ms } : null; };
     on('mousedown', (e) => { if (!e.button) picks(e.target, 20_000); }, true); on('keydown', (e) => { keyed = clock(); const k = keyOf(e), list = e.target.tagName === 'SELECT'; if (/^(Escape|Enter|Tab)$/.test(k)) picked = null; else if (!list || k === ' ' || (e.altKey && /^Arrow/.test(k))) picks(e.target, list || k === ' ' ? 20_000 : 1500); }, true);
     on('click', (e) => {
-      const h = up_, el = h?.again(); up_ = null; if (!h) return; if (e.target === h.el) { if (el === h.el) return; } else {
+      const h = up_, el = h?.again(); up_ = null; if (!h) return; if (h.none) { e.stopImmediatePropagation(); return e.preventDefault(); } if (h.lost) { /* the browser means what lies there now */ } else if (e.target === h.el) { if (el === h.el) return; } else {
         if (h.key || !e.target.contains?.(h.el)) return; const { x, y, right, bottom } = h.spot, now = h.el.getBoundingClientRect(), moved = Math.hypot(now.x - x, now.y - y), still = e.clientX >= x && e.clientX <= right && e.clientY >= y && e.clientY <= bottom;
         if (el === h.el && (moved < 1 || (moved < 8 && !still))) return; // it is where it was, and the mouse has gone off its edge, or onto something that the tool has opened there
       }
@@ -653,7 +669,9 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     D.addEventListener('change', ({ target: e }) => { const d = drafts.get(e); if (d) d.chosen = true; }, true);
     D.addEventListener('input', ({ target: e }) => { begins = isText(e) && !drafts.has(e); if (isText(e)) { const d = drafts.get(e) ?? before.get(e); drafts.set(e, { was: d?.was ?? d?.value ?? '', raw: d?.raw, of: d?.of, at: d?.at ?? 0, now: e.value }); } }, true);
     // what the canvas needs to know of the pointer and the keys, since this frame is what gets them
-    let last = 0; on('pointermove', (e) => { if (grab) return send({ drag: [e.screenX - grab[0], e.screenY - grab[1]] }); if (e.timeStamp - last > 45) { last = e.timeStamp; send({ at: [e.clientX, e.clientY] }); } }, { passive: true, capture: true });
+    for (const what of ['wheel', 'keydown']) on(what, () => { aims = []; rest_ = clock() + 300; }, { passive: true, capture: true }); // whoever scrolls has moved it themselves
+    on('pointerout', (e) => { if (!e.relatedTarget) over = null; }, true); on('mousedown', (e) => { if (hand?.lost) e.preventDefault(); }, true); // nor does what lies there now get the keyboard
+    let last = 0; on('pointermove', (e) => { over = e.pointerType === 'mouse' ? [e.clientX, e.clientY] : null; if (grab) return send({ drag: [e.screenX - grab[0], e.screenY - grab[1]] }); if (e.timeStamp - last > 45) { last = e.timeStamp; send({ at: [e.clientX, e.clientY] }); } }, { passive: true, capture: true });
     // A finger that comes down may only be there to scroll, and then the browser takes it back. So it counts when it goes up again, or when it has stayed for a while.
     let grab = null, soon = 0; const down = () => { clearTimeout(soon); soon = 0; send({ down: true }); };
     on('pointerdown', (e) => { if (e.pointerType === 'touch') { send({ finger: true }); clearTimeout(soon); soon = late(down, 300); } else down(); if (e.target.closest?.('[data-grab]') && !e.target.closest('button,a,input,textarea,select,[contenteditable]')) { grab = [e.screenX, e.screenY]; e.target.setPointerCapture?.(e.pointerId); send({ grab: true }); } }, true);
@@ -680,7 +698,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
 
   // --- things pages expect that a sealed page does not have
   const stored = new Map(), restore = () => { stored.clear(); for (const [k, v] of Object.entries(info.kept?.$box ?? {})) stored.set(k, v); }; // what it has in localStorage
-  let large = false, fills = null, penned = null, stood = null, caret = null, barred = false, struck = () => {}; // penned: what lost the keyboard last. stood: the same, if it lost it because the keyboard has left this tool. caret: where in there the cursor was, in the version before this one. barred: this browser has not let it back there so far
+  let large = false, fills = null, penned = null, stood = null, caret = null, barred = false, struck = () => {}, aim = () => {}; // penned: what lost the keyboard last. stood: the same, if it lost it because the keyboard has left this tool. caret: where in there the cursor was, in the version before this one. barred: this browser has not let it back there so far
   function furnish() {
     const put = (name, value) => { try { Object.defineProperty(W, name, { value, writable: true, configurable: true, enumerable: true }); } catch { /* this browser will not have it */ } };
     Object.defineProperty(W, '__go', { value: go }); put('space', space); put('piece', Object.assign(piece, { id: info.id, name: info.name })); Object.defineProperty(piece, 'kept', { get: () => clone(info.kept) ?? {} });
@@ -771,7 +789,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   function hear(m) {
     began = 0; // what ran before has ended, or this would not run
     if (m.ping) return send({ pong: true }); if (m.engine) return (works ??= engine(send))(m.engine);
-    if (m.become) return become(m.become);
+    if (m.become) return become(m.become); if (m.records || m.whole || m.feed) aim();
     if (m.answer) { const c = calls.get(m.answer); if (!c) return; if ('part' in m) return c.onPart?.(m.part); calls.delete(m.answer); if (m.error) c.no(Object.assign(Error(m.error), { name: m.name ?? 'Error' })); else c.ok(m.value); return; }
     if (m.saved) { for (const [id, wait] of pending) { for (const [f, n] of wait) if (n <= m.saved) wait.delete(f); if (!wait.size) pending.delete(id); } }
     if (m.records) outside = clock(); if (m.records) for (const [id, r] of m.records) { const wait = pending.get(id), mine = kinds.get(kindOf(id))?.get(id); if (wait?.has('$gone')) continue; if (r && wait && mine) for (const f of wait.keys()) { if (f in mine) r[f] = mine[f]; else delete r[f]; } for (const b of [...texts.values()]) if (b.id === id) { if (r || !mine) { const value = arrived(b, typeof r?.[b.f] === 'string' ? r[b.f] : ''); if (r) r[b.f] = value; } else if (b.said && b.el === D.activeElement && lately(b.el)) handBack([[b.el, b.base, b.el.value]]); } if (!r ? mine : Object.keys(r).some((f) => f[0] !== '$' && typeof r[f] !== 'object' && r[f] !== mine?.[f])) theirs = clock(); lay(id, r); }

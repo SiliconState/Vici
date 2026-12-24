@@ -6,7 +6,7 @@ All that has been new since 0.0.6 was read once more, line by line, and nearly e
 
 **Writing in a list that others change too**
 - Your words stay in your row, whatever others do with the list, and however the tool draws itself. Until now they could land in somebody else's row and write over what stood there
-- `×` and a tick are about the row you pressed, and about no other, also if the list moves in that very moment. Such a press could hit another row, or do nothing. The same goes for the space bar
+- `×` and a tick are about the row you pressed, and about no other, also if the list moves in that very moment, or a blink before, when your mouse was on it already. Such a press could hit another row, or do nothing. The same goes for the space bar
 - A number comes out as you typed it. In a list, 12.50 could become 0.215 or 1250, even with nobody else there
 - The first press after you have changed a text counts, and a click or `Tab` leads into the next field. Until now it often took a second one. `Enter` in an outline leads to the new line
 - Words you have typed and not saved yet are not written over by what others change, also when you have gone on to another field. If somebody removes the row you are writing in, it stays removed, and you can copy your words
