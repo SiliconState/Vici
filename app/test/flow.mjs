@@ -66,7 +66,14 @@ sections.wish = async () => {
   await check('where there is no bar to put it in, it stands in a box of its own', async () => {
     await p.run(() => app.space.set({ '_piece:bar': { $gone: true } })); await again(p, '#make=' + encodeURIComponent(wish)); assert.equal(await until('the box', () => p.run(() => document.querySelector('.card.ask textarea')?.value)), wish); assert.equal(await p.run(() => app.canvas.works.length), 0); await p.run(() => { app.canvas.box.close(); return app.space.set({ '_piece:bar': { $gone: false } }); }); await until('the bar is back', () => p.run(() => !!app.canvas.bar));
   });
-  await check('nonsense behind the address does no harm', async () => { for (const more of ['#make=%', '#make=', '#tool=nothing', '#tool=%E0%A4%A']) { await again(p, more); assert.equal(await bar(p), wish); assert.equal(await p.run(() => document.querySelector('#cards').innerText), more === '#make=%' ? 'That request link is incomplete. Paste the full request instead.' : ''); } });
+  await check('nonsense behind the address does no harm', async () => {
+    for (const more of ['#make=%', '#make=', '#tool=nothing', '#tool=%E0%A4%A']) {
+      await again(p, more); assert.equal(await bar(p), wish);
+      // The bar can be ready before the last tool. Notices come after that.
+      await p.run(() => app.canvas.settled().then(() => true));
+      assert.equal(await p.run(() => document.querySelector('#cards').innerText), more === '#make=%' ? 'That request link is incomplete. Paste the full request instead.' : '');
+    }
+  });
   await x.end();
 };
 sections.tool = async () => {

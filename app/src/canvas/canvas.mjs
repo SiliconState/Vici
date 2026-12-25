@@ -108,14 +108,50 @@ export class Canvas {
   /** Runs a piece again that had been put to rest, or that did not work. A new version of it runs by itself. */
   wake(id) { delete this.mine.rest?.[id]; this.stale.delete(id); this.saveMine(); this.refresh(); }
   /** Runs what somebody else made, though this browser cannot seal it completely (see mayRun). */
-  letRun(id) { (this.mine.grants[id] ??= {}).all = { change: this.stale.get(id)?.change ?? this.author(id).change }; this.wake(id); }
+  async letRun(id) {
+    const change = this.stale.get(id)?.change ?? this.author(id).change;
+    try { await this.changeGrant(id, 'all', this.mine.grants[id]?.all, { change }); this.wake(id); }
+    catch (e) { this.note(e.message); }
+  }
   /** Resolves once the tools that are here have drawn themselves, or cannot. */
   settled() { this.startNext(); return Promise.all([...this.coming.values()].filter((f) => !f.later).map((f) => f.shown)); }
   /** Soon, however much else changes until then: what somebody has just typed must not wait for the view to stand still. */
   saveMine() { this.saving ??= setTimeout(() => this.saveNow(), 250); }
   /** Two tabs may show the same canvas: each writes only what it has changed itself, and takes over what the other has. */
-  async saveNow() {
-    clearTimeout(this.saving); this.saving = null; if (this.forgotten) return; const mine = structuredClone(this.mine), d = news(this.saved, mine, PARTS), now = await this.keep.change((there) => noted(there, d)); this.saved = structuredClone(now); follow(this.mine, mine, now, PARTS);
+  saveNow(change = null) {
+    clearTimeout(this.saving); this.saving = null;
+    // Take the next difference only after incorporating the last transaction.
+    // Otherwise a second save can put back a permission or a waiting request.
+    const save = async () => {
+      if (this.forgotten) return;
+      const mine = structuredClone(this.mine), d = news(this.saved, mine, PARTS);
+      const now = await this.keep.change((there) => { const next = noted(there, d); change?.(next); return next; });
+      this.saved = structuredClone(now); follow(this.mine, mine, now, PARTS);
+    };
+    return this.writingNotes = (this.writingNotes ?? Promise.resolve()).then(save, save);
+  }
+  /** Change just the permission that was shown. A whole tool's worth of
+   * permissions may have changed elsewhere while the card was open. */
+  async changeGrant(id, power, was, next) {
+    let changed = false;
+    await this.saveNow((notes) => {
+      // The original may also be the snapshot follow() compares against.
+      const grants = { ...notes.grants[id] };
+      if (JSON.stringify(grants[power]) !== JSON.stringify(was)) return;
+      if (next) grants[power] = next; else delete grants[power];
+      if (Object.keys(grants).length) notes.grants[id] = grants; else delete notes.grants[id];
+      changed = true;
+    });
+    if (!changed) throw Error('Permissions changed. Check them before trying again.');
+  }
+  /** Another tab may have revoked a permission or changed the examples.
+   * Refresh just those notes without publishing or replacing local edits. */
+  async refreshRules() {
+    if (!this.keep?.get) return;
+    const before = this.saved, now = await this.keep.get();
+    if (before !== this.saved) return this.refreshRules(); // a concurrent save may have finished from an older snapshot
+    follow(this.mine, before ?? {}, now, ['grants', 'examples']);
+    this.saved = { ...before, grants: now.grants, examples: now.examples };
   }
   /** The page goes away. What was changed last is not left to a disk that wants to be asked first. */
   leave() { this.gone = true; this.capture?.stop(); this.starting(); const d = news(this.saved, this.mine, PARTS); if (!this.forgotten && Object.values(d.parts).some((x) => Object.keys(x).length)) this.keep.leave?.(d); return this.saveNow(); }
@@ -143,6 +179,25 @@ export class Canvas {
   whose(f) { const { by, change } = f.from, l = f.lent; return l ? { by: this.space.isMe(by) ? l.by : by, change: `${change}+${l.hash}` } : { by, change }; }
   /** This person's own version of a piece: other code over the same records. Everyone else goes on with theirs. Null goes back to the one everyone has. */
   wear(id, code, libs = null) { if (code === null) delete this.mine.lens[id]; else this.mine.lens[id] = { code, ...(libs && { libs }), at: Date.now() }; this.saveMine(); this.refresh(); this.onWhen?.(); }
+  /** A checked edit can wait a long time for a decision. Compare and replace
+   * all its personal versions in one transaction, not in a later saveMine. */
+  async savePersonal(edits, ready) {
+    let problem, saved = false;
+    await this.saveNow((notes) => {
+      try {
+        if (!ready(notes)) return;
+        for (const { id, was } of edits) {
+          if (notes.lens[id]?.code !== (was.mine ? was.saved : undefined))
+            throw Error(`${was.name} changed meanwhile. Check your version before saving again.`);
+        }
+      } catch (e) { problem = e; return; }
+      for (const { id, code, libs } of edits) notes.lens[id] = { code, ...(libs && { libs }), at: Date.now() };
+      saved = true;
+    });
+    this.refresh(); this.onWhen?.();
+    if (problem) throw problem;
+    return saved;
+  }
   versions(id) { return this.space.history.order().filter((e) => e.do === 'set' && typeof e.v[id]?.code === 'string').map((e) => ({ change: e.id, code: this.renewed(e.v[id].code), libs: e.v[id].libs, by: e.by, at: e.at, why: e.why })).reverse(); }
 
   // --- a version that somebody writes by hand (code.mjs): it runs for them alone, until they save it or give it up
@@ -575,7 +630,7 @@ export class Canvas {
       this.shapes && !p.dock && this.pieces().some((o) => !o.dock && o.id !== id) && item('Combine with…', (p) => { this.large.close(); this.combine(p, r); }), this.shapes && !p.dock && item(p.mine ? 'Make a copy for everyone' : 'Make a copy', (p) => { this.large.close(); const [x, y] = this.spot(p.w, p.h); this.put({ ['_piece:' + shortId()]: { name: another(p.name + ' copy', this.pieces().map((o) => o.name)), code: p.saved, ...(p.libs && { libs: p.libs }), x, y, w: p.w, h: p.h } }, `Copied ${p.name}`).then((done) => done && this.sharing(p).length && this.note(`The copy shares its contents with ${p.name}.`)); }), this.shapes && item('Remove', () => this.remove(id), 'bad')); this.cards.append(this.menu); this.beside(this.menu, r); setTimeout(() => { if (this.shut === shut) addEventListener('pointerdown', out, true); });
   }
   /** One press brings it back: that, and not whatever this person has done since. */
-  async remove(id) { const p = this.piece(id), also = p ? this.sharing(p) : [], change = p && (await this.put({ [id]: { $gone: true } }, `Removed ${p.name}`)); if (change) this.note(`Removed ${p.name}.${also.length ? ` What was in it is still in ${listed(also.map((o) => o.name))}.` : ''}`, 'Undo', () => this.undo({ change })); }
+  async remove(id, only = null) { const p = this.piece(id), also = p ? this.sharing(p) : [], change = p && (await this.put({ [id]: { $gone: true } }, `Removed ${p.name}`, true, only)); if (change) this.note(`Removed ${p.name}.${also.length ? ` What was in it is still in ${listed(also.map((o) => o.name))}.` : ''}`, 'Undo', () => this.undo({ change })); }
 
   // --- saying what you want
   /** A small box to type in, beside a piece or on the empty canvas. It is the host's own, so it works whatever happens to the bar. */
@@ -596,7 +651,7 @@ export class Canvas {
   }
   /** Has a model make or change pieces. Resolves to { ok, says, pieces }. typed: whether the person has written this just now, and not a tool. title: what people read
    * instead, where the words are the program's own and meant for the model. */
-  async build(text, target = null, near = null, just = false, typed = false, anyone = false, title = null, id = null, resume = null) {
+  async build(text, target = null, near = null, just = false, typed = false, anyone = false, title = null, { id = null, resume = null, checkPermission = null } = {}) {
     just ||= !this.shapes; const all = String(text), piece = target ? this.piece(target) : null, asked = { text: all, title: title ?? briefly(all), piece: piece?.id ?? null, name: piece?.name ?? null, just, typed };
     if (all.length > MOST) return this.nothing(tooLong(all), asked);
     if (this.looking) return this.nothing('You are looking back, and nothing can be made there. Come back to now first.', asked); if (target && !piece) return this.nothing('The tool this was for is no longer here.', asked);
@@ -608,11 +663,16 @@ export class Canvas {
     const keep = (ok, says, made) => { if (!typed && !title && !made?.length) return; this.remember(w.id, { ...say(says, made), ...(typed && w.text !== w.title && { whole: w.text }), piece: w.piece, at: w.at, ok, just }); };
     const end = !id && (typed || title) ? this.begun(w) : null; show({}, true); this.tellOthers();
     try {
-      const done = await make(this, { text: w.text, words: w.title, target: piece, recent, near, just, anyone, signal: stop.signal, show, tells, sessionId: typed ? w.id : null, resume });
+      // A receipt can restore an answer, not a tool's permission or an
+      // audience restriction. Leave those requests as drafts on reload.
+      const sessionId = typed && !checkPermission && !anyone ? w.id : null;
+      const done = await make(this, { text: w.text, words: w.title, target: piece, recent, near, just, anyone, signal: stop.signal, show, tells, sessionId, resume, checkPermission });
       if (!open || !done.ok) keep(done.ok, done.whole ?? done.says, done.made);
       else if (!done.pieces.length && !done.kept) {
         // A plain answer has its own queued write, unlike one published with a tool.
-        const sent = await this.space.set(tells(done.whole, []), w.title, false, () => !stop.signal.aborted && !this.gone).catch(() => null);
+        const sent = await this.space.set(tells(done.whole, []), w.title, false, async () => {
+          await checkPermission?.(); return !stop.signal.aborted && !this.gone;
+        }).catch((e) => { if (e.interrupted) throw e; return null; });
         if (!sent) {
           stop.signal.throwIfAborted();
           if (this.gone) throw Error(interrupted);
@@ -658,7 +718,7 @@ export class Canvas {
       if (this.gone || this.forgotten) return;
       const p = this.piece(x.piece), text = x.whole ?? x.text;
       if (saved && (!x.piece || p) && !this.looking && (x.just || this.shapes) && !this.stale.get(x.piece)?.refused) {
-        try { await this.build(text, x.piece, saved.spot, x.just, true, false, null, id, saved); }
+        try { await this.build(text, x.piece, saved.spot, x.just, true, false, null, { id, resume: saved }); }
         finally { saved.retire(); }
         if (this.gone) return;
         if (this.mine.asked[id]?.on) delete this.mine.asked[id];
@@ -698,7 +758,9 @@ export class Canvas {
   /** Whether a piece may use something of this person's. Asked once; asked again when someone else changes the piece. It goes by the code that runs and asks: that may be an older version than the one that is there by now. */
   async allow(frame, power, ask) {
     const { by, change } = this.whose(frame), own = this.space.isMe(by), stock = this.ours(frame.code);
-    if ((stock || own) && (power === 'canvas' || (power === 'model' && (stock || this.models.free())))) return true;
+    if ((stock || own) && power === 'canvas') return {};
+    if (power === 'model' && stock) return {};
+    if (power === 'model' && own && this.models.free()) return { freeOnly: true };
     return permission(this, frame, power, ask, { change, own, by });
   }
   /** Asks the person, in the host's own card. With the frame it is about, if there is one: when that goes, so does the question. It takes the keyboard from nobody who is in a tool or in a field, and
@@ -732,8 +794,12 @@ export class Canvas {
   hearAll(topic, data, by = null) { const p = by && this.space.people.get(by), from = p ? { name: p.name, color: p.color, id: this.space.self(by) } : null; for (const f of this.frames.values()) f.post({ said: [topic, data, from] }); }
   // --- files
   /** A file somebody dropped or pasted, or a piece made. */
-  async keepFile(file, name = file.name) { const slow = file.size > 8_000_000 ? this.note(`Adding ${name}…`, null, null, 600_000) : null; try { return await this.space.files.add(file, { name }); } finally { slow?.remove(); } }
-  async addFor(f, file, name) { if (!(file instanceof Blob)) throw Error('Give it a File or a Blob.'); if (Date.now() - f.lastInput > 15_000) await this.allow(f, 'files', { title: `Let “${f.name}” keep files here?`, text: `It wants to add “${name.slice(0, 80)}” to this canvas by itself.` }); return this.keepFile(file, name); }
+  async keepFile(file, name = file.name, only = null) { const slow = file.size > 8_000_000 ? this.note(`Adding ${name}…`, null, null, 600_000) : null; try { return await this.space.files.add(file, { name, only }); } finally { slow?.remove(); } }
+  async addFor(f, file, name) {
+    if (!(file instanceof Blob)) throw Error('Give it a File or a Blob.');
+    const approval = Date.now() - f.lastInput > 15_000 ? await this.allow(f, 'files', { title: `Let “${f.name}” keep files here?`, text: `It wants to add “${name.slice(0, 80)}” to this canvas by itself.` }) : {};
+    return this.keepFile(file, name, approval.check);
+  }
   /** Onto this computer, where the browser puts what is saved. Only when somebody has just pressed something. */
   async saveFor(f, id) { if (Date.now() - f.lastInput < 5000) await this.saveFile(id); }
   async saveFile(id) { const slow = setTimeout(() => this.note('Fetching that file…'), 1500), file = await this.space.files.open(id).finally(() => clearTimeout(slow)), a = el('a', { href: URL.createObjectURL(new Blob([file], { type: 'application/octet-stream' })), download: file.name.replace(/[\\/:*?"<>|]/g, '-') || 'file' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000); }
@@ -753,26 +819,54 @@ export class Canvas {
   /** A plan of this person's answers what they ask themselves. Where others are too, one of them may have set a tool off: then another model answers it, and if there is none the
    * person is asked, each time. True: leave the plan out. */
   async alone(f) {
-    if (Date.now() - f.lastInput < 30_000 || !this.models.line().some((r) => r.only) || ![...this.space.people.values()].some((p) => p.role !== 'out' && !p.machine && !p.agent && !this.space.isMe(p.pub))) return false; if (this.models.line().some((r) => !r.only)) return true;
-    const asked = (this.askingFor ??= new Map()), key = f.id + '|now'; if (!asked.has(key)) asked.set(key, this.ask({ title: `Let “${f.name}” use your plan now?`, text: `You pressed nothing in it just now. Something that somebody else did may have set it off, and ${this.models.label()} is for you alone.`, yes: 'This once' }).finally(() => asked.delete(key)));
-    if (!(await asked.get(key))) throw Error('This was not allowed.'); return false;
+    if (Date.now() - f.lastInput < 30_000 || ![...this.space.people.values()].some((p) => p.role !== 'out' && !p.machine && !p.agent && !this.space.isMe(p.pub))) return false;
+    // Even if no plan is listed yet, one can arrive in another tab before the handoff.
+    const line = this.models.line(); if (!line.length || line.some((r) => !r.only)) return true;
+    const asked = (this.askingFor ??= new Map()), key = f.id + '|now';
+    if (f.dead || asked.has(key)) throw Error('This was not allowed.');
+    const answer = this.ask({ frame: f, title: `Let “${f.name}” use your plan now?`, text: `You pressed nothing in it just now. Something that somebody else did may have set it off, and ${this.models.label()} is for you alone.`, yes: 'This once' });
+    asked.set(key, answer);
+    try { if (!await answer || f.dead) throw Error('This was not allowed.'); }
+    finally { asked.delete(key); }
+    return false;
   }
-  async askFor(f, prompt, { json }, onText) { await this.allow(f, 'model', { title: `Let “${f.name}” use your model?`, text: `It wants to ask ${this.models.label()} something.` }); const anyone = await this.alone(f); if ((f.asks = (f.asks ?? 0) + 1) > 3) { f.asks--; throw Error('Too many questions at once: wait for an answer first.'); } try { return (await this.models.think({ system: json ? 'Answer with JSON only.' : '', messages: [{ role: 'user', content: prompt.slice(0, 200_000) }], anyone, onText: (t) => onText(t) })).text; } catch (e) { if (e.why) this.onRefused?.(e); throw e; } finally { f.asks--; } }
-  async runFor(f, command) { if (!this.linux) throw Error('No Linux here. It runs in the extension.'); await this.allow(f, 'run', { title: `Let “${f.name}” run commands?`, text: `They run in a sealed Linux inside your browser, not on your computer itself. First: ${command.slice(0, 160)}` }); return this.linux(command, f.id); }
+  async askFor(f, prompt, { json }, onText) {
+    const allowed = await this.allow(f, 'model', { title: `Let “${f.name}” use your model?`, text: `It wants to ask ${this.models.label()} something.` });
+    const anyone = await this.alone(f);
+    if (f.dead || this.gone) throw Error('The tool closed.');
+    if ((f.asks = (f.asks ?? 0) + 1) > 3) { f.asks--; throw Error('Too many questions at once: wait for an answer first.'); }
+    try {
+      const answer = await this.models.think({ system: json ? 'Answer with JSON only.' : '', messages: [{ role: 'user', content: prompt.slice(0, 200_000) }], anyone, freeOnly: allowed.freeOnly, checkPermission: allowed.check, onText });
+      return answer.text;
+    } catch (e) { if (e.why) this.onRefused?.(e); throw e; }
+    finally { f.asks--; }
+  }
+  async runFor(f, command) {
+    if (!this.linux) throw Error('No Linux here. It runs in the extension.');
+    const approval = await this.allow(f, 'run', { title: `Let “${f.name}” run commands?`, text: `They run in a sealed Linux inside your browser, not on your computer itself. First: ${command.slice(0, 160)}` });
+    return this.linux(command, f.id, approval.check);
+  }
   async fetchFor(f, url, o) {
     const u = new URL(url); if (!/^https?:$/.test(u.protocol)) throw Error('Only web addresses can be fetched.');
     if (u.origin === globalThis.location?.origin) throw Error('That is the address of the canvas itself, which is not for tools.'); const near = isNear(u.hostname), method = String(o.method ?? 'GET').toUpperCase();
     const read = readsSite(o);
-    const sources = this.mine.examples?.[f.id]?.map((x) => x.url).filter(Boolean) ?? [];
-    if (sources.length && (!read || method !== 'GET' || !sources.includes(url))) throw Error('The method or address differs from the saved example. Check the exact source and filters under Examples.');
+    const pinned = () => this.mine.examples?.[f.id]?.map((x) => x.url).filter(Boolean) ?? [];
+    const differs = (urls) => urls.length && (!read || method !== 'GET' || !urls.includes(url));
+    if (differs(pinned())) {
+      await this.refreshRules();
+      if (differs(pinned())) throw Error('The method or address differs from the saved example. Check the exact source and filters under Examples.');
+    }
+    const sources = pinned();
     const may = (at) => this.allow(f, (read ? 'site:' : 'send:') + at.origin, {
       title: `Let “${f.name}” use ${at.host}?`,
       text: `${isNear(at.hostname) ? 'This is a device on your own network. ' : ''}${read ? 'Read from' : 'Send to'} ${at.origin} (${method}). Even a read sends the address and query.`,
-    }); await may(u);
+    });
+    const allowed = await may(u);
     // A site may send whoever asks on to another one, and the browser goes there without a word. Something that is only loaded may go along, but the answer is given to the tool only if the person allows that place too. What
     // is sent, or carries words meant for the first one, goes nowhere else.
-    const current = this.mine.examples?.[f.id]?.map((x) => x.url).filter(Boolean) ?? [];
-    if (current.length && (!read || method !== 'GET' || !current.includes(url))) throw Error('The saved source changed. Check Examples and retry.');
+    await allowed.check();
+    const current = pinned();
+    if (differs(current)) throw Error('The saved source changed. Check Examples and retry.');
     const along = read && !sources.length && !current.length, r = await (this.web ?? fetch)(u.href, { method, headers: o.headers, body: o.body, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: along ? 'follow' : 'manual' });
     if (r.type === 'opaqueredirect' || (!along && (r.redirected || (r.url && r.url !== u.href)))) throw Error(`${u.host} sends this on to another address, and what a tool sends goes only where it was meant for. Ask for that address itself.`);
     const to = r.url ? new URL(r.url) : u; if (to.origin !== u.origin) { if (isNear(to.hostname) && !near) { r.body?.cancel().catch(() => {}); throw Error(`${u.host} sent this on to a device on your own network. The tool was not told what that said.`); } await may(to); }
@@ -786,36 +880,78 @@ export class Canvas {
   /** once: what was asked for by pressing a button earlier, and goes on by itself now. Two tabs may have waited for the same: one of them does it. */
   async buildFor(f, text, target, just = false, once = null) {
     if (this.work && text.trimStart().startsWith('@')) return this.work.request(f, text.trim());
-    await this.allow(f, 'canvas', { title: `Let “${f.name}” change the canvas?`, text: `It can then have your model (${this.models.label()}) make and change pieces.` }); const anyone = f.id !== '_piece:bar' && (await this.alone(f));
-    const typed = f.id === '_piece:bar', about = typeof target === 'string' && target.startsWith('_piece:') ? target : null; if (once === null) return this.build(text, about, null, just, typed, anyone);
-    const none = { ok: true, says: '', pieces: [] }; if (!(await isFirst(this.turnOf(once)))) return none; await this.saveNow().catch(() => {}); const did = (this.mine.once ??= {}); if (did[once]) return none; /* by a tab that is closed since */ did[once] = true; for (const k of Object.keys(did).sort((a, b) => a - b).slice(0, -20)) delete did[k];
+    const allowed = await this.allow(f, 'canvas', { title: `Let “${f.name}” change the canvas?`, text: `It can then have your model (${this.models.label()}) make and change pieces.` });
+    const typed = f.id === '_piece:bar', stock = typed && this.ours(f.code);
+    const anyone = !stock && await this.alone(f);
+    const about = typeof target === 'string' && target.startsWith('_piece:') ? target : null;
+    const start = (id) => this.build(text, about, null, just, typed, anyone, null, { id, checkPermission: allowed.check });
+    if (once === null) return start();
+    const none = { ok: true, says: '', pieces: [] };
+    if (!stock && !(await isFirst(this.turnOf(once)))) return none;
+    // The frame in this tab can still be waiting after another tab took the
+    // request back. Check the words, target and audience in the same write
+    // that takes it. A stale tab must not clear another person's new draft.
+    let claimed = false;
+    await this.saveNow((notes) => {
+      const did = (notes.once ??= {}); if (did[once]) return;
+      if (stock) {
+        const bar = notes.kept?.[f.id], wanted = bar?.wanted;
+        if (wanted?.at !== once || bar.draft?.trim() !== text || (wanted.what?.piece ?? null) !== about || !!wanted.what?.mine !== just) return;
+        notes.kept[f.id] = { ...bar, draft: '', about: null, wanted: null };
+      }
+      claimed = did[once] = true;
+      for (const k of Object.keys(did).sort((a, b) => a - b).slice(0, -20)) delete did[k];
+    });
+    if (stock) f.post({ kept: this.keptFor(f.id) });
+    if (!claimed || this.gone || f.dead) return stock ? { ...none, missed: true } : none;
     const id = shortId(6), end = typed ? this.begun({ id, text, title: briefly(text), piece: about, just, typed, at: Date.now() }) : this.saveMine();
     const starts = () => target !== f.id && !this.frames.has(target) && this.coming.has(target) && !this.coming.get(target).waiting; for (let i = 0; i < 250 && starts(); i++) await new Promise((r) => setTimeout(r, 60)); // somebody is just back from signing in, and the tool they meant is not there yet
-    return this.build(text, about, null, just, typed, anyone, null, id).finally(() => { if (!this.gone) end?.(); });
+    return start(id).finally(() => { if (!this.gone) end?.(); });
   }
   async placeFor(f, id, where) {
     // While a window changes, what lies in a frame can measure nothing. A tool that took that for its size would never be drawn again, and so never measure anything else.
     const p = this.piece(id); if (!p || where === null || typeof where !== 'object') return; const size = (k) => k === 'w' || k === 'h', at = Object.fromEntries(['x', 'y', 'w', 'h'].filter((k) => Number.isFinite(where[k]) && (!size(k) || where[k] >= 1)).map((k) => [k, Math.round(size(k) ? Math.min(where[k], 3000) : where[k])]));
     if (id === f.id && p.dock) { f.want = { w: at.w ?? f.want?.w, h: at.h ?? f.want?.h }; return this.layAll(); } // its own room at the edge of this screen is nobody else's business
-    if (f.trial || this.looking || (id === f.id && this.large.id === id)) return; /* as large as the screen it is for one person only: that is not its size on the canvas */ if (id !== f.id) await this.allow(f, 'canvas', { title: `Let “${f.name}” move other pieces?` }); if (Object.keys(at).some((k) => at[k] !== p[k])) await this.space.set({ [id]: at }, `${f.name} moved ${p.name}`);
+    if (f.trial || this.looking || (id === f.id && this.large.id === id)) return; /* as large as the screen it is for one person only: that is not its size on the canvas */
+    const approval = id === f.id ? {} : await this.allow(f, 'canvas', { title: `Let “${f.name}” move other pieces?` });
+    if (Object.keys(at).some((k) => at[k] !== p[k])) await this.space.set({ [id]: at }, `${f.name} moved ${p.name}`, true, approval.check);
   }
-  async closeFor(f, id) { if (id !== f.id) await this.allow(f, 'canvas', { title: `Let “${f.name}” remove other pieces?` }); this.remove(id); }
-  async styleFor(f, tokens) { await this.allow(f, 'canvas', { title: `Let “${f.name}” change how the canvas looks?` }); await this.style(tokens); }
-  style(tokens) { const ok = Object.fromEntries(Object.entries(tokens ?? {}).filter(([, v]) => v === null || typeof v === 'string')); return Object.keys(ok).length ? this.space.set({ '_theme:main': ok }, 'Changed the look') : null; }
+  async closeFor(f, id) {
+    const approval = id === f.id ? {} : await this.allow(f, 'canvas', { title: `Let “${f.name}” remove other pieces?` });
+    await this.remove(id, approval.check);
+  }
+  async styleFor(f, tokens) {
+    const approval = await this.allow(f, 'canvas', { title: `Let “${f.name}” change how the canvas looks?` });
+    await this.style(tokens, approval.check);
+  }
+  style(tokens, only = null) { const ok = Object.fromEntries(Object.entries(tokens ?? {}).filter(([, v]) => v === null || typeof v === 'string')); return Object.keys(ok).length ? this.space.set({ '_theme:main': ok }, 'Changed the look', true, only) : null; }
   async renameFor(f, name) { if (!f.trial && name.trim()) await this.space.set({ [f.id]: { name: name.trim().slice(0, 60) } }, `Renamed ${f.name}`); }
   meFor() { const p = this.space.people.get(this.space.me.pub); return { name: p?.name ?? this.space.me.name, color: p?.color ?? this.space.me.color ?? null, role: this.space.role, id: this.space.self(this.space.me.pub), sid: this.space.sid }; }
   keptFor(id) { return this.mine.kept[id] ?? {}; }
   /** `v`: what is different. Another version of the same tool may be starting just now, and does not know of it (see bring). */
   keepFor(id, v, from = null) {
     const was = this.mine.kept[id], now = addKept(was, v), box = now.$box ?? {}; for (const k of Object.keys(box)) if (box[k] === null) delete box[k]; const text = JSON.stringify(now); if (text.length >= 500_000 || text === JSON.stringify(was)) return;
-    this.mine.kept[id] = now; this.saveMine(); for (const f of this.running()) if (f.id === id && f !== from) f.behind = true;
+    this.mine.kept[id] = now;
+    if (id === '_piece:bar' && (now.wanted || was?.wanted)) this.saveNow().catch(() => this.saveMine());
+    else this.saveMine();
+    for (const f of this.running()) if (f.id === id && f !== from) f.behind = true;
   }
   /** Where the browser cannot seal a page completely, code that someone else wrote waits for a yes. Until then, and after a no, what ran before stays where it is. */
   async mayRun(f) {
     if (this.contained === null) this.contained = f.contained;
     if (f.contained || f.trial || f.poke) return true; for (const { url } of findLibraries(f.code)) { const l = await this.shelved(f, url); if (l?.by) f.lent = this.lent(f, l); }
-    const { by, change } = this.whose(f); if (!by || this.space.isMe(by) || this.ours(f.code) || this.mine.grants[f.id]?.all?.change === change) return true;
-    f.waiting = true; this.startSoon(); const ok = await this.ask({ frame: f, title: `Run “${f.name}”?`, text: `${this.nameOf(by)} made it. This browser cannot fully seal pieces the way Chrome can, so run only what you trust.`, yes: 'Run it' }); f.waiting = false; this.drawHands(); if (ok) { (this.mine.grants[f.id] ??= {}).all = { change }; this.saveMine(); } else { f.refused = true; f.show(null); } return ok;
+    const { by, change } = this.whose(f); if (!by || this.space.isMe(by) || this.ours(f.code)) return true;
+    await this.refreshRules(); if (f.dead) return false;
+    const grant = this.mine.grants[f.id]?.all;
+    if (grant?.change === change) return true;
+    f.waiting = true; this.startSoon();
+    const ok = await this.ask({ frame: f, title: `Run “${f.name}”?`, text: `${this.nameOf(by)} made it. This browser cannot fully seal pieces the way Chrome can, so run only what you trust.`, yes: 'Run it' });
+    f.waiting = false; this.drawHands();
+    if (ok && !f.dead) {
+      try { await this.changeGrant(f.id, 'all', grant, { change }); return !f.dead; }
+      catch (e) { this.note(e.message); }
+    }
+    f.refused = true; f.show(null); return false;
   }
 
   // --- what pieces are told

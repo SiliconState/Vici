@@ -167,13 +167,13 @@ export class Chat {
     const at = text[0] === '@' ? this.meant(text) : null, job = text[0] === '@' && !at ? this.canvas.work.meant(text) : null; (job ? this.canvas.work.hand(this.canvas.bar, job.name, job.text, true) : this.tell(at?.words ?? text, at?.to)).then(() => this.toEnd(), back);
   }
   /** One that is too long is not cut off: it stays where it was written, and one reads why. */
-  async tell(words, to = null) { if (words.length > LONGEST) throw Error(`That is ${words.length.toLocaleString()} characters long. A message can have ${LONGEST.toLocaleString()}.`); return this.space.set({ [`_said:${shortId()}`]: { text: words, talk: true, ...(to && { to }) } }, `Wrote: ${words}`, false); }
+  async tell(words, to = null, only = null) { if (words.length > LONGEST) throw Error(`That is ${words.length.toLocaleString()} characters long. A message can have ${LONGEST.toLocaleString()}.`); return this.space.set({ [`_said:${shortId()}`]: { text: words, talk: true, ...(to && { to }) } }, `Wrote: ${words}`, false, only); }
   /** Whom it is for, and what is left of it then. Null when nobody here is meant. */
   meant(text) {
     const rest = text.slice(1), all = new Map([['everyone', null], ['all', null], ...this.space.everyone().filter((p) => !p.machine && !p.device).map((p) => [p.name.toLowerCase(), p.pub])]), hit = [...all.keys()].filter((n) => n && rest.toLowerCase().startsWith(n) && /^[\s,:]/.test(rest.slice(n.length))).sort((a, b) => b.length - a.length)[0];
     const words = hit ? rest.slice(hit.length).replace(/^[\s,:]+/, '').trim() : ''; return words ? { words, to: all.get(hit) } : null;
   }
   /** From the bar, and from whatever tool may. False when it is for none of the people. */
-  async speak(text) { const at = this.meant(text); if (!at) return false; await this.tell(at.words, at.to); this.toggle(true); this.toEnd(); return true; }
+  async speak(text, only = null) { const at = this.meant(text); if (!at) return false; await this.tell(at.words, at.to, only); this.toggle(true); this.toEnd(); return true; }
   drop(i) { if (i.own) { delete this.canvas.mine.asked[i.own]; this.canvas.saveMine(); this.draw(); } else this.space.set({ [i.key]: { $gone: true } }, 'Took something out of the chat', false).catch((e) => this.canvas.note(e.message)); }
 }

@@ -23,12 +23,17 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   const kindOf = (id) => { const s = String(id), i = s.indexOf(':'); return i < 0 ? s : s.slice(0, i); };
 
   // --- the shared records, kept here too so that reading them needs no waiting
-  const shelf = (kind) => { if (!kinds.has(kind)) { kinds.set(kind, new Map()); send({ do: 'need', args: [kind] }); } return kinds.get(kind); };
+  const loading = new Set();
+  const shelf = (kind) => { if (!kinds.has(kind)) { kinds.set(kind, new Map()); loading.add(kind); send({ do: 'need', args: [kind] }); } return kinds.get(kind); };
   const look = (id) => { const r = shelf(kindOf(id)).get(String(id)); return r ? { ...r } : null; };
   const list = (kind) => { const rows = [...shelf(String(kind)).values()].map((r) => ({ ...r })).sort((a, b) => a.$n - b.$n || (a.id < b.id ? -1 : 1)); return info?.trial && rows.length ? marked(kind, rows) : rows; };
   /** While a piece is new: a list that is read as if it were one record is said, because the piece would only show nothing, and nobody would know why. */
   const marked = (kind, rows) => { for (const f of new Set(rows.flatMap(Object.keys))) if (!(f in rows)) Object.defineProperty(rows, f, { configurable: true, get() { trouble(Error(`space.watch('${kind}') and space.list('${kind}') give a list of records, but the code reads .${f} from the list itself. For one record use its id, as in space.watch('${rows[0].id}', record => ...), or go through the list.`)); }, set(value) { Object.defineProperty(rows, f, { value, writable: true, configurable: true, enumerable: true }); } }); return rows; };
   const changes = new Map();
+  const tellChanges = (kind, ids) => {
+    const listeners = changes.get(kind);
+    if (listeners) for (const run of [...listeners]) if (listeners.has(run)) after(() => run(ids.slice()));
+  };
   let stirred = new Set(), changed = new Set(), within = false, wrote = false, echoes = 0, loops = false;
   /** Runs what a piece does after a change. When that changes records again, and again, it would go on without end, here or back and forth between two people. */
   const after = (run) => { const was = within; within = true; wrote = false; safely(run); within = was; if (wrote && ++echoes === 1) late(() => { echoes = 0; }, 1500); };
@@ -50,7 +55,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
         if (!batches.has(kind)) batches.set(kind, []);
         batches.get(kind).push(id);
       }
-      for (const [kind, ids] of batches) for (const run of changes.get(kind) ?? []) after(() => run(ids.slice()));
+      for (const [kind, ids] of batches) tellChanges(kind, ids);
     }
     for (const key of now) for (const run of watchers.get(key) ?? []) after(run); for (const f of fed) tellFeed(f); lookOut();
   };
@@ -59,7 +64,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     const kind = kindOf(id);
     // A record can have just the kind as its ID. Do not mix it up with
     // the notification to watchers of the whole kind.
-    if (record && changes.has(kind)) changed.add(id);
+    if (record && changes.has(kind) && !loading.has(kind)) changed.add(id);
     stirred.add(id).add(kind);
   }, tellFeed = (f) => { if (busy_()) { feeds.add(f); return tellOf(); } for (const run of f.runs) safely(() => run(clone(f.now))); lookOut(); };
   function lay(id, r) { const s = shelf(kindOf(id)), old = s.get(id); for (const f of new Set([...Object.keys(old ?? {}), ...Object.keys(r ?? {})])) if (typeof (old?.[f] ?? r?.[f]) === 'string' && old?.[f] !== r?.[f]) aged(id, f, old?.[f]); if (r) s.set(id, r); else { s.delete(id); if (old) for (const b of [...texts.values()]) if (b.id === id) orphan(b); } stir(id); }
@@ -530,9 +535,10 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     watchChanges(kind, run) {
       kind = String(kind);
       if (!changes.has(kind)) changes.set(kind, new Set());
-      const listeners = changes.get(kind); listeners.add(run);
-      after(() => run([...shelf(kind).keys()]));
-      return () => { if (listeners.delete(run) && !listeners.size) changes.delete(kind); };
+      const listeners = changes.get(kind), hear = (ids) => run(ids);
+      const rows = shelf(kind); listeners.add(hear);
+      if (!loading.has(kind)) after(() => hear([...rows.keys()]));
+      return () => { if (listeners.delete(hear) && !listeners.size) changes.delete(kind); };
     },
     add(kind, fields = {}) { const id = `${kind}:${Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => (b % 36).toString(36)).join('')}`; change({ [id]: fieldsOf(fields) }, true); return id; },
     set(id, fields) { if (id && typeof id === 'object' && typeof id.id !== 'string') return change(Object.fromEntries(Object.entries(id).map(([k, v]) => [k, fieldsOf(v)]))); change({ [idOf(id)]: fieldsOf(fields ?? (typeof id === 'object' ? id : null)) }); },
@@ -869,7 +875,14 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     if (m.answer) { const c = calls.get(m.answer); if (!c) return; if ('part' in m) return c.onPart?.(m.part); calls.delete(m.answer); if (m.error) c.no(Object.assign(Error(m.error), { name: m.name ?? 'Error' })); else c.ok(m.value); return; }
     if (m.saved) { for (const [id, wait] of pending) { for (const [f, n] of wait) if (n <= m.saved) wait.delete(f); if (!wait.size) pending.delete(id); } }
     if (m.records) outside = clock(); if (m.records) for (const [id, r] of m.records) { const wait = pending.get(id), mine = kinds.get(kindOf(id))?.get(id); if (wait?.has('$gone')) continue; if (r && wait && mine) for (const f of wait.keys()) { if (f in mine) r[f] = mine[f]; else delete r[f]; } for (const b of [...texts.values()]) if (b.id === id) { if (r || !mine) { const value = arrived(b, typeof r?.[b.f] === 'string' ? r[b.f] : ''); if (r) r[b.f] = value; } else if (b.said && b.el === D.activeElement && lately(b.el)) handBack([[b.el, b.base, b.el.value]]); } if (!r ? mine : Object.keys(r).some((f) => f[0] !== '$' && typeof r[f] !== 'object' && r[f] !== mine?.[f])) theirs = clock(); lay(id, r); }
-    if (m.kind) { const [kind, rows] = m.kind, s = kinds.get(kind) ?? new Map(); for (const r of rows) if (!pending.has(r.id)) s.set(r.id, r); kinds.set(kind, s); for (const r of rows) stir(r.id); reread({ [kind]: rows }); } // that there is nothing of a kind is no news: who watches it has been told so
+    if (m.kind) {
+      const [kind, rows] = m.kind, s = kinds.get(kind) ?? new Map();
+      for (const r of rows) if (!pending.has(r.id)) s.set(r.id, r);
+      kinds.set(kind, s); for (const r of rows) stir(r.id); reread({ [kind]: rows });
+      // A dynamically named kind wasn't in the initial snapshot. Only now do
+      // we know its initial IDs (including an actually empty list).
+      if (loading.delete(kind) && changes.has(kind)) tellChanges(kind, [...s.keys()]);
+    }
     if (m.whole) { // all there is, anew. The tool hears only of what is different: one that does something whenever something changes would do it for nothing
       const had = new Map(kinds), is = (r) => JSON.stringify(r); kinds.clear(); for (const [kind, rows] of Object.entries(m.whole)) kinds.set(kind, new Map(rows.map((r) => [r.id, r])));
       for (const kind of new Set([...had.keys(), ...kinds.keys()])) { const old = had.get(kind), now = kinds.get(kind); if (!old) stir(kind, false); for (const id of new Set([...(old?.keys() ?? []), ...(now?.keys() ?? [])])) if (is(old?.get(id)) !== is(now?.get(id))) stir(id); } reread(m.whole);

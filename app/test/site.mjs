@@ -18,6 +18,19 @@ test('a host with our headers and detours: the same; the frames are held to thei
   const { a, b, web, place } = await together('pages'); assert(await sealed(b), 'the headers arrive'); assert(web.asked.some((u) => /^\/frame\?/.test(u)), 'there was a detour');
   await gone({ a, b, web, place });
 });
+test('Vercel: the offline installer does not replace the browser’s own cached frame navigation', async () => {
+  const web = await host({ kind: 'vercel' }); let a;
+  try {
+    web.before['/offline.js'] = `const original = self.fetch.bind(self); let mode;
+      self.fetch = (url, opts) => { if (String(url).startsWith('frame.html?')) mode = opts?.cache; return original(url, opts); };
+      self.addEventListener('message', (e) => { if (e.data === 'frame-cache') e.ports[0].postMessage(mode); });`;
+    a = await visit('frame-cache', { url: web.url, flags });
+    assert.equal(await a.p.run(async () => {
+      const { active } = await navigator.serviceWorker.ready, { port1, port2 } = new MessageChannel();
+      return new Promise((ok) => { port1.onmessage = (e) => ok(e.data); active.postMessage('frame-cache', [port2]); });
+    }), 'no-store');
+  } finally { await a?.end(); await web.stop(); }
+});
 test('Vercel, which reads its wishes from a file of its own: no detour, the frames are held to their list, what never changes is kept, and it opens when the host is gone', async () => {
   const { a, b, web, place } = await together('vercel', true); assert(await sealed(b), 'the headers arrive'); assert((await b.p.run(() => [...app.space.links].map((l) => l.kind))).includes('direct'), 'a line of their own, in the same house'); assert.deepEqual(await b.p.run(async () => [...new Set(await Promise.all(['local-network', 'loopback-network', 'local-network-access'].map((name) => navigator.permissions.query({ name }).then((p) => p.state, () => 'prompt'))))]), ['prompt'], 'nobody was asked anything'); assert(!web.asked.some((u) => /^\/frame\?/.test(u)), 'no detour');
   const get = (at) => b.p.run(async (at) => { const r = await fetch(at, { cache: 'reload' }); return [r.status, r.headers.get('cache-control'), r.headers.get('content-security-policy') ?? '']; }, at), part = web.asked.find((u) => /^\/part-/.test(u)); assert.match((await get(part))[1], /immutable/); assert.match((await get('/'))[1], /max-age=0/); assert.match((await get('/'))[2], /frame-ancestors 'none'/); assert.match((await get('/frame.html'))[2], /^sandbox allow-scripts/); assert.equal((await get('/vercel.json'))[0], 404);

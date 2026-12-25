@@ -39,23 +39,55 @@ async function pictures(track, port, signal, stop) {
   } };
 }
 
+// The current page may have an older worker, or none on the first visit.
+// Ask the controller, not the network, whether it can serve the worklet.
+async function installedHere() {
+  if (location.protocol === 'chrome-extension:') return true;
+  try {
+    const sw = navigator.serviceWorker, worker = sw?.controller;
+    if (!worker) return false;
+    const { port1, port2 } = new MessageChannel();
+    return await new Promise((resolve) => {
+      const end = (ok) => { clearTimeout(timer); port1.close(); resolve(ok); };
+      const timer = setTimeout(() => end(false), 500);
+      port1.onmessage = ({ data }) => end(data === true && sw.controller === worker);
+      worker.postMessage({ op: 'canvas-samples?' }, [port2]);
+    });
+  } catch { return false; }
+}
+
 /** A worklet with no speaker output. The next batch depends on the tool
  * having taken an earlier one, not on how fast the microphone runs. */
 async function sounds(track, port, signal, stop) {
   const context = new AudioContext();
   signal.addEventListener('abort', () => context.close());
-  await Promise.all([context.resume(), context.audioWorklet.addModule('samples.js')]);
+  await context.resume();
+  const local = await installedHere();
   signal.throwIfAborted();
-  const node = new AudioWorkletNode(context, 'samples', { numberOfOutputs: 0 });
-  let pending = 0;
-  node.onprocessorerror = stop;
-  node.port.onmessage = ({ data }) => {
+  const installed = local && context.audioWorklet && await context.audioWorklet.addModule('samples.js').then(() => true, () => false);
+  signal.throwIfAborted();
+  let pending = 0, node;
+  const send = (data) => {
     if (signal.aborted) return;
     pending++; port.postMessage({ samples: data }, data.map((a) => a.buffer));
   };
+  if (installed) {
+    node = new AudioWorkletNode(context, 'samples', { numberOfOutputs: 0 });
+    node.onprocessorerror = stop;
+    node.port.onmessage = ({ data }) => send(data);
+  } else {
+    // Fallback on the main thread. The output buffer stays silent.
+    if (!context.createScriptProcessor) throw fail('Reload the canvas to finish installing audio input.', 'NotSupportedError');
+    const channels = track.getSettings().channelCount === 1 ? 1 : 2;
+    node = context.createScriptProcessor(1024, channels, 1);
+    node.onaudioprocess = ({ inputBuffer }) => {
+      if (pending < 4) send(Array.from({ length: channels }, (_, i) => inputBuffer.getChannelData(i).slice()));
+    };
+    node.connect(context.destination);
+  }
   context.createMediaStreamSource(new MediaStream([track])).connect(node);
   return { settings: { rate: context.sampleRate }, next() {
-    if (pending) { pending--; node.port.postMessage(0); }
+    if (pending) { pending--; node.port?.postMessage(0); }
   } };
 }
 

@@ -53,7 +53,10 @@ export async function boot({ root = document.body, frameUrl, boxed = false, sour
   if (fresh) { await space.join(); await begin(); }
   else { tint(space, me); if (!space.member || space.people.get(me.pub).said !== me.name) await arrive(space, me, front, !!want.link, had); if (space.starts && space.member && !space.state.list('_piece').length) await begin(); }
 
-  const lent = machines(space), plans = new Plans(space, lent.think, extras.plan), models = await new Models({ sources: [servers({ saved: async () => (await kv.get('servers')) ?? [], knock: doors.may, ...(web && { typed: web }) }), ...sources(space), lent, plans], keep: kv, far: doors.far, inWorker }).open();
+  const settings = new BroadcastChannel('canvas-model-settings');
+  addEventListener('pagehide', () => settings.close(), { once: true });
+  const addresses = servers({ saved: async () => (await kv.get('servers')) ?? [], knock: doors.may, ...(web && { typed: web }) });
+  const lent = machines(space), plans = new Plans(space, lent.think, extras.plan), models = await new Models({ sources: [addresses, ...sources(space), lent, plans], keep: kv, far: doors.far, inWorker }).open(settings);
   const bar_ = space.state.get('_piece:bar'), takes = typeof bar_?.code === 'string' && renewed(bar_.code).includes('piece.kept.draft'); // somebody may have made another bar of it, or none
   let notice = brings?.problem, separate = false;
   if (brings?.make && takes) await notesFor(address).change((n) => {

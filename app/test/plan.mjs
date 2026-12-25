@@ -144,6 +144,16 @@ parts.beside = async () => {
     const two = await x.c.open(here, { width: 1200, height: 800 }); await until('the other tab', () => two.run(() => globalThis.app?.canvas.frames.size >= 5 && !!app.sheet.plans.all[0]?.how).catch(() => false), 20_000); await sleep(500); assert.equal(await two.run(() => app.sheet.el.hidden), true, 'nothing opens in it'); const url = await p.run(() => location.href); ai.does = {}; await p.send('Page.navigate', { url }); await sleep(300); await back(p);
     await until('it answers', () => p.run(() => app.models.first?.only)); await until('and says so, where one began', () => p.run(() => /using your ChatGPT plan/.test(document.querySelector('.dialog')?.innerText))); assert.equal(await two.run(() => !!document.querySelector('.dialog')), false); await x.leave();
   }, 60_000);
+  await check('signing in with This device only leaves the plan unselected and says why', async () => {
+    const x = await at('local-only'), { p } = x;
+    try {
+      await until('the machine', () => p.run(() => app.sheet.plans.all[0]?.how));
+      await p.run(() => app.models.policy({ localOnly: true })); await panel(p); await press(p, 'Continue with ChatGPT'); await sleep(300); await back(p);
+      await until('signed in', () => p.run(() => !!app.sheet.plans.in && !!app.models.all.length));
+      await until('the limitation', () => p.run(() => /This device only/.test(document.querySelector('#cards').innerText)), 4000);
+      assert.deepEqual(await p.run(() => [app.models.chosen, app.models.ready(), !!document.querySelector('.dialog')]), [null, false, false]);
+    } finally { await x.leave(); }
+  }, 45_000);
   await check('the same at a program that speaks https alone: there, to OpenAI and back again', async () => {
     const [key, cert] = ['key.pem', 'cert.pem'].map((f) => path.join(tmp, f)); try { execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '2', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost'], { stdio: 'ignore' }); } catch { return 'not tried: there is no openssl here'; }
     const x = await at('secure', {}, { flags: ['--ignore-certificate-errors'] }, { cert, key }), { p } = x; assert.equal(await p.run(() => location.protocol), 'https:'); await until('its machine holds the canvas', () => p.run(() => app.sheet.plans.all[0]?.how)); await panel(p); assert.equal(await p.run(() => [...document.querySelectorAll('#sheet button.primary')].filter((b) => b.getClientRects().length).map((b) => b.textContent).join()), 'Continue with ChatGPT'); await press(p, 'Continue with ChatGPT'); await sleep(300); await back(p); assert.equal(await p.run(() => location.origin), x.home.own); await until('it answers', () => p.run(() => app.models.first?.only)); await x.leave();
@@ -162,6 +172,48 @@ parts.shared = async () => {
     await x.say('a helper'); await x.idle(); await until('it is there', () => x.piece('Helper')); await x.fit(); await p.click(...(await p.find('Helper', 'button'))); await until('it asks once whether it may', async () => /use your model\?/.test(await cards(p))); await press(p, 'Allow', '#cards'); await until('the answer', async () => (await helper(p)) === 'It is summed up.');
     const n = ai.asked.length; await p.run(() => { for (const f of app.canvas.frames.values()) f.lastInput = 0; }); await y.p.run(() => app.space.set({ 'news:1': { title: 'from Bo' } })); await until('it asks each time', async () => /use your plan now\?/.test(await cards(p))); await x.shot('plan-alone'); assert.equal(ai.asked.length, n); await press(p, 'Not now', '#cards'); await until('told', async () => /No: This was not allowed/.test(await helper(p))); assert.equal(ai.asked.length, n);
     await y.p.run(() => app.space.set({ 'news:2': { title: 'again' } })); await until('and again', async () => /use your plan now\?/.test(await cards(p))); await press(p, 'This once', '#cards'); await until('the answer', async () => (await helper(p)) === 'It is summed up.'); assert.equal(ai.asked.length, n + 1); }, 40_000);
+  await check('a customized bar acting without a press is a tool, not a personal plan request', async () => {
+    const result = await p.run(async () => {
+      const c = app.canvas, ask = c.ask, build = c.build;
+      const f = { id: c.bar.id, name: 'My bar', code: c.bar.code + '<!-- edited -->', from: { by: app.space.me.pub, change: 'mine' }, lastInput: 0 };
+      try {
+        c.ask = async () => false;
+        c.build = async () => 'sent';
+        return await c.buildFor(f, 'Make a timer', null).catch((e) => e.message);
+      } finally { c.ask = ask; c.build = build; }
+    });
+    assert.match(result, /not allowed/);
+  });
+  await check('This once covers only one plan request, even when two arrived together', async () => {
+    const n = ai.asked.length;
+    await p.run(() => {
+      const c = app.canvas, f = [...c.frames.values()].find((f) => f.name === 'Helper'); f.lastInput = 0;
+      globalThis.replies = 0;
+      globalThis.bothAsked = Promise.allSettled([1, 2].map(() => c.askFor(f, 'Sum it up', {}, () => {}).finally(() => { replies++; })));
+    });
+    await until('a single pending plan decision', () => p.run(() => replies === 1 && /use your plan now\?/.test(document.querySelector('#cards').innerText))); await press(p, 'This once', '#cards');
+    assert.deepEqual(await p.run(async () => (await bothAsked).map((r) => r.status).sort()), ['fulfilled', 'rejected']);
+    assert.equal(ai.asked.length, n + 1);
+  });
+  await check('withdrawing a tool’s model permission while the plan question is open prevents the handoff', async () => {
+    const n = ai.asked.length;
+    await p.run(() => {
+      const c = app.canvas, f = [...c.frames.values()].find((f) => f.name === 'Helper'); f.lastInput = 0;
+      globalThis.didAsk = c.askFor(f, 'Sum it up', {}, () => {}).then(() => 'sent', (e) => e.message);
+    });
+    await until('the plan question', async () => /use your plan now\?/.test(await cards(p)));
+    const grant = await p.run(async () => {
+      const c = app.canvas, f = [...c.frames.values()].find((f) => f.name === 'Helper');
+      const kept = c.mine.grants[f.id].model;
+      await c.keep.change((n) => { delete n.grants[f.id].model; return n; }); return kept;
+    });
+    try {
+      await press(p, 'This once', '#cards'); assert.match(await p.run(() => didAsk), /permission/i);
+      assert.equal(ai.asked.length, n);
+    } finally {
+      await p.run((grant) => { const c = app.canvas, f = [...c.frames.values()].find((f) => f.name === 'Helper'); return c.saveNow((n) => { n.grants[f.id].model = grant; }); }, grant);
+    }
+  });
   await check('when a tool is refused, a note says why and leads out; when the sign-in has ended, to a new one', async () => {
     ai.does = { limit: 'first' }; await p.click(...(await p.find('Helper', 'button'))); await until('a note', async () => /reached a limit/.test(await notes(p))); assert.match(await notes(p), /Manage usage/); ai.does = {}; x.home.plan.rests.clear(); ai.good.clear(); ai.refresh.clear(); await p.click(...(await p.find('Helper', 'button'))); await until('the end is said', async () => /has ended/.test(await notes(p)) && /Sign in again/.test(await notes(p)));
     await panel(p); await until('in the panel too', async () => /Your ChatGPT sign-in has ended/.test(await model(p))); assert.doesNotMatch(await model(p), /There is none yet/, 'there was one'); assert.match(await p.run(() => app.models.lacking()), /has ended\. Sign in again/); await x.shot('plan-ended'); await press(p, 'Sign in again', '#cards'); await sleep(300); await back(p); await until('in', () => p.run(() => app.models.first?.only)); assert.equal(ai.begun.at(-1).login_hint, 'ana@example.com'); }, 40_000);

@@ -7,7 +7,8 @@ const ROOM = 64_000_000;
 let it = null;
 function folder(session) {
   let line = Promise.resolve(); const files = new Map(), bytes = new Map(); const links = new Map(), folders = new Set();
-  const run = async (command) => {
+  const run = async (command, check) => {
+    await check?.(); // a previous command in this folder may have taken minutes
     const full = [], was = new Map(files); it ??= linuxRunner(); const r = await it.run({ session, command, timeoutS: 120, network: false, links: [...links.values()], directories: [...folders], files: [...files].map(([path, f]) => ({ path, ...f })), read: (object) => bytes.get(object) ?? new Uint8Array() });
     const name = (x) => (typeof x === 'string' ? x : x.path), writes = (r.writes ?? []).map((w) => ({ ...w, b: w.content instanceof Uint8Array ? w.content : new Uint8Array(w.content) }));
     for (const path of [...(r.deletes ?? []), ...[...writes, ...(r.links ?? []), ...(r.directories ?? [])].map(name)]) { files.delete(path); links.delete(path); folders.delete(path); } // first of all: a file that was only renamed must not take its room twice
@@ -19,7 +20,7 @@ function folder(session) {
     for (const l of r.links ?? []) links.set(l.path, l); for (const d of r.directories ?? []) folders.add(name(d)); const mine = new Set([...files.values()].map((f) => f.object)); for (const o of bytes.keys()) if (!mine.has(o)) bytes.delete(o);
     return { ok: Boolean(r.success), output: (String(r.output ?? '') || (r.failure ?? '')) + (full.length ? `\n${full.join(', ')} ${full.length > 1 ? 'were' : 'was'} not kept: a tool's folder holds ${ROOM / 1e6} MB.` : ''), code: r.code ?? (r.success ? 0 : 1) };
   };
-  return (command) => { const p = line.then(() => run(command)); line = p.catch(() => {}); return p; };
+  return (command, check) => { const p = line.then(() => run(command, check)); line = p.catch(() => {}); return p; };
 }
 /** One folder for each tool of each canvas. */
-export function linux() { const all = new Map(); return (command, whose = '') => { if (!all.has(whose)) all.set(whose, folder(`canvas-${all.size}-${crypto.randomUUID().slice(0, 8)}`)); return all.get(whose)(command); }; }
+export function linux() { const all = new Map(); return (command, whose = '', check = null) => { if (!all.has(whose)) all.set(whose, folder(`canvas-${all.size}-${crypto.randomUUID().slice(0, 8)}`)); return all.get(whose)(command, check); }; }

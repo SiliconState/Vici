@@ -73,7 +73,9 @@ export function liveInputs(ask) {
   // Some browsers hide the interface in sandboxed documents altogether. The
   // host checks availability before asking, including the secure-context rule.
   const devices = navigator.mediaDevices ?? {};
-  if (!navigator.mediaDevices && !Reflect.defineProperty(navigator, 'mediaDevices', { value: devices, configurable: true })) return;
+  // Hold on to this wrapper: WebKit can otherwise give the next read a
+  // fresh MediaDevices object without the methods installed here.
+  Reflect.defineProperty(navigator, 'mediaDevices', { value: devices, configurable: true });
   for (const method of ['getUserMedia', 'getDisplayMedia']) {
     const value = async (options) => {
       try { return receive(await ask(method === 'getDisplayMedia', options)); }

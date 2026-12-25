@@ -64,8 +64,8 @@ export class Work {
       const match = this.meant(text);
       const stock = frame.id === '_piece:bar' && this.canvas.ours(frame.code) && Date.now() - frame.lastInput < 5000;
       if (!match) { // not an agent: then it may be for the people here
-        if (!stock) await this.canvas.allow(frame, 'say', { title: `Let “${frame.name}” write to everyone in your name?`, text: text.slice(0, 400) });
-        if (await this.canvas.chat?.speak(text)) return { ok: true, says: '', pieces: [] }; throw Error('Nobody here is called that. Start with @everyone, or with @ and the name of a person or an agent.');
+        const approval = stock ? {} : await this.canvas.allow(frame, 'say', { title: `Let “${frame.name}” write to everyone in your name?`, text: text.slice(0, 400) });
+        if (await this.canvas.chat?.speak(text, approval.check)) return { ok: true, says: '', pieces: [] }; throw Error('Nobody here is called that. Start with @everyone, or with @ and the name of a person or an agent.');
       }
       const id = await this.hand(frame, match.name, match.text, stock);
       this.follow(id, match.name, text, frame); this.canvas.tellAll('work');
@@ -84,9 +84,15 @@ export class Work {
     const a = found[0], home = machine(state, a.on), problem = trouble(state, a, home?.owner), was = state.records.get(a.id).last;
     if (problem || !home || !state.get(a.on)) throw Error(problem || 'That machine is no longer here.');
     if (home.owner !== this.me && a.for !== 'all') throw Error('Only the agent’s owner may give it jobs.');
-    if (!typed) await canvas.allow(frame, 'hand:' + a.id, { title: `Let “${frame.name}” give jobs to ${a.name}?`, text: `On ${home.name}, even after you leave. Everyone sees the job. First: ${text.slice(0, 400)}` });
-    if (state.records.get(a.id).last !== was || gone() || canvas.looking) throw Error('That changed. Try again.');
-    const id = '_job:' + shortId(); await space.set({ [id]: waiting(a, text.trim(), this.me) }, `Asked ${a.name}`); return id;
+    const approval = !typed && await canvas.allow(frame, 'hand:' + a.id, { title: `Let “${frame.name}” give jobs to ${a.name}?`, text: `On ${home.name}, even after you leave. Everyone sees the job. First: ${text.slice(0, 400)}` });
+    const id = '_job:' + shortId();
+    const current = async () => {
+      if (approval) await approval.check();
+      return !gone() && !canvas.looking && state.records.get(a.id)?.last === was &&
+        !!state.get(a.id) && !!state.get(a.on) && machine(state, a.on)?.owner === home.owner && !trouble(state, a, home.owner);
+    };
+    if (!await space.set({ [id]: waiting(a, text.trim(), this.me) }, `Asked ${a.name}`, true, current)) throw Error('That agent changed. Check it and try again.');
+    return id;
   }
   homes() { return [...this.space.people.values()].filter((p) => isHome(p) && p.role !== 'out' && p.owner === this.me && this.space.state.get(homeId(p.pub))); }
   part() {

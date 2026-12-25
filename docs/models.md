@@ -33,7 +33,7 @@ Press the model line beside your draft to see a preview of the next request. You
 
 **Schema only** leaves people, chat and sample values out of the context for making tools. Field names, types, counts, tool names, code and what you type can still contain private information. A tool that asks a model directly writes its own prompt. **Only for me** controls who sees your version of a tool, not where the model runs or who sees the shared records.
 
-Changing these settings cannot take back a request already sent. Vici checks again before handing off a request, continuing a long answer on a direct server or asking for a repair. If you turn on **Schema only** while a tool is being made, a continuation or repair that would reuse the old context stops. Check your words and ask again.
+Model choices and privacy settings apply across tabs in the same browser profile. Changing them cannot take back a request already sent. Vici checks again before handing off a request, continuing a long answer on a direct server or asking for a repair. If you turn on **Schema only** while a tool is being made, a continuation or repair that would reuse the old context stops. Check your words and ask again.
 
 ## Your ChatGPT plan
 

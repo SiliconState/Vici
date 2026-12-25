@@ -29,14 +29,24 @@ export class Files {
 
   // --- putting one in, and getting it out
   /** Keeps a file with the canvas: gives back the name of its record. `file` is a File or a Blob. */
-  async add(file, { name = file.name || 'file', type = file.type || '' } = {}) {
+  async add(file, { name = file.name || 'file', type = file.type || '', only = null } = {}) {
     const { space } = this; space.check({ 'file:x': {} }); if (file.size > LARGEST) throw Error('A file may be up to 2 GB.');
     const key = random(32), step = file.size > 64_000_000 ? LONG : STEP, parts = [];
     for (let at = 0; at === 0 || at < file.size; at += step) {
       const sealed = await seal(key, new Uint8Array(await file.slice(at, at + step).arrayBuffer())), h = b64(await sha256(sealed)); parts.push(h);
       try { await this.store.put(h, sealed); } catch (e) { await this.store.drop(parts).catch(() => {}); throw Error(`There is no room for “${name}” on this computer.`, { cause: e }); }
     }
-    const id = 'file:' + b64(random(9)).replace(/[-_]/g, 'x'); await space.set({ [id]: { name: String(name).slice(0, 200), type: String(type).slice(0, 100), size: file.size, step, key: b64(key), parts } }, `Added ${String(name).slice(0, 80)}`); return id;
+    const id = 'file:' + b64(random(9)).replace(/[-_]/g, 'x');
+    try {
+      const record = { name: String(name).slice(0, 200), type: String(type).slice(0, 100), size: file.size, step, key: b64(key), parts };
+      if (!await space.set({ [id]: record }, `Added ${record.name.slice(0, 80)}`, true, only)) throw Error('That file was not added.');
+      return id;
+    } catch (e) {
+      // Permission can change while the parts are being prepared. Until
+      // the record is shared, these parts belong only to this attempt.
+      if (!space.state.get(id)) await this.store.drop(parts).catch(() => {});
+      throw e;
+    }
   }
   /** The file, once all of its parts are here. If nobody who is here has it, it waits until someone does. `tell` hears how far it is, from 0 to 1. */
   async open(id, { tell = null, signal = null } = {}) {

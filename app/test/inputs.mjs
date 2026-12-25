@@ -6,6 +6,15 @@ import { flagsFor, host } from './web-host.mjs';
 import { until } from './chrome.mjs';
 import { check, done } from './check.mjs';
 const flags = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'];
+// Model a browser that can replace its MediaDevices wrapper between reads.
+await check('the tool keeps the same live input methods even when the browser replaces the wrapper', async () => {
+  const { liveInputs } = await import('../src/canvas/streams.mjs');
+  Object.defineProperty(navigator, 'mediaDevices', { get: () => ({}), configurable: true });
+  try {
+    liveInputs(() => { throw new DOMException('Canvas declined.', 'NotAllowedError'); });
+    for (const method of ['getUserMedia', 'getDisplayMedia']) await assert.rejects(navigator.mediaDevices[method]({ video: true }), /Canvas declined/);
+  } finally { delete navigator.mediaDevices; }
+});
 const code = `<button id=mic>Microphone</button><button id=both>Both</button><button id=screen>Screen</button><button id=video>Camera</button>
 <script>
 const devices = navigator.mediaDevices;
@@ -86,6 +95,7 @@ async function exercise(a, where) {
     await inside(() => { input.getTracks()[0].stop(); return audio.close(); }); await released();
     assert.equal(web.asked.filter((u) => u === '/samples.js').length, requests, 'the site receives no new worklet request when the microphone starts');
   }, 25_000);
+  if (where === 'installing' || where === 'upgrading') return;
   if (where === 'extension') return check('leaving the canvas releases the source', async () => {
     await press('mic'); await allowed(); await p.run(() => app.canvas.leave()); await released();
   });
@@ -177,6 +187,21 @@ try {
     const a = await visit('inputs-' + where, options);
     try { await exercise(a, where); } finally { await a.end(); }
   }
+  // First visit, before a worker has control. A device choice must not cause
+  // a new network request even then, or require a looser script policy.
+  const fresh = await visit('inputs-installing', { url: web.url, flags: flagsFor([], flags), before: () => {
+    if (window === top) Object.defineProperty(navigator, 'serviceWorker', { value: undefined });
+  } });
+  try { await exercise(fresh, 'installing'); } finally { await fresh.end(); }
+  // A new worker may already have installed the files while the previous
+  // one still controls the page. The old controller ignores probes.
+  const upgrading = await visit('inputs-upgrading', { url: web.url, flags: flagsFor([], flags), before: () => {
+    if (window === top) Object.defineProperty(navigator, 'serviceWorker', { value: { register: async () => {}, controller: { postMessage() {} } } });
+  } });
+  try {
+    await upgrading.p.run(async () => { const c = await caches.open('canvas-installing'); await c.put('samples.js', new Response('')); });
+    await exercise(upgrading, 'upgrading');
+  } finally { await upgrading.end(); }
   await check('on a bare host even an iframe with microphone delegation cannot ask on behalf of the canvas', async () => {
     // Hosts with the normal frame-ancestors header never load the nested page.
     const bare = await host({ bare: true });

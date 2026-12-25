@@ -10,8 +10,23 @@ export class Choice {
   part(company) {
     const { sheet } = this, { models, loans, extras, doors, plans } = sheet, all = models.all.slice(0, 14), own = !extras.models, gpt = this.gpt.ways(!all.length); // the extension has keys and sign-ins of its own
     const nearest = models.localOnly ? models.all.find((r) => r.near === 0) : all[0];
+    // A saved server can be offline or outside the short list. Its key must
+    // still be removable. Read the addresses once for the whole panel.
+    const routes = all.map((r) => this.route(r.id, r.name, r.where ?? '')), others = el('div', { hidden: true });
+    this.saved().then((servers) => {
+      for (const s of servers) {
+        const i = all.findIndex((r) => this.is(s, r.id));
+        const name = s.name ?? (URL.canParse(s.base) ? new URL(s.base).host : 'Model server');
+        const forget = el('button', { className: 'plain', textContent: '×', title: s.key ? 'Forget it, and its key' : 'Forget it', ariaLabel: `Forget ${name}`, onclick: (e) => { e.preventDefault(); this.forget(s); } });
+        if (i >= 0) routes[i].append(forget);
+        else {
+          others.hidden = false;
+          others.append(sheet.row(el('small', { className: 'grow', textContent: `Saved · ${name}${s.model ? ` · ${s.model}` : ''}` }), forget));
+        }
+      }
+    });
     return sheet.part('model', 'Model', ...[
-      all.length ? this.route(null, 'Nearest that is ready', nearest ? `now ${nearest.name}` : 'none on this device') : sheet.canvas.planEnded() ? null : el('p', { className: 'small', textContent: `A model turns what you say into tools. There is none yet.${plans.all.length ? ` Use the ChatGPT plan you have${own && canSignIn() ? ', or OpenRouter, which has free ones' : ', a key, or a model on this computer'}.` : own && canSignIn() ? ' OpenRouter has free ones: sign in there, and you come back here with one.' : ''}` }), ...all.map((r) => this.route(r.id, r.name, r.where ?? '')), this.gpt.view(),
+      all.length ? this.route(null, 'Nearest that is ready', nearest ? `now ${nearest.name}` : 'none on this device') : sheet.canvas.planEnded() ? null : el('p', { className: 'small', textContent: `A model turns what you say into tools. There is none yet.${plans.all.length ? ` Use the ChatGPT plan you have${own && canSignIn() ? ', or OpenRouter, which has free ones' : ', a key, or a model on this computer'}.` : own && canSignIn() ? ' OpenRouter has free ones: sign in there, and you come back here with one.' : ''}` }), ...routes, others, this.gpt.view(),
       sheet.tick('This device only for model requests', models.localOnly, (localOnly) => models.policy({ localOnly })),
       sheet.tick('Schema only: omit sample records, people and chat', models.schemaOnly, (schemaOnly) => models.policy({ schemaOnly })),
       el('p', { className: 'small', textContent: `${models.ready() ? `Next: ${models.label()}.` : models.lacking()} These choices apply to this browser. Tool code and your words still go to the model. Tools can send their own prompts. Only for me changes the view, not shared records.` }),
@@ -21,17 +36,28 @@ export class Choice {
   }
   route(id, name, where) {
     const { models } = this.sheet, on = id === null ? !models.chosen : models.picked?.id === id, box = el('label', { className: 'pick' + (on ? ' on' : '') }, el('input', { type: 'radio', name: 'model', checked: on, disabled: !!id && models.localOnly && models.all.find((r) => r.id === id)?.near !== 0, onchange: () => models.choose(id).then(() => this.sheet.draw()) }), el('span', { textContent: name }), el('small', { textContent: where }));
-    if (id?.startsWith('url:')) this.saved().then((all) => { const s = all.find((s) => this.is(s, id)); if (s) box.append(el('button', { className: 'plain', textContent: '×', title: s.key ? 'Forget it, and its key' : 'Forget it', ariaLabel: `Forget ${s.name ?? 'it'}`, onclick: (e) => { e.preventDefault(); this.forget(s); } })); }); return box;
+    return box;
   }
   saved = async () => (await this.sheet.kv.get('servers')) ?? [];
   is(s, id) { return id === `url:${s.base}|${s.model}` || (!s.model && id.startsWith(`url:${s.base}|`)); }
-  async forget(s) { await this.sheet.kv.set('servers', (await this.saved()).filter((x) => x.base !== s.base || x.model !== s.model)); await this.sheet.models.look(); this.sheet.draw(); }
+  async forget(s) {
+    await this.sheet.kv.change('servers', (all = []) => all.filter((x) => x.base !== s.base || x.model !== s.model || x.key !== s.key));
+    await this.sheet.models.serversChanged(); this.sheet.draw();
+  }
 
   show(form) { this.says = ''; this.adding = form; this.sheet.draw(); }
   say(text) { this.says = text; this.sheet.draw(); }
   async take(s, stay = false) {
-    const { kv, models } = this.sheet, saved = (await this.saved()).filter((x) => x.base !== s.base || (x.model && s.model && x.model !== s.model)); await kv.set('servers', [...saved, s]); const found = (await models.look()).find((r) => this.is(s, r.id) || r.also.some((id) => this.is(s, id)));
-    if (!found) { await kv.set('servers', saved); return false; } if (s.model) await models.choose(found.id); if (!stay) this.show(null); return true;
+    const { kv, models } = this.sheet;
+    // A typo must not discard the last working address or key. Providers
+    // with an explicit model have already listed it in the previous step.
+    const checked = s.model ? null : await models.addresses.checkServer(s);
+    if (checked && !checked.routes.length) return false;
+    await kv.change('servers', (all = []) => [...all.filter((x) => x.base !== s.base || (x.model && s.model && x.model !== s.model)), s]);
+    const found = (await models.serversChanged(checked)).find((r) => this.is(s, r.id) || r.also.some((id) => this.is(s, id)));
+    if (!found) return false;
+    if (s.model && (!models.localOnly || found.near === 0)) await models.choose(found.id);
+    if (!stay) this.show(null); return true;
   }
 
   /** A provider and a key, and then which of its models. */
@@ -43,10 +69,11 @@ export class Choice {
   }
   which(base, key, list, now = null) {
     const { sheet } = this, name = nameOf(base) ?? 'That server', pick = el('select', { ariaLabel: 'Model' }, list.map((m) => el('option', { value: m.id, textContent: m.name })));
-    return el('div', {}, el('p', { className: 'small', textContent: now ? `You are signed in. “${now}” answers now. ${name} has ${list.length} more to choose from.` : `${name} has ${list.length === 1 ? 'this one' : `${list.length} models`} for you. Which one should answer?` }), sheet.row(pick, sheet.button('Use it', async (b) => { b.disabled = true; if (!(await this.take({ base, key, name, model: pick.value }))) this.say(`${name} does not answer.`); }, 'primary'), sheet.button('×', () => this.show(null), 'plain')));
+    const signed = sheet.models.localOnly ? `You are signed in. “${now}” is saved but cannot answer with This device only.` : `You are signed in. “${now}” answers now.`;
+    return el('div', {}, el('p', { className: 'small', textContent: now ? `${signed} ${name} has ${list.length} more to choose from.` : `${name} has ${list.length === 1 ? 'this one' : `${list.length} models`} for you. Which one should answer?` }), sheet.row(pick, sheet.button('Use it', async (b) => { b.disabled = true; if (!(await this.take({ base, key, name, model: pick.value }))) this.say(`${name} does not answer.`); }, 'primary'), sheet.button('×', () => this.show(null), 'plain')));
   }
   /** Back from signing in. The first one answers at once, so nobody has to choose who does not want to. Whoever had already pressed the button in the bar sees that being made, and not the panel. */
-  async arrive(key) { const { sheet } = this, { canvas } = sheet, goes = !!canvas.keptFor('_piece:bar').wanted; if (!goes) sheet.toggle(true); try { const list = await offered({ base: OPEN, key }); await this.take({ base: OPEN, key, name: nameOf(OPEN), model: list[0].id }, true); this.show(this.which(OPEN, key, list.slice(1), list[0].name)); if (goes) return canvas.note(`You are signed in. “${list[0].name}” answers now.`, 'Choose another', () => canvas.panel('model')); } catch (e) { this.say(e.message); if (goes) return canvas.panel('model'); } sheet.el.querySelector('[data-part=model]')?.scrollIntoView({ block: 'start' }); }
+  async arrive(key) { const { sheet } = this, { canvas } = sheet, goes = !!canvas.keptFor('_piece:bar').wanted; if (!goes) sheet.toggle(true); try { const list = await offered({ base: OPEN, key }); if (!await this.take({ base: OPEN, key, name: nameOf(OPEN), model: list[0].id }, true)) throw Error('OpenRouter does not answer.'); this.show(this.which(OPEN, key, list.slice(1), list[0].name)); if (goes) return canvas.note(sheet.models.localOnly ? 'Signed in. This device only is on, so OpenRouter cannot answer.' : `You are signed in. “${list[0].name}” answers now.`, 'Choose another', () => canvas.panel('model')); } catch (e) { this.say(e.message); if (goes) return canvas.panel('model'); } sheet.el.querySelector('[data-part=model]')?.scrollIntoView({ block: 'start' }); }
 
   async byAddress(v) { const [at, key] = (/^https?:\/\//.test(v) ? v : 'http://' + v).split(/\s+/); let base = at.replace(/\/+$/, ''); if (!/\/v\d/.test(base)) base += '/v1'; if (!(await this.take({ base, key: key ?? null }))) throw Error((this.sheet.doors.far && isHere(base) && (await this.shy(key))) || 'No models answered there. If it needs a key, type it after the address, with a space between.'); }
   /** On this computer, from a page on the web: only when the person says so, for their browser asks them. */

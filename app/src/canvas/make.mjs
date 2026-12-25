@@ -37,9 +37,10 @@ export function prepare(host, { text, target, recent, just }) {
 /** target: the piece the request is about. recent: the one that was made or changed for this person a moment ago, and may be meant.
  * just: change the piece only for this person; everyone else keeps theirs. words: what the change is called in the history. tells: what the chat says about it, as records
  * that go into the same change, so that the two come, and are erased, together. It has room for the whole answer; `says` is what the bar shows of it. */
-export async function make(host, { text, words = text, target = null, recent = null, near = null, just = false, anyone = false, signal, show, tells = () => null, sessionId = null, resume = null }) {
+export async function make(host, { text, words = text, target = null, recent = null, near = null, just = false, anyone = false, signal, show, tells = () => null, sessionId = null, resume = null, checkPermission = null }) {
   if (resume) { show({ state: 'Reconnecting' }, true); resume = await reconnect(host.models, resume, signal); }
   const mayWrite = () => { signal.throwIfAborted(); if (host.gone) throw Error('The page closed.'); return true; };
+  const readyToWrite = async () => { await checkPermission?.(); return mayWrite(); };
   const context = prepare(host, { text, target, recent, just });
   const active = sessionId && await session(host, sessionId, context, { just, recent, near }, signal, resume);
   const { basis, pieces, here, room, schemaOnly, system, shown } = context;
@@ -60,14 +61,14 @@ export async function make(host, { text, words = text, target = null, recent = n
       const turn = active?.turn({ round, asked, tried, told, wears, shown: [...shown], extra: messages.slice(1) });
       show({ state: round === 1 ? 'Thinking' : 'Mending it' }, true);
       let parsedAt = -Infinity;
-      const answer = await host.models.think({ system, messages, signal, talk, anyone, turn, onText: (_, all) => { const tick = performance.now(); if (tick - parsedAt < 80) return; parsedAt = tick; const r = readAnswer(all, { open: true }), at = r.pieces.at(-1); if (!target && at && (at.name ? !pieces.some((p) => same(p.name, at.name)) : at.code.length > 200)) place(); show({ state: at?.name ? `Writing ${at.name}` : r.pieces.length ? 'Writing' : 'Thinking', words: all.length }); } });
+      const answer = await host.models.think({ system, messages, signal, talk, anyone, turn, checkPermission, onText: (_, all) => { const tick = performance.now(); if (tick - parsedAt < 80) return; parsedAt = tick; const r = readAnswer(all, { open: true }), at = r.pieces.at(-1); if (!target && at && (at.name ? !pieces.some((p) => same(p.name, at.name)) : at.code.length > 200)) place(); show({ state: at?.name ? `Writing ${at.name}` : r.pieces.length ? 'Writing' : 'Thinking', words: all.length }); } });
       signal.throwIfAborted(); const read = readAnswer(answer.text); show({ by: answer.model, model: host.models.label(talk.route) }); if (read.look) wears = asLook(read.look);
       // Another round goes on from this answer. A small model has no room for every try so far: then it gets only the last one, and if that is too much, there is none.
       const next = (why, most = ROUNDS, letters = answer.text.length * 1.3) => { const more = [{ role: 'assistant', content: answer.text }, { role: 'user', content: why }]; return round >= most ? null : [[...messages, ...more], [messages[0], ...more]].find((m) => host.models.fits?.({ system, messages: m, talk, letters }) ?? true) ?? null; }, again = (why, most) => { const m = next(why, most); if (m) messages = m; return !!m; };
       const look = (p) => { if (pieces.reduce((n, x) => n + (shown.has(x.id) ? x.code.length : 0), p.code.length) > room || !next(LOOK(p), ROUNDS, p.code.length * 1.3)) return false; shown.add(p.id); return true; };
       let plan = read.pieces.length || read.edits.length ? plan_(host, read, { target, pieces, box, text, shown, look }) : null;
       if (wears && just) throw Error('The canvas looks the same for everyone, so it was left as it is. Ask again without “Only for me”.');
-      if (read.look && plan === null && !tried) { const whole = read.says || 'The canvas has another look.'; await host.space.set({ '_theme:main': wears, ...tells(whole, []) }, words, true, mayWrite); return { ok: true, says: brief_(whole), whole, pieces: [], kept: true }; }
+      if (read.look && plan === null && !tried) { const whole = read.says || 'The canvas has another look.'; await host.space.set({ '_theme:main': wears, ...tells(whole, []) }, words, true, readyToWrite); return { ok: true, says: brief_(whole), whole, pieces: [], kept: true }; }
       if (plan === null) {
         const whole = read.says;
         if (whole && wantsWords(text)) return { ok: true, outcome: 'Answered', says: whole.length > 1200 ? `${whole.slice(0, 1200)}…` : whole, whole, pieces: [] };
@@ -118,8 +119,8 @@ export async function make(host, { text, words = text, target = null, recent = n
         if (!moved.length) {
           live = []; for (const t of now) { t.poke?.close(); if (host.coming.get(t.id) !== t.frame) { t.frame.whole(); t.frame.behind = true; } /* something else was tried in its place meanwhile, and it was told of nothing */ host.coming.set(t.id, t.frame); }
           // The queue can still be busy when Stop is pressed. Check again at the head of it.
-          const ready = () => {
-            mayWrite(); sameExamples();
+          const ready = (notes) => {
+            sameExamples(notes); mayWrite();
             if (just) for (const { id, name, was } of worn) {
               const p = host.piece(id);
               if (p?.code !== was.code || p.saved !== was.saved || p.mine !== was.mine) throw Error(`${name} changed meanwhile. Check your version before asking again.`);
@@ -128,9 +129,18 @@ export async function make(host, { text, words = text, target = null, recent = n
           };
           let is = false;
           try {
-            if (Object.keys(v).length) await host.space.set(just ? v : { ...v, ...tells(whole, made) }, just ? 'Keeps a library' : words, true, ready);
-            // Only library text was shared for a personal edit; its own save is still ahead.
-            if (just) ready();
+            if (Object.keys(v).length) {
+              const current = async () => {
+                if (checkPermission) await checkPermission(); // refreshes the examples too
+                else if (now.some((t) => t.was)) await host.refreshRules();
+                return ready();
+              };
+              await host.space.set(just ? v : { ...v, ...tells(whole, made) }, just ? 'Keeps a library' : words, true, current);
+            }
+            if (just && !moved.length) {
+              await checkPermission?.();
+              await host.savePersonal(worn, ready);
+            }
             is = !moved.length;
           } finally { if (!is) live = now; }
         }
@@ -141,7 +151,6 @@ export async function make(host, { text, words = text, target = null, recent = n
           if (times < 5 && both.every(Boolean)) { plan = both; continue; } if (again(moved.map((t) => MOVED(here(t), schemaOnly ? 'Another person' : host.nameOf(by(t, 'code')))).join('\n\n'), ROUNDS + 1)) continue rounds;
           const [has, they] = who(by(moved[0], 'code')); throw Error(`${has} changed ${moved[0].name} meanwhile. It is as ${they} left it: ask again.`);
         }
-        for (const t of worn) host.wear(t.id, t.code, t.libs);
         await Promise.all(now.map(async (t) => { // each as soon as nobody is busy in the one before it
           const begun = t.was ? await host.begunIn(t.id, 1200, 8000) : null, is = host.piece(t.id); if (host.coming.get(t.id) === t.frame) host.coming.delete(t.id);
           if (t.frame.dead || (t.was && is?.code !== t.code)) return t.frame.close(); // turned away, changed again or removed meanwhile, or this person sees a version of their own, and that stays

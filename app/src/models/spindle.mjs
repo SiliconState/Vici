@@ -67,7 +67,7 @@ export function spindle() {
     let id = talk.thread, opened;
     const prompt = id || (old && turn.resume.step.round > 1) ? messages.at(-1).content : first;
     const stamp = turn && await fingerprint(provider, model, prompt);
-    signal?.throwIfAborted(); beforeSend?.();
+    await beforeSend?.(); signal?.throwIfAborted();
     let pending;
     starting++;
     try {

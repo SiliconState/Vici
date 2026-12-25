@@ -254,7 +254,7 @@ sections.first = async () => {
     const id = await p.run(async () => { const id = '_piece:broken'; await app.space.set({ [id]: { name: 'Broken', code: '<p>x</p><script>throw Error("no")</' + 'script>', x: 40, y: 900, w: 300, h: 200 } }); return id; }); await p.run((id) => { app.canvas.stale.set(id, { code: app.canvas.piece(id).code, by: null, problems: [{ text: 'It fails.' }], started: true }); app.canvas.standIns(); }, id);
     await until('it is offered', () => p.run(() => [...document.querySelectorAll('.resting button')].some((b) => b.textContent === 'Have it mended'))); await press(p, 'Have it mended', '.resting'); await until('the panel', panel); assert.equal(await p.run(() => app.canvas.works.length), n); await shut(); await p.run((id) => { app.canvas.remove(id); undo(); }, id);
   });
-  await check('two tabs that waited for the same do it once', async () => { const b = await visit('first-two', { ...size, model }), got = await b.p.run(async () => { const { canvas } = app, all = await Promise.all([1, 2].map(() => canvas.buildFor(canvas.bar, 'a packing list', null, false, 5))); return [all.map((r) => r.pieces.length).sort(), canvas.pieces().filter((x) => /Packing/.test(x.name)).length]; }); assert.deepEqual(got, [[0, 1], 1]); await b.end(); }, 30_000);
+  await check('two tabs that waited for the same do it once', async () => { const b = await visit('first-two', { ...size, model }), got = await b.p.run(async () => { const { canvas } = app; canvas.keepFor('_piece:bar', { draft: 'a packing list', wanted: { at: 5, what: {} } }); await canvas.saveNow(); const all = await Promise.all([1, 2].map(() => canvas.buildFor(canvas.bar, 'a packing list', null, false, 5))); return [all.map((r) => r.pieces.length).sort(), canvas.pieces().filter((x) => /Packing/.test(x.name)).length]; }); assert.deepEqual(got, [[0, 1], 1]); await b.end(); }, 30_000);
   await check('nor once more when the tab that did it is closed, and the other one finds a model later', async () => {
     const b = await visit('first-closed', { ...size }), at = await b.p.run(() => location.href), n = model.asked.length, words = (q) => q.inside('Bar', () => document.querySelector('textarea').value), waits = (q) => q.inside('Bar', () => piece.kept.wanted?.at ?? null); await b.p.click(...(await b.p.find('Bar', 'textarea'))); await sleep(150); await b.p.type('a packing list'); await b.p.key('Enter'); await until('it waits', () => waits(b.p)); await sleep(500);
     const two = await b.c.open(at, { width: 1280, height: 800 }); await until('the other tab waits for it too', async () => (await two.run(() => !!globalThis.app?.canvas.bar?.seen).catch(() => false)) && !!(await waits(two)), 15_000); await b.p.send('Page.bringToFront'); await b.p.run((u) => app.sheet.addModel(u), model.url); const made = (q) => q.run(() => app.canvas.pieces().filter((x) => /Packing/.test(x.name)).length); await until('it is made', () => made(b.p)); await b.p.run(() => app.canvas.saveNow()); assert.equal(model.asked.length, n + 1); await b.p.close(); await two.send('Page.bringToFront');
@@ -290,6 +290,24 @@ sections.cut = async () => {
     const n = model.asked.length; go = null; await a.aim('Board'); await a.say('more columns please'); await asks(n + 1); await p.run(() => sessionStorage.clear()); await p.afresh(); await back(); await until('the words stand there', async () => (await stands())[0] === 'more columns please', 5000); assert.deepEqual(await stands(), ['more columns please', WHY, 'Board']); go(); await a.shot('cut-short'); await p.run(() => app.sheet.toggle(false));
     await p.run(() => app.canvas.panel('chat')); const turn = await until('the chat says so too', () => p.run(() => [...document.querySelectorAll('#chat .turn')].at(-1)?.innerText)); assert.match(turn, /more columns please/); assert(turn.includes(WHY), turn); assert.match(turn, /Try again/); await a.shot('cut-short-chat'); await p.run(() => app.canvas.chat.toggle(false)); assert.deepEqual(await notes(), [['more columns please', false, false]]); await empty();
   }, 40_000);
+  await check('a request made with a tool’s permission cannot continue without it on reload', async () => {
+    const n = model.asked.length; go = null;
+    await p.run(async () => {
+      const c = app.canvas, f = { id: c.bar.id, name: 'Edited bar', code: c.bar.code + '<!-- edited -->', from: { by: 'someone else', change: 'one' }, lastInput: Date.now() };
+      await c.changeGrant(f.id, 'canvas', undefined, { ok: true, ...f.from });
+      c.buildFor(f, 'a tide table for the bar', null);
+    });
+    await asks(n + 1);
+    const id = await p.run(async () => {
+      const c = app.canvas, id = c.bar.id;
+      await c.changeGrant(id, 'canvas', c.mine.grants[id].canvas, null);
+      return c.works[0].id;
+    });
+    await p.afresh(); await back(); go();
+    await until('no pending turn', () => p.run((id) => !app.canvas.mine.asked?.[id]?.on, id));
+    assert.equal(await a.piece('Tides'), null); assert.equal(model.asked.length, n + 1);
+    await until('the request is back', async () => (await stands())[0] === 'a tide table for the bar'); await empty();
+  }, 30_000);
   await check('a receipt with no corresponding worker turn restores the words, never a second call', async () => {
     const n = model.asked.length; go = null; await a.say('a tide table please'); await asks(n + 1);
     const id = await p.run(() => {
@@ -363,7 +381,7 @@ sections.cut = async () => {
     const at = await p.run(() => location.href), n = model.asked.length, open = async () => { const q = await a.c.open(at, { width: 1280, height: 800 }); await back(q); return q; }, one = await open(); await one.inside('Bar', () => { const t = document.querySelector('textarea'); t.value = ''; t.dispatchEvent(new Event('input')); }); await sleep(400); go = null; await one.run((id) => { app.canvas.write(app.canvas.piece(id), null, null, true, 'more columns, for me'); document.querySelector('.card.ask .primary').click(); }, (await a.piece('Board')).id); await asks(n + 1); const two = await open(); await sleep(1200); go(); await until('it is made', () => one.run(() => app.canvas.works[0].ok === true)); await sleep(1500);
     assert.deepEqual((await stands(two)).slice(0, 2), ['', null]); const of = (await notes(two)).filter(([text]) => text === 'more columns, for me'); assert.deepEqual(of, [['more columns, for me', false, true]]); await one.close(); await two.close(); await p.send('Page.bringToFront');
   }, 60_000);
-  await check('and where two tabs have waited for the same, it is done once there too', async () => { assert.deepEqual(await p.run(() => Promise.all([1, 2].map(() => app.canvas.buildFor(app.canvas.bar, 'a packing list', null, false, 7))).then((all) => all.map((r) => r.pieces.length).sort())), [0, 1]); }, 30_000);
+  await check('and where two tabs have waited for the same, it is done once there too', async () => { assert.deepEqual(await p.run(async () => { const { canvas } = app; canvas.keepFor('_piece:bar', { draft: 'a packing list', wanted: { at: 7, what: {} } }); await canvas.saveNow(); const all = await Promise.all([1, 2].map(() => canvas.buildFor(canvas.bar, 'a packing list', null, false, 7))); return all.map((r) => r.pieces.length).sort(); }), [0, 1]); }, 30_000);
   await check('what was finished in the last moment is not said to have been cut short', async () => {
     await p.send('Page.bringToFront'); await p.afresh(); await back(); await sleep(600); await empty(); await until('the bar is empty', async () => (await stands())[0] === ''); await p.run(async () => { app.canvas.mine.asked.late = { text: 'a late one', typed: true, at: Date.now(), on: true }; await app.space.set({ '_said:late': { text: 'a late one', says: 'Made it.', took: 5, made: [] } }, 'a late one', false); await app.canvas.saveNow(); }); await p.afresh(); await back(); await until('it is struck out', async () => !(await notes()).some(([text]) => text === 'a late one')); await sleep(600); assert.equal((await stands())[0], '');
   }, 40_000);

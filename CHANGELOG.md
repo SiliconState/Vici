@@ -9,6 +9,9 @@
 - Review records, resolve conflicting decisions and export only current, verified rows. Forms have more room on phones. Tools can follow changed records and keep heavy work on this device with a time limit.
 - Tools can ask to use your microphone, camera or a screen, window or tab you choose. Allow once and stop from the canvas. Access never carries over to a new version or a reload.
 - Stop cancels changes and answers still waiting to be saved. Switching to **Only for me** during a check cancels the shared save. If the examples change, the old checks no longer count.
+- Model choices and privacy settings follow across tabs. A failed server change leaves the working address in place. A tool allowed to ask a free model without a prompt cannot fall back to a paid one.
+- Revoking a permission also stops requests and changes still waiting for that permission, including file additions and commands. A tested edit cannot replace a newer personal version saved in another tab.
+- Clearing the tool in the bar with × keeps it cleared even if a previous click is still catching up.
 
 ## 0.0.9 (2026-12-24)
 

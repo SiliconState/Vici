@@ -82,13 +82,43 @@ export class Code {
         if (this.tried !== this.text) { this.tell(); await this.try(); for (let i = 0; i < 60 && this.busy; i++) await sleep(200); } if (shut() || Date.now() > late) return; // somebody else has changed the same lines, or taken it away: then the one who writes decides
         ({ text } = this); const { base } = this; if (this.tried !== text) { await sleep(50); continue; } /* a change is there a moment before anybody is told of it: that word must be able to get through */ if (text === base) return; if (this.faults.length && !this.anyway) { this.anyway = true; return; }
         const p = canvas.piece(id), f = canvas.frames.get(id), { texts, libs } = canvas.keeps(f?.code === text ? f : null); if (!p) return;
-        const sameExamples = guardExamples(canvas, [id]);
+        const sameExamples = guardExamples(canvas, [id]), shared = canvas.author(id, true).change;
+        // A personal version hides changes to the shared tool from follow().
+        // Compare against what will be replaced, and never overwrite a newer one.
+        const ready = (notes) => {
+          sameExamples(notes);
+          if (shut() || canvas.piece(id)?.saved !== base) return false;
+          if (!just && p.mine && canvas.author(id, true).change !== shared) throw Error('The shared version changed. Check it before saving for everyone.');
+          return true;
+        };
         if (canvas.mine.examples?.[id]?.length) {
-          if (!await canvas.checkChange({ ...p, code: base }, text, saving.signal) || shut()) return;
+          if (!await canvas.checkChange({ ...p, code: just ? base : p.shared }, text, saving.signal) || shut()) return;
           if (this.text !== text || this.base !== base) continue;
         }
-        this.sent = text; if (just) { sameExamples(); canvas.wear(id, text, libs.libs); break; }
-        if (await space.set({ ...texts, [id]: { code: text, ...libs } }, `Edited ${p.name} by hand`, true, () => !shut() && sameExamples() && canvas.piece(id)?.saved === base)) { if (p.mine) canvas.wear(id, null); break; } if (shut()) return; this.follow();
+        this.sent = text;
+        if (just) {
+          if (!await canvas.savePersonal([{ id, was: p, code: text, ...libs }], ready)) return;
+          break;
+        }
+        const current = async () => {
+          if (p.mine) {
+            await canvas.saveNow(); // merge the latest personal version before replacing it
+            if (canvas.mine.lens[id]?.code !== base) {
+              canvas.refresh(); this.follow();
+              throw Error('Your personal version changed. Check it before saving for everyone.');
+            }
+          } else await canvas.refreshRules();
+          return ready();
+        };
+        if (await space.set({ ...texts, [id]: { code: text, ...libs } }, `Edited ${p.name} by hand`, true, current)) {
+          if (p.mine) {
+            // Another tab can still write while the shared change goes to disk.
+            await canvas.saveNow((n) => { if (n.lens[id]?.code === base) delete n.lens[id]; });
+            canvas.refresh(); canvas.onWhen?.();
+          }
+          break;
+        }
+        if (shut()) return; this.follow();
       }
       if (this.id !== id) { if (canvas.mine.drafts?.[id]?.code === text) this.forget(id); return; } this.base = text; this.ed?.base(text); this.anyway = false; this.saved = just ? 'me' : 'all'; this.from = this.went = null; canvas.undraft(id); this.forget(); if (this.text !== text) this.later();
     } catch (e) { if (!saving.signal.aborted) this.faults = [{ text: `It was not saved. ${e.message}`, line: null }]; }

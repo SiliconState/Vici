@@ -19,8 +19,7 @@ export function examplesFor(sheet, p) {
     testing?.abort(); testing = null;
     shown = JSON.stringify(examples[id] ?? []);
     list.replaceChildren(...(examples[id] ?? []).map((x, i) => sheet.row(el('span', { className: 'grow', textContent: `${x.button || 'Input'} → ${x.expected.slice(0, 80)}${x.url ? ' · GET pinned' : ''}` }), sheet.button('Remove', () => {
-      if (!current()) return;
-      examples[id].splice(i, 1); if (!examples[id].length) delete examples[id]; canvas.saveMine(); refresh();
+      save(examples[id]?.filter((_, j) => i !== j) ?? []);
     }))));
     run.disabled = !examples[id]?.length; results.replaceChildren();
     notice.textContent = run.disabled ? 'No examples saved.' : '';
@@ -30,14 +29,31 @@ export function examplesFor(sheet, p) {
     if (shown === JSON.stringify(examples[id] ?? [])) return true;
     refresh(); notice.textContent = 'The examples changed. Check the list again.'; return false;
   };
-  const add = sheet.button('Keep this example', () => {
+  // Check the list inside the same transaction as the edit. An old dialog
+  // must not delete a different example or undo an addition in another tab.
+  const save = async (next) => {
+    if (!current()) return false;
+    const before = shown; let saved = false;
+    try {
+      await canvas.saveNow((notes) => {
+        if (JSON.stringify(notes.examples[id] ?? []) !== before) return;
+        if (next.length) notes.examples[id] = next; else delete notes.examples[id];
+        saved = true;
+      });
+    } catch (e) { notice.textContent = `Not saved. ${e.message}`; return false; }
+    refresh();
+    if (!saved) notice.textContent = 'The examples changed. Check the list again.';
+    return saved;
+  };
+  const add = sheet.button('Keep this example', async () => {
     if (!expected.value.trim()) return expected.focus();
     if (!count.checkValidity()) return count.reportValidity();
     if (url.value && (!url.checkValidity() || !/^https?:\/\//i.test(url.value))) { notice.textContent = 'Use a full HTTP or HTTPS address.'; return url.focus(); }
     const example = { input: input.value, button: button.value.trim(), expected: expected.value.trim(), count: count.value === '' ? null : count.valueAsNumber, url: url.value, response: response.value };
     const next = [...(examples[id] ?? []), example];
     if (next.length > 8 || JSON.stringify(next).length > 500_000) { notice.textContent = 'Keep up to 8 examples and 500,000 characters per tool.'; return; }
-    examples[id] = next; canvas.saveMine(); refresh(); notice.textContent = 'Kept on this device.';
+    if (!await save(next)) return;
+    notice.textContent = 'Kept on this device.';
     for (const e of [input, button, expected, count, url, response]) e.value = '';
   });
   const run = sheet.button('Test change', async () => {
@@ -46,7 +62,10 @@ export function examplesFor(sheet, p) {
     testing = new AbortController(); const { signal } = testing;
     run.disabled = true; results.replaceChildren(); notice.textContent = 'Checking…';
     try {
+      await canvas.refreshRules();
+      if (signal.aborted || !current()) return;
       const tested = await compareExamples(canvas, { ...now, code: now.saved }, now.code, structuredClone(examples[id]), signal);
+      await canvas.refreshRules();
       if (signal.aborted || !current()) return;
       const latest = canvas.piece(id);
       if (latest?.code !== now.code || latest.saved !== now.saved) { notice.textContent = 'The tool changed. Test it again.'; return; }

@@ -25,32 +25,56 @@ export const cloudOf = (model) => (/[:-]cloud$/.test(model) ? 'ollama.com' : nul
 
 export class Models {
   constructor({ sources = [], keep, far = false, inWorker = null }) { this.inWorker = inWorker; this.far = far; this.sources = sources; this.keep = keep; this.hears = new Set(); this.asked = new Map(); this.all = []; this.chosen = null; for (const s of sources) s.on?.(() => this.look(s)); }
-  async open() {
-    this.chosen = (await this.keep.get('model')) ?? null;
-    const policy = await this.keep.get('modelPolicy');
-    this.localOnly = policy?.localOnly === true;
-    this.schemaOnly = policy?.schemaOnly === true;
-    await this.look(); return this;
+  async open(channel = null) {
+    this.channel = channel;
+    if (channel) channel.onmessage = ({ data }) => this.settings().then(() => data === 'servers' && this.look(this.addresses)).catch(() => {});
+    await this.settings(); await this.look(); return this;
   }
-  async policy({ localOnly = this.localOnly, schemaOnly = this.schemaOnly }) {
-    this.localOnly = localOnly; this.schemaOnly = schemaOnly;
+  // A broadcast updates the other bars, but a sleeping tab can miss it.
+  // Read the actual limits before sending, including after a worker probe.
+  async settings() {
+    const saving = this.saving;
+    try {
+      if (saving) await saving;
+      const [choice, policy] = await Promise.all([this.keep.get('model'), this.keep.get('modelPolicy')]);
+      if (saving !== this.saving) return this.settings();
+      const chosen = choice ?? null, localOnly = policy?.localOnly === true, schemaOnly = policy?.schemaOnly === true;
+      if (this.chosen === chosen && this.localOnly === localOnly && this.schemaOnly === schemaOnly) return;
+      Object.assign(this, { chosen, localOnly, schemaOnly });
+    } catch { throw Object.assign(Error('Could not check your model settings. No request sent.'), { interrupted: true }); }
     for (const run of this.hears) run();
-    await this.keep.set('modelPolicy', { localOnly, schemaOnly });
+  }
+  async save(write) {
+    this.saving = Promise.resolve(write);
+    await this.saving; this.channel?.postMessage('changed'); await this.settings();
+  }
+  get addresses() { return this.sources.find((s) => s.checkServer); }
+  async serversChanged(checked = null) {
+    this.channel?.postMessage('servers');
+    await this.settings(); return this.look(this.addresses, checked);
+  }
+  policy(patch) {
+    // Ticking one box must not untick the other in another tab.
+    const merge = (old) => ({ localOnly: old?.localOnly === true, schemaOnly: old?.schemaOnly === true, ...patch });
+    const key = 'modelPolicy';
+    const write = async () => this.keep.change ? this.keep.change(key, merge) : this.keep.set(key, merge(await this.keep.get(key)));
+    return this.save(write());
   }
   add(source) { this.sources.push(source); source.on?.(() => this.look(source)); return this.look(source); }
   on(what, run) { this.hears.add(run); return () => this.hears.delete(run); }
   /** Looks again at what there is: with `only`, at that one source, which has just said it has news, and what the others said last still counts. Somebody who comes or goes is
    * news of the canvas, and no reason to ask every model server and every provider again. Slow or broken sources never hold up the others. Looks can overlap, when somebody
    * joins while a model is being added: each answers with what it found itself, unless a later one was quicker. */
-  async look(only = null) {
-    const ask = async (s) => { try { return await Promise.race([s.routes(), new Promise((r) => setTimeout(r, 6000, []))]); } catch { return []; } };
+  async look(only = null, checked = null) {
+    const ask = async (s) => { try { return await Promise.race([s === only && checked ? s.routes(checked) : s.routes(), new Promise((r) => setTimeout(r, 6000, []))]); } catch { return []; } };
     for (const s of this.sources) if (!only || s === only || !this.asked.has(s)) this.asked.set(s, ask(s)); const n = (this.n = (this.n ?? 0) + 1), lists = await Promise.all(this.sources.map((s) => this.asked.get(s)));
-    if (n < (this.got ?? 0)) return this.all; this.got = n; const was = JSON.stringify([this.label(), this.all.map((r) => r.id)]);
+    if (n < (this.got ?? 0)) return this.all; this.got = n;
+    const shown = () => JSON.stringify([this.label(), this.all.map((r) => [r.id, r.near, r.free, r.also])]), was = shown();
     // Found twice, it is listed once: as the first source knows it, which asked the server itself. It still answers to its other names.
     const all = []; for (const r of lists.flat()) { const twin = r.is && all.find((x) => x.is === r.is); if (twin) twin.also.push(r.id); else all.push({ ...r, i: all.length, also: [] }); }
-    this.all = all.sort((a, b) => place(a) - place(b) || a.i - b.i); if (JSON.stringify([this.label(), this.all.map((r) => r.id)]) !== was) for (const run of this.hears) run(); return this.all;
+    this.all = all.sort((a, b) => place(a) - place(b) || a.i - b.i); if (only?.checkServer || shown() !== was) for (const run of this.hears) run(); return this.all;
   }
-  async choose(id) { this.chosen = id; await this.keep.set('model', id); for (const run of this.hears) run(); }
+  choose(id) { return this.save(this.keep.set('model', id)); }
   /** The one that was chosen, if it is there now. */
   get picked() { return this.all.find((r) => r.id === this.chosen || r.also.includes(this.chosen)) ?? null; }
   // An explicit choice is a constraint, not an ordering hint. Do not silently
@@ -81,24 +105,28 @@ export class Models {
 
   /** `talk`: several questions that belong together, answered by one model; without it, this is the only one. `anyone`: this person did not ask for it just now, so what answers them alone is left out. */
   async think({ talk, ...q }) { if (talk) return this.answer({ ...q, talk }); const once = {}; try { return await this.answer({ ...q, talk: once }); } finally { once.end?.(); } }
-  async answer({ system = '', messages, signal = null, onText = null, talk, anyone = false, turn = null }) {
+  async answer({ system = '', messages, signal = null, onText = null, talk, anyone = false, freeOnly = false, checkPermission = null, turn = null }) {
+    await this.settings();
     const resume = turn?.resume;
-    const line = (talk.route ? [talk.route] : this.line()).filter((r) => (!anyone || !r.only) && (!resume || (r.id === resume.route && r.near === resume.near)));
+    const allowed = (r) => (!anyone || !r.only) && (!freeOnly || r.free === true);
+    const line = (talk.route ? [talk.route] : this.line()).filter((r) => allowed(r) && (!resume || (r.id === resume.route && r.near === resume.near)));
     if (!line.length) throw Error(this.lacking());
     let why = null, begun = false;
     for (const r of line) {
       let all = ''; const quiet = new AbortController(), stop = () => quiet.abort(); signal?.addEventListener('abort', stop); if (signal?.aborted) quiet.abort();
       // Selection, worker discovery and engine setup can all yield to a change
       // of policy. A repair cannot drop samples already in its conversation.
-      const beforeSend = () => {
-        quiet.signal.throwIfAborted();
+      const beforeSend = async () => {
+        await Promise.all([this.settings(), r.checkSaved?.(), checkPermission?.()]); quiet.signal.throwIfAborted();
         if (this.localOnly && r.near !== 0) throw Object.assign(Error('This device only. No further requests sent.'), { interrupted: true });
         if (this.schemaOnly && talk.schemaOnly === false) throw Object.assign(Error('Schema only is now on. Ask again to leave out samples, people and chat.'), { interrupted: true });
+        if ((this.chosen && this.picked?.id !== r.id) || !this.all.some((now) => now.id === r.id && now.near === r.near && allowed(now)))
+          throw Object.assign(Error('The model changed. Check your choice before asking again.'), { interrupted: true });
       };
       try {
         const q = { system, messages, signal: quiet.signal, talk, turn, beforeSend, onText: (t) => { all += t; onText?.(t, all); } };
         if (turn) await turn.select(r);
-        beforeSend();
+        await beforeSend();
         const worker = turn && this.inWorker && r.stream;
         if (resume && !worker && !r.resumable) throw Error('That model session is no longer available.');
         const out = await (worker ? this.inWorker(r, q) : r.think(q));
@@ -199,10 +227,26 @@ export function servers({ saved = async () => [], call = (...a) => fetch(...a), 
     }
     if (plain instanceof Error) throw plain; return among(want ? (Array.isArray(plain) ? plain : plain.data ?? []) : rowsOf(plain), (m) => m?.id, (m) => (isHere(base) || isHome(base) ? best(m.id) : 0)).map((m) => [m.id, { title: nameOf(base) ? titleOf(m) : null, longest: m.max_tokens > 0 ? m.max_tokens : null, most: [m.max_input_tokens, m.max_model_len, m.loaded_context_length, m.context_length, m.context_window, m.max_context_length, m.meta?.n_ctx].find((x) => x > 0) ?? null }]);
   };
-  return { async routes() {
-    const mine = await saved(), known = new Set(mine.map((s) => s.base)), look = async () => ((typeof knock === 'function' ? await knock() : knock) ? Promise.all(ports.map(async ([name, port]) => { const base = `http://127.0.0.1:${port}/v1`; if (known.has(base)) return []; try { return (await list(base, null, call)).map(([m, more]) => route(base, m, name, null, call, more)); } catch { return []; } })) : []);
-    const [found, typed] = await Promise.all([look(), Promise.all(mine.map(async (s) => { try { const all = await list(s.base, s.key, reach, s.model ? 2500 : 5000, s.model).catch((e) => { if (s.model) return []; throw e; }); return (s.model && !all.length ? [[s.model]] : all).map(([m, more]) => route(s.base, m, s.name ?? 'Model server', s.key, reach, more)); } catch { return s.model ? [route(s.base, s.model, s.name ?? 'Model server', s.key, reach)] : []; } }))]); return [...typed.flat(), ...found.flat()]; // both at once: neither waits for the other
-  } };
+  // A worker or repair may still hold a route from before a key was
+  // forgotten. Do not wait for the next round of discovery to retire it.
+  const same = (x, s) => x.base === s.base && x.model === s.model && x.key === s.key;
+  const from = async (s) => {
+    const all = await list(s.base, s.key, reach, s.model ? 2500 : 5000, s.model).catch(() => []);
+    const checkSaved = async () => {
+      if (!(await saved()).some((x) => same(x, s)))
+        throw Object.assign(Error('The saved model changed. Check your choice before asking again.'), { interrupted: true });
+    };
+    return (s.model && !all.length ? [[s.model]] : all).map(([m, more]) => ({ ...route(s.base, m, s.name ?? 'Model server', s.key, reach, more), checkSaved }));
+  };
+  return {
+    async checkServer(s) { return { server: s, routes: await from(s) }; },
+    async routes(checked) {
+      const mine = await saved(), known = new Set(mine.map((s) => s.base));
+      const look = async () => ((typeof knock === 'function' ? await knock() : knock) ? Promise.all(ports.map(async ([name, port]) => { const base = `http://127.0.0.1:${port}/v1`; if (known.has(base)) return []; try { return (await list(base, null, call)).map(([m, more]) => route(base, m, name, null, call, more)); } catch { return []; } })) : []);
+      const [found, typed] = await Promise.all([look(), Promise.all(mine.map((s) => checked && same(s, checked.server) ? checked.routes : from(s).catch(() => [])))]);
+      return [...typed.flat(), ...found.flat()]; // both at once: neither waits for the other
+    },
+  };
 }
 
 /** Models that others here offer, from a machine or from their browser. The words go there sealed; nobody on the way can read them. */

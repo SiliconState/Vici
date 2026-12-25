@@ -193,6 +193,24 @@ sections.hands = async () => {
     assert.match(model.asked.findLast((m) => /Just talk/.test(m.messages[1].content)).messages[1].content, /THE REQUEST, about the piece Shopping/); const beside = await p.run(() => { const s = document.querySelector('#stage'); for (let y = 60; y < innerHeight - 200; y += 20) for (let x = 20; x < innerWidth; x += 20) if (document.elementFromPoint(x, y) === s) return [x, y]; return null; }); assert(beside, 'there is an empty place'); await p.click(...beside); await until('no tool is meant any more', async () => (await meant()) === null);
     for (let i = 0; i < 2; i++) { await p.click(...(await p.find('Shopping', 'h2'))); await until('it is meant again', async () => (await meant()) === 'Shopping'); await p.click(...(await p.find('Bar', '#about button:last-child'))); await until('the × lets go of it', async () => (await meant()) === null); assert.equal(await p.inside('Bar', () => document.querySelector('form > button').textContent), 'Make'); }
   });
+  await check('the old focus arriving after × cannot put the next request back on that tool', async () => {
+    await nobody(); await aim('Shopping');
+    await until('ready to change', () => p.inside('Bar', () => !about.hidden));
+    // A press in the bar tells it about the focus, then the click clears it.
+    // Hold back the acknowledgement so we can read the bar between the two.
+    await p.run(() => {
+      const c = app.canvas;
+      c.aimFrom = (f, id) => new Promise((ok) => {
+        globalThis.clearAim = () => { delete c.aimFrom; ok(c.aimFrom(f, id)); };
+        f.feed('pieces'); f.post({ feed: ['work', { ...c.feedOf('work'), model: 'Between' }] });
+      });
+    });
+    try {
+      await p.inside('Bar', () => about.querySelector('button').click());
+      await until('the old focus arrived', () => p.inside('Bar', () => document.querySelector('#preview').textContent.startsWith('Between')));
+      assert.deepEqual(await p.inside('Bar', () => [about.hidden, document.querySelector('form > button').textContent]), [true, 'Make']);
+    } finally { await p.run(() => { globalThis.clearAim?.(); delete app.canvas.aimFrom; app.canvas.tellAll('work'); }); }
+  });
   await check('with a tool clicked, a wish for something else makes something else: only what grew out of that tool takes its place', async () => {
     const { id, code } = await piece('Shopping'), x = () => p.run((id) => app.canvas.piece(id), id); await aim('Shopping'); await made('A pocket calculator'); assert.equal((await x()).code, code); assert(await piece('Calculator')); await take('Calculator');
     await aim('Shopping'); await made('Call it groceries, with a question mark'); assert((await x()).code.includes("' ?'")); assert.equal(await piece('Groceries'), null); await aim('Shopping'); await made('Mark the title, and make a timer beside it'); assert((await x()).code.includes('class="x"')); assert(await piece('Timer')); await take('Timer'); await p.run(([id, code]) => app.space.set({ [id]: { code } }), [id, code]);

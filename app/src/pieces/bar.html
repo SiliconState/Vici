@@ -51,20 +51,28 @@
     text.placeholder = target ? `What should ${target.name} do differently?` : 'What do you want here?';
     tell();
   }
-  const inFront = () => all.find((p) => p.focused && !p.dock)?.id ?? null;
+  // The press in the bar may have sent the old focus back to us. Ignore it
+  // until the host has answered our latest choice, but keep the list current.
+  let aiming = null;
+  const inFront = () => aiming ? front : all.find((p) => p.focused && !p.dock)?.id ?? null;
   /** What is written here is kept, and with it what it is for: after a reload it still is. */
   const lay = () => piece.keep({ draft: text.value, about: text.value ? { ...meant } : null, wanted });
   /** Sets what the words are for. What stands at an edge is never in front: that such a one is meant, only the bar knows. */
   function aim({ piece: id, mine }) {
     const p = all.find((p) => p.id === id), to = p && !p.dock ? p.id : null; meant = { piece: p?.id ?? null, mine: !!mine }; chosen = !!mine;
-    if (to !== inFront()) { space.aim(to); all = all.map((p) => ({ ...p, focused: p.id === to })); } front = to; point();
+    if (to !== inFront()) {
+      const pending = aiming = space.aim(to);
+      const done = () => { if (aiming === pending) { aiming = null; point(); } };
+      pending.then(done, done);
+    }
+    front = to; point();
   }
   who.firstChild.onchange = () => { const mine = (chosen = who.firstChild.checked); meant = { ...meant, mine }; if (wanted) wanted = { ...wanted, what: { ...wanted.what, mine } }; point(); lay(); };
   about.querySelector('button:last-child').onclick = () => { wanted = null; aim({ piece: null, mine: false }); lay(); text.focus(); };
   /** The words no longer wait for a model. They stay where they are, for what they were. */
   function rest() { if (!wanted) return; const { what } = wanted; wanted = null; aim(what); lay(); }
   /** The words have done their work. What is in front counts again, if they were for something else. */
-  function sent() { text.value = ''; wanted = null; if (meant.piece !== front) front = undefined; point(); lay(); fit(); }
+  function sent(save = true) { text.value = ''; wanted = null; if (meant.piece !== front) front = undefined; point(); if (save) lay(); fit(); }
 
   /** What can be pressed below the box: with a model, and nothing here yet, a few things to ask for. Without one, tools that are made already: the first ones, or those that do what the words say. */
   const IDEAS = ['A list for tonight’s dinner', 'A timer we all see', 'A whiteboard to draw on together', 'A tiny game for two'].map((idea) => ({ idea })); let offers = [];
@@ -89,7 +97,7 @@
   /** Says something in a line. What stands there already is left alone, for somebody may be marking it, to copy it. */
   const put = (line, words, live = false) => { if (line.textContent !== words || !!line.querySelector('#live') !== live) line.replaceChildren(...(live ? [Object.assign(document.createElement('span'), { id: 'live' })] : []), words); };
   function tell() {
-    const preview = $('#preview'); preview.hidden = !work.ready || !text.value; preview.textContent = `${work.model} · ${work.schemaOnly ? 'Schema only' : 'Preview context'}${who.firstChild.checked && !who.hidden ? ' · Records shared' : ''}`;
+    const preview = $('#preview'); preview.hidden = !work.ready || !text.value.trim() || text.value.trimStart().startsWith('@'); preview.textContent = `${work.model} · ${work.schemaOnly ? 'Schema only' : 'Preview context'}${who.firstChild.checked && !who.hidden ? ' · Records shared' : ''}`;
     offer(); const off = $('#off'); off.hidden = true; const w = work, now = w.list.find((x) => x.on) ?? w.list[0], line = says.querySelector('p'), side = says.querySelector('small'), stop = $('#stop'), show = $('#show'); line.title = ''; line.onclick = null; show.hidden = !!now?.on || !now?.away || now.away === found; show.onclick = () => { found = now.away; show.hidden = true; space.show(now.away); };
     if (w.ready === false && !now?.on && !(now && !now.ok && now.id !== shut && (now.text?.startsWith('@') || now.text?.length > 100_000))) { // what was written to somebody needs none, and went wrong for another reason
       const c = w.ended ? null : w.could, ask = c?.here && !c.asked, ready = offers.map((x) => x.name).filter(Boolean), now_ = text.value.trim() && ready.length ? `${ready.join(' and ')} ${ready.length > 1 ? 'are' : 'is'} ready to use.` : '';
@@ -113,7 +121,16 @@
     const v = text.value.trim(); wanted = null; if (!v) return;
     if (v.length > 100_000) { rest(); lay(); space.build(v, what).catch(() => {}); return; } // the host explains the limit; never empty or retarget an oversized draft
     if (work.ready === false && !v.startsWith('@')) { wanted = { what, at: Date.now() }; meant = { ...what }; near = true; point(); lay(); if (!work.could?.asked && !offers.length) space.panel('model'); return; } // where a tool that is there already may do, nobody is sent to choose a model first
-    sent(); space.build(v, { ...what, once }).catch(() => again({ text: v, ...what }));
+    // For a waiting request the host clears the saved words only if this
+    // is still the request (and the audience) that is waiting there.
+    sent(once === null);
+    space.build(v, { ...what, once }).then((answer) => {
+      // The other tab cancelled or edited the draft. Show the saved words
+      // without writing them back or starting a different waiting request.
+      if (!answer?.missed || text.value) return;
+      const { draft, about } = piece.kept;
+      if (draft) { aim(about ?? {}); text.value = draft; point(); fit(); }
+    }, () => again({ text: v, ...what }));
   };
   /** Nothing came of it. What they wrote stands here again, for the same tool and the same people, unless they have written something else meanwhile. */
   const again = (x) => { if (text.value) return; text.value = x.text; aim(x); lay(); whole = true; mark(); tell(); };

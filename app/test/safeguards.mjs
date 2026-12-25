@@ -76,6 +76,23 @@ try {
     assert.equal(model.asked.length - n, 2);
     assert.equal((await x.build('What is this?')).ok, true); assert.equal((await x.last()).state, 'Answered');
   });
+  await check('the bar previews the actual model request, not a message addressed to the chat', async () => {
+    const write = (v) => p.inside('Bar', (v) => {
+      const text = document.querySelector('textarea'); text.value = v; text.dispatchEvent(new Event('input'));
+      return !!document.querySelector('#preview').getClientRects().length;
+    }, v);
+    try {
+      assert(await write('What is this?'));
+      await p.inside('Bar', () => document.querySelector('#preview').click()); await shows('Before you ask');
+      const prompt = await p.run(() => [...document.querySelectorAll('.dialog pre')].map((e) => e.textContent));
+      await p.run(() => document.querySelector('.dialog').remove());
+      const n = model.asked.length;
+      await p.inside('Bar', () => document.querySelector('form').requestSubmit());
+      await until('the previewed request', () => model.asked.length > n); await x.idle();
+      assert.deepEqual(prompt, model.asked.at(-1).messages.map((m) => m.content).reverse());
+      assert.equal(await write('@everyone Lunch?'), false);
+    } finally { await write(''); }
+  });
   await check('a repair cannot reuse the old prompt after turning on Schema only', async () => {
     const n = model.asked.length, build = x.build('Make a globe', null, null, false, true);
     try {
@@ -86,6 +103,19 @@ try {
       assert.equal(model.asked.length, n + 1);
     } finally { finishFirst?.(''); await p.run(() => app.models.policy({ schemaOnly: false })); }
   });
+  await check('model choices and both privacy limits follow between open tabs without a reload', async () => {
+    const tab = await x.c.open(await p.run(() => location.href)), original = await p.run(() => app.models.chosen);
+    try {
+      await until('the second tab', () => tab.run(() => globalThis.app?.models.ready()).catch(() => false), 15_000);
+      await Promise.all([p.run(() => app.models.policy({ schemaOnly: true })), tab.run(() => app.models.policy({ localOnly: true }))]);
+      await tab.run(() => app.models.choose('missing'));
+      const both = (t) => t.run(() => app.models.localOnly && app.models.schemaOnly && !app.models.ready() && app.models.chosen === 'missing');
+      await until('same settings', async () => await both(p) && await both(tab), 3000);
+    } finally {
+      await tab.close(); await p.send('Page.bringToFront');
+      await p.run(async (id) => { await app.models.policy({ localOnly: false, schemaOnly: false }); await app.models.choose(id); }, original);
+    }
+  }, 25_000);
   await check('Stop before a plain answer reaches the front of the write queue keeps it out of shared chat', async () => {
     await p.run(() => {
       const { space } = app, set = space.set;
@@ -115,6 +145,18 @@ try {
   });
   await p.run((id, code) => app.space.set({ [id]: { code, name: 'Tester', x: 0, y: 0, w: 360, h: 250 }, 'unrelated:x': { secret: 'unrelated-sample' } }), id, code('Old'));
   await until('Tester is ready', async () => (await x.seen('Tester')).includes('Old'));
+  await check('a tool asking a free model without a card never tries a paid fallback', async () => {
+    const result = await p.run(async (id) => {
+      const { canvas: c, models: m } = app, before = m.all, choice = m.chosen, tried = [];
+      const route = (id, free) => ({ id, free, near: free ? 2 : 3, name: id, also: [], think: async () => { tried.push(id); throw Error('busy'); } });
+      try {
+        m.all = [route('free', true), route('paid', false)]; await m.choose(null);
+        await c.askFor(c.frames.get(id), 'Count', {}, () => {}).catch(() => {});
+        return tried;
+      } finally { m.all = before; await m.choose(choice); }
+    }, id);
+    assert.deepEqual(result, ['free']);
+  });
   await check('only consent allows a request; dismissal is temporary, Block and Revoke are reversible', async () => {
     const ask = () => p.run((id) => {
       const c = app.canvas; globalThis.answer = null;
@@ -136,7 +178,9 @@ try {
     assert.equal(await p.run(() => globalThis.requests), 1);
     await refresh(); await ask(); await result(false); assert.equal(await p.run(() => globalThis.requests ?? 0), 0);
     await settings(); await click('Reconsider'); await close(); await ask(); await shows('Allow once'); await click('Allow'); await result(true);
-    await refresh(); await ask(); await result(true); await settings(); await click('Revoke'); await close();
+    await refresh(); await ask(); await result(true); await settings();
+    await p.run(() => app.canvas.saveNow()); // a different note was saved with the dialog still open
+    await click('Revoke'); await close();
     await refresh();
     await p.run((id) => { (app.canvas.mine.grants[id] ??= {}).all = { change: 'earlier' }; }, id);
     await settings(); await shows('Run this version in this browser'); await click('Revoke'); await close();
@@ -144,13 +188,95 @@ try {
     await ask(); await shows('Allow once'); await click('Not now'); await result(false);
     assert.equal(await p.run(() => globalThis.requests ?? 0), 0);
   }, 45_000);
+  await check('revoke in one tab counts before the next read in an already open tab', async () => {
+    const open = () => p.run((id) => {
+      const c = app.canvas; globalThis.called = 0;
+      c.web = async () => { called++; return new Response('ok'); };
+      globalThis.act = () => c.fetchFor(c.frames.get(id), 'https://read.example/data', {}).then(() => true, () => false);
+      globalThis.read = act();
+    }, id);
+    await open(); await shows('read.example'); await click('Allow');
+    assert(await p.run(() => read)); await p.run(() => app.canvas.saveNow());
+    const tab = await x.c.open(await p.run(() => location.href));
+    try {
+      await until('the second tab has the decision', () => tab.run((id) => !!globalThis.app?.canvas.mine.grants[id]?.['site:https://read.example'], id).catch(() => false));
+      await tab.run((id) => { app.sheet.permissions(app.canvas.piece(id)); [...document.querySelectorAll('.dialog button')].find((b) => b.textContent === 'Revoke').click(); }, id);
+      await until('removed', () => tab.run(async (id) => !(await app.canvas.keep.get()).grants[id]?.['site:https://read.example'], id));
+      await p.send('Page.bringToFront'); await p.run(() => { globalThis.read = act(); });
+      await until('the next request', () => p.run(() => called > 1 || !!document.querySelector('.asks')));
+      assert.equal(await p.run(() => called), 1); await click('Not now'); assert.equal(await p.run(() => read), false);
+    } finally { await tab.close(); }
+  }, 25_000);
+  await check('a permission dialog changes just the decision shown, even after a different tab saves', async () => {
+    await p.run(async (id) => {
+      const c = app.canvas;
+      await c.saveNow((n) => { n.grants[id] = { files: { ok: true, change: 'one' } }; });
+      app.sheet.permissions(c.piece(id));
+      await c.keep.change((n) => { n.grants[id] = { files: { ok: false, change: 'two' }, run: { ok: false } }; return n; });
+    }, id);
+    try {
+      await click('Revoke'); await shows('Blocked');
+      assert.deepEqual(await p.run(async (id) => (await app.canvas.keep.get()).grants[id], id), { files: { ok: false, change: 'two' }, run: { ok: false } });
+    } finally {
+      await p.run((id) => { document.querySelector('.dialog').remove(); return app.canvas.saveNow((n) => { delete n.grants[id]; }); }, id);
+    }
+  });
+  await check('remembering a new permission cannot restore a different one withdrawn in the meantime', async () => {
+    await p.run(async (id) => {
+      const c = app.canvas;
+      await c.saveNow((n) => { n.grants[id] = { files: { ok: true, change: 'one' } }; });
+      globalThis.willAllow = c.allow(c.frames.get(id), 'run', { title: 'Allow commands?' });
+    }, id);
+    try {
+      await shows('Allow commands?');
+      await p.run((id) => app.canvas.keep.change((n) => { delete n.grants[id].files; return n; }), id);
+      await click('Allow'); assert(await p.run(() => willAllow.then(Boolean)));
+      assert.deepEqual(await p.run(async (id) => { const c = app.canvas; await c.saveNow(); return Object.keys((await c.keep.get()).grants[id]); }, id), ['run']);
+    } finally { await p.run((id) => app.canvas.saveNow((n) => { delete n.grants[id]; }), id); }
+  });
+  for (const [what, power, words] of [['message', 'say', '@everyone Queued message'], ['model answer', 'canvas', 'What is in this list?'], ['theme', 'canvas', null], ['file', 'files', null]]) {
+    await check(`withdrawing permission prevents a queued ${what} from being shared`, async () => {
+      const result = await p.run(async (id, power, words) => {
+        const { canvas: c, space } = app, set = space.set, from = { by: 'someone else', change: 'test' };
+        const file = power === 'files', f = { id, name: 'Tester', code: c.piece(id).code, from, lastInput: file ? 0 : Date.now() };
+        await c.saveNow((n) => { n.grants[id] = { [power]: { ok: true, ...from } }; });
+        let release, queued;
+        const waiting = new Promise((ok) => { queued = ok; });
+        space.next(() => new Promise((ok) => { release = ok; }));
+        space.set = function (v, ...args) {
+          const row = Object.keys(v).find((k) => k.startsWith(file ? 'file:' : words ? '_said:' : '_theme:'));
+          if (row) { space.set = set; queued([row, v[row].parts]); }
+          return set.call(this, v, ...args);
+        };
+        const send = (file ? c.addFor(f, new Blob(['pending']), 'note.txt') : words ? c.buildFor(f, words, null).then((r) => r.says) : c.styleFor(f, { paper: '#eee' })).catch((e) => e.message);
+        const [row, parts] = await waiting, before = space.state.get(row);
+        try { await c.keep.change((n) => { delete n.grants[id]; return n; }); }
+        finally { release(); }
+        return [await send, before, space.state.get(row), file ? await space.files.store.has(parts) : []];
+      }, id, power, words);
+      assert.match(result[0], /permissions changed/i); assert.deepEqual(result[2], result[1]); assert.deepEqual(result[3], []);
+    });
+  }
+  await check('a source pinned while permission is being considered counts before the read', async () => {
+    await p.run((id) => {
+      const c = app.canvas; globalThis.reads = 0;
+      c.web = async () => { reads++; return new Response('ok'); };
+      globalThis.reading = c.fetchFor(c.frames.get(id), 'https://catalog.example/items', {}).then(() => 'read', (e) => e.message);
+    }, id);
+    try {
+      await shows('catalog.example');
+      await p.run((id) => app.canvas.keep.change((n) => { n.examples[id] = [{ url: 'https://catalog.example/other' }]; return n; }), id);
+      await click('Allow once'); assert.match(await p.run(() => reading), /source changed/i);
+      assert.equal(await p.run(() => reads), 0);
+    } finally { await p.run((id) => app.canvas.saveNow((n) => { delete n.examples[id]; }), id); }
+  });
   await check('saved examples compare outputs and writes before publication without modifying records or model context', async () => {
     await p.run((id) => {
       app.canvas.onExamples(app.canvas.piece(id));
       const fields = document.querySelectorAll('.examples input,.examples textarea');
       ['private-fixture', 'Go', 'New private-fixture', '1'].forEach((v, i) => { fields[i].value = v; });
     }, id);
-    await click('Keep this example'); await click('Test change'); await shows('Needs attention');
+    await click('Keep this example'); await shows('Kept on this device.'); await click('Test change'); await shows('Needs attention');
     assert.match(await p.run(() => document.querySelector('.dialog').innerText), /Old private-fixture/);
     await p.run(() => document.querySelector('.dialog').remove());
     const build = x.build('Change Tester', id);
@@ -171,6 +297,18 @@ try {
       assert.equal((await x.piece('Tester')).code, '<p>My newer edit</p>');
     } finally { await p.run((id) => app.canvas.wear(id, null), id); }
   }, 25_000);
+  await check('a tested personal change cannot overwrite a version saved in another tab', async () => {
+    const build = x.build('Change Tester', id, null, true);
+    await shows('Use tested change');
+    const newer = '<p>Saved in the other tab</p>';
+    try {
+      await p.run((id, code) => app.canvas.keep.change((n) => { n.lens[id] = { code, at: Date.now() }; return n; }), id, newer);
+      await click('Use tested change');
+      const result = await build;
+      assert(!result.ok); assert.match(result.says, /changed meanwhile/);
+      assert.equal(await p.run(async (id) => { await app.canvas.saveNow(); return (await app.canvas.keep.get()).lens[id].code; }, id), newer);
+    } finally { await p.run((id) => app.canvas.saveNow((n) => { delete n.lens[id]; }), id); }
+  }, 25_000);
   await check('Stop while a tested change is waiting in the write queue prevents publication', async () => {
     const build = x.build('Change Tester', id);
     await shows('Use tested change');
@@ -189,6 +327,36 @@ try {
     } finally { await p.run(() => resumeWrites()); }
     assert(!(await build).ok); assert.equal((await x.last()).state, 'Stopped');
     assert.equal(await p.run((id) => app.space.state.records.get(id).last.id, id), before);
+  }, 25_000);
+  await check('an open examples dialog cannot remove a replacement saved elsewhere', async () => {
+    const before = await p.run(async (id) => {
+      const c = app.canvas; await c.saveNow(); c.onExamples(c.piece(id));
+      await c.keep.change((notes) => { notes.examples[id][0].expected = 'a newer example'; return notes; });
+      return c.mine.examples[id];
+    }, id);
+    try {
+      await click('Remove'); await shows('examples changed');
+      assert.equal(await p.run(async (id) => (await app.canvas.keep.get()).examples[id][0].expected, id), 'a newer example');
+    } finally {
+      await p.run(async (id, before) => { const c = app.canvas; document.querySelector('.dialog').remove(); await c.saveNow(); c.mine.examples[id] = before; await c.saveNow(); }, id, before);
+    }
+  });
+  await check('a queued change cannot ignore an example saved in another tab', async () => {
+    await p.run(() => app.canvas.saveNow());
+    const tab = await x.c.open(await p.run(() => location.href));
+    try {
+      await until('examples in both tabs', () => tab.run((id) => !!globalThis.app?.canvas.mine.examples?.[id]?.length, id).catch(() => false));
+      await p.send('Page.bringToFront'); const build = x.build('Change Tester', id); await shows('Use tested change');
+      await p.run(() => { app.space.next(() => new Promise((ok) => { globalThis.resumeSave = ok; })); });
+      try {
+        await click('Use tested change');
+        await tab.run(async (id) => { const c = app.canvas; c.mine.examples[id][0].expected = 'different'; await c.saveNow(); }, id);
+      } finally { await p.run(() => resumeSave()); }
+      const result = await build; assert(!result.ok); assert.match(result.says, /examples changed/i);
+    } finally {
+      await tab.run(async (id) => { const c = app.canvas; c.mine.examples[id][0].expected = 'New private-fixture'; await c.saveNow(); }, id);
+      await tab.close(); await p.run(() => app.canvas.saveNow());
+    }
   }, 25_000);
   await check('a queued change cannot pass a new example it never ran', async () => {
     const build = x.build('Change Tester', id);
@@ -249,6 +417,24 @@ try {
     }
     assert.equal(await p.run(() => globalThis.requests ?? 0), 0);
   });
+  await check('a dynamic subscription starts with the actual IDs, not a spurious empty list while they load', async () => {
+    await p.run(() => app.space.set({ 'dynamic:a': { n: 1 } }));
+    await p.inside('Tester', () => {
+      globalThis.initial = []; globalThis.finishIds = space.watchChanges('dynamic', (ids) => initial.push(ids));
+      const off = space.watchChanges('dynamic', () => initial.push('cancelled')); off();
+    });
+    await until('initial records', () => p.inside('Tester', () => !!space.get('dynamic:a')));
+    assert.deepEqual(await p.inside('Tester', () => { finishIds(); return initial; }), [['dynamic:a']]);
+  });
+  await check('two changed-ID subscriptions to the same callback stop independently', async () => {
+    await p.inside('Tester', () => {
+      globalThis.seenIds = []; const run = (ids) => seenIds.push(...ids);
+      const first = space.watchChanges('separate', run); globalThis.lastOff = space.watchChanges('separate', run); first(); first();
+    });
+    await p.run(() => app.space.set({ 'separate:a': { value: 1 } }));
+    await until('record arrived', () => p.inside('Tester', () => !!space.get('separate:a')));
+    assert.deepEqual(await p.inside('Tester', () => { lastOff(); return seenIds; }), ['separate:a']);
+  });
   await check('changed-ID subscriptions send only changed records, including removals, then unsubscribe', async () => {
     await p.run(() => app.space.set({ 'row:a': { n: 1 }, 'row:b': { n: 2 } }));
     await p.inside('Tester', () => { globalThis.batches = []; globalThis.off = space.watchChanges('row', (ids) => batches.push(ids.map((id) => [id, space.get(id)?.n ?? null]))); });
@@ -277,6 +463,31 @@ try {
     assert.equal(await p.run(() => app.space.state.get('_review:unrelated:x').decision.choice), 'Verified');
     assert.equal(await p.run(() => app.canvas.row('_review:unrelated:x')), null);
     await p.run(() => document.querySelector('.dialog').remove());
+  });
+  await check('a failed address update preserves the working server; forgetting it stops use in another tab', async () => {
+    const server = await fakeModel([[/./, 'Yes']], { key: 'fixture' }); let tab;
+    try {
+      await p.run((url) => app.sheet.addModel(url + ' fixture'), server.url);
+      tab = await x.c.open(await p.run(() => location.href));
+      await until('the other tab knows this server', () => tab.run((url) => globalThis.app?.models.all.some((r) => r.id.includes(url)), server.url).catch(() => false));
+      await tab.run((url) => app.models.choose(app.models.all.find((r) => r.id.includes(url)).id), server.url);
+      assert.equal(await p.run((url) => app.sheet.choice.take({ base: url, key: 'typo' }), server.url), false);
+      assert(await p.run((url) => app.models.all.some((r) => r.id.includes(url)), server.url));
+      await p.run(async (url) => { const c = app.sheet.choice; await c.forget((await c.saved()).find((s) => s.base === url)); }, server.url);
+      assert.equal(await tab.run(() => app.models.think({ messages: [{ role: 'user', content: 'hello' }] }).then(() => true, () => false)), false);
+      assert.equal(server.asked.length, 0);
+      await until('no longer shown', () => tab.run(() => !app.models.ready()));
+    } finally { await tab?.close(); server.close(); }
+  }, 25_000);
+  await check('a saved address and key can still be forgotten when the server is offline', async () => {
+    const server = await fakeModel([[/./, 'Yes']], { key: 'fixture' });
+    try { await p.run((url) => app.sheet.addModel(url + ' fixture'), server.url); } finally { server.close(); }
+    await p.run(async () => { await app.models.look(); app.sheet.toggle(true); app.sheet.draw(); });
+    await until('the offline address is offered for removal', () => p.run((url) => {
+      const button = [...document.querySelectorAll('#sheet [data-part=model] button')].find((b) => b.ariaLabel === `Forget ${new URL(url).host}`);
+      if (button) button.click(); return !!button;
+    }, server.url), 2500);
+    await until('forgotten', () => p.run(async (url) => !(await app.sheet.choice.saved()).some((s) => s.base === url), server.url));
   });
   await sleep(50);
 } finally { await x.end(); model.close(); }

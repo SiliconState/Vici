@@ -63,11 +63,10 @@ class ExampleFrame extends Frame {
 /** An approval covers exactly the examples in place before the first check.
  * A second tool or a queued save may keep it waiting after the last click. */
 export function guardExamples(canvas, ids) {
-  const snapshot = () => JSON.stringify(ids.map((id) => canvas.mine.examples?.[id] ?? []));
-  const saved = snapshot();
-  return () => {
-    if (snapshot() !== saved) throw Error('The saved examples changed. Check the change again.');
-    return true;
+  const snapshot = (notes) => JSON.stringify(ids.map((id) => notes.examples?.[id] ?? []));
+  const saved = snapshot(canvas.mine);
+  return (notes = canvas.mine) => {
+    if (snapshot(notes) !== saved) throw Error('The saved examples changed. Check the change again.');
   };
 }
 

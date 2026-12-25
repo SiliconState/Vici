@@ -20,7 +20,7 @@
 
 You can go on using everything while a tool is being made. If the new version fails, the one that works stays, and what went wrong goes back to the model so that it can mend it.
 
-**If you refresh the same tab**, Vici tries to pick up the same answer. It doesn’t send your request again to recover it. This works while the browser’s background worker, the extension’s engine or a connected machine still has the turn. On the web and on a connected machine, come back within a minute. A tab’s receipt expires after 30 minutes. To cancel, use **Stop**, not refresh.
+**If you refresh the same tab**, Vici tries to pick up the same answer. It doesn’t send your request again to recover it. If a customized bar needed a tool permission, the request comes back as a draft instead. Recovery works while the browser’s background worker, the extension’s engine or a connected machine still has the turn. On the web and on a connected machine, come back within a minute. A tab’s receipt expires after 30 minutes. To cancel, use **Stop**, not refresh.
 
 Closing the browser, an older machine, a lost connection or changes to the request’s context can prevent recovery. A direct call from a page without a supporting worker cannot be picked up. If Vici cannot continue, look for your words in the bar or in **Chat**. Check before trying again: the provider may already have counted the request.
 

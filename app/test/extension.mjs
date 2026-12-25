@@ -17,6 +17,25 @@ sections.first = async () => {
     await until('it runs', () => a.p.run(() => !!app.canvas.frames.get('_piece:sh')?.seen)); await a.fit(); await a.p.click(...(await a.p.find('Shell', 'button'))); await allow(a.p); let said = ''; const t = Date.now(); await until('it answers', async () => (said = await a.p.inside('Shell', () => o.textContent)).split('|').length > 2, 60_000).catch((e) => { throw Error(`${e.message}: ${said}`); }); assert(/true Linux\s+42/.test(said) && /true kept/.test(said), said); const took = Date.now() - t;
     await a.p.run((v) => app.space.set(v), { '_piece:nosy': { name: 'Nosy', code: `<button>look</button><pre id=o></pre><script>document.querySelector('button').onclick=async()=>{try{const r=await space.run('ls -A; cat note.txt || echo nothing here');o.textContent=r.output+'|'}catch(x){o.textContent=x.message+'|'}}</script>`, x: 440, y: 700, w: 420, h: 240 } });
     await until('it runs', () => a.p.run(() => !!app.canvas.frames.get('_piece:nosy')?.seen)); await a.fit(); await a.p.click(...(await a.p.find('Nosy', 'button'))); await allow(a.p); await until('it answers too', async () => (said = await a.p.inside('Nosy', () => o.textContent)).endsWith('|'), 60_000); assert(/nothing here/.test(said) && !/kept/.test(said), `another tool’s folder is not for this one: ${said}`); return `${took} ms, the first start included`; }, 110_000);
+  await check('permission is checked when a command reaches the front of its tool’s queue', async () => {
+    const result = await a.p.run(async () => {
+      const c = app.canvas, f = c.frames.get('_piece:sh'), linux = c.linux;
+      try {
+        // Keep the same tool busy until the next command has been approved.
+        let release;
+        const held = new Promise((ok) => { release = ok; });
+        const busy = linux('echo first', f.id, () => held);
+        c.linux = async (...args) => {
+          const waiting = linux(...args).catch((e) => e.message);
+          try { await c.changeGrant(f.id, 'run', c.mine.grants[f.id].run, null); }
+          finally { release(); }
+          await busy; return waiting;
+        };
+        return await c.runFor(f, 'echo done');
+      } finally { c.linux = linux; }
+    });
+    assert.match(result, /permissions changed/i);
+  });
   await check('what a tool keeps in its Linux stays as the last command left it: a large file can be renamed, and what was removed stays away', async () => {
     const all = ['head -c 40000000 /dev/zero > big; mkdir -p empty/deep; ln -s big short; echo small > note.txt', 'mv big large; rm short; rmdir -p empty/deep; ls', 'ls; wc -c < large', 'head -c 60000000 /dev/zero > note.txt', 'cat note.txt; wc -c < large'];
     await a.p.run((v) => app.space.set(v), { '_piece:keep': { name: 'Keep', code: `<button>go</button><pre id=o></pre><script>document.querySelector('button').onclick=async()=>{for(const c of ${JSON.stringify(all)}){try{const r=await space.run(c);o.textContent+=r.output.trim().split(/\\s+/).join(' ')+'|'}catch(x){o.textContent+=x.message+'|'}}}</script>`, x: 880, y: 700, w: 420, h: 240 } });

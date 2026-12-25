@@ -31,6 +31,24 @@ sections.wait = async () => {
     const n = await p.run(() => app.canvas.works.length); await p.run(async () => { await app.sheet.kv.set('servers', []); await app.models.look(); }); await until('no model', () => p.run(() => !app.models.ready())); await p.run(() => app.canvas.focus(null)); await box(x); await p.type('A shelf for our books'); await p.key('Enter'); await until('it waits', async () => /This waits for a model\./.test(await says(x))); await p.run(() => app.sheet.toggle(false)); await sleep(100);
     await p.click(...(await p.find('Bar', '#off'))); await until('it waits no more', async () => !/waits/.test(await says(x))); assert.equal(await typed(x), 'A shelf for our books'); await p.run((u) => app.sheet.addModel(u), model.url); await until('a model', () => p.run(() => app.models.ready())); await sleep(500); assert.equal(await p.run(() => app.canvas.works.length), n); assert.equal(await typed(x), 'A shelf for our books');
   });
+  await check('cancel waiting in one tab, then add a model: a second tab cannot send the old request or erase the draft', async () => {
+    await p.run(async () => { await app.sheet.kv.set('servers', []); await app.models.look(); app.sheet.toggle(false); });
+    await until('no model again', () => p.run(() => !app.models.ready()));
+    await box(x); await p.key('Enter'); await until('pending', () => p.run(() => !!app.canvas.keptFor('_piece:bar').wanted));
+    await p.run(() => app.canvas.saveNow()); const before = model.asked.length;
+    const other = await x.c.open(await p.run(() => location.href));
+    try {
+      await until('also waiting', () => other.run(() => globalThis.app?.canvas.bar?.seen && !!app.canvas.keptFor('_piece:bar').wanted).catch(() => false));
+      await until('the other bar is waiting', () => other.inside('Bar', () => /waits for a model/.test(document.querySelector('#says').innerText)).catch(() => false));
+      await p.send('Page.bringToFront'); await p.inside('Bar', () => document.querySelector('#off').click());
+      await until('taken back', () => p.run(() => !app.canvas.keptFor('_piece:bar').wanted)); await p.run(() => app.canvas.saveNow());
+      await other.send('Page.bringToFront'); await other.run((u) => app.sheet.addModel(u), model.url);
+      await until('other tab knows the model', () => other.run(() => app.models.ready())); await sleep(900);
+      assert.equal(model.asked.length, before);
+      assert.equal(await other.run(async () => (await app.canvas.keep.get()).kept['_piece:bar'].draft), 'A shelf for our books');
+      assert.equal(await other.inside('Bar', () => document.querySelector('textarea').value), 'A shelf for our books');
+    } finally { await other.close(); }
+  }, 25_000);
   await x.end(); model.close();
 };
 

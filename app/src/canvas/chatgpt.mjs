@@ -55,7 +55,9 @@ export class ChatGPT {
     if (this.wants && this.sheet.plans.all.some((y) => y.how)) { const late = Date.now() - this.wants > 60_000; this.wants = null; if (!late && !this.sheet.plans.in) return this.go(); }
     const { sheet, began: b } = this, { plans, models, canvas, choice } = sheet, x = b && plans.all.find((y) => y.by === b.by && y.how); if (!x) return; const { on, wrong, seen, models: list } = x.how;
     if (!on || wrong) { if (!wrong && !b.back) return; this.began = null; if (wrong) { choice.show(null); choice.say(wrong); canvas.panel('model'); } return; } // whoever only pressed Back finds everything as it was
-    this.began = null; await models.look(); const id = `${x.sid ? `machine:${x.by}|` : ''}${list[0]?.id}`, r = models.all.find((m) => m.id === id || m.also.includes(id)) ?? models.all.find(isPlan); if (r) await models.choose(r.id); choice.show(null); if (!r) return; if (!seen) return this.welcome(x, r);
+    this.began = null; await models.look(); await models.settings();
+    if (models.localOnly) { choice.show(null); return canvas.note('Signed in. This device only is on, so ChatGPT cannot answer.', 'Model settings', () => canvas.panel('model')); }
+    const id = `${x.sid ? `machine:${x.by}|` : ''}${list[0]?.id}`, r = models.all.find((m) => m.id === id || m.also.includes(id)) ?? models.all.find(isPlan); if (r) await models.choose(r.id); choice.show(null); if (!r) return; if (!seen) return this.welcome(x, r);
     canvas.note(`You are signed in. “${r.name}” answers now.`, 'Choose another', () => canvas.panel('model')).prepend(logo());
   }
   /** Once, the first time: whose plan this uses from now on, and where one sees that. */

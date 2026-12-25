@@ -128,7 +128,10 @@ export class Space {
   /** Changes records: { 'task:1': { title: 'x' }, ... }. One call is one change, whole or not at all. `only`: asked in line, right before it is written; if it says no, nothing is, and the answer is null. */
   set(v, why = '', undoable = true, only = null, unknown = null) {
     return this.next(async () => {
-      if (only && !only()) return null;
+      if (only) {
+        const ready = only(); // some decisions also check this device's private notes
+        if (!(ready?.then ? await ready : ready)) return null;
+      }
       v = this.state.shape(this.revive(v, unknown)); this.check(v); const back = this.now(v), before = this.origins(back), [e] = await this.put('set', v, why);
       if (!e) throw Error(this.history.refused.at(-1) === 'too large' ? 'That is too much for one change.' : 'This canvas has not let you in yet.');
       if (undoable && Object.keys(v).some((id) => !(unknown?.has(id) && this.state.removed(id)))) this.remember(v, back, before, e, why); return e.id; // what went into records that are gone nobody could see, so there is no step to take back

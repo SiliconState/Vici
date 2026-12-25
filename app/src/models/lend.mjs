@@ -21,7 +21,7 @@ export class Lending {
     });
   }
   /** Answers questions that come through a canvas. `may(by, route)` says whether that person may use it. */
-  serve(space, may) {
+  serve(space, may, refresh = null) {
     // A page gets a new session name on reload. A recoverable turn belongs to
     // the original signing device on this canvas, not whoever knows its id.
     const key = (from, id) => JSON.stringify([space.address, from.by, id]);
@@ -62,8 +62,17 @@ export class Lending {
             if (job.follow) job.text += t;
             if (t && !job.stop.signal.aborted) say({ t });
           };
+          // The owner can stop lending while this question waits for its turn,
+          // or before another part of the answer is requested.
+          const check = () => {
+            job.stop.signal.throwIfAborted();
+            const now = this.routes.get(d.model);
+            if (!now || now.near !== r.near || !allowed(from.by, now) || !allowed(from.by, r)) throw Error('That model is no longer available to you.');
+          };
+          const beforeSend = refresh || r.checkSaved ? async () => { await Promise.all([refresh?.(), r.checkSaved?.()]); check(); } : check;
           try {
-            const out = await r.think({ system, messages, signal: job.stop.signal, talk, onText: (t) => { part += t; timer ??= setTimeout(push, 60); } });
+            if (beforeSend === check) check(); else await beforeSend();
+            const out = await r.think({ system, messages, signal: job.stop.signal, talk, beforeSend, onText: (t) => { part += t; timer ??= setTimeout(push, 60); } });
             clearTimeout(timer); push(); job.result = { done: true, text: out.text ?? (job.follow ? job.text : undefined) };
           } catch (e) { job.result = { error: e.message, ...(e.why && { why: e.why }) }; }
           finally { clearTimeout(timer); clearInterval(job.beat); talk.end?.(); }

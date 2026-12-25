@@ -79,6 +79,15 @@ test('one press signs in at OpenRouter; back here a free model answers at once, 
   await until('the others are offered', async () => /“Free Models Router” answers now\. OpenRouter has 2 more/.test(await model(x))); assert.deepEqual(await x.p.run(() => [...document.querySelectorAll('#sheet [data-part=model] select option')].map((o) => o.textContent)), ['Maker: New', 'Maker: Old'], 'the newest first, and none that only draws'); await x.shot('public-signed-in'); await x.p.run(() => app.sheet.toggle(false));
   assert.equal(await x.p.inside('Bar', () => document.querySelector('textarea').value), 'A shopping list'); await x.p.click(...(await x.p.find('Bar', 'textarea'))); await x.p.key('Enter'); await x.idle(); const w = await x.last(); assert(w.ok, w.says); assert.equal(at.seen.asked[0].model, 'openrouter/free'); assert((await x.piece('Shopping'))?.id); assert(!JSON.stringify(x.web.asked).includes('or-key')); await x.leave(); await at.stop();
 });
+test('one press signs in without replacing a local-only choice or offering to lend a provider', async () => {
+  const at = await providers(), x = await guest('local-signin', { at });
+  try {
+    await x.p.run(() => app.models.policy({ localOnly: true })); await panel(x); await press(x, 'Sign in with OpenRouter');
+    await until('saved the provider', () => x.p.run(() => !!globalThis.app?.models.all.length && /Free Models Router/.test(document.querySelector('#sheet')?.innerText)).catch(() => false), 20_000);
+    assert.deepEqual(await x.p.run(() => [app.models.ready(), app.models.chosen, app.sheet.loans.own.routes.size]), [false, null, 0]);
+    assert.doesNotMatch(await model(x), /answers now/); assert.equal(at.seen.asked.length, 0);
+  } finally { await x.leave(); await at.stop(); }
+});
 test('refreshing the web page mid-stream keeps one press, one whole linked request and one publication', async () => {
   const text = `Make a shopping list. ${'Include the quantity. '.repeat(70)}End with a total 🎯`;
   const at = await providers(), x = await guest('stream', { at, hash: '#make=' + encodeURIComponent(text) }), { p } = x;

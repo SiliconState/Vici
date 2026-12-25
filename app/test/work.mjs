@@ -457,6 +457,32 @@ if (process.argv[2] === 'box') {
       const first = await p.inside('Board', () => window.first); assert.match(first, /^_job:/);
       const second = await p.inside('Board', () => space.hand('Scout', 'Two')); assert.notEqual(first, second);
       await until('visible progress', () => p.inside('Board', (id) => space.get(id)?.state === 'asking', second));
+      const afterRevoke = await p.run(async () => {
+        const { canvas, space } = app, f = canvas.frames.get('_piece:board');
+        const power = 'hand:' + space.state.list('_agent').find((a) => a.name === 'Scout').id;
+        let release, queued;
+        const waiting = new Promise((ok) => { queued = ok; });
+        space.next(() => new Promise((ok) => { release = ok; }));
+        const set = space.set;
+        space.set = function (v, ...args) {
+          if (Object.keys(v).some((id) => id.startsWith('_job:'))) { space.set = set; queued(); }
+          return set.call(this, v, ...args);
+        };
+        const send = canvas.work.hand(f, 'Scout', 'Do not send after revoke').then(() => 'sent', (e) => e.message);
+        try { await waiting; await canvas.keep.change((n) => { delete n.grants[f.id][power]; return n; }); }
+        finally { release(); }
+        return send;
+      });
+      assert.match(afterRevoke, /permission/i); assert.equal(await jobs(), had + 3);
+      // Handing a job to an agent must use the definition that was on screen,
+      // even if an earlier edit is waiting for its own turn on disk.
+      const queued = await p.run(async () => {
+        const { space, canvas } = app, agent = space.state.list('_agent').find((a) => a.name === 'Scout');
+        const changed = space.set({ [agent.id]: { brief: 'A different task' } });
+        const result = canvas.work.hand(null, 'Scout', 'Do not run on a changed agent', true).then(() => 'sent', (e) => e.message);
+        await changed; return result;
+      });
+      assert.match(queued, /changed/i); assert.equal(await jobs(), had + 3);
     } finally { continueStep?.(); await v?.end(); await h.close(); fake.close(); }
   }, 45_000);
   if (!process.argv.includes('quick')) await check('in Chrome: “Always” is said once; from then on the agent’s own dialog says where it goes without asking, and there it is taken back', async () => {

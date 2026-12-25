@@ -26,7 +26,7 @@ export async function endWorkerTurn(id) {
 export async function inWorker(route, q) {
   const { turn, system, messages, signal, onText } = q;
   const worker = await owner();
-  signal.throwIfAborted(); q.beforeSend?.();
+  await q.beforeSend?.(); signal.throwIfAborted();
   if (!worker && !turn.resume) return route.think(q);
   const old = turn.resume?.handle;
   const lost = () => Object.assign(Error('The browser lost the model session. Check before trying again.'), { interrupted: true });
@@ -44,11 +44,11 @@ export async function inWorker(route, q) {
       if (Date.now() - seen > (heard ? 75_000 : 5000)) { release(); no(lost()); }
       else port1.postMessage('here');
     }, 2000);
-    port1.onmessage = ({ data }) => {
+    port1.onmessage = async ({ data }) => {
       if (closed) return;
       seen = Date.now(); heard = true;
       if (data.check) {
-        try { q.beforeSend?.(); port1.postMessage('proceed'); }
+        try { await q.beforeSend?.(); if (!closed) port1.postMessage('proceed'); }
         catch (e) { release(); no(e); }
         return;
       }

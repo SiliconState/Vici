@@ -145,7 +145,11 @@ export class Sheet {
       for (const power of keys) {
         const grant = grants[power], allowed = power === 'all' || grant?.ok, status = !grant ? 'Not now' : allowed ? 'Allowed' : 'Blocked';
         list.append(this.row(el('span', { className: 'grow', textContent: `${powerName(power)} · ${status}` }), this.button(allowed ? 'Revoke' : 'Reconsider', async () => {
-          delete grants[power]; paused?.delete(power); await canvas.saveNow(); refresh();
+          try {
+            if (grant) await canvas.changeGrant(id, power, grant, null);
+            paused?.delete(power);
+          } catch (e) { canvas.note(e.message); }
+          refresh();
         })));
       }
     };

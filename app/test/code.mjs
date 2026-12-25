@@ -55,6 +55,31 @@ sections.write = async () => {
     await until('no outstanding save', () => p.run(() => !app.sheet.writing.saving && !document.querySelector('.dialog:not(.code)')), 2500);
     assert.equal(await text(a), await shared(a));
   }, 20_000);
+  await check('publishing a personal edit compares against the shared tool and cannot replace a newer one unseen', async () => {
+    const { p } = a, before = await shared(a);
+    await p.run((id, code) => app.canvas.wear(id, code.replace('Shopping tomorrow', 'Shopping tomorrow personal')), SHOP, before);
+    await until('my version', async () => (await text(a)).includes('tomorrow personal'));
+    await write(a, 'tomorrow personal', ' edit'); await p.run(() => document.querySelector('.code .only input').click());
+    await press(a, 'Save');
+    const report = await until('the comparison', () => p.run(() => document.querySelector('.dialog:not(.code) details')?.textContent), 12_000);
+    const newer = before.replace('Shopping tomorrow', 'Shopping tomorrow together');
+    await b.p.run((id, code) => app.space.set({ [id]: { code } }), SHOP, newer);
+    await until('new shared version', async () => await shared(a) === newer);
+    await p.run(() => [...document.querySelectorAll('.dialog:not(.code) button')].find((b) => b.textContent === 'Use tested change').click());
+    await until('the save finishes', () => p.run(() => !app.sheet.writing.saving));
+    assert.equal(await shared(a), newer); assert.match(await text(a), /personal edit/);
+    assert(!report.split('After')[0].includes('personal'), 'Before must describe the shared version');
+  }, 25_000);
+  await check('publishing an edit cannot discard a personal version saved elsewhere while the check is open', async () => {
+    const { p } = a, before = await shared(a), newer = before.replace('Shopping tomorrow', 'Shopping tomorrow local');
+    await write(a, 'personal edit', ' revised'); await says(a, /works/); await press(a, 'Save');
+    await until('another comparison', () => p.run(() => document.querySelector('.dialog:not(.code)')?.innerText.includes('Use tested change')), 12_000);
+    await p.run((id, code) => app.canvas.keep.change((n) => { n.lens[id] = { code, at: Date.now() }; return n; }), SHOP, newer);
+    await p.run(() => [...document.querySelectorAll('.dialog:not(.code) button')].find((b) => b.textContent === 'Use tested change').click());
+    await until('the save finishes', () => p.run(() => !app.sheet.writing.saving));
+    assert.equal(await p.run(async (id) => { await app.canvas.saveNow(); return (await app.canvas.keep.get()).lens[id]?.code; }, SHOP), newer);
+    assert.equal(await shared(a), before);
+  }, 25_000);
   await Promise.all([a.end(), b.end()]);
 };
 
@@ -75,7 +100,7 @@ sections.keep = async () => {
   });
   await check('something that never ends does no harm, and is given back to be mended', async () => { await write(a, '<script>', "document.querySelector('h2').onclick = () => { const t = Date.now(); while (Date.now() - t < 60000) {} }; "); await says(a, /works/); await a.p.click(...(await a.p.find('Shopping', 'h2'))); await says(a, /stopped answering|never ends|for ever|too long/i, 40_000); await until('the saved one runs', async () => (await a.seen('Shopping').catch(() => '')).includes('Milk'), 15_000); assert((await text(a)).includes('60000')); await press(a, 'Start over'); }, 70_000);
   await check('it stays open for another tool, and each keeps what was written', async () => { await write(a, '<h2>Shopping', ' again'); await says(a, /works/); const board = (await a.piece('Board')).id; await a.p.run((id) => { const s = document.querySelector('.code .name'); s.value = id; s.dispatchEvent(new Event('change')); }, board); await until('the board', async () => (await text(a)).includes('COLS')); assert.equal(await a.p.run(() => document.querySelectorAll('.code').length), 1); await open(a); assert((await text(a)).includes('again')); });
-  await check('a version of one’s own: ticked, saved, and only here', async () => { await a.p.run(() => document.querySelector('.code .only input').click()); await press(a, 'Save'); await says(a, /Saved, for you alone/); assert(!(await shared(a)).includes('again')); assert((await a.seen('Shopping')).includes('again')); await write(a, 'again', ' and again'); assert(await a.p.run(() => document.querySelector('.code .only input').checked), 'it goes on being one’s own'); await a.p.run(() => document.querySelector('.code .only input').click()); await says(a, /works/); await press(a, 'Save'); await until('now it is everyone’s', async () => (await shared(a)).includes('again and again')); assert.equal(await a.p.run((id) => app.canvas.piece(id).mine, SHOP), false); });
+  await check('a version of one’s own: ticked, saved, and only here', async () => { await a.p.run(() => document.querySelector('.code .only input').click()); await press(a, 'Save'); await says(a, /Saved, for you alone/); assert(!(await shared(a)).includes('again')); assert((await a.seen('Shopping')).includes('again')); await write(a, 'again', ' and again'); assert(await a.p.run(() => document.querySelector('.code .only input').checked), 'it goes on being one’s own'); await a.p.run(() => document.querySelector('.code .only input').click()); await says(a, /works/); await press(a, 'Save'); await says(a, /Saved\. Everyone has it/); assert((await shared(a)).includes('again and again')); assert.equal(await a.p.run((id) => app.canvas.piece(id).mine, SHOP), false); });
   await a.end();
 };
 
