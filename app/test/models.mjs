@@ -80,7 +80,7 @@ await check('settings in another tab count before a handoff, even if that tab ha
   assert.deepEqual(keep.get('modelPolicy'), { localOnly: true, schemaOnly: true });
   await assert.rejects(b.think(user('one')), /device only/i);
   await a.policy({ localOnly: false });
-  await assert.rejects(a.think({ ...user('two'), talk: { schemaOnly: false } }), /schema only/i);
+  await assert.rejects(a.think({ ...user('two'), talk: { schemaOnly: false } }), /left out now/i);
   await a.policy({ schemaOnly: false });
   const talk = {}; await a.think({ ...user('three'), talk }); await b.choose('b');
   await assert.rejects(a.think({ ...user('repair'), talk }), /model changed/i);
@@ -133,7 +133,7 @@ await check('tightening model privacy before a handoff or a repair prevents the 
     const turn = { select() {}, discard() {} };
     await assert.rejects(m.think({ ...user('one'), turn }), /device only/i);
     await m.policy({ localOnly: false, schemaOnly: true });
-    await assert.rejects(m.think({ ...user('two'), talk: { route, schemaOnly: false } }), /schema only/i);
+    await assert.rejects(m.think({ ...user('two'), talk: { route, schemaOnly: false } }), /left out now/i);
     assert.equal(calls, 0);
   } finally { delete navigator.serviceWorker; }
 });
@@ -156,6 +156,11 @@ await check('retrying without optional provider settings still requires permissi
   const m = await new Models({ keep: new Map(), sources: [{ routes: () => [{ id: 'remote', name: 'Model', near: 3, think }] }] }).open();
   await assert.rejects(m.think(user('one')), /device only/i);
   assert.equal(calls, 1);
+});
+await check('what a lent model thinks goes to whoever asked, apart from the answer, and all of it again to a device that comes back', async () => {
+  const on = {}, heard = [], from = { by: 'Ana', sid: 'before' }, now = { by: 'Ana', sid: 'after' }, space = { address: 'one', me: { pub: 'Me' }, people: new Map(), self: (k) => k, inside: () => true, takesPart: () => true, on: (k, f) => { on[k] = f; return () => delete on[k]; }, say: async (_, d, sid) => { heard.push({ sid, ...d }); } }, turn = { id: 'two', model: 'echo' }, lend = new Lending(); let q;
+  lend.routes.set('echo', { think: (x) => { q = x; return new Promise(() => {}); } }); const close = lend.serve(space, () => true);
+  try { on['say:think']({ ...turn, messages: user('x').messages, follow: true }, from); q.onThought('Hm, '); q.onThought('yes.'); q.onText('Fi'); await new Promise((ok) => setTimeout(ok, 120)); assert.deepEqual([heard.map((x) => x.h ?? '').join(''), heard.map((x) => x.t ?? '').join('')], ['Hm, yes.', 'Fi']); heard.length = 0; on.left(from.sid); on['say:follow'](turn, now); await new Promise((ok) => setTimeout(ok, 20)); const x = heard.find((x) => x.sid === 'after'); assert.deepEqual([x.h, x.t], ['Hm, yes.', 'Fi']); } finally { close(); }
 });
 await check('a machine can hand a finished turn back to the returning device, while permission still holds', async () => {
   const on = {}, heard = [], from = { by: 'Ana', sid: 'before' }, now = { by: 'Ana', sid: 'after' };
@@ -260,6 +265,13 @@ await check('Anthropic is asked in its own way, with no more than the model may 
   assert.deepEqual(await ask(lines({ type: 'message_start', message: {} }, thought, { type: 'ping' }, text('Fi'), text('ne.'), end('end_turn'), { type: 'message_stop' }), { most: 128_000 }), ['Fine.', 'Fi|ne.']); assert.equal(sent.u, 'https://api.anthropic.com/v1/messages'); assert.deepEqual([sent.headers['x-api-key'], sent.headers.authorization, sent.headers['anthropic-dangerous-direct-browser-access']], ['k', undefined, 'true']); assert.deepEqual([sent.body.max_tokens, sent.body.stream, sent.body.system[0].text, sent.body.system[0].cache_control.type, sent.body.messages], [64_000, true, 'S', 'ephemeral', [{ role: 'user', content: 'Hello' }]]); assert(!('temperature' in sent.body) && !('thinking' in sent.body), 'nothing that newer models refuse'); await ask(lines(text('x'), end('end_turn')), { most: 8192 }); assert.equal(sent.body.max_tokens, 8192);
   await assert.rejects(ask(lines(text('Fi'))), /cut off/); await assert.rejects(ask(lines(text('Fi'), end('max_tokens'))), /reached the most/); await assert.rejects(ask(lines(text('Fi'), end('tool_use'))), /stopped before the end/); await assert.rejects(ask(lines(text('Fi'), end('refusal'))), /will not do this/); await assert.rejects(ask(lines(text('Fi'), { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } })), /Overloaded/); await assert.rejects(ask(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'prompt is too long' } }), { code: 400 }), /answered 400: prompt is too long/);
   assert(isClaude('https://api.anthropic.com/v1') && !isClaude('https://api.anthropic.com.example.org/v1') && !isClaude('https://example.org/api.anthropic.com/'), 'its way is kept for its own address');
+});
+await check('what a model thinks before it writes is heard apart from its answer, from every kind of server that tells', async () => {
+  const hear = async (think) => { const thoughts = [], { text } = await think({ ...user('Hello'), onThought: (t) => thoughts.push(t) }); return [thoughts.join(''), text]; }, sse = (...all) => async () => new Response(all.map((e) => `data: ${JSON.stringify(e)}\n\n`).join('')), base = 'https://example.org/v1', end = { choices: [{ delta: {}, finish_reason: 'stop' }] };
+  for (const field of ['reasoning_content', 'reasoning']) assert.deepEqual(await hear(chat({ base, model: 'M', call: sse({ choices: [{ delta: { [field]: 'Hm, ' } }] }, { choices: [{ delta: { [field]: 'yes.' } }] }, { choices: [{ delta: { content: 'Fine.' } }] }, end) })), ['Hm, yes.', 'Fine.'], field);
+  const s = await fakeModel([[/./, { thinks: 'Hm.', says: 'Fine.' }]], { ollama: [{ name: 'M' }] }); assert.deepEqual(await hear(ollama({ root: s.url.slice(0, -3), model: 'M' })), ['Hm.', 'Fine.']); s.close();
+  const bodies = [], block = (type, more) => ({ type: 'content_block_delta', delta: { type, ...more } }), anthropic = (thinks, refuses = false) => claude({ base, model: 'M', thinks, call: async (u, o) => { bodies.push(JSON.parse(o.body)); return refuses && bodies.at(-1).thinking ? new Response('{"error":{"message":"thinking is not supported"}}', { status: 400 }) : sse(block('thinking_delta', { thinking: 'Hm.' }), block('signature_delta', { signature: 'x' }), block('text_delta', { text: 'Fine.' }), { type: 'message_delta', delta: { stop_reason: 'end_turn' } })(); } });
+  assert.deepEqual(await hear(anthropic(true)), ['Hm.', 'Fine.']); assert.deepEqual(bodies.at(-1).thinking, { type: 'adaptive', display: 'summarized' }); await hear(anthropic(false)); assert(!('thinking' in bodies.at(-1)), 'one that would not think by itself is not made to'); const n = bodies.length; assert.deepEqual(await hear(anthropic(true, true)), ['Hm.', 'Fine.']); assert.deepEqual(bodies.slice(n).map((b) => 'thinking' in b), [true, false], 'and one that refuses is asked without');
 });
 await check('the list of a provider: what writes text, the newest first; a wrong key is said to be wrong, also where the list is open to everybody', async () => {
   const all = [{ id: 'old', created: 1 }, { id: 'new', created: 9 }, { id: 'text-embedding-3', created: 10 }, { id: 'gpt-image-2', created: 11 }, { id: 'sees', created: 5, architecture: { output_modalities: ['text'] } }, { id: 'draws', created: 12, architecture: { output_modalities: ['image'] } }]; assert.deepEqual(rowsOf({ data: all }).map((m) => m.id), ['new', 'sees', 'old']); assert.deepEqual(rowsOf([{ id: 'a' }, { id: 'b' }]).map((m) => m.id), ['a', 'b'], 'without dates the order of the list stays'); assert.deepEqual(rowsOf({ data: [{ id: 'x', created_at: '2026-01-01T00:00:00Z' }, { id: 'y', created_at: '2026-12-01T00:00:00Z' }] }).map((m) => m.id), ['y', 'x']); assert.deepEqual(rowsOf(null), []);

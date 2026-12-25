@@ -25,7 +25,7 @@
     <div id="about" hidden><span></span><button type="button" title="Ask for something new instead" aria-label="Ask for something new instead">×</button></div>
     <div class="draft">
       <textarea rows="1" placeholder="What do you want here?" aria-label="What do you want here?"></textarea>
-      <button type="button" id="preview" aria-label="Preview context" aria-haspopup="dialog" hidden><svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1 9Q9 -2 17 9Q9 20 1 9Z"/><circle cx="9" cy="9" r="2.4"/></svg></button>
+      <button type="button" id="preview" aria-label="See what will be sent" hidden><svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1 9Q9 -2 17 9Q9 20 1 9Z"/><circle cx="9" cy="9" r="2.4"/></svg></button>
     </div>
     <label id="who" title="Only you get this version of the tool. What is in it stays shared." hidden><input type="checkbox">Only for me</label>
     <button type="submit" class="primary">Make</button>
@@ -102,7 +102,7 @@
   /** Says something in a line. What stands there already is left alone, for somebody may be marking it, to copy it. */
   const put = (line, words, live = false) => { if (line.textContent !== words || !!line.querySelector('#live') !== live) line.replaceChildren(...(live ? [Object.assign(document.createElement('span'), { id: 'live' })] : []), words); };
   function tell() {
-    const preview = $('#preview'); preview.hidden = !work.ready || !text.value.trim() || text.value.trimStart().startsWith('@'); preview.title = `Preview context · ${work.model}${work.schemaOnly ? ' · Schema only' : ''}${who.firstChild.checked && !who.hidden ? ' · Records shared' : ''}`;
+    const preview = $('#preview'); preview.hidden = !work.ready || !text.value.trim() || text.value.trimStart().startsWith('@'); preview.title = `See what will be sent · ${work.model}${work.schemaOnly ? ' · without what is in the records' : ''}${who.firstChild.checked && !who.hidden ? ' · Records shared' : ''}`;
     offer(); const off = $('#off'); off.hidden = true; const w = work, now = w.list.find((x) => x.on) ?? w.list[0], line = says.querySelector('p'), side = says.querySelector('small'), stop = $('#stop'), show = $('#show'); line.title = ''; line.onclick = null; show.hidden = !!now?.on || !now?.away || now.away === found; show.onclick = () => { found = now.away; show.hidden = true; space.show(now.away); };
     if (w.ready === false && !now?.on && !(now && !now.ok && now.id !== shut && (now.text?.startsWith('@') || now.text?.length > 100_000))) { // what was written to somebody needs none, and went wrong for another reason
       const c = w.ended ? null : w.could, ask = c?.here && !c.asked, ready = offers.map((x) => x.name).filter(Boolean), now_ = text.value.trim() && ready.length ? `${ready.join(' and ')} ${ready.length > 1 ? 'are' : 'is'} ready to use.` : '';

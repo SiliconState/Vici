@@ -105,7 +105,8 @@ space.watch('visit', (all) => { total.textContent = all.reduce((sum, v) => sum +
 | :--- | :--- |
 | `space.me` | who uses the tool here: `{ name, color }` |
 | `space.people(run)` | everyone in the canvas, now and after every change: `[{ name, color, me, here, role }]` |
-| `space.chat(run)` | everything that was asked for and said here, from the first day on, and what came of it: `[{ by, color, at, text, says, made }]`. What is only for one person is not in it |
+| `space.chat(run)` | everything that was asked for and said here, from the first day on, and what came of it: `[{ by, color, at, text, says, made }]`. What is only for one person is not in it. A request that was several things has them in `parts` |
+| `space.thinking(run)` | how this person's own requests are being worked out, live, the oldest first: `[{ id, text, on, state, steps }]`, and each step is `{ do, name, text, on, ok }`. `do` is `read`, `think`, `write`, `try`, `tell`, `ask` or `share`. Nobody else gets it, and a tool that somebody else made has to be allowed to first |
 | `space.say(topic, data)` | reaches everyone at once and is not kept. For pointers, games, a wave |
 | `space.hear(topic, run)` | hears it: `run(data, from)`, where `from` is `{ name, color }` |
 
@@ -232,6 +233,6 @@ The bar at the bottom, the people at the top and the background are tools too, a
 | `await space.use('Board')` | puts a ready-made tool on the canvas |
 | `space.place(id, { x, y, w, h })`, `space.close(id)` | moves a tool, or takes it away |
 | `space.style({ accent: '#0a66d0' })` | changes the look of the whole canvas |
-| `space.panel('people')` | opens the canvas's own panel: `people`, `model`, `machines` or `back`. With `chat` it opens the chat |
+| `space.panel('people')` | opens the canvas's own panel: `people`, `model`, `machines` or `back`. With `chat` it opens the chat, and with `thinking` it shows in it how the requests were worked out |
 
 If a new bar does not work, the panel is always there: hold `Escape`, or press the name at the top left. **Plain bar and background** puts the first ones back.

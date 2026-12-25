@@ -20,6 +20,7 @@ export const SPACE = [
   ['saveFile', 'saveFile(${id})', '(id)', 'Offers the person a file to save.'],
   ['run', "run('${}')", "('python3 …')", 'A Linux command, where there is one. Gives { ok, output }.'],
   ['hand', "hand('${agent}', ${text})", "('Scout', text)", 'Gives an agent a job. Asks the person first.'],
+  ['thinking', 'thinking((${list}) => {\n\t${}\n})', '(list => …)', 'How this person’s own requests are being worked out, live: [{ id, text, on, state, steps }].'],
   ['open', "open('https://${}')", "('https://…')", 'Opens a page in a new tab.'],
   ['build', "build('${}')", "('a timer')", 'Has the person’s model make or change a tool.'],
 ];

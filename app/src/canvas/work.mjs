@@ -20,7 +20,7 @@ const DID = {
   make: (w, out) => `${typeof out === 'string' ? 'Did not make' : 'Made'} “${w.name}”`, get: (w, out, ok) => `${ok ? 'Read' : 'Wants to read'} a page on ${site(w.url)}`, send: (w, out, ok) => `${ok ? 'Sent' : 'Wants to send'} something to ${site(w.url)}`, ask: (w) => `Asked: ${w.question}`, wait: (w) => `Waited ${count(w.minutes, 'minute')}`, done: () => 'Finished',
 };
 const NOT = { unknown: 'nobody knows whether it went through', failed: 'did not work' };
-const did = (r) => { let s; try { s = DID[r.do](r.what ?? {}, r.out, r.state === 'done'); } catch { s = words(r.do) || 'A step'; } return `${r.n}. ${s}${r.do !== 'think' && NOT[r.state] ? ` (${NOT[r.state]})` : ''}`; };
+export const did = (r) => { let s; try { s = DID[r.do](r.what ?? {}, r.out, r.state === 'done'); } catch { s = words(r.do) || 'A step'; } return `${r.n}. ${s}${r.do !== 'think' && NOT[r.state] ? ` (${NOT[r.state]})` : ''}`; };
 
 export class Work {
   constructor(sheet) {

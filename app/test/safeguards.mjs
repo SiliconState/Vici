@@ -84,19 +84,21 @@ try {
     try {
       assert(await write('What is this?'));
       assert(await p.inside('Bar', () => {
-        const eye = document.querySelector('[aria-label="Preview context"]'), text = document.querySelector('textarea').getBoundingClientRect();
+        const eye = document.querySelector('[aria-label="See what will be sent"]'), text = document.querySelector('textarea').getBoundingClientRect();
         return eye.getBoundingClientRect().bottom <= text.bottom && eye.getBoundingClientRect().left >= text.right;
       }));
-      await p.click(...await p.find('Bar', '#preview')); await shows('Before you ask');
-      const prompt = await p.run(() => [...document.querySelectorAll('.dialog pre')].map((e) => e.textContent));
-      assert(await p.run(() => document.activeElement.matches('.dialog')));
-      await p.key('Escape'); await until('the draft again', () => p.run(() => !document.querySelector('.dialog')));
+      const eye = async () => { await p.click(...await p.find('Bar', '#preview')); await until('what will be sent', () => p.run(() => !!document.querySelector('.unsent .step'))); };
+      await eye(); assert.equal(await p.run(() => document.querySelector('.unsent .words').textContent), 'What is this?');
+      await p.key('Escape'); await until('it is gone, and the chat that was opened for it', () => p.run(() => !document.querySelector('.unsent') && !app.canvas.chat.open));
+      assert.equal(await p.inside('Bar', () => document.querySelector('textarea').value), 'What is this?');
+      await eye(); assert(await write('What is this here?')); await until('it follows what is written', () => p.run(() => document.querySelector('.unsent .words').textContent === 'What is this here?'));
+      const prompt = await p.run(async () => { document.querySelector('.unsent .step').open = true; await new Promise((ok) => setTimeout(ok, 50)); return [...document.querySelectorAll('.unsent pre code')].map((e) => e.textContent); });
       const n = model.asked.length;
       await p.inside('Bar', () => document.querySelector('form').requestSubmit());
       await until('the previewed request', () => model.asked.length > n); await x.idle();
-      assert.deepEqual(prompt, model.asked.at(-1).messages.map((m) => m.content).reverse());
+      assert.deepEqual(prompt, model.asked.at(-1).messages.map((m) => m.content).reverse()); assert(await p.run(() => !document.querySelector('.unsent') && app.canvas.chat.open));
       assert.equal(await write('@everyone Lunch?'), false);
-    } finally { await write(''); }
+    } finally { await write(''); await p.run(() => app.canvas.chat.toggle(false)); }
   });
   await check('preview beside a tool change takes no extra line; Escape leaves the draft alone', async () => {
     const n = model.asked.length;
@@ -105,25 +107,26 @@ try {
       await p.key('Tab');
       assert(await p.run(() => {
         const eye = document.activeElement, text = document.querySelector('.card.ask textarea').getBoundingClientRect();
-        return eye.ariaLabel === 'Preview context' && eye.getBoundingClientRect().bottom <= text.bottom;
+        return eye.ariaLabel === 'See what will be sent' && eye.getBoundingClientRect().bottom <= text.bottom;
       }));
-      await p.key('Enter'); await shows('Before you ask');
-      assert(await p.run(() => document.querySelector('.dialog pre').textContent.includes('Keep this draft')));
-      await p.key('Escape');
-      assert.deepEqual(await p.run(() => [!!document.querySelector('.dialog'), document.querySelector('.card.ask textarea')?.value]), [false, 'Keep this draft']);
-      await p.run(() => document.querySelector('.ask .preview').click()); await shows('Before you ask');
-      await p.run(() => document.querySelector('.card.ask textarea').focus()); await p.key('Escape');
-      assert.deepEqual(await p.run(() => [!!document.querySelector('.dialog'), document.querySelector('.card.ask textarea')?.value]), [false, 'Keep this draft']);
+      const there = (is) => until(is ? 'what will be sent' : 'only the draft', () => p.run((is) => !!document.querySelector('.unsent') === is, is));
+      await p.key('Enter'); await there(true);
+      assert(await p.run(async () => { document.querySelector('.unsent .step').open = true; await new Promise((ok) => setTimeout(ok, 50)); return document.querySelector('.unsent pre').textContent.includes('Keep this draft'); }));
+      await p.key('Escape'); await there(false);
+      assert.deepEqual(await p.run(() => [app.canvas.chat.open, document.querySelector('.card.ask textarea')?.value]), [false, 'Keep this draft']);
+      await p.run(() => document.querySelector('.ask .preview').click()); await there(true);
+      await p.run(() => document.querySelector('.card.ask textarea').focus()); await p.key('Escape'); await there(false);
+      assert.deepEqual(await p.run(() => [app.canvas.chat.open, document.querySelector('.card.ask textarea')?.value]), [false, 'Keep this draft']);
       assert.equal(model.asked.length, n);
-    } finally { await p.run(() => { document.querySelector('.dialog')?.remove(); app.canvas.box?.close(); }); }
+    } finally { await p.run(() => app.canvas.box?.close()); }
   });
-  await check('a repair cannot reuse the old prompt after turning on Schema only', async () => {
+  await check('a repair cannot reuse the old prompt after somebody has chosen to leave out the records', async () => {
     const n = model.asked.length, build = x.build('Make a globe', null, null, false, true);
     try {
       await until('first request', () => !!finishFirst);
       await p.run(() => app.models.policy({ schemaOnly: true }));
       finishFirst('I can make that.');
-      const result = await build; assert(!result.ok); assert.match(result.says, /schema only/i);
+      const result = await build; assert(!result.ok); assert.match(result.says, /left out now/i);
       assert.equal(model.asked.length, n + 1);
     } finally { finishFirst?.(''); await p.run(() => app.models.policy({ schemaOnly: false })); }
   });
@@ -157,11 +160,11 @@ try {
     assert(!(await build).ok); assert.equal((await x.last()).state, 'Stopped');
     assert.equal(await p.run(() => app.space.state.get('_said:' + queuedAnswer)), null);
   });
-  await check('a request for clarification does not start a repair or claim success', async () => {
+  await check('a question of the model is an answer, starts no repair, and what is said next is taken for the answer to it', async () => {
     const n = model.asked.length;
-    assert.equal((await x.build('Make a chart?')).ok, false);
-    const w = await x.last(); assert.equal(w.state, 'Needs clarification'); assert.match(w.says, /Which column/);
-    assert.equal(model.asked.length, n + 1);
+    const r = await x.build('Make a chart?', null, null, false, true); assert.equal(r.ok, true); assert.deepEqual(r.pieces, []);
+    const w = await x.last(); assert.equal(w.state, 'Asks you'); assert.equal(w.says, 'Which column should I plot?');
+    assert.equal(model.asked.length, n + 1); await x.build('What about the second?', null, null, false, true); assert.match(model.asked.at(-1).messages[1].content, /asked back: Which column should I plot\?[\s\S]*your own question/);
   });
   await check('a button needing Linux cannot pass the web trial', async () => {
     const r = await x.build('Use a shell'); assert(!r.ok, r.says); assert.match(r.says, /no linux/i);
@@ -306,22 +309,22 @@ try {
     });
     await shows('Kept on this device.');
     assert.deepEqual(await p.run(() => [document.querySelector('.examples textarea').value, document.querySelectorAll('.dialog .item').length]), ['the next example', 1]);
-    await click('Test change'); await shows('Needs attention');
+    await click('Try them now'); await shows('Not all of them work');
     assert.match(await p.run(() => document.querySelector('.dialog').innerText), /Old private-fixture/);
     await p.run(() => document.querySelector('.dialog').remove());
     const build = x.build('Change Tester', id);
-    await shows('Use tested change'); assert.match(await x.seen('Tester'), /Old/);
+    await shows('Take the change'); assert.match(await x.seen('Tester'), /Old/);
     assert.equal(await p.run(() => app.space.state.get('test:1')), null);
-    await click('Use tested change'); assert((await build).ok); assert.equal((await x.last()).state, 'Checks passed');
+    await click('Take the change'); assert((await build).ok); assert.equal((await x.last()).state, 'Done, and your examples work');
     assert.doesNotMatch(JSON.stringify(model.asked.at(-1)), /private-fixture|unrelated-sample/);
     assert.equal(await p.run(() => app.space.state.get('test:1')), null);
   }, 25_000);
   await check('a late private change cannot replace a newer personal version', async () => {
     const build = x.build('Change Tester', id, null, true);
-    await shows('Use tested change');
+    await shows('Take the change');
     try {
       await p.run((id) => app.canvas.wear(id, '<p>My newer edit</p>'), id);
-      await click('Use tested change');
+      await click('Take the change');
       const result = await build;
       assert(!result.ok); assert.match(result.says, /changed meanwhile/);
       assert.equal((await x.piece('Tester')).code, '<p>My newer edit</p>');
@@ -329,11 +332,11 @@ try {
   }, 25_000);
   await check('a tested personal change cannot overwrite a version saved in another tab', async () => {
     const build = x.build('Change Tester', id, null, true);
-    await shows('Use tested change');
+    await shows('Take the change');
     const newer = '<p>Saved in the other tab</p>';
     try {
       await p.run((id, code) => app.canvas.keep.change((n) => { n.lens[id] = { code, at: Date.now() }; return n; }), id, newer);
-      await click('Use tested change');
+      await click('Take the change');
       const result = await build;
       assert(!result.ok); assert.match(result.says, /changed meanwhile/);
       assert.equal(await p.run(async (id) => { await app.canvas.saveNow(); return (await app.canvas.keep.get()).lens[id].code; }, id), newer);
@@ -341,7 +344,7 @@ try {
   }, 25_000);
   await check('Stop while a tested change is waiting in the write queue prevents publication', async () => {
     const build = x.build('Change Tester', id);
-    await shows('Use tested change');
+    await shows('Take the change');
     const before = await p.run((id) => {
       const { space } = app, set = space.set;
       space.next(() => new Promise((ok) => { globalThis.resumeWrites = ok; }));
@@ -352,7 +355,7 @@ try {
       return space.state.records.get(id).last.id;
     }, id);
     try {
-      await click('Use tested change'); await until('queued', () => p.run(() => globalThis.queued));
+      await click('Take the change'); await until('queued', () => p.run(() => globalThis.queued));
       await p.run(() => app.canvas.stopWork(app.canvas.works[0].id));
     } finally { await p.run(() => resumeWrites()); }
     assert(!(await build).ok); assert.equal((await x.last()).state, 'Stopped');
@@ -376,10 +379,10 @@ try {
     const tab = await x.c.open(await p.run(() => location.href));
     try {
       await until('examples in both tabs', () => tab.run((id) => !!globalThis.app?.canvas.mine.examples?.[id]?.length, id).catch(() => false));
-      await p.send('Page.bringToFront'); const build = x.build('Change Tester', id); await shows('Use tested change');
+      await p.send('Page.bringToFront'); const build = x.build('Change Tester', id); await shows('Take the change');
       await p.run(() => { app.space.next(() => new Promise((ok) => { globalThis.resumeSave = ok; })); });
       try {
-        await click('Use tested change');
+        await click('Take the change');
         await tab.run(async (id) => { const c = app.canvas; c.mine.examples[id][0].expected = 'different'; await c.saveNow(); }, id);
       } finally { await p.run(() => resumeSave()); }
       const result = await build; assert(!result.ok); assert.match(result.says, /examples changed/i);
@@ -390,7 +393,7 @@ try {
   }, 25_000);
   await check('a queued change cannot pass a new example it never ran', async () => {
     const build = x.build('Change Tester', id);
-    await shows('Use tested change');
+    await shows('Take the change');
     const before = await p.run((id) => {
       const { space } = app, set = space.set;
       space.next(() => new Promise((ok) => { globalThis.unblockApproval = ok; }));
@@ -401,7 +404,7 @@ try {
       return space.state.records.get(id).last.id;
     }, id);
     try {
-      await click('Use tested change'); await until('queued', () => p.run(() => globalThis.queuedApproval));
+      await click('Take the change'); await until('queued', () => p.run(() => globalThis.queuedApproval));
       await p.run((id) => { app.canvas.mine.examples[id][0].expected = 'Not in either version'; }, id);
     } finally { await p.run(() => unblockApproval()); }
     const result = await build; assert(!result.ok); assert.match(result.says, /examples changed/i);
@@ -412,10 +415,10 @@ try {
       app.canvas.onExamples(app.canvas.piece(id)); return app.canvas.mine.examples[id];
     }, id);
     try {
-      await click('Test change'); await shows('Checking…'); await click('Remove');
+      await click('Try them now'); await shows('Checking…'); await click('Remove');
       await until('testing stopped', () => p.run(() => !document.querySelector('.dialog').innerText.includes('Checking…')), 3000);
       const text = await p.run(() => document.querySelector('.dialog').innerText);
-      assert.doesNotMatch(text, /Checks passed|Needs attention|private-fixture/);
+      assert.doesNotMatch(text, /of them work|private-fixture/);
       assert.match(text, /No examples/);
     } finally {
       await p.run((id, before) => { document.querySelector('.dialog').remove(); app.canvas.mine.examples[id] = before; }, id, before);
@@ -427,7 +430,7 @@ try {
       const c = app.canvas; c.mine.examples[id][0].input = ''; c.mine.examples[id][0].count = 0;
       globalThis.decision = c.checkChange(c.piece(id), code);
     }, id, mock);
-    await shows('Unmatched website request'); await click('Keep current version');
+    await shows('It asked for an address that is not saved here'); await click('Leave it as it was');
     assert.equal(await p.run(() => globalThis.decision), false); assert.equal(await p.run(() => globalThis.requests ?? 0), 0);
   });
   await check('a recorded GET must match exactly; an omitted request or a changed filter fails closed', async () => {
@@ -438,9 +441,9 @@ try {
       globalThis.decision = c.checkChange(c.piece(id), code);
     }, id, url, response, code);
     await run(`<button onclick="space.fetch('${url}').then(r=>r.text()).then(s=>document.querySelector('p').textContent=s)">Go</button><p></p>`);
-    await shows('Use tested change'); await click('Use tested change'); assert.equal(await p.run(() => globalThis.decision), true);
+    await shows('Take the change'); await click('Take the change'); assert.equal(await p.run(() => globalThis.decision), true);
     await run(`<button>Go</button><p>${response}</p>`);
-    await shows('Expected website request missing'); await click('Keep current version');
+    await shows('It did not ask for the page'); await click('Leave it as it was');
     assert.equal(await p.run(() => globalThis.decision), false);
     for (const [u, o] of [[url + '0', {}], [url, { method: 'POST' }], [url, { headers: { accept: 'application/json' } }]]) {
       assert.match(await p.run((id, u, o) => app.canvas.fetchFor(app.canvas.frames.get(id), u, o).catch((e) => e.message), id, u, o), /differs/);
@@ -489,7 +492,7 @@ try {
       [...document.querySelectorAll('.dialog .kinds button')].find((b) => b.querySelector('b').textContent === 'unrelated').click();
     });
     await click('Refresh');
-    assert(await p.run(() => !document.querySelector('.dialog select') && document.querySelector('.dialog footer button').textContent === 'Export verified CSV'));
+    assert(await p.run(() => !document.querySelector('.dialog select') && document.querySelector('.dialog footer button').textContent === 'Save as a table'));
     await p.run(() => {
       document.querySelector('.dialog .records button').click();
       document.querySelector('.dialog textarea').value = 'My note';
@@ -527,7 +530,7 @@ try {
         const d = app.space.state.get('_review:pair:a').decision;
         return [d.choice, d.note, document.querySelector('.decision textarea').value];
       }), ['Flagged', 'For A', '']);
-      await click('‹ Records'); await click('Export verified CSV'); await shows('0 included, 2 excluded.');
+      await click('‹ Records'); await click('Save as a table'); await shows('0 in the file, 2 left out.');
       assert.equal(await open(0), '');
     } finally { await p.run(() => { globalThis.finishReview?.(); delete globalThis.finishReview; document.querySelector('.dialog')?.remove(); }); }
   });

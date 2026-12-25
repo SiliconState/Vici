@@ -41,13 +41,13 @@ export class Lending {
         }
         clearTimeout(j.expiry); j.sid = from.sid;
         if (j.result) expire(j);
-        send(j.sid, d.id, j.result ?? { t: j.text });
+        send(j.sid, d.id, j.result ?? { h: j.thoughts, t: j.text });
       }),
       space.on('say:think', (d, from) => {
         if (typeof d?.id !== 'string' || d.id.length > 100 || !Array.isArray(d.messages)) return;
         const r = this.routes.get(d.model), by = space.self(from.by), who = by === top() ? null : by;
         if (!allowed(from.by, r)) return;
-        const k = key(from, d.id), job = { k, space, who, sid: from.sid, model: d.model, follow: d.follow === true, text: '', stop: new AbortController() };
+        const k = key(from, d.id), job = { k, space, who, sid: from.sid, model: d.model, follow: d.follow === true, text: '', thoughts: '', stop: new AbortController() };
         const say = (m) => job.sid && send(job.sid, d.id, m);
         if (!r) return void say({ error: 'This machine no longer has that model.' });
         if (this.running.has(k)) return;
@@ -56,10 +56,11 @@ export class Lending {
         if (who && [...this.running.values()].filter((j) => j.who === who).length >= EACH) return void say({ error: `That is too much at once for a model of somebody else’s: ${EACH} questions of yours are waiting already.` });
         if (who && messages.reduce((n, m) => n + m.content.length, system.length) > LETTERS) return void say({ error: 'That is too long for a model of somebody else’s.' });
         job.run = async () => {
-          let part = '', timer = null; const talk = {};
+          let part = '', mind = '', timer = null; const talk = {};
           const push = () => {
-            timer = null; const t = part; part = '';
-            if (job.follow) job.text += t;
+            timer = null; const t = part, h = mind; part = mind = '';
+            if (job.follow) { job.text += t; job.thoughts += h; }
+            if (h && !job.stop.signal.aborted) say({ h });
             if (t && !job.stop.signal.aborted) say({ t });
           };
           // The owner can stop lending while this question waits for its turn,
@@ -72,13 +73,13 @@ export class Lending {
           const beforeSend = refresh || r.checkSaved ? async () => { await Promise.all([refresh?.(), r.checkSaved?.()]); check(); } : check;
           try {
             if (beforeSend === check) check(); else await beforeSend();
-            const out = await r.think({ system, messages, signal: job.stop.signal, talk, beforeSend, onText: (t) => { part += t; timer ??= setTimeout(push, 60); } });
+            const out = await r.think({ system, messages, signal: job.stop.signal, talk, beforeSend, onText: (t) => { part += t; timer ??= setTimeout(push, 60); }, onThought: (h) => { mind += h; timer ??= setTimeout(push, 60); } });
             clearTimeout(timer); push(); job.result = { done: true, text: out.text ?? (job.follow ? job.text : undefined) };
           } catch (e) { job.result = { error: e.message, ...(e.why && { why: e.why }) }; }
           finally { clearTimeout(timer); clearInterval(job.beat); talk.end?.(); }
           if (job.stop.signal.aborted) return;
           if (job.follow) expire(job);
-          job.text = ''; await say(job.result);
+          job.text = job.thoughts = ''; await say(job.result);
         };
         job.beat = setInterval(() => say({ t: '' }), 15_000);
         this.running.set(k, job); this.queue.push(job); this.next();

@@ -2,9 +2,14 @@
 
 ## Not released yet
 
+- **See how it was done.** Press the line over an answer in the chat, and you see what the model was given, what it thought, wrote and tried, what went wrong and what it was told then, also while it is at it. **Show thinking** does that for every answer, or say so in the bar. Only you see how yours was done, and it stays in your browser. An agent's steps are there too.
+- **Several things in one request** are done at the same time. The model sees that they are several, and each part stands under the request with how far it is, a stop of its own and its own result. Two tools that are made at once no longer end up in the same place.
+- **The eye beside a draft** shows what will be sent at the end of the chat, where the request will stand, and follows while you write. It was a window of its own.
+- A tool can show how your requests are worked out in a way of its own, with `space.thinking`.
+- When the model asks you something, that is an answer like any other, and what you say next is taken for the reply. Until now it looked as if the request had failed. The settings for models, the examples of a tool and the review of records say what they do in plainer words.
 - Refreshing the page brings back active agent jobs and their controls. When making a tool, the same tab can reconnect to a model turn that is still there, without asking twice.
-- Requests from links stay whole and separate from unsent drafts. See what goes to a model, choose this device only or omit record samples. A missing model you chose no longer sends your request elsewhere.
-- See whether a model answered, made a tool or passed your saved examples. Compare changes on a disposable copy before accepting them. On the web, a tool that needs Linux no longer passes its trial by pretending it worked.
+- Requests from links stay whole and separate from unsent drafts. Choose to use only models on this device, or to leave out what is in the records. A missing model you chose no longer sends your request elsewhere.
+- See whether a model answered, made a tool or met your saved examples. Compare changes on a disposable copy before accepting them. On the web, a tool that needs Linux no longer passes its trial by pretending it worked.
 - Allow a request once, dismiss it for now, or change a saved permission. Choose who an invitation is for before making a link, or send just a file. Copies say which attachments are missing and check the file parts when opened.
 - Review records, resolve conflicting decisions and export only current, verified rows. Forms have more room on phones. Tools can follow changed records and keep heavy work on this device with a time limit.
 - Tools can ask to use your microphone, camera or a screen, window or tab you choose. Allow once and stop from the canvas. Access never carries over to a new version or a reload.
@@ -13,7 +18,7 @@
 - Revoking a permission also stops requests and changes still waiting for that permission, including file additions and commands. A tested edit cannot replace a newer personal version saved in another tab.
 - Clearing the tool in the bar with × keeps it cleared even if a previous click is still catching up. If you ticked **Only for me**, your draft keeps that choice.
 - Browse records and files in spaced rows. Records with the same title show their IDs. Unsent review notes stay with each record while the window is open. Export from the list.
-- The eye beside a draft opens the request preview without adding a line to the bar. On small screens, long tool names leave more room to type.
+- On small screens, long tool names leave more room to type.
 
 ## 0.0.9 (2026-12-24)
 

@@ -24,7 +24,7 @@ export async function endWorkerTurn(id) {
 
 /** Send a model turn once, and on reload send only its random id. */
 export async function inWorker(route, q) {
-  const { turn, system, messages, signal, onText } = q;
+  const { turn, system, messages, signal, onText, onThought } = q;
   const worker = await owner();
   await q.beforeSend?.(); signal.throwIfAborted();
   if (!worker && !turn.resume) return route.think(q);
@@ -53,6 +53,7 @@ export async function inWorker(route, q) {
         return;
       }
       if (data.error) no(Object.assign(Error(data.error), { why: data.why }));
+      if (data.h) onThought?.(data.h);
       if (data.t) onText(data.t);
       if (data.done) ok({ text: data.text });
     };

@@ -41,5 +41,5 @@ export async function permission(canvas, frame, power, ask, { change, own, by })
   return approval({ ok: true, change, by });
 }
 
-const labels = { all: 'Run this version in this browser', canvas: 'Change the canvas', model: 'Ask your model', run: 'Run commands', files: 'Add files automatically' };
+const labels = { all: 'Run this version in this browser', canvas: 'Change the canvas', model: 'Ask your model', thinking: 'See how your models work', run: 'Run commands', files: 'Add files automatically' };
 export const powerName = (power) => labels[power] ?? (power.startsWith('site:') ? `Read · ${power.slice(5)}` : power.startsWith('send:') ? `Send · ${power.slice(5)}` : power);

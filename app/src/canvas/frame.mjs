@@ -158,7 +158,7 @@ export class Frame {
     }
   }
   need(kind) { if (typeof kind !== 'string' || this.kinds.has(kind)) return; this.kinds.add(kind); this.post({ kind: [kind, this.host.hidden(kind) ? [] : this.host.rows(kind)] }); }
-  feed(what) { if (typeof what !== 'string') return; this.feeds.add(what); this.post({ feed: [what, this.host.feedOf(what)] }); }
+  feed(what) { if (typeof what !== 'string') return; if (what === 'thinking') return void this.host.thinkingFor(this).catch(() => this.post({ feed: ['thinking', []] })); this.feeds.add(what); this.post({ feed: [what, this.host.feedOf(what)] }); }
 
   /** The first write goes at once; a run of them goes together a few times a second, as one change. `was`: what the texts in it were made from. */
   write(n, v, was) {

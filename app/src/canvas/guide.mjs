@@ -11,7 +11,7 @@ One short sentence for the person about what they can do now, in plain words and
 \`\`\`
 A piece that should stay in place while the canvas moves gets an edge or a corner before its size: "| top right 300x44". Otherwise leave that out.
 A new name makes a new piece. The exact name of a piece that exists replaces that piece. Make one piece unless more are clearly wanted. Pieces work together by using the same records.
-If the person only asks something, answer in a few plain words, with no piece. Records may be just a sample: do not present sample counts as totals. If you need clarification, ask one question and do not claim to have made anything.
+If the person only asks something, answer in a few plain words, with no piece. Records may be just a sample: do not present sample counts as totals. If you need clarification, ask one question and do not claim to have made anything.SEVERAL_THINGS
 
 DATA: \`space\` is already there. What is in it is shared with everyone, live, and kept.
 space.watch('task', tasks => draw(tasks))  // runs now, and after every change by anyone: draw from here
@@ -28,6 +28,7 @@ What only this person sees (a filter, an open tab): piece.keep({ filter: 'mine' 
 LIVE AND MORE
 space.me.name; space.people(list => ...)   // [{ name, color, me, here, role }]
 space.chat(list => ...)                    // all that was asked for and said on this canvas, from its first day on, oldest first: [{ by, color, at, text, says, made: [{ id, name }] }]. The canvas has a window for it already: space.panel('chat') opens that
+space.thinking(list => ...)                // how this person's own requests are being worked out, live, oldest first: [{ id, text, on, state, steps: [{ do, name, text, on, ok }] }]. do is read, think, write, try, tell, ask or share. The chat shows this already, and space.panel('thinking') opens it there
 space.say('ping', data); space.hear('ping', (data, from) => ...)  // reaches everyone now, not saved: games, pointers
 await space.ask('Summarise: ' + text)      // this person's own AI model; add { json: true } to get a value
 await space.fetch('https://...')           // like fetch; ask on user action. Keep exact URLs and filters. Reads and sends need separate consent.
@@ -50,6 +51,7 @@ LOOK
 Colours come from CSS variables, so the piece fits the canvas by day and by night: --card (background) --ink --muted --line --wash (quiet fill) --accent --on-accent --good --warn --bad, and --font --mono --round. Buttons, inputs, tables and headings are styled already; class "primary" is the main button, one at a time. The house style is calm and exact: white boxes, 1px lines in --line, corners of var(--round), plenty of room, colour only where it means something. No pills: tags, counts and buttons are small boxes or plain text. No gradients, no emoji as icons, no shadows on parts. If the person asks for another look, theirs wins. Reflow at 320px, 390px and 768px; scroll inside the piece. Use readable 16px fields and 44px touch targets. Keep results near actions, with a jump to plots. People can open a piece on their whole screen, so it needs no button for that: a game, a drawing or a chart then uses the room. Take its size from innerWidth and innerHeight, keep all of the field in sight, and draw it again on resize.
 
 THE WHOLE CANVAS
+If the person wants to see how you work, what you think and do on the way, or no longer wants to, give that instead of a piece: a \`\`\`look block with { "thinking": true }, or false. It is for this person alone.
 Only if the person wants the canvas itself to look different, its colours or its type, give its new look instead of a piece. Every piece follows it:
 \`\`\`look
 { "scheme": "dark", "desk": "#10241c", "card": "#17332a", "wash": "#1f4236", "ink": "#eef5f0", "muted": "#a9c4b7", "line": "#2f5a4a", "accent": "#f2c14e", "on-accent": "#17332a" }
@@ -63,6 +65,16 @@ RULES
 - Everything works when clicked. Say what to do when there is nothing yet.
 - No alert, confirm or prompt. No modules, imports or frameworks. A library only as a classic <script src="https://cdn.jsdelivr.net/npm/..."></script>.`;
 
+/** Whether a request is several things at once, only whoever understands it can say. So the model does, and the canvas has each done by a turn of its own (parts.mjs). */
+const SEVERAL = `
+SEVERAL THINGS AT ONCE
+If the request is several things that can be done apart from one another, such as several new pieces, or changes to more than one piece, then do none of them yourself. Say what they are, and all are done at the same time, each by a model that sees only its own line and the canvas. One short sentence for the person, then:
+\`\`\`parts
+Shopping: give every item a price, and show the total below
+Cooking timer: a timer for up to 90 minutes, with a sound for everyone when it is over
+\`\`\`
+One line for each: the exact name of a piece that exists, to change it, or a new name; then everything this part has to do. What they share, such as the kind of records and its fields, stands in each line that needs it. Work on one piece is one part, and so is what only makes sense together.`;
+
 const EDITS = `
 SMALL CHANGES
 To change only a little of a piece that exists, you may answer with edits instead of the whole piece. Copy the old lines exactly:
@@ -75,6 +87,8 @@ lines as they should be
 >>>>>>> NEW
 \`\`\``;
 
+/** How much of the whole request goes along with a part of it. */
+const WHOLE = 20_000;
 const cut = (s, n) => (s.length > n ? s.slice(0, n) + '…' : s);
 const typeOf = (v) => (Array.isArray(v) ? 'list' : v === null ? 'nothing' : { string: 'text', boolean: 'true or false' }[typeof v] ?? typeof v);
 /** What the records of a kind look like: { field: { type, values, in } }. Tools that share records have to agree on this, and nobody wrote it down, so it is read from what is there. */
@@ -110,7 +124,7 @@ function saidText(before, room) {
   const out = [], flat = (s, n) => cut(String(s).replace(/\s+/g, ' ').trim(), n), names = (made) => made.map((m) => m.name + (m.gone ? ' (no longer here)' : '')).join(' and ');
   for (const s of [...before].reverse()) {
     const did = s.made.length ? `${s.made.every((m) => m.new) ? 'made' : 'changed'} ${names(s.made)}` : '', by = s.agent ?? 'You';
-    const lines = [`${s.by}${s.talk ? ' to everyone' : s.agent ? ` to ${s.agent}, an agent` : ''}: ${flat(s.text, 300)}`, ...(s.talk ? [] : [s.failed ? `${by} could not do it: ${flat(s.says, 160)}` : did ? `${by} ${did}. ${flat(s.says, 160)}`.trim() : `${by}: ${flat(s.says, 300)}`])].join('\n');
+    const lines = [`${s.by}${s.talk ? ' to everyone' : s.agent ? ` to ${s.agent}, an agent` : ''}: ${flat(s.text, 300)}`, ...(s.talk ? [] : [s.failed ? `${by} could not do it: ${flat(s.says, 160)}` : did ? `${by} ${did}. ${flat(s.says, 160)}`.trim() : `${by}${s.asks ? ' asked back' : ''}: ${flat(s.says, 300)}`])].join('\n');
     if (lines.length + 1 > room) break; room -= lines.length + 1; out.unshift(lines);
   }
   return out.join('\n');
@@ -131,7 +145,7 @@ export function speaksOf(text, name) {
   return new RegExp(`(?<![\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(text);
 }
 /** The request as a model gets it: what is on the canvas, what is in it, the code it may change, and what the person said. */
-export function brief({ text, pieces, kinds, people, target, recent = null, before = [], look = null, budget = 60_000, linux = false, schemaOnly = false }) {
+export function brief({ text, pieces, kinds, people, target, recent = null, before = [], look = null, budget = 60_000, linux = false, schemaOnly = false, part = null, several = !part }) {
   const usable = pieces.filter((p) => p.code), named = usable.filter((p) => p.id === target?.id || speaksOf(text, p.name));
   // Without a name in the request it may still be about something here. So the tools go along that have most of its words in them, then the room around them, as far as is
   // cheap: a model that needs another one is shown it when it reaches for it.
@@ -145,8 +159,10 @@ export function brief({ text, pieces, kinds, people, target, recent = null, befo
   if (rows) lines.push(`THE RECORDS (today is ${new Date().toISOString().slice(0, 10)})\n${rows}`);
   if (full.length) lines.push(`CODE NOW${full.length < usable.length ? ' (of the pieces that matter here)' : ''}`, ...full.map((p) => `Piece ${p.name}:\n\`\`\`html\n${p.code}\n\`\`\``));
   const said = schemaOnly ? '' : saidText(before, Math.min(2400, budget / 12)); if (said) lines.push(`SAID BEFORE (all of it is done; only for you to understand the request)\n${said}`);
+  if (said && before.at(-1).asks) lines.push('The last thing said was your own question. The request is most likely the answer to it: then do now what was asked for there.');
+  if (part) lines.push(`ONE PART OF A LARGER REQUEST. Do only what stands under THE REQUEST. For you to understand it, this is all that was asked for:\n${cut(part.of, WHOLE)}${part.others.length ? `\nOthers do these at the same time, so leave them alone:\n${part.others.map((o) => `- ${cut(o, 400)}`).join('\n')}` : ''}`);
   lines.push(target ? `THE REQUEST, about the piece ${target.name}. Change that piece, and keep everything else in it as it is. Only if they clearly ask for something else, make a new piece with a name of its own:\n${text}` : `THE REQUEST\n${text}`);
-  const guide = GUIDE.replace('LINUX_CAPABILITY', linux ? LINUX : 'No Linux or shell here. Compute in this page with JavaScript.');
+  const guide = GUIDE.replace('SEVERAL_THINGS', several ? `\n${SEVERAL}` : '').replace('LINUX_CAPABILITY', linux ? LINUX : 'No Linux or shell here. Compute in this page with JavaScript.');
   return { system: guide + (full.length ? EDITS : ''), messages: [{ role: 'user', content: lines.join('\n\n') }], shown: new Set(full.map((p) => p.id)) };
 }
 
@@ -161,15 +177,26 @@ function lookIn(text, sure) {
   const out = {}, left = text.replace(/["']?([a-z-]+)["']?\s*:\s*(null|"[^"\n]*"|'[^'\n]*')/g, (all, k, v) => { if (!TOKENS.includes(k)) return all; out[k] = v === 'null' ? null : v.slice(1, -1).trim(); return ''; });
   return Object.keys(out).length >= (sure ? 1 : 2) && (sure || !left.replace(/["']?(look|theme|colou?rs)["']?\s*:/g, '').replace(/[\s{},]+/g, '')) ? out : null;
 }
-/** Reads an answer: the sentence, the pieces, the edits, a look for the canvas. Forgiving, because small models are not tidy. */
+/** The parts of a request, one on each line: [{ name, what }]. Two for the same tool are one. A line that is set in goes on with the one before it. */
+function partsIn(text) {
+  const out = [];
+  for (const line of text.split('\n')) {
+    const [, name, what] = /^\s{0,3}(?:[-*•]\s+|\d{1,2}[.)]\s+)?(?:\*\*|["“])?([^:：\n]{1,60}?)(?:\*\*|["”])?\s*[:：](?:\*\*)?\s*(\S.*)$/.exec(line) ?? [], same = name && out.find((p) => p.name.toLowerCase() === name.toLowerCase());
+    if (same) same.what += ` ${what.trim()}`; else if (name) out.push({ name: name.trim(), what: what.trim() }); else if (out.length && line.trim()) out.at(-1).what += ` ${line.trim()}`;
+  }
+  return out;
+}
+/** Reads an answer: the sentence, the pieces, the edits, the parts it is to be done in, a look for the canvas. Forgiving, because small models are not tidy. */
 export function readAnswer(answer, { open = false, again = false } = {}) {
-  let look = null; const pieces = [], edits = [], text = String(answer).replace(/\r/g, '').replace(/<think>[\s\S]*?(<\/think>|$)/g, ''), says = [];
+  let look = null, thinking = null; const parts = [], pieces = [], edits = [], text = String(answer).replace(/\r/g, '').replace(/<think>[\s\S]*?(<\/think>|$)/g, ''), says = [];
   const block = /^[ \t]*(`{3,})([\w-]*)[^\n]*\n([\s\S]*?)(?:^[ \t]*\1[ \t]*$|$(?![\s\S]))/gm; let at = 0, m;
   while ((m = block.exec(text))) {
     says.push(text.slice(at, m.index)); at = block.lastIndex;
     let closed = /`{3,}[ \t]*$/.test(m[0].trimEnd()) && m[0].trimEnd().length > m[1].length + m[2].length + 2, code = m[3]; const kind = m[2].toLowerCase();
     if (!closed && !open) { code = code.replace(/`+\s*$/, ''); const end = /^([\s\S]*<\/[a-z][\w-]*>)[ \t]*\n[ \t]*\n([^<>{}]*)$/i.exec(code); if (end) { [, code] = end; says.push(end[2]); closed = true; } } // somebody forgot to close the block, and went on talking
     const head = /^\s*<!--\s*piece:\s*([^|\n]*?)\s*(?:\|([^\n]*?))?-->[ \t]*\n?/i.exec(code), name = head?.[1].trim().replace(/^["'“]|["'”]$/g, '').slice(0, 60) || null, size = /(\d{2,4})\s*[x×]\s*(\d{2,4})/.exec(head?.[2] ?? ''), { dock, align } = placeOf(head?.[2] ?? '');
+    if (kind === 'parts') { parts.push(...partsIn(code)); continue; }
+    if (kind === 'look') thinking = { true: true, false: false }[/["']?thinking["']?\s*:\s*["']?(true|false)/.exec(code)?.[1]] ?? thinking;
     const wears = kind === 'look' || kind === 'json' ? lookIn(code, kind === 'look') : null; if (wears) { look = { ...look, ...wears }; continue; } if (kind === 'look') continue;
     if (/^<{5,} ?OLD/m.test(code)) { for (const e of code.matchAll(/^<{5,} ?OLD[^\n]*\n([\s\S]*?)\n?={5,}[^\n]*\n([\s\S]*?)\n?>{5,} ?NEW[^\n]*$/gm)) if (!edits.some((x) => x.name === name && x.old === e[1] && x.now === e[2])) edits.push({ name, old: e[1], now: e[2], at: m.index }); continue; }
     if (['json', 'text', 'bash', 'sh', 'python', 'md', 'markdown'].includes(kind) || !/<[a-z!][^>]*>/i.test(code)) { says.push(kind === 'json' ? { code } : !closed && (kind === 'html' || kind === 'edit' || /^\s*</.test(code)) ? '' : code); continue; }
@@ -178,9 +205,9 @@ export function readAnswer(answer, { open = false, again = false } = {}) {
     pieces.push(now);
   }
   says.push(text.slice(at).replace(/(^|\n)[ \t]*(`{3,}[^\n]*|`{1,2}|<[^\n>]*)$/, '')); // not the start of a block that is still arriving
-  if (!pieces.length && !edits.length && !again) { const bare = /(<!doctype html|<html[\s>]|<!--\s*piece:)[\s\S]*/i.exec(text); if (bare) return { ...readAnswer('```html\n' + bare[0] + '\n```', { open, again: true }), says: text.slice(0, bare.index).replace(/`{3,}[\w-]*\s*$/, '').trim() }; }
-  const alone = !pieces.length && !edits.length && !look; // then an example in it belongs to what is said; beside a tool it is only how the model got there
-  return { pieces, edits, look, says: says.map((s) => (typeof s === 'string' ? s : alone ? s.code : '')).join('\n').replace(/\n{2,}/g, '\n').trim().slice(0, 4000) };
+  if (!pieces.length && !edits.length && !parts.length && !again) { const bare = /(<!doctype html|<html[\s>]|<!--\s*piece:)[\s\S]*/i.exec(text); if (bare) return { ...readAnswer('```html\n' + bare[0] + '\n```', { open, again: true }), says: text.slice(0, bare.index).replace(/`{3,}[\w-]*\s*$/, '').trim() }; }
+  const alone = !pieces.length && !edits.length && !parts.length && !look; // then an example in it belongs to what is said; beside a tool it is only how the model got there
+  return { pieces, edits, parts, look, thinking, says: says.map((s) => (typeof s === 'string' ? s : alone ? s.code : '')).join('\n').replace(/\n{2,}/g, '\n').trim().slice(0, 4000) };
 }
 
 /** Puts edits in place. Null when one does not fit exactly one spot: then the whole piece is asked for. */
@@ -207,4 +234,6 @@ export function complaint(problems, code) {
   return problems.slice(0, 6).map((p) => { const n = p.line && p.line <= lines.length ? p.line : null; return `- ${p.text}${n ? ` (line ${n})\n${lines.slice(Math.max(0, n - 3), n + 2).map((l, i) => `    ${Math.max(0, n - 3) + i + 1}: ${cut(l, 160)}`).join('\n')}` : ''}`; }).join('\n');
 }
 export const NO_PIECE = 'There is no piece in that answer. If something should be made or changed, give the whole piece now, in one ```html block that starts with its <!-- piece: Name | WIDTHxHEIGHT --> line. If only words were wanted, give them again in one or two sentences.';
+export const ONE_PART = 'This is one part already, or there is only one. Do it yourself now: give the whole piece in one ```html block that starts with its <!-- piece: Name | WIDTHxHEIGHT --> line.';
+export const EITHER = 'You gave parts and pieces in one answer. If the request is several things, name all of them in the ```parts block, also what you have written already, and give no piece. If it is one, give only the piece.';
 export const DECIDE_REPAIR = 'Mend it. Give the whole piece again in one ```html block that starts with its <!-- piece: Name --> line.';

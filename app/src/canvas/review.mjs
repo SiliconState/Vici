@@ -30,10 +30,10 @@ export function reviewRecords(sheet) {
   function records(kind, selected) {
     const rows = space.state.list(kind);
     if (!rows.length) return browse();
-    const status = el('small', { role: 'status', textContent: 'Only current, uncontested approvals are included.' });
+    const status = el('small', { role: 'status', textContent: 'The file has only what is verified, and has not changed since.' });
     const download = () => {
       const { included, excluded, text } = verifiedCSV(space.state, kind, (by) => canvas.nameOf(by));
-      status.textContent = `${included} included, ${excluded} excluded.`;
+      status.textContent = `${included} in the file, ${excluded} left out.`;
       if (!included) return;
       const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
       el('a', { download: 'verified.csv', href: url }).click(); setTimeout(() => URL.revokeObjectURL(url), 60_000);
@@ -57,7 +57,7 @@ export function reviewRecords(sheet) {
       list.append(button);
     }
     show(sheet.row(kinds().length > 1 && back('All kinds', browse), small(`${kind} · ${count(rows.length)}`), sheet.button('Refresh', () => records(kind), 'plain')),
-      list, el('footer', { className: 'row' }, status, sheet.button('Export verified CSV', download)));
+      list, el('footer', { className: 'row' }, status, sheet.button('Save as a table', download)));
     if (current) { canvas.goTo(current); current.scrollIntoView({ block: 'nearest' }); }
   }
   function inspect(kind, id, message = '') {
@@ -70,7 +70,7 @@ export function reviewRecords(sheet) {
     }
     const status = el('small', { role: 'status', textContent: message });
     const details = el('div', { className: 'decision' }, status, fields);
-    const note = may && !seen.conflicts.length ? el('textarea', { placeholder: 'Shared review note', ariaLabel: 'Shared review note', maxLength: 4000, value: drafts.get(id) ?? '' }) : null;
+    const note = may && !seen.conflicts.length ? el('textarea', { placeholder: 'A note that everyone can read', ariaLabel: 'A note that everyone can read', maxLength: 4000, value: drafts.get(id) ?? '' }) : null;
     const remember = () => {
       if (!note) return;
       if (note.value) drafts.set(id, note.value); else drafts.delete(id);
@@ -97,17 +97,17 @@ export function reviewRecords(sheet) {
       }
     };
     for (const { field, options } of seen.conflicts) {
-      details.append(el('b', { textContent: `Conflicting field: ${field}` }));
+      details.append(el('b', { textContent: `Two people wrote ${field} at the same time. Which one stays?` }));
       for (const o of options) {
         const use = () => space.set({ [id]: { [field]: o.v } }, 'Resolved a field', true,
           () => !!space.state.get(id) && JSON.stringify(review(space.state, id)) === JSON.stringify(seen));
-        details.append(sheet.item(who(o), may && sheet.button('Use value', () => write(use))), el('pre', { textContent: JSON.stringify(o.v) }));
+        details.append(sheet.item(who(o), may && sheet.button('Keep this one', () => write(use))), el('pre', { textContent: JSON.stringify(o.v) }));
       }
     }
-    for (const d of seen.decisions) details.append(small(`${who(d)} · ${d.choice}${d.stale ? ' · earlier source' : ''}`), d.note ? el('p', { textContent: d.note }) : '');
+    for (const d of seen.decisions) details.append(small(`${who(d)} · ${d.choice}${d.stale ? ' · before the last change' : ''}`), d.note ? el('p', { textContent: d.note }) : '');
     if (note) {
       const choose = (v) => sheet.button(v, () => write(() => decide(space, seen, v, note.value)));
-      details.append(small('A new decision replaces earlier ones. Review again if any field changes.'), note, sheet.row(choose('Verified'), choose('Flagged')));
+      details.append(small('This takes the place of what was decided before. Once a field changes, it has to be looked at again.'), note, sheet.row(choose('Verified'), choose('Flagged')));
     }
     show(sheet.row(back('Records', () => { remember(); records(kind, id); }), small(seen.status)), details);
   }

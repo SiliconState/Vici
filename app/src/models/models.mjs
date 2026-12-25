@@ -3,7 +3,8 @@
 import { asked, direct, isClaude, nameOf, pass, rowsOf, titleOf } from './providers.mjs'; import { whole } from './whole.mjs'; import { hereAt } from '../core/near.mjs';
 const PLACE = ['this computer', 'your machine', 'lent to you', 'the internet'];
 
-/** A route: { id, name, where, near: 0 to 3, free, room (characters it can take), is (see `whose`), think({ system, messages, signal, onText, talk }) -> { text } }.
+/** A route: { id, name, where, near: 0 to 3, free, room (characters it can take), is (see `whose`), think({ system, messages, signal, onText, onThought, talk }) -> { text } }.
+ * onThought hears what a model thinks before it writes, from those that tell.
  * `only`: it answers this person alone, by a plan of theirs, and is never offered to others. A source: { routes() -> [route], on?(run), look?() }. */
 /** How many billion numbers a model is made of, as far as its server or its name says. Most that say nothing are of middling size. */
 export const billions = (name, size) => { const t = /^[\d.]+[BM]$/i.test(size ?? '') ? size : /(?:^|[^\w.])(\d+(?:\.\d+)?b|\d{3}m)(?![a-z\d])/i.exec(name)?.[1]; return t ? parseFloat(t) / (/m$/i.test(t) ? 1000 : 1) : 8; };
@@ -105,7 +106,7 @@ export class Models {
 
   /** `talk`: several questions that belong together, answered by one model; without it, this is the only one. `anyone`: this person did not ask for it just now, so what answers them alone is left out. */
   async think({ talk, ...q }) { if (talk) return this.answer({ ...q, talk }); const once = {}; try { return await this.answer({ ...q, talk: once }); } finally { once.end?.(); } }
-  async answer({ system = '', messages, signal = null, onText = null, talk, anyone = false, freeOnly = false, checkPermission = null, turn = null }) {
+  async answer({ system = '', messages, signal = null, onText = null, onThought = null, talk, anyone = false, freeOnly = false, checkPermission = null, turn = null }) {
     await this.settings();
     const resume = turn?.resume;
     const allowed = (r) => (!anyone || !r.only) && (!freeOnly || r.free === true);
@@ -119,12 +120,12 @@ export class Models {
       const beforeSend = async () => {
         await Promise.all([this.settings(), r.checkSaved?.(), checkPermission?.()]); quiet.signal.throwIfAborted();
         if (this.localOnly && r.near !== 0) throw Object.assign(Error('This device only. No further requests sent.'), { interrupted: true });
-        if (this.schemaOnly && talk.schemaOnly === false) throw Object.assign(Error('Schema only is now on. Ask again to leave out samples, people and chat.'), { interrupted: true });
+        if (this.schemaOnly && talk.schemaOnly === false) throw Object.assign(Error('What is in the records is to be left out now. Ask again, and it is.'), { interrupted: true });
         if ((this.chosen && this.picked?.id !== r.id) || !this.all.some((now) => now.id === r.id && now.near === r.near && allowed(now)))
           throw Object.assign(Error('The model changed. Check your choice before asking again.'), { interrupted: true });
       };
       try {
-        const q = { system, messages, signal: quiet.signal, talk, turn, beforeSend, onText: (t) => { all += t; onText?.(t, all); } };
+        const q = { system, messages, signal: quiet.signal, talk, turn, beforeSend, onText: (t) => { all += t; onText?.(t, all); }, onThought: (t) => { if (typeof t === 'string' && t) onThought?.(t); } };
         if (turn) await turn.select(r);
         await beforeSend();
         const worker = turn && this.inWorker && r.stream;
@@ -161,35 +162,37 @@ const hostOf = (url) => { try { return new URL(url).host; } catch { return null;
  * what the model was made for. */
 export function ollama({ root, model, most = 32_768, key = null, call = (...a) => fetch(...a) }) {
   let size = Math.min(16_384, most);
-  return whole(model, async ({ system, messages, signal, onText }) => {
+  return whole(model, async ({ system, messages, signal, onText, onThought }) => {
     const all = [...(system ? [{ role: 'system', content: system }] : []), ...messages], size_ = asks(system, messages), need = size_ + Math.min(WRITE, most / 2); if (size_ > most * 0.9) throw Error(`${model} cannot take in this much at once. A larger model can.`);
     while (size < need && size < most) size = Math.min(most, Math.log2(size) % 1 ? (size / 3) * 4 : size * 1.5); // 16, 24, 32, 48, 64 thousand
     const res = await call(`${root}/api/chat`, { ...direct, method: 'POST', signal, headers: { 'content-type': 'application/json', ...(key && { authorization: `Bearer ${key}` }) }, body: JSON.stringify({ model, messages: all, stream: true, truncate: false, shift: false, options: { num_ctx: size } }) });
     if (!res.ok) throw Error(`${model} answered ${res.status}: ${await why_(res)}`);
-    let text = '', over = null; for await (const e of answers(res)) { if (e.error) throw Error(String(e.error)); const t = e.message?.content; if (t) { text += t; onText?.(t); } if (e.done) over = e.done_reason || 'stop'; }
+    let text = '', over = null; for await (const e of answers(res)) { if (e.error) throw Error(String(e.error)); const t = e.message?.content; if (e.message?.thinking) onThought?.(e.message.thinking); if (t) { text += t; onText?.(t); } if (e.done) over = e.done_reason || 'stop'; }
     if (!over) throw Error(`${model} was cut off in the middle of its answer.`); return { text, more: over === 'length' };
   }, hostOf(root));
 }
 
 /** Any server that speaks the common chat format: LM Studio, llama.cpp, vLLM, and most providers. */
 export function chat({ base, model, key = null, call = (...a) => fetch(...a), more = {} }) {
-  return whole(model, async ({ system, messages, signal, onText, beforeSend }) => {
+  return whole(model, async ({ system, messages, signal, onText, onThought, beforeSend }) => {
     const ask = (more) => call(`${base.replace(/\/$/, '')}/chat/completions`, { ...direct, method: 'POST', signal, headers: { 'content-type': 'application/json', ...(key && { authorization: `Bearer ${key}` }) }, body: JSON.stringify({ model, stream: true, messages: [...(system ? [{ role: 'system', content: system }] : []), ...messages], ...more }) });
     let res = await ask(more);
     if (res.status === 400 && Object.keys(more).length) { await beforeSend?.(); res = await ask({}); } // what a provider wants today, it may refuse tomorrow
     const need = () => tokens(system + messages.map((m) => m.content).join('')) + WRITE;
     if (!res.ok) { const said = await why_(res); throw tight(model, said, need()) ?? Error(`${model} answered ${res.status}: ${said}`); }
-    let text = '', over = null; for await (const e of events(res, () => { over ??= 'stop'; })) { if (e.error) { const said = e.error.message ?? (typeof e.error === 'string' ? e.error : 'The model stopped with an error.'); throw tight(model, said, need()) ?? Error(said); } const c = e.choices?.[0], t = c?.delta?.content; if (t) { text += t; onText?.(t); } if (c?.finish_reason) over = c.finish_reason; }
+    let text = '', over = null; for await (const e of events(res, () => { over ??= 'stop'; })) { if (e.error) { const said = e.error.message ?? (typeof e.error === 'string' ? e.error : 'The model stopped with an error.'); throw tight(model, said, need()) ?? Error(said); } const c = e.choices?.[0], t = c?.delta?.content, thought = c?.delta?.reasoning_content ?? c?.delta?.reasoning; /* two names for the same */ if (thought) onThought?.(thought); if (t) { text += t; onText?.(t); } if (c?.finish_reason) over = c.finish_reason; }
     if (!over || ['insufficient_system_resource', 'aborted', 'error'].includes(over)) throw Error(`${model} was cut off in the middle of its answer.`); if (over === 'content_filter') throw Error(`${model} will not do this. Say it in other words, or choose another model.`); return { text, more: over === 'length' };
   }, hostOf(base));
 }
 
-/** Anthropic, asked in its own way. The instructions are the same each time, so it is told to keep them: that is quicker, and costs a tenth. */
-export function claude({ base, model, key = null, most = null, call = (...a) => fetch(...a) }) {
-  return whole(model, async ({ system, messages, signal, onText }) => {
-    const res = await call(`${base.replace(/\/$/, '')}/messages`, { ...direct, method: 'POST', signal, headers: { 'content-type': 'application/json', ...pass(base, key) }, body: JSON.stringify({ model, max_tokens: Math.min(64_000, most ?? 64_000), stream: true, ...(system && { system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] }), messages }) });
+/** Anthropic, asked in its own way. The instructions are the same each time, so it is told to keep them: that is quicker, and costs a tenth. `thinks`: this one thinks before it answers
+ * whatever it is asked, but tells of it only when it is asked to. */
+export function claude({ base, model, key = null, most = null, thinks = false, call = (...a) => fetch(...a) }) {
+  return whole(model, async ({ system, messages, signal, onText, onThought, beforeSend }) => {
+    const ask = (more) => call(`${base.replace(/\/$/, '')}/messages`, { ...direct, method: 'POST', signal, headers: { 'content-type': 'application/json', ...pass(base, key) }, body: JSON.stringify({ model, max_tokens: Math.min(64_000, most ?? 64_000), stream: true, ...more, ...(system && { system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] }), messages }) });
+    let res = await ask(thinks ? { thinking: { type: 'adaptive', display: 'summarized' } } : {}); if (res.status === 400 && thinks) { await beforeSend?.(); res = await ask({}); }
     if (!res.ok) throw Error(`${model} answered ${res.status}: ${await why_(res)}`); let text = '', over = null;
-    for await (const e of events(res)) { if (e.type === 'error') throw Error(e.error?.message ?? 'The model stopped with an error.'); if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') { text += e.delta.text; onText?.(e.delta.text); } if (e.type === 'message_delta' && e.delta?.stop_reason) over = e.delta.stop_reason; }
+    for await (const e of events(res)) { if (e.type === 'error') throw Error(e.error?.message ?? 'The model stopped with an error.'); if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') { text += e.delta.text; onText?.(e.delta.text); } if (e.delta?.type === 'thinking_delta') onThought?.(e.delta.thinking); if (e.type === 'message_delta' && e.delta?.stop_reason) over = e.delta.stop_reason; }
     if (!over) throw Error(`${model} was cut off in the middle of its answer.`); if (over === 'refusal') throw Error(`${model} will not do this. Say it in other words, or choose another model.`); if (!['end_turn', 'stop_sequence', 'max_tokens'].includes(over)) throw Error(`${model} stopped before the end, so its answer is not whole.`); return { text, more: over === 'max_tokens' };
   }, hostOf(base));
 }
@@ -203,12 +206,12 @@ export function servers({ saved = async () => [], call = (...a) => fetch(...a), 
   /** Of several on one server, the one that is likely to do best goes first: not a very small one, and rather one made for writing programs. Else as the server lists them. */
   const best = (id, size) => (billions(id, size) < 3 ? 2 : 0) + (/cod(e|er|ing)|devstral/i.test(id) ? 0 : 1);
   const short = (id) => id.split('/').pop().replace(/\.gguf$/i, '').slice(0, 40), fit = (most) => (most > 0 ? { room: Math.max(4000, Math.round(((most - Math.min(WRITE, most / 2)) * LETTERS - GUIDES) / MORE)) } : {});
-  const route = (base, model, name, key, call, { most = null, far = null, size = null, longest = null, title = null, ollamaAt = null } = {}) => {
+  const route = (base, model, name, key, call, { most = null, far = null, size = null, longest = null, title = null, ollamaAt = null, thinks = false } = {}) => {
     // A server may still accept the model by name when discovery failed.
     if (isHere(base) || isHome(base)) far ||= cloudOf(model);
     const here = isHere(base) && !far, home = isHome(base) && !far;
     const type = ollamaAt ? 'ollama' : isClaude(base) ? 'claude' : 'chat';
-    const options = { model, key, ...(ollamaAt ? { root: ollamaAt, most } : { base, ...(type === 'claude' ? { most: longest } : { more: asked(base) }) }) };
+    const options = { model, key, ...(ollamaAt ? { root: ollamaAt, most } : { base, ...(type === 'claude' ? { most: longest, thinks } : { more: asked(base) }) }) };
     const think = { ollama, chat, claude }[type]({ ...options, call });
     return { id: `url:${base}|${model}`, is: whose(base, model), name: title ?? short(model), where: here ? `${name}, this computer` : far ?? nameOf(base) ?? new URL(base).host, near: here ? 0 : home ? 1 : 3, free: here || (home && !key), tiny: billions(model, size) < 3, ...fit(most), think, stream: () => ({ type, options }) };
   };
@@ -225,7 +228,7 @@ export function servers({ saved = async () => [], call = (...a) => fetch(...a), 
         const far = m.remote_host ? String(m.remote_host).replace(/^https?:\/\//, '').replace(/[:/].*$/, '') : cloudOf(m.name); const able = most > 0 ? most : far ? 131_072 : 32_768; return [m.name, { most: able, far, size: m.details?.parameter_size, ollamaAt: root }]; // a model may run in its maker's cloud, though it is listed here
       }))).filter(Boolean); }
     }
-    if (plain instanceof Error) throw plain; return among(want ? (Array.isArray(plain) ? plain : plain.data ?? []) : rowsOf(plain), (m) => m?.id, (m) => (isHere(base) || isHome(base) ? best(m.id) : 0)).map((m) => [m.id, { title: nameOf(base) ? titleOf(m) : null, longest: m.max_tokens > 0 ? m.max_tokens : null, most: [m.max_input_tokens, m.max_model_len, m.loaded_context_length, m.context_length, m.context_window, m.max_context_length, m.meta?.n_ctx].find((x) => x > 0) ?? null }]);
+    if (plain instanceof Error) throw plain; return among(want ? (Array.isArray(plain) ? plain : plain.data ?? []) : rowsOf(plain), (m) => m?.id, (m) => (isHere(base) || isHome(base) ? best(m.id) : 0)).map((m) => [m.id, { title: nameOf(base) ? titleOf(m) : null, longest: m.max_tokens > 0 ? m.max_tokens : null, thinks: m.capabilities?.thinking?.types?.adaptive?.supported === true && !/-4-/.test(m.id), /* those before the fifth think only when they are told to, and that would cost more than what was asked for */ most: [m.max_input_tokens, m.max_model_len, m.loaded_context_length, m.context_length, m.context_window, m.max_context_length, m.meta?.n_ctx].find((x) => x > 0) ?? null }]);
   };
   // A worker or repair may still hold a route from before a key was
   // forgotten. Do not wait for the next round of discovery to retire it.
@@ -252,13 +255,13 @@ export function servers({ saved = async () => [], call = (...a) => fetch(...a), 
 /** Models that others here offer, from a machine or from their browser. The words go there sealed; nobody on the way can read them. */
 export function machines(space) {
   const owner = (pub) => { const p = space.people.get(pub); return p?.machine ? p.owner : space.self(pub); }, calls = new Map();
-  space.on('say:thought', (d, f) => { const c = calls.get(d?.id); if (!c || c.sid !== f.sid) return; c.seen = Date.now(); c.heard = true; if (typeof d.t === 'string') c.onText(d.t); if (d.done) c.ok({ text: typeof d.text === 'string' ? d.text : undefined }); if (d.error) c.no(Object.assign(Error(String(d.error).slice(0, 300)), typeof d.why === 'string' && { why: d.why })); });
+  space.on('say:thought', (d, f) => { const c = calls.get(d?.id); if (!c || c.sid !== f.sid) return; c.seen = Date.now(); c.heard = true; if (typeof d.h === 'string') c.onThought(d.h); if (typeof d.t === 'string') c.onText(d.t); if (d.done) c.ok({ text: typeof d.text === 'string' ? d.text : undefined }); if (d.error) c.no(Object.assign(Error(String(d.error).slice(0, 300)), typeof d.why === 'string' && { why: d.why })); });
   space.on('left', (sid) => { for (const c of calls.values()) if (c.sid === sid) c.no(Object.assign(Error('That machine went away.'), { interrupted: true })); });
   return {
     think, on: (run) => space.on('people', run),
     async routes() { const out = []; for (const s of space.present) { const p = space.people.get(s.by); if (!p || s.by === space.me.pub || !space.inside(s.by) || !Array.isArray(s.offers?.think)) continue; const mine = owner(s.by) === space.self(space.me.pub), may = space.takesPart(space.me.pub); for (const m of s.offers.think.slice(0, 20)) if (typeof m?.id === 'string' && (mine || (may && m.all === true)) && !out.some((r) => r.id === `machine:${s.by}|${m.id}`)) out.push({ id: `machine:${s.by}|${m.id}`, name: String(m.name ?? m.id).slice(0, 50), where: p.machine || !mine ? p.name : 'another device of yours', near: mine ? 1 : 2, free: m.free !== false, ...(Number.isFinite(m.room) && { room: m.room }), ...(m.own === true && { only: true }), resumable: true, think: (r) => think(s.sid, m.id, r) }); } return out; },
   };
-  function think(sid, model, { system, messages, signal, onText, turn }) {
+  function think(sid, model, { system, messages, signal, onText, onThought, turn }) {
     signal?.throwIfAborted();
     const old = turn?.resume?.handle;
     if (old && (old.sid !== sid || !old.id)) throw Error('That machine no longer has this turn.');
@@ -268,7 +271,7 @@ export function machines(space) {
     return new Promise((ok, no) => {
       const end = (f) => (x) => { clearInterval(wait); calls.delete(id); signal?.removeEventListener('abort', stop); f(x); };
       const stop = () => { if (!turn) release(); c.no(Error('Stopped.')); };
-      const c = { sid, seen: Date.now(), onText: (t) => onText?.(t), ok: end(ok), no: end(no) };
+      const c = { sid, seen: Date.now(), onText: (t) => onText?.(t), onThought: (t) => onThought?.(t), ok: end(ok), no: end(no) };
       const wait = setInterval(() => {
         if (Date.now() - c.seen > (old && !c.heard ? 10_000 : 90_000)) c.no(Object.assign(Error('That machine stopped answering.'), { interrupted: true }));
       }, 2500);

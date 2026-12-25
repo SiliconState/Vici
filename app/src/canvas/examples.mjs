@@ -53,7 +53,7 @@ class ExampleFrame extends Frame {
       }
       case 'bytes': return this.files.has(a) ? reply(this.files.get(a)) : block('Reading a canvas file');
       case 'fetch':
-        if (!this.example.url || a !== this.example.url || String(b?.method ?? 'GET').toUpperCase() !== 'GET' || !readsSite(b)) return block('Unmatched website request');
+        if (!this.example.url || a !== this.example.url || String(b?.method ?? 'GET').toUpperCase() !== 'GET' || !readsSite(b)) return block('It asked for an address that is not saved here.');
         this.actions.add('Recorded GET'); return reply({ status: 200, headers: { 'content-type': 'application/json' }, body: this.example.response });
       default: return block(m.do);
     }
@@ -83,7 +83,7 @@ async function run(canvas, p, example, snapshot, signal) {
     const result = await frame.request('example', 4000, { input, button });
     if (!result) return fail('No result before the time limit.');
     const { output, problem } = result, writes = [...frame.writes], actions = [...frame.actions];
-    const error = problem || frame.problems[0]?.text || (example.url && !frame.actions.has('Recorded GET') && 'Expected website request missing.') ||
+    const error = problem || frame.problems[0]?.text || (example.url && !frame.actions.has('Recorded GET') && 'It did not ask for the page.') ||
       (!output.includes(example.expected) && 'Expected output missing.') ||
       (example.count != null && writes.length !== example.count && `Expected ${example.count} record writes.`);
     return { ok: !error, problem: error || '', output, writes, actions };
@@ -107,5 +107,5 @@ export async function compareExamples(canvas, p, code, examples, signal) {
 export function describe(result) {
   const { ok, problem, output, writes, actions } = result;
   const kinds = [...new Set(writes.map(([id]) => kindOf(id)))];
-  return [ok ? 'Passed' : problem, `${writes.length} records written${kinds.length ? ` (${kinds.join(', ')})` : ''}`, ...actions, output.slice(0, 1200), writes.length ? JSON.stringify(writes.slice(0, 5)).slice(0, 1200) : ''].filter(Boolean).join('\n');
+  return [ok ? 'Works' : problem, `${writes.length} ${writes.length === 1 ? 'record' : 'records'} written${kinds.length ? ` (${kinds.join(', ')})` : ''}`, ...actions, output.slice(0, 1200), writes.length ? JSON.stringify(writes.slice(0, 5)).slice(0, 1200) : ''].filter(Boolean).join('\n');
 }

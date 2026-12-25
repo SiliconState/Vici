@@ -22,7 +22,7 @@ export function spindle() {
   const early = new Map(); let starting = 0;
   all.onmessage = ({ data: d }) => {
     if (['found', 'vault', 'ready'].includes(d?.type)) { know = null; for (const run of hears) run(); }
-    if (!d?.thread || !(d.type === 'turn_end' || (d.type === 'event' && ['model_delta', 'model_text_withdrawn'].includes(d.event?.type)))) return;
+    if (!d?.thread || !(d.type === 'turn_end' || (d.type === 'event' && ['model_delta', 'model_thought', 'model_text_withdrawn'].includes(d.event?.type)))) return;
     const hear = turns.get(d.thread);
     if (hear) hear(d);
     else if (starting) {
@@ -60,7 +60,7 @@ export function spindle() {
       return out;
     },
   };
-  function run(provider, model, plan = false) { return async ({ system, messages, signal, onText, talk, turn, beforeSend }) => {
+  function run(provider, model, plan = false) { return async ({ system, messages, signal, onText, onThought, talk, turn, beforeSend }) => {
     const only = 'Answer in your message itself. Use no tools and write no files.';
     const first = `${system}\n\n${only}\n\n${messages.map((m) => (m.role === 'assistant' ? 'YOU ANSWERED:\n' : '') + m.content).join('\n\n')}`;
     const old = turn?.resume?.handle;
@@ -92,6 +92,7 @@ export function spindle() {
           if (d.type === 'turn_end') return ok();
           const e = d.event;
           if (e.type === 'model_delta' && typeof e.text === 'string') { text += e.text; onText?.(e.text); }
+          else if (e.type === 'model_thought' && typeof e.text === 'string') onThought?.(e.text);
           else if (e.type === 'model_text_withdrawn') text = '';
         };
         turns.set(id, hear);

@@ -22,7 +22,7 @@ export function followTurns(path) {
       const { type, options, system, messages } = start, build = { chat, claude, ollama }[type];
       if (!['chat', 'claude', 'ollama'].includes(type) || !/^https?:\/\//.test(options?.base ?? options?.root)) return fail('Not a model server.');
       const stop = new AbortController();
-      job = { stop, text: '', seen: Date.now(), port };
+      job = { stop, text: '', thoughts: '', seen: Date.now(), port };
       calls.set(id, job);
       // A completed answer can arrive between pagehide and the new tab's
       // listener. Keep it until the canvas releases it or stops checking in.
@@ -34,7 +34,7 @@ export function followTurns(path) {
       };
       const timer = setInterval(() => { if (Date.now() - job.seen > GRACE) reap(); }, 10_000);
       job.reap = reap;
-      const onText = (t) => { job.text += t; send({ t }); };
+      const onText = (t) => { job.text += t; send({ t }); }, onThought = (h) => { job.thoughts += h; send({ h }); };
       // A continuation sends the original prompt again. Wait for the current
       // page's privacy check, even if it is still reloading. Never start over.
       const beforeSend = async () => {
@@ -44,7 +44,7 @@ export function followTurns(path) {
       };
       const run = async () => {
         try {
-          const { text } = await build(options)({ system, messages, signal: stop.signal, onText, beforeSend });
+          const { text } = await build(options)({ system, messages, signal: stop.signal, onText, onThought, beforeSend });
           job.result = { text, done: true };
         } catch (e) { job.result = { error: e.message || 'The model stopped.', why: e.why }; }
         send(job.result);
@@ -53,6 +53,7 @@ export function followTurns(path) {
     } else {
       if (!job) return fail('The browser lost the model session. Check the request before trying again.');
       job.port.close(); job.port = port; job.seen = Date.now();
+      if (job.thoughts) port.postMessage({ h: job.thoughts });
       if (job.text) port.postMessage({ t: job.text });
       if (job.result) port.postMessage(job.result);
       if (job.proceed) port.postMessage({ check: true });

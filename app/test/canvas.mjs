@@ -120,7 +120,7 @@ sections.ice = async () => {
 sections.small = async () => {
   const pad = (n) => `<!-- ${'.'.repeat(n)} -->`, bad = (what, n) => html('Small', `<script>throw Error("${what}")</script>${pad(n)}`);
   const model = await fakeModel([[/^I ran it[\s\S]*first-fault/, bad('second-fault', 4700)], [/^I ran it[\s\S]*second-fault/, html('Small', '<p>it works</p>')], [/one with three tries/i, bad('first-fault', 4700)], [/a long one/i, bad('too long', 15_000)]], { ollama: [{ name: 'little:8b', details: { parameter_size: '8B', context_length: 8192 }, capabilities: ['completion'] }] }), { p, say, idle, last, made, nobody, piece, seen, end } = await visit('small', { model });
-  await check('a model with little room is asked to mend its last try, not to read all of them again', async () => { await made('One with three tries'); assert((await piece('Small')).code.includes('it works')); assert.deepEqual(model.asked.map((m) => m.messages.length), [2, 4, 4]); assert.match(model.asked[2].messages[2].content, /second-fault/); assert(!JSON.stringify(model.asked[2].messages).includes('first-fault')); assert(model.asked.every((m) => m.options.num_ctx === 8192)); });
+  await check('a model with little room is asked to mend its last try, not to read all of them again', async () => { await made('One with three tries'); assert((await piece('Small')).code.includes('it works')); assert.deepEqual(model.asked.map((m) => m.messages.length), [2, 4, 4]); assert.match(model.asked[2].messages[2].content, /second-fault/); assert(!JSON.stringify(model.asked[2].messages).includes('first-fault')); assert(model.asked.every((m) => m.options.num_ctx === 8192)); assert.doesNotMatch(model.asked[0].messages[0].content, /SEVERAL THINGS/, 'it needs the room for its work'); });
   await check('where another try would not fit, it is not begun, and the person reads why', async () => { model.asked.length = 0; await nobody(); await say('A long one'); await idle(); const w = await last(); assert.deepEqual([w.ok, w.says], [false, 'It did not work. Error: too long. Small is as it was.']); assert.equal(model.asked.length, 1); assert((await seen('Board')).includes('Open a canvas of your own')); void p; });
   await end(); model.close();
 };
@@ -128,7 +128,7 @@ sections.long = async () => {
   let firstPart;
   const row = '  "................................",\n', game = html('Race | 640x480', `<h2 id="end"></h2><script>\nconst CAR = [\n${row.repeat(60)}];\n${Array.from({ length: 80 }, (_, i) => `const part${i} = (x) => x + ${i};`).join('\n')}\ndocument.querySelector('#end').textContent = 'Ready: ' + CAR.length + ' rows, ' + part79(1);\n</script>`), model = await fakeModel([[/racing game/i, game], [/long answer/i, (text, m) => m.messages.length <= 2 ? new Promise((ok) => { firstPart = ok; }) : 'x'.repeat(1500)]], { most: 1300 }), { made, piece, seen, p, end, build } = await visit('long', { model });
   await check('a game that is longer than the model may write in one answer arrives whole, in one change', async () => { const changes = () => p.run(() => [...app.space.history.log.values()].filter((e) => Object.keys(e.v ?? {}).some((k) => k.startsWith('_piece:'))).length), n = await changes(); assert(n > 0); /* of the tools: the machine at home says that it is there too, and that may be now */ await made('Build us a little racing game in pixel art'); assert.match(await seen('Race'), /Ready: 60 rows, 80/); assert(model.asked.length > 3, `${model.asked.length} answers`); assert.equal(await changes(), n + 1); assert.equal((await piece('Race')).code.trim(), /-->\n([\s\S]*?)\n```/.exec(game)[1].trim()); });
-  await check('a worker cannot resend the prompt for another part after Schema only is switched on', async () => {
+  await check('a worker cannot resend the prompt for another part after somebody has chosen to leave out the records', async () => {
     await until('the worker', () => p.run(() => !!navigator.serviceWorker.controller));
     const n = model.asked.length, reply = build('What is the long answer?', null, null, false, true);
     try {
@@ -137,7 +137,7 @@ sections.long = async () => {
       await p.run(() => app.models.policy({ schemaOnly: true }));
       firstPart('x'.repeat(1500));
       const result = await reply;
-      assert(!result.ok); assert.match(result.says, /schema only/i); assert.equal(model.asked.length, n + 1);
+      assert(!result.ok); assert.match(result.says, /left out now/i); assert.equal(model.asked.length, n + 1);
     } finally { firstPart?.(''); }
   });
   await end(); model.close();

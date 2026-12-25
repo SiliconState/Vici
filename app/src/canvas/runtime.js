@@ -547,6 +547,8 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     people(run) { return feed('people', run); },
     /** What was asked for and said here, from the first day on, and what came of it: [{ id, by, me, color, at, text, says, made, talk, to, state }]. */
     chat(run) { return feed('chat', run); },
+    /** How this person's own requests are being worked out, live, the oldest first: [{ id, text, on, state, steps: [{ do, name, text, at, took, on, ok }] }]. */
+    thinking(run) { return feed('thinking', run); },
     say(topic, data) { send({ do: 'say', args: [String(topic), clone(data ?? null)] }); },
     hear(topic, run) { const t = String(topic); if (!ears.has(t)) ears.set(t, new Set()); ears.get(t).add(run); return () => ears.get(t).delete(run); },
     /** Asks the model this person chose. { json: true } gives back a value. onText gets the words as they come. */

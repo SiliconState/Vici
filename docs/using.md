@@ -18,6 +18,8 @@
 
 **Make one:** type what you want into the bar. **Change one:** click it and say what should be different. If you click nothing, the model works out from your words which tool you mean. **Rename one:** double-click its name, or choose **Rename** under ··· above it.
 
+**Several things at once:** just say them. “A timer, a packing list, and give every card a due date” is one request, and the model shares it out: each part is done at the same time as the others. In the chat they stand under your request, each with how far it is. You can stop one and leave the rest, and if one fails, the others are not held up. You can also send the next request while the last one is still being worked on, as always.
+
 You can go on using everything while a tool is being made. If the new version fails, the one that works stays, and what went wrong goes back to the model so that it can mend it.
 
 **If you refresh the same tab**, Vici tries to pick up the same answer. It doesn’t send your request again to recover it. If a customized bar needed a tool permission, the request comes back as a draft instead. Recovery works while the browser’s background worker, the extension’s engine or a connected machine still has the turn. On the web and on a connected machine, come back within a minute. A tab’s receipt expires after 30 minutes. To cancel, use **Stop**, not refresh.
@@ -38,15 +40,15 @@ Tools share what is in the canvas. Ask for a calendar beside the board and it ca
 
 A request from a link waits for you to check and submit. If you already have a different draft, the new request opens separately. A request may have up to 100,000 characters; browsers and messaging apps can have shorter limits for links. If anything is missing, paste the original text instead.
 
-**Answered** means words, not a new tool. **Needs clarification** means the model asked you a question instead of making the change. Add the missing detail to your request. **No tool made** means the model did not supply one. **Built — examples not checked** means the ordinary trial ran, not that the result is correct. That trial can make permitted reads. **Needs attention** means something still needs checking.
+Every tool is tried out before you get it: whether it starts, draws something and keeps showing what it showed. That does not say that it does the right thing. If the model needs to know more, it asks you, and what you say next is its answer. **No tool made** means that it gave none.
 
-Under ··· choose **Examples**. Enter text for the first field, optionally the exact label of a button, and text you expect in the output. You can also specify how many different records should be written, including zero for a bad input. Press **Keep this example**, then **Test change**. Try both good and bad inputs. Examples stay in this browser and are not added to model requests or backups.
+For a tool that has to stay right, choose **Examples** under ···. There you say what it must still do, whatever is changed in it: what to type into its first field, which button to press, and what it must show then. You can also say how many records it writes, with none for something that is wrong. Press **Keep this example**, then **Try them now**. Examples stay in this browser, and no model is told of them.
 
-If you change the examples before saving, test the change again. Switching **Only for me** on or off while saving a hand edit cancels the pending save. Press **Save** again for the new audience.
+If you change the examples before saving, the change is tried again. Switching **Only for me** on or off while saving a hand edit cancels the pending save. Press **Save** again for the new audience.
 
-Each replay starts from a separate copy of the same records. It checks the result after a quarter of a second. It cannot run jobs, contact live services, use external libraries, download anything or read existing file bytes. A recorded GET supplies a response instead of contacting a site. **Saving one also limits the tool's live requests on this device to the exact GET addresses in its examples.** Never put a secret there. Remove an example to drop its restriction.
+Each replay starts from a separate copy of the same records. It checks the result after a quarter of a second. It cannot run jobs, contact live services, use external libraries, download anything or read existing file bytes. If the tool reads a page on the web, you say what that page answers, and nobody is asked. **From then on the tool may reach only the addresses in its examples, on this device.** Never put a secret there. Remove an example to drop its restriction.
 
-With examples saved here, a model change or a save in the code editor must pass them and get your approval. Compare the outputs and writes before pressing **Use tested change**. **Checks passed** applies only to those examples. This is not a rule on other people's devices, other ways to change versions or the contents of a live website. Going back to another tool version does not roll back record edits.
+With examples saved here, a model change or a save in the code editor must pass them and get your approval. You see what came out before and after, and press **Take the change** or **Leave it as it was**. That speaks only for those examples. This is not a rule on other people's devices, other ways to change versions or the contents of a live website. Going back to another tool version does not roll back record edits.
 
 ## Reviewing records
 
@@ -54,7 +56,7 @@ In the panel under **This canvas**, open **Review records**. Choose a kind if th
 
 A review is separate from any status field a tool writes. The review covers every field, so changing even one means reviewing it again. If two people decide offline, you see both decisions and notes after they reconnect. Resolve conflicting field values, then decide again. Refresh to see new changes.
 
-Go back to **Records** to see the updated list. **Export verified CSV** checks the current records again. It leaves out unreviewed, changed, flagged and conflicting rows. A tool's own export does not do this automatically. Cells that could start spreadsheet formulas are prefixed with a single quote.
+Go back to **Records** to see the updated list. **Save as a table** looks at the records once more. It leaves out unreviewed, changed, flagged and conflicting rows. A tool's own export does not do this automatically. Cells that could start spreadsheet formulas are prefixed with a single quote.
 
 ## Finding something
 
@@ -85,8 +87,11 @@ At the bottom left is a small box, **Chat**. Press it, and you see what everybod
   <img src="images/chat-light.png" alt="A canvas with the chat open beside the tools: what two people asked for, the answers, the tools that came of it, and what two people wrote to each other">
 </picture>
 
+- **See how it was done.** Over each answer stands which model gave it, and how long that took. Press that line, and you see the way there: what the model was given, what it thought, what it wrote, what went wrong when it was tried, and what it was told then. While it is still at it, you can watch. **Show thinking** at the top does that for all of them, and stays that way until you press it again. You can also just say “show me how you work”. With an agent's job you see its steps.
+- **Only you see how yours was done.** It stays in this browser, for the last 60 requests, and none of it goes to the others. Not every model tells what it thinks; the rest is there with all of them.
+- **See it before it goes.** The eye beside what you are writing shows, at the end of the chat, what will be sent and to whom. It follows while you write.
 - **Everybody has the same one.** Only you see what you asked for *only for yourself*, and what came to nothing.
-- **The model usually sees recent conversation** (unless you chose schema only), so "the same for breakfast" or "no, the other way round" is enough.
+- **The model usually sees recent conversation** (unless you chose to leave that out), so "the same for breakfast" or "no, the other way round" is enough.
 - **Write to each other.** The line at the bottom of the chat goes to everyone, and no model answers it. In the bar, begin with `@everyone`, or with `@` and a name if it is meant for one person. The others can read that too.
 - **Use again** puts old words back into the bar, for the same tool. **×** takes out what you said, and leaves the tool as it is.
 - **Have it your way.** Ask for a history in the bar, or as a tool of its own. It can show all of this too, from the first day on.

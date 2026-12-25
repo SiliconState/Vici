@@ -86,12 +86,12 @@ export class Plan {
   /** Each is only for the one who signed in: see `only` in lend.mjs. */
   routes() { return this.kept.accounts.filter((a) => this.on(a)).flatMap((a) => a.models.map((m) => ({ id: this.name(a, m), name: m.name, free: false, only: a.who, room: 200_000, think: (q) => this.think(a, m, q) }))); }
   think(a, m, q) { return whole(m.name, (part) => this.once(a, m, part))(q); }
-  async once(a, m, { system, messages, signal, onText }) {
+  async once(a, m, { system, messages, signal, onText, onThought }) {
     if (Date.now() < (this.rests.get(a.who) ?? 0)) throw refusal(LIMIT); // at its limit a moment ago: OpenAI wants no more questions then
     try {
       const res = await this.ask(a, '/responses', { method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: m.id, store: false, stream: true, ...(system && { instructions: system }), input: messages.map((x) => ({ role: x.role === 'assistant' ? 'assistant' : 'user', content: x.content })) }) }); let text = '', over = false, more = false;
       for await (const e of events(res)) {
-        if (e.type === 'response.output_text.delta') { text += e.delta; onText?.(e.delta); } else if (e.type === 'response.refusal.done') throw fault(`${m.name} will not do this. Say it in other words, or choose another model.`, 'no');
+        if (e.type === 'response.output_text.delta') { text += e.delta; onText?.(e.delta); } else if (e.type === 'response.reasoning_summary_text.delta') onThought?.(e.delta); else if (e.type === 'response.refusal.done') throw fault(`${m.name} will not do this. Say it in other words, or choose another model.`, 'no');
         else if (e.type === 'response.failed' || e.type === 'error') { const no = e.response?.error ?? e.error ?? e; throw refusal(no.code, no.message); } else if (e.type === 'response.incomplete') { if (e.response?.incomplete_details?.reason === 'content_filter') throw fault(`${m.name} will not do this. Say it in other words, or choose another model.`, 'no'); over = more = true; } else if (e.type === 'response.completed') over = true;
       }
       if (!over) throw fault(`${m.name} was cut off in the middle of its answer.`, 'no'); return { text, more };

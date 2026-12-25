@@ -31,26 +31,26 @@ sections.write = async () => {
       assert(report.includes(word), report.replace(/\s+/g, ' '));
       await p.run((t) => [...document.querySelectorAll('.dialog button')].find((b) => b.textContent === t).click(), word);
     };
-    await write(a, '<h2>Shopping', ' today'); await press(a, 'Save'); await choose('Keep current version');
+    await write(a, '<h2>Shopping', ' today'); await press(a, 'Save'); await choose('Leave it as it was');
     assert(!(await shared(a)).includes('today'));
-    await write(a, '<h2>Shopping', ' tomorrow'); await press(a, 'Save'); await choose('Use tested change');
+    await write(a, '<h2>Shopping', ' tomorrow'); await press(a, 'Save'); await choose('Take the change');
     await until('Bo gets the tested edit', async () => (await b.seen('Shopping')).includes('Shopping tomorrow'));
     assert.deepEqual(await items(), before, 'replaying the form did not add Bread to the shared list');
   }, 35_000);
   await check('switching to Only for me while the check is open cannot save the draft for everyone', async () => {
     const { p } = a, before = await shared(a);
     await write(a, 'Shopping tomorrow', ' late'); await press(a, 'Save');
-    await until('the tested change', () => p.run(() => document.querySelector('.dialog:not(.code)')?.innerText.includes('Use tested change')), 12_000);
+    await until('the tested change', () => p.run(() => document.querySelector('.dialog:not(.code)')?.innerText.includes('Take the change')), 12_000);
     await p.run(() => {
       document.querySelector('.code .only input').click();
-      [...document.querySelectorAll('.dialog:not(.code) button')].find((b) => b.textContent === 'Use tested change')?.click();
+      [...document.querySelectorAll('.dialog:not(.code) button')].find((b) => b.textContent === 'Take the change')?.click();
     });
     await until('the save finishes', () => p.run(() => !app.sheet.writing.saving));
     assert.equal(await shared(a), before); assert.match(await text(a), /tomorrow late/);
   }, 20_000);
   await check('Start over cancels the pending example approval as well as the edit', async () => {
     const { p } = a; await press(a, 'Save');
-    await until('the tested change', () => p.run(() => document.querySelector('.dialog:not(.code)')?.innerText.includes('Use tested change')), 12_000);
+    await until('the tested change', () => p.run(() => document.querySelector('.dialog:not(.code)')?.innerText.includes('Take the change')), 12_000);
     await press(a, 'Start over');
     await until('no outstanding save', () => p.run(() => !app.sheet.writing.saving && !document.querySelector('.dialog:not(.code)')), 2500);
     assert.equal(await text(a), await shared(a));
@@ -65,7 +65,7 @@ sections.write = async () => {
     const newer = before.replace('Shopping tomorrow', 'Shopping tomorrow together');
     await b.p.run((id, code) => app.space.set({ [id]: { code } }), SHOP, newer);
     await until('new shared version', async () => await shared(a) === newer);
-    await p.run(() => [...document.querySelectorAll('.dialog:not(.code) button')].find((b) => b.textContent === 'Use tested change').click());
+    await p.run(() => [...document.querySelectorAll('.dialog:not(.code) button')].find((b) => b.textContent === 'Take the change').click());
     await until('the save finishes', () => p.run(() => !app.sheet.writing.saving));
     assert.equal(await shared(a), newer); assert.match(await text(a), /personal edit/);
     assert(!report.split('After')[0].includes('personal'), 'Before must describe the shared version');
@@ -73,9 +73,9 @@ sections.write = async () => {
   await check('publishing an edit cannot discard a personal version saved elsewhere while the check is open', async () => {
     const { p } = a, before = await shared(a), newer = before.replace('Shopping tomorrow', 'Shopping tomorrow local');
     await write(a, 'personal edit', ' revised'); await says(a, /works/); await press(a, 'Save');
-    await until('another comparison', () => p.run(() => document.querySelector('.dialog:not(.code)')?.innerText.includes('Use tested change')), 12_000);
+    await until('another comparison', () => p.run(() => document.querySelector('.dialog:not(.code)')?.innerText.includes('Take the change')), 12_000);
     await p.run((id, code) => app.canvas.keep.change((n) => { n.lens[id] = { code, at: Date.now() }; return n; }), SHOP, newer);
-    await p.run(() => [...document.querySelectorAll('.dialog:not(.code) button')].find((b) => b.textContent === 'Use tested change').click());
+    await p.run(() => [...document.querySelectorAll('.dialog:not(.code) button')].find((b) => b.textContent === 'Take the change').click());
     await until('the save finishes', () => p.run(() => !app.sheet.writing.saving));
     assert.equal(await p.run(async (id) => { await app.canvas.saveNow(); return (await app.canvas.keep.get()).lens[id]?.code; }, SHOP), newer);
     assert.equal(await shared(a), before);

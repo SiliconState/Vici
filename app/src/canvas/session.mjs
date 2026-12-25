@@ -59,9 +59,11 @@ export async function reconnect(models, saved, signal) {
 /** Rebuild the initial context, rather than leaving a second copy of record
  * samples on disk. Refuse to apply a reply to different code or a different
  * question. For a repair, keep only the extra turns, not the initial prompt. */
-export async function session(canvas, id, context, { just, recent, near }, signal, saved) {
-  const { pieces, system, messages } = context;
-  const stamp = await fingerprint(JSON.stringify([canvas.space.me.pub, id, just, system, messages[0], pieces.map((p) => [p.id, p.from])]));
+export async function session(canvas, id, context, { just, recent, near, target }, signal, saved) {
+  const { pieces, system, messages, part, text } = context;
+  // Its neighbours may be finished meanwhile, and that is no other question: what one of several parts has to do with is its own words, and its own tool.
+  const about = part ? [part.of, text, pieces.filter((p) => p.id === target?.id)] : [messages[0], pieces];
+  const stamp = await fingerprint(JSON.stringify([canvas.space.me.pub, id, just, system, ...about.slice(0, -1), about.at(-1).map((p) => [p.id, p.from])]));
   if (saved && saved.stamp !== stamp) throw Error('The canvas or request context changed during reload. Check it before trying again.');
   let finish;
   const clear = () => forgetTurn(canvas, id);

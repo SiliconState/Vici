@@ -22,7 +22,7 @@ export const spaces = {
   get: (address) => run('spaces', 'readonly', (s) => s.get(address)), all: () => run('spaces', 'readonly', (s) => s.getAll()),
   /** Changes a record in one step, so two tabs never undo each other. */
   update: (address, change) => run('spaces', 'readwrite', (s) => { const r = s.get(address); r.onsuccess = () => { const next = change(r.result ?? null); if (next) s.put(next, address); }; return r; }),
-  remove: async (address) => { for (const store of ['changes', 'parts']) await run(store, 'readwrite', (s) => s.delete(IDBKeyRange.bound([address, ''], [address, '\uffff']))); await packsFor(address).drop(); await run('spaces', 'readwrite', (s) => s.delete(address)); try { for (const k of ['notes:', 'starts:']) localStorage.removeItem(k + address); } catch { /* it may not */ } await dropped.add(address); },
+  remove: async (address) => { for (const store of ['changes', 'parts']) await run(store, 'readwrite', (s) => s.delete(IDBKeyRange.bound([address, ''], [address, '\uffff']))); await packsFor(address).drop(); await trailsFor(address).clear(); await run('spaces', 'readwrite', (s) => s.delete(address)); try { for (const k of ['notes:', 'starts:']) localStorage.removeItem(k + address); } catch { /* it may not */ } await dropped.add(address); },
 };
 /** Canvases that somebody has deleted here. What comes along by itself from another address (web/moved.mjs) leaves them out, until they are wanted again: `back` is given the address, or how it begins. */
 export const dropped = {
@@ -39,11 +39,20 @@ const partsFor = (address) => ({
 const packed = (address) => IDBKeyRange.bound(`pack:${address}:`, `pack:${address}:\uffff`), packsFor = (address) => ({
   all: () => run('kv', 'readonly', (s) => s.getAll(packed(address))), put: (name, bytes) => run('kv', 'readwrite', (s) => s.put(bytes, `pack:${address}:${name}`)), drop: () => run('kv', 'readwrite', (s) => s.delete(packed(address))),
 });
+/** How requests of this person were worked out (canvas/trail.mjs). Each goes by the moment it was first written down, so the oldest come first and are the first to go. */
+const trailed = (address) => IDBKeyRange.bound(`trail:${address}:`, `trail:${address}:\uffff`), trailsFor = (address) => {
+  const keys = () => run('kv', 'readonly', (s) => s.getAllKeys(trailed(address))), idOf = (key) => key.slice(key.lastIndexOf(':') + 1), find = async (id) => (await keys()).find((k) => idOf(k) === id);
+  return {
+    ids: async () => (await keys()).map(idOf), get: async (id) => { const key = await find(id); return key ? kv.get(key) : null; }, clear: () => run('kv', 'readwrite', (s) => s.delete(trailed(address))),
+    put: (id, steps, most) => run('kv', 'readwrite', (s) => { s.getAllKeys(trailed(address)).onsuccess = (e) => { const all = e.target.result, key = all.find((k) => idOf(k) === id); s.put(steps, key ?? `trail:${address}:${String(Date.now()).padStart(14, '0')}:${id}`); if (!key) for (const k of all.slice(0, Math.max(0, all.length + 1 - most))) s.delete(k); }; }),
+    drop: async (id) => { const key = await find(id); if (key) await run('kv', 'readwrite', (s) => s.delete(key)); },
+  };
+};
 /** Where the names of changes are parted, so that a long history comes in several pieces and the page can breathe in between. */
 const EDGES = ['', '7', 'F', 'N', 'V', 'd', 'l', 't', '\uffff'];
-export const storeFor = (address) => ({ parts: partsFor(address), packs: packsFor(address),
+export const storeFor = (address) => ({ parts: partsFor(address), packs: packsFor(address), trails: trailsFor(address),
   load: async () => { const got = []; await run('changes', 'readonly', (s) => { for (let i = 1; i < EDGES.length; i++) s.getAll(IDBKeyRange.bound([address, EDGES[i - 1]], [address, EDGES[i]], false, true)).onsuccess = (e) => got.push(e.target.result); }); return got.flat(); },
-  add: (list) => run(list.some((e) => e.bare) ? ['changes', 'kv'] : 'changes', 'readwrite', (s, kv) => { for (const e of list) s.put(e.s, [address, e.id]); kv?.delete(packed(address)); }, { durability: 'strict' }), // what is erased goes from everywhere in one step
+  add: (list) => run(list.some((e) => e.bare) ? ['changes', 'kv'] : 'changes', 'readwrite', (s, kv) => { for (const e of list) s.put(e.s, [address, e.id]); kv?.delete(packed(address)); kv?.delete(trailed(address)); }, { durability: 'strict' }), // what is erased goes from everywhere in one step
   cursors: async () => (await spaces.get(address))?.cursors ?? {},
   setCursor: (log, n) => spaces.update(address, (r) => (r ? { ...r, cursors: { ...r.cursors, [log]: n } } : null)),
 });

@@ -16,7 +16,7 @@ A key stays on the device where you typed it, and goes to that provider only.
 
 **Which one is used?** Automatic selection prefers a nearby model. A larger one on another machine can come before a very small one here. Once a model on this device has been tried, a failed request is not retried elsewhere. If you select a particular model, Vici waits for that route instead of quietly using another one.
 
-For a firm limit, select **This device only for model requests**. This rules out providers, other computers and borrowed models for requests from this browser, including tool prompts and repairs. Waiting requests can start as soon as a permitted model is ready. Check the destination in the bar. A local server can itself forward requests; use one you trust. This setting does not turn off discovery, canvas sharing, agents or a tool's website access.
+For a firm limit, tick **Only models on this device**. This rules out providers, other computers and borrowed models for requests from this browser, including tool prompts and repairs. Waiting requests can start as soon as a permitted model is ready. Check the destination in the bar. A local server can itself forward requests; use one you trust. This setting does not turn off discovery, canvas sharing, agents or a tool's website access.
 
 **If it cannot be reached,** the bar says so and offers you another one. Your words are in it again.
 
@@ -26,14 +26,14 @@ For a firm limit, select **This device only for model requests**. This rules out
 
 ## What a model gets to see
 
-Press the eye beside your draft (**Preview context**) to see which models Vici may ask and what it would send right now. Your words and tool code can go along with record shapes, sample values, names and recent chat. A question without a named tool can include samples from across the canvas. Samples are not a whole catalog: use a tool that counts records for an exact answer. A repair can include more code and error details. The canvas can change between preview and sending.
+Press the eye beside what you are writing. At the end of the chat you then see who it goes to and what goes along, word for word if you unfold it, and it follows while you write. Afterwards the same stands over the answer, with [all that came of it](using.md#the-chat). Your words and tool code can go along with record shapes, sample values, names and recent chat. A question without a named tool can include samples from across the canvas. Samples are not a whole catalog: use a tool that counts records for an exact answer. A repair can include more code and error details. The canvas can still change before you send.
 
 - **What you write to everyone** in the chat is part of that. What is meant for one person, with `@` and a name, is not.
 - **What you asked for *only for yourself*** goes along only with more requests of that kind, so it cannot end up in a tool that everyone sees.
 
-**Schema only** leaves people, chat and sample values out of the context for making tools. Field names, types, counts, tool names, code and what you type can still contain private information. A tool that asks a model directly writes its own prompt. **Only for me** controls who sees your version of a tool, not where the model runs or who sees the shared records.
+**Leave out what is in the records, the chat and who is here** keeps people, chat and sample values out of the context for making tools. Field names, types, counts, tool names, code and what you type can still contain private information. A tool that asks a model directly writes its own prompt. **Only for me** controls who sees your version of a tool, not where the model runs or who sees the shared records.
 
-Model choices and privacy settings apply across tabs in the same browser profile. Changing them cannot take back a request already sent. Vici checks again before handing off a request, continuing a long answer on a direct server or asking for a repair. If you turn on **Schema only** while a tool is being made, a continuation or repair that would reuse the old context stops. Check your words and ask again.
+Model choices and privacy settings apply across tabs in the same browser profile. Changing them cannot take back a request already sent. Vici checks again before handing off a request, continuing a long answer on a direct server or asking for a repair. If you tick that while a tool is being made, a continuation or repair that would reuse the old context stops. Check your words and ask again.
 
 ## Your ChatGPT plan
 

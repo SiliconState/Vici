@@ -12,7 +12,7 @@ import { reviewRecords } from './review.mjs';
 import { examplesFor, checkChange } from './checks.mjs';
 import { el, listed, marksAll, toClipboard } from './canvas.mjs'; import { Floating } from './float.mjs'; import { choose, chosen } from './look.mjs'; import { houseLink } from './front.mjs'; import { ask } from './nearby.mjs'; import { mute } from './reach.mjs';
 import { Code } from './code.mjs'; import { Find, LENS } from './find.mjs'; import { Chat } from './chat.mjs'; import { Work } from './work.mjs'; import { Loans } from './lend.mjs'; import { Choice } from './choose.mjs';
-import { another, prepare } from './make.mjs'; import { SHELL } from './start.mjs'; import { TOKENS } from './theme.mjs'; import { READY, alike, apart, free, numberOf } from './ready.mjs';
+import { another } from './make.mjs'; import { SHELL } from './start.mjs'; import { TOKENS } from './theme.mjs'; import { READY, alike, apart, free, numberOf } from './ready.mjs';
 const when = (at) => { const d = new Date(at), today = new Date().toDateString() === d.toDateString(); return d.toLocaleString([], today ? { hour: '2-digit', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
 /** Whether an address can be reached from anywhere, and not only at home. */
 const wide = (u) => { const h = parse(u)?.hostname; return !!h && h[0] !== '[' && !isNear(h); }; // of those written with numbers and colons, routers at home let nobody in
@@ -34,7 +34,6 @@ export class Sheet {
     canvas.onPermissions = (p) => this.permissions(p);
     canvas.onExamples = (p) => examplesFor(this, p);
     canvas.checkChange = (piece, code, signal) => checkChange(this, piece, code, signal);
-    canvas.onPreview = (text, target, just) => this.preview(text, target, just);
     this.house = houseLink(HOUSE.name, true); canvas.work = new Work(this); this.loans = canvas.loans = new Loans(this); this.choice = new Choice(this); Object.assign(this, { copy, when }); this.writing = new Code(this);
     let clock = null; const soon = () => { clearTimeout(clock); clock = setTimeout(() => this.renew(), 150); }, later = () => { if (this.missed) soon(); }, free = () => { this.pressed = false; later(); };
     this.el.addEventListener('focusout', later); this.el.addEventListener('pointerdown', () => { this.pressed = true; }); this.el.addEventListener('pointerleave', free); addEventListener('pointerup', free); addEventListener('pointercancel', free); // a button let go over a tool is not heard of here, but that the pointer has left is
@@ -120,23 +119,6 @@ export class Sheet {
   }
   async addModel(v) { await this.choice.byAddress(v); this.draw(); }
 
-  preview(text, target, just) {
-    const { canvas, models } = this;
-    const recent = !target && canvas.recent?.at > Date.now() - 900_000 ? canvas.piece(canvas.recent.id) : null;
-    try {
-      const { messages, system, schemaOnly } = prepare(canvas, { text: text.trim(), target, recent, just: just || !canvas.shapes });
-      const routes = models.line().map((r) => models.label(r));
-      const show = (title, content) => el('details', {}, el('summary', { textContent: title }), el('pre', { textContent: content }));
-      const d = this.dialog('Before you ask',
-        el('b', { textContent: routes.join(' → ') || models.lacking() }),
-        el('p', { textContent: `${schemaOnly ? 'Schema only.' : 'Records may be sampled.'} The canvas can change before you send. Repairs may include more code${schemaOnly ? '' : ' and error details'}. Only for me keeps your version private, not the records.` }),
-        el('p', { className: 'small', textContent: `Tools can request website access. Linux commands ${canvas.linux ? 'require permission' : 'are unavailable here'}. Ready-made tools need no model.` }),
-        show('Request and canvas context', messages[0].content), show('Instructions', system),
-        this.row(this.button('Model settings', () => { d.remove(); canvas.panel('model'); })));
-      d.classList.add('context');
-      if (canvas.where === canvas.bar?.el || canvas.box?.contains(canvas.where)) canvas.goTo(d);
-    } catch (e) { canvas.note(e.message); }
-  }
   permissions({ id, name }) {
     const { canvas } = this, list = el('div', { className: 'list' });
     const refresh = () => {

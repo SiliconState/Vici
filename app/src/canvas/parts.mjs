@@ -1,0 +1,23 @@
+// One request that is several things. The model that reads it says what they are (see SEVERAL in guide.mjs), and then each is a turn of its own, at the same time as the others: with
+// its own steps, its own change in the history, and its own way to go wrong. What somebody asked for stays one thing in the chat, with the parts under it.
+import { listed } from './canvas.mjs';
+/** How many run at once, for a browser holds only so many lines to one server open; the others wait their turn. And how many there may be. */
+const AT_ONCE = 5, MANY = 24;
+
+/** Does all parts of the request `w`. `begin` starts one, as build() does, and gives what came of it. Gives the same for all of them together. */
+export async function apart(canvas, w, parts, begin) {
+  if (parts.length > MANY) throw Error(`That is ${parts.length} things at once. Ask for ${MANY} or fewer.`);
+  const line = []; let free = AT_ONCE; const { signal } = w.stop;
+  const turn = async () => { if (free > 0) free--; else await new Promise((ok) => { line.push(ok); }); }, over = () => { const next = line.shift(); if (next) next(); else free++; };
+  const named = (name) => canvas.pieces().find((p) => p.name.trim().toLowerCase() === name.toLowerCase()) ?? null, all = parts.map((p, n) => ({ ...p, n, line: `${p.name}: ${p.what}`, piece: named(p.name) }));
+  w.parts = []; const tell = () => { const done = w.parts.filter((x) => !x.on).length; w.state = `${all.length} at once${done ? `, ${done} done` : ''}`; canvas.tellAll('work'); };
+  const got = all.map(async (p) => {
+    const child = begin(p, { id: w.id, n: p.n, of: w.text, others: all.filter((o) => o !== p).map((o) => o.line) }, { turn, over }); tell();
+    const r = await child.finally(tell); return { ...r, name: p.name };
+  });
+  const stop = () => { for (const x of w.parts) x.stop.abort(); }; if (signal.aborted) stop(); else signal.addEventListener('abort', stop, { once: true });
+  const came = await Promise.all(got); signal.removeEventListener('abort', stop); signal.throwIfAborted();
+  const made = came.flatMap((r) => r.made ?? []), bad = came.filter((r) => !r.ok), of = (is) => listed(made.filter((m) => m.new === is).map((m) => m.name)), said = came.filter((r) => r.ok && !r.made?.length);
+  const says = [of(false) && `Changed ${of(false)}.`, of(true) && `Made ${of(true)}.`, ...said.map((r) => r.says), ...bad.map((r) => `${r.name}: ${r.says}`)].filter(Boolean).join(' ');
+  return { ok: !bad.length || made.length > 0, outcome: !bad.length ? 'Done' : made.length ? 'Needs attention' : 'Not done', says, made, pieces: made.map((m) => m.id), why: made.length ? null : bad[0]?.why ?? null };
+}

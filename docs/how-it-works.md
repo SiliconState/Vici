@@ -57,6 +57,10 @@ When a model makes or changes a tool:
 3. If something fails there, the model reads what went wrong, with the line, and mends it.
 4. Only then does it take the place of the old version, and what you had typed or ticked in that one moves along.
 
+If the request is several things, the model says so instead of doing them: one line for each. Every line then goes through these steps by itself, at the same time as the others, and becomes a change of its own. No word in the request sets this off. It is for the model to see.
+
+All of this is written down as it happens, for whoever asked, and kept in their browser: that is what the chat unfolds. The words that were sent are not kept with it, because they contain samples of the records, and those can be erased.
+
 Changes by hand go the same way: you see your version as you write it, and the others see it when you save.
 
 ## Models

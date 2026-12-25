@@ -5,7 +5,7 @@ export const STORES = ['parts', 'changes', 'kv', 'spaces'];
 /** Notes about the move itself stay where they are, and so do the pieces that only make a long history open faster (core/packs.mjs). */
 const OURS = new Set(['moved', 'gave', 'giving', 'left', 'carrying', 'carried', 'dropped']), name = ([store, key]) => `${store} ${key}`;
 /** Which canvas it belongs to, if to any. */
-export const about = ([store, key]) => (store === 'spaces' ? key : Array.isArray(key) ? key[0] : /^(notes|links):/.test(key) ? key.slice(6) : null);
+export const about = ([store, key]) => (store === 'spaces' ? key : Array.isArray(key) ? key[0] : /^(notes|links|trail):/.test(key) ? key.slice(6).split(':')[0] : null);
 /** All that is here, as [store, key]; or only what has not been handed over yet. Of what is only a setting, everything counts as handed over. With something new in a canvas goes once more what it takes
  * to have it there: its place on the list, and who they were, for only that person can let in who they are now. `whole`: what they have nothing of there any more, and need all of: `all`, or how the address of a canvas begins. */
 export async function goods({ left = false, whole = '' } = {}) {

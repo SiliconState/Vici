@@ -3,7 +3,7 @@
 // Everything else on screen, the bar you type in and the background too, is a piece that anyone can have changed.
 import { Frame, addKept, readsSite } from './frame.mjs';
 import { dressOf } from './theme.mjs'; import { isDark, onLook } from './look.mjs';
-import { another, make } from './make.mjs';
+import { another, make } from './make.mjs'; import { apart } from './parts.mjs'; import { Trails } from './trail.mjs';
 import { permission } from './permissions.mjs';
 import { MOST, tooLong } from './request.mjs';
 import { forgetTurn, interrupted, receipt } from './session.mjs';
@@ -60,7 +60,7 @@ export class Canvas {
    * shell: how the tools every canvas begins with lie at its edges. renewed: today's code for one of our own tools as it was before. */
   constructor({ space, root, keep, models, starters = [], shell = {}, renewed = (code) => code, isOurs = () => false, frameUrl = 'frame.html', boxed = false, web = null, linux = null, contained = null, kit = null, near = null }) {
     this.near = near; this.kit = kit; // the pieces the canvas puts files in: { files, picture }
-    Object.assign(this, { space, root, keep, models, shell, renewed, isOurs, frameUrl, boxed, web, linux, starters: new Set(starters), frames: new Map(), coming: new Map(), stale: new Map(), aside: new Map(), starts: new Set(), doubt: new Set(), page: shortId(), works: [], looking: null, others: new Map(), carets: new Map(), asking: [], cam: { x: 0, y: 0, k: 1 }, focused: null, aim: null, went: 0, looked: null, clear: [0, innerHeight], hovered: null, top: 10, contained, written: new Map(), mine: { grants: {}, kept: {}, lens: {}, drafts: {}, asked: {}, cam: null } });
+    Object.assign(this, { space, root, keep, models, shell, renewed, isOurs, frameUrl, boxed, web, linux, starters: new Set(starters), frames: new Map(), coming: new Map(), stale: new Map(), aside: new Map(), starts: new Set(), doubt: new Set(), page: shortId(), works: [], trails: new Trails(space.store?.trails), looking: null, others: new Map(), carets: new Map(), asking: [], cam: { x: 0, y: 0, k: 1 }, focused: null, aim: null, went: 0, looked: null, clear: [0, innerHeight], hovered: null, top: 10, contained, written: new Map(), mine: { grants: {}, kept: {}, lens: {}, drafts: {}, asked: {}, cam: null } });
     this.stage = el('div', { id: 'stage' }); this.hand = el('div', { id: 'hand' }); this.cards = el('div', { id: 'cards' }); this.signs = el('div'); this.hand.append(this.signs); this.boxes = new Map(); this.handle = this.naming = this.pressed = null; this.voice = el('div', { className: 'voice', role: 'status' }); // notices, for whoever hears the page instead of seeing it
     const press = (textContent, title, onclick, className = '') => el('button', { textContent, title, ariaLabel: title, onclick, className }); this.zoomed = press('100%', 'Show everything', () => { this.went = Date.now(); this.fit(); }, 'now'); this.zoomBox = el('div', { id: 'zoom' }, press('−', 'Further away', () => this.zoom(1 / 1.25)), this.zoomed, press('+', 'Closer', () => this.zoom(1.25)));
     root.append(this.stage, this.hand, this.zoomBox, this.cards, this.voice); this.home = root.querySelector('#home'); this.large = new Large(this);
@@ -71,7 +71,7 @@ export class Canvas {
     space.on('change', (ids) => this.changed([...ids])); space.on('people', () => this.tellAll('people')); this.models.on('change', () => this.tellAll('work'));
     space.on('say:p', (d, f) => { if (typeof d?.topic === 'string') this.hearAll(d.topic, d.data, f.by); });
     space.on('say:cursor', (d, f) => { if (d === null) this.hearAll('cursor', { sid: f.sid, gone: true }); else if (Array.isArray(d) && !this.narrow) this.hearAll('cursor', { x: num(d[0], 0), y: num(d[1], 0), sid: f.sid }, f.by); });
-    space.on('say:on', (d, f) => { this.others.set(f.sid, { by: f.by, piece: d?.piece ?? null, work: typeof d?.work === 'string' ? d.work.slice(0, 80) : null, id: d?.id ?? null, at: d?.at ?? null, asks: (Array.isArray(d?.asks) ? d.asks : []).slice(0, 4).filter((x) => /^[\w-]{1,20}$/.test(x?.id) && typeof x.text === 'string').map((x) => ({ id: x.id, text: x.text.slice(0, 500), state: String(x.state ?? '').slice(0, 80), at: num(x.at, Date.now()) })) }); this.drawHands(); this.chat?.soon(); });
+    space.on('say:on', (d, f) => { this.others.set(f.sid, { by: f.by, piece: d?.piece ?? null, work: typeof d?.work === 'string' ? d.work.slice(0, 80) : null, id: d?.id ?? null, at: d?.at ?? null, asks: (Array.isArray(d?.asks) ? d.asks : []).slice(0, 8).filter((x) => /^[\w-]{1,20}$/.test(x?.id) && typeof x.text === 'string').map((x) => ({ id: x.id, text: x.text.slice(0, 500), state: String(x.state ?? '').slice(0, 80), at: num(x.at, Date.now()), of: typeof x.of === 'string' ? x.of.slice(0, 20) : null, n: num(x.n, 0) })) }); this.drawHands(); this.chat?.soon(); });
     space.on('say:caret', (d, f) => { const was = this.carets.get(f.sid)?.key; this.carets.delete(f.sid); if (typeof d?.id === 'string' && typeof d.f === 'string' && Array.isArray(d.at)) this.carets.set(f.sid, { id: d.id, f: d.f, at: d.at, by: f.by, key: d.id + '\n' + d.f }); for (const k of new Set([was, this.carets.get(f.sid)?.key])) if (k) this.tellCarets(k); });
     space.on('left', (sid) => { const c = this.carets.get(sid); if (c) { this.carets.delete(sid); this.tellCarets(c.key); } this.others.delete(sid); this.hearAll('cursor', { sid, gone: true }); this.drawHands(); this.chat?.soon(); });
     space.on('met', () => this.tellOthers());
@@ -79,7 +79,7 @@ export class Canvas {
     this.layAll(); setInterval(() => this.beat(), 2500); this.pickUp();
   }
   /** Opens the host's own panel at a part of it, for a piece that has a button for that. */
-  panel(what) { if (what === 'preview') { const { draft = '', about } = this.keptFor('_piece:bar'); return this.onPreview?.(draft, about?.piece && this.piece(about.piece), !!about?.mine); } this.large.close(); if (['people', 'who', 'ready', 'model', 'machines', 'back', 'borrow', 'plan', 'chat'].includes(what)) this.onPanel?.(what); }
+  panel(what) { if (what === 'preview') return this.chat?.ahead('bar', () => { const { draft = '', about } = this.keptFor('_piece:bar'); return { text: draft, piece: about?.piece ?? null, just: !!about?.mine }; }); if (what === 'thinking') { this.large.close(); this.chat?.toggle(true); return this.chat?.think(true); } this.large.close(); if (['people', 'who', 'ready', 'model', 'machines', 'back', 'borrow', 'plan', 'chat'].includes(what)) this.onPanel?.(what); }
   /** Pieces are asked now and then whether they are there. One that no longer answers is put to rest. Where the browser runs all of
    * them in one process it holds up the others too: then all are started again, but for the one that did it. */
   beat() {
@@ -452,9 +452,12 @@ export class Canvas {
     const z = Math.min(k, (innerWidth - 24 - l) / b.w), cy = innerHeight / 2; if (z < 0.7 * k) return; // too much for the room there is: then it stands over them after all, and can be taken elsewhere
     this.move({ k: z, x: l + Math.max(0, (innerWidth - 24 - l - b.w * z) / 2) - b.x * z, y: cy - ((cy - y) * z) / k }, true); this.gave = { from: { x, y, k }, to: this.cam };
   }
+  /** What stands on the floor already, and what is about to: a tool that is being made has its place from the moment it was asked for, or two that are made at the same time would come to lie on each other. */
+  taken(own = null) { return this.pieces().filter((p) => !p.dock).concat([...this.coming.values()].map((f) => f.at).filter(Boolean), this.works.filter((w) => w.on && w.room && w.room !== own).map((w) => w.room)); }
+  roomy(b, own = null) { return this.taken(own).every((p) => b.x + b.w <= p.x || p.x + p.w <= b.x || b.y + b.h <= p.y || p.y + p.h <= b.y); }
   /** A free place for a new piece: near the middle of what the person is looking at, and so that all of them together keep the shape of a screen, instead of growing into a tower. */
-  spot(w, h, near = null) {
-    const [cx, cy] = near ?? this.world((this.side + innerWidth) / 2, innerHeight / 2 - 40), taken = this.pieces().filter((p) => !p.dock).concat([...this.coming.values()].map((f) => f.at).filter(Boolean)), gap = 24, start = near ? [cx, cy] : [cx - w / 2, cy - h / 2], free = (x, y) => taken.every((p) => x + w + gap <= p.x || p.x + p.w + gap <= x || y + h + gap <= p.y || p.y + p.h + gap <= y), snap = (n) => Math.round(n / 8) * 8;
+  spot(w, h, near = null, own = null) {
+    const [cx, cy] = near ?? this.world((this.side + innerWidth) / 2, innerHeight / 2 - 40), taken = this.taken(own), gap = 24, start = near ? [cx, cy] : [cx - w / 2, cy - h / 2], free = (x, y) => taken.every((p) => x + w + gap <= p.x || p.x + p.w + gap <= x || y + h + gap <= p.y || p.y + p.h + gap <= y), snap = (n) => Math.round(n / 8) * 8;
     if (free(...start)) return start.map(snap);
     const { room } = this, screens = (list) => Math.max(1, (Math.max(...list.map((p) => p.x + p.w)) - Math.min(...list.map((p) => p.x))) / room.w, (Math.max(...list.map((p) => p.y + p.h)) - Math.min(...list.map((p) => p.y))) / room.h), now = screens(taken), cost = new Map();
     const tries = taken.flatMap((p) => [[p.x + p.w + gap, p.y], [p.x - w - gap, p.y], [p.x, p.y + p.h + gap], [p.x, p.y - h - gap]]).filter(([x, y]) => free(x, y)); for (const t of tries) cost.set(t, Math.hypot(t[0] - start[0], t[1] - start[1]) + (near ? 0 : 1500 * (screens([...taken, { x: t[0], y: t[1], w, h }]) / now - 1)));
@@ -515,6 +518,7 @@ export class Canvas {
       const at = document.activeElement, q = [...this.cards.querySelectorAll('.asks')].at(-1);
       // A preview opened over the draft closes first, even after focus has moved.
       if (this.shut) this.shut();
+      else if (this.chat?.draft) this.chat.behind();
       else if (this.box && !this.cards.querySelector('.ask ~ .dialog')) this.box.close();
       else if (q && !at?.closest('.dialog, #sheet, #chat, #finder')) { if (q.contains(at)) q.no(); else q.focus({ preventScroll: true }); }
       else if (this.large.id && !this.cards.querySelector('.dialog')) this.large.close();
@@ -536,7 +540,7 @@ export class Canvas {
   /** Whoever types in the bar does not mean to change the bar itself, and has a button of the same name before them. So its handle goes at the first letter, although the pointer may still rest there, and comes when one points at it again. */
   typing(f) { if (f.dock && this.hovered === f.id) { clearTimeout(this.leaving); this.hovered = null; this.drawHands(); } }
   hover(id) { const f = this.frames.get(id); if (f?.dock && Date.now() - Math.max(f.lastInput, this.large.left) < 800) return; /* nor what appears under a pointer that has not moved */ clearTimeout(this.leaving); if (this.hovered !== id) { this.hovered = id; this.drawHands(); } this.leaving = setTimeout(() => { if (!this.hand.matches(':hover') && !this.menu) { this.hovered = null; this.drawHands(); } else this.hover(id); }, 1600); }
-  tellOthers() { const all = this.works.filter((x) => x.on && !x.just), asks = all.filter((x) => !x.job).slice(0, 4).map((x) => ({ id: x.id, text: x.title.slice(0, 500), state: x.state, at: x.at })), [hand] = this.written.keys(), [w] = all; if (this.company()) this.space.say('on', { piece: this.aim ?? this.focused, ...(w ? { work: w.title ?? w.text, id: w.piece, at: w.at, asks } : hand && { work: 'by hand', id: hand }) }).catch(() => {}); }
+  tellOthers() { const all = this.works.filter((x) => x.on && !x.just && !x.parts), asks = all.filter((x) => !x.job).slice(0, 8).map((x) => ({ id: x.id, text: x.title.slice(0, 500), state: x.state, at: x.at, ...(x.of && { of: x.of, n: x.n }) })), [hand] = this.written.keys(), [w] = all; if (this.company()) this.space.say('on', { piece: this.aim ?? this.focused, ...(w ? { work: w.title ?? w.text, id: w.piece, at: w.at, asks } : hand && { work: 'by hand', id: hand }) }).catch(() => {}); }
 
   /** Dragging, from the handle above a piece or from inside it ([data-grab]). Saved once, when let go. A hand that only trembles moves nothing, and a side it was not moved along stays as it was. */
   grab(frame, m) {
@@ -651,11 +655,11 @@ export class Canvas {
       const text = t.value.trim(); if (!text) return t.focus(); if (text.length > MOST) { why.textContent = tooLong(text); why.hidden = false; return t.focus(); }
       if (!this.models.ready() && this.ours(this.bar?.code) && !this.keptFor('_piece:bar').draft) { box.close(); return this.nothing('', { text, piece: p?.id ?? null, just: only.checked, typed: true, waits: true }); } // the bar knows how to wait for a model
       if (this.lacks()) return;
-      box.close(); this.build(text, p?.id ?? null, where, only.checked, true);
+      this.chat?.behind(true); box.close(); this.build(text, p?.id ?? null, where, only.checked, true);
     } }), why = el('p', { className: 'small bad', hidden: true });
-    const preview = el('button', { className: 'plain preview', title: `Preview context · ${this.models.label()}`, ariaLabel: 'Preview context', ariaHasPopup: 'dialog', onclick: () => this.onPreview?.(t.value, p, only.checked),
+    const preview = el('button', { className: 'plain preview', title: `See what will be sent · ${this.models.label()}`, ariaLabel: 'See what will be sent', onclick: () => this.chat?.ahead(box, () => ({ text: t.value, piece: p?.id ?? null, just: only.checked })),
       innerHTML: '<svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1 9Q9 -2 17 9Q9 20 1 9Z"/><circle cx="9" cy="9" r="2.4"/></svg>' });
-    const box = el('div', { className: 'card ask' }, el('div', { className: 'draft' }, t, preview), why, el('div', { className: 'row' }, p || (just && this.shapes) ? el('label', { className: 'only', title: 'Only you get this version of the tool. What is in it stays shared.' }, only, 'Only for me') : null, el('button', { textContent: 'Cancel', onclick: () => box.close() }), go)); box.close = () => { box.remove(); if (this.box === box) this.box = null; }; this.box = box;
+    const box = el('div', { className: 'card ask' }, el('div', { className: 'draft' }, t, preview), why, el('div', { className: 'row' }, p || (just && this.shapes) ? el('label', { className: 'only', title: 'Only you get this version of the tool. What is in it stays shared.' }, only, 'Only for me') : null, el('button', { textContent: 'Cancel', onclick: () => box.close() }), go)); box.close = () => { box.remove(); if (this.box === box) this.box = null; if (this.chat?.draft?.from === box) this.chat.behind(); }; this.box = box; t.addEventListener('input', () => this.chat?.ahead()); only.addEventListener('change', () => this.chat?.ahead());
     t.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go.click(); } }; this.cards.append(box); if (at) this.beside(box, at); t.focus();
   }
   /** Two tools have a child: a new piece made from both, over the records of both. The two stay as they are. */
@@ -664,23 +668,33 @@ export class Canvas {
     box.close = () => { box.remove(); if (this.box === box) this.box = null; }; this.box = box; this.cards.append(box); this.beside(box, r); t.focus();
   }
   /** Has a model make or change pieces. Resolves to { ok, says, pieces }. typed: whether the person has written this just now, and not a tool. title: what people read
-   * instead, where the words are the program's own and meant for the model. */
-  async build(text, target = null, near = null, just = false, typed = false, anyone = false, title = null, { id = null, resume = null, checkPermission = null } = {}) {
+   * instead, where the words are the program's own and meant for the model. part: this is one of several things that somebody asked for at once (parts.mjs): { id, of, others }. line: when its turn comes. */
+  async build(text, target = null, near = null, just = false, typed = false, anyone = false, title = null, { id = null, resume = null, checkPermission = null, part = null, line = null } = {}) {
     just ||= !this.shapes; const all = String(text), piece = target ? this.piece(target) : null, asked = { text: all, title: title ?? briefly(all), piece: piece?.id ?? null, name: piece?.name ?? null, just, typed };
     if (all.length > MOST) return this.nothing(tooLong(all), asked);
     if (this.looking) return this.nothing('You are looking back, and nothing can be made there. Come back to now first.', asked); if (target && !piece) return this.nothing('The tool this was for is no longer here.', asked);
     if (piece && (this.coming.get(target)?.waiting || this.stale.get(target)?.refused)) return this.nothing(`There is a version of ${piece.name} that you have not let run. Run it first, then it can be changed.`, asked);
-    const recent = resume ? this.piece(resume.recent) : !piece && this.recent?.at > Date.now() - 900_000 ? this.piece(this.recent.id) : null, stop = new AbortController(), w = { id: id ?? shortId(6), ...asked, state: 'Thinking', words: 0, says: '', model: this.models.label(), on: true, at: resume ? this.mine.asked[id].at : Date.now(), stop };
-    this.addWork(w); let last = 0; const show = (more, now = false) => { const { state } = w; Object.assign(w, more); if (now || Date.now() - last > 90) { last = Date.now(); this.tellAll('work'); this.drawHands(); this.chat?.live(); } if (w.on && w.state !== state) this.tellOthers(); };
+    const recent = resume ? this.piece(resume.recent) : part ? null : !piece && this.recent?.at > Date.now() - 900_000 ? this.piece(this.recent.id) : null, stop = new AbortController(), w = { id: id ?? shortId(6), ...asked, state: 'Thinking', words: 0, says: '', model: this.models.label(), on: true, at: resume ? this.mine.asked[id].at : Date.now(), stop, ...(part && { of: part.id, n: part.n, part }) };
+    this.addWork(w); if (typed) this.chat?.behind(true); if (part) this.works.find((x) => x.id === part.id)?.parts?.push(w); let last = 0; const show = (more, now = false) => { const { state } = w; Object.assign(w, more); if (now || Date.now() - last > 90) { last = Date.now(); this.tellAll('work'); this.tellThinking(); this.drawHands(); this.chat?.live(); } if (w.on && w.state !== state) this.tellOthers(); };
     // What came of it goes into the chat, in the same change as the tool. What is only for this person, or came to nothing, is told to nobody else, and is kept in this browser.
-    const open = !just && this.space.may('set', { '_said:x': 1 }), say = (says, made = []) => ({ text: w.title, says: String(says).slice(0, 4000), ...(w.by && { model: String(w.by).slice(0, 60) }), took: Date.now() - w.at, made }), tells = (says, made) => (open ? { [`_said:${w.id}`]: say(says, made) } : null);
-    const keep = (ok, says, made) => { if (!typed && !title && !made?.length) return; this.remember(w.id, { ...say(says, made), ...(typed && w.text !== w.title && { whole: w.text }), piece: w.piece, at: w.at, ok, just }); };
-    const end = !id && (typed || title) ? this.begun(w) : null; show({}, true); this.tellOthers();
+    const open = !just && this.space.may('set', { '_said:x': 1 }), say = (says, made = []) => ({ text: w.title, says: String(says).slice(0, 4000), ...(w.by && { model: String(w.by).slice(0, 60) }), took: Date.now() - w.at, made, ...(w.of && { of: w.of, n: w.n }) }), tells = (says, made) => (open ? { [`_said:${w.id}`]: say(says, made) } : null);
+    const keep = (ok, says, made) => { if (!typed && !title && !w.of && !made?.length) return; this.remember(w.id, { ...say(says, made), ...(typed && w.text !== w.title && { whole: w.text }), piece: w.piece, at: w.at, ok, just }); };
+    const end = !id && (typed || title) ? this.begun(w) : null, trail = await this.trails.begin(w.id, () => show({}), resume?.step.round ?? 0); w.trail = trail; show({}, true); this.tellOthers(); let turns = false;
     try {
+      if (line) { w.state = 'Waits its turn'; await Promise.race([line.turn().then(() => { if (stop.signal.aborted && !turns) line.over(); turns = !stop.signal.aborted; }), new Promise((ok) => stop.signal.addEventListener('abort', ok, { once: true }))]); stop.signal.throwIfAborted(); }
       // A receipt can restore an answer, not a tool's permission or an
       // audience restriction. Leave those requests as drafts on reload.
       const sessionId = typed && !checkPermission && !anyone ? w.id : null;
-      const done = await make(this, { text: w.text, words: w.title, target: piece, recent, near, just, anyone, signal: stop.signal, show, tells, sessionId, resume, checkPermission });
+      const done = await make(this, { text: w.text, words: w.title, target: piece, recent, near, just, anyone, signal: stop.signal, show, tells, sessionId, resume, checkPermission, trail, part });
+      if (done.parts) {
+        // From here on the request itself is answered, and each part stands for itself: also after the page was loaded again.
+        const sent = open && await this.space.set(tells(done.whole, []), w.title, false, async () => { await checkPermission?.(); return !stop.signal.aborted && !this.gone; }).catch((e) => { if (e.interrupted) throw e; return null; });
+        stop.signal.throwIfAborted(); if (!sent) keep(true, done.whole); show({ room: null, box: null, words: 0 });
+        const all = await apart(this, w, done.parts, (p, of, line) => this.build(p.piece ? p.what : p.line, p.piece?.id ?? null, null, just, typed, anyone, p.line, { checkPermission, part: of, line }));
+        if (this.gone) return { ok: false, says: interrupted, pieces: [] };
+        const { pieces } = all, away = this.went > w.at ? pieces.find((id) => !this.inView(id)) ?? null : null; if (!away && pieces.length) this.lookAt(pieces.at(-1), all.made.some((m) => m.new));
+        Object.assign(w, { on: false, ok: all.ok, says: all.says, state: all.outcome, why: all.why, made: pieces, away, box: null, took: Date.now() - w.at }); return { ok: all.ok, says: all.says, pieces };
+      }
       if (!open || !done.ok) keep(done.ok, done.whole ?? done.says, done.made);
       else if (!done.pieces.length && !done.kept) {
         // A plain answer has its own queued write, unlike one published with a tool.
@@ -695,25 +709,25 @@ export class Canvas {
       }
       if (done.pieces.length) this.recent = { id: done.pieces.at(-1), at: Date.now() };
       Object.assign(w, { on: false, ok: done.ok, says: done.says, state: done.outcome ?? (done.ok ? 'Done' : 'Not done'), made: done.pieces, away: done.away ?? null, box: null, took: Date.now() - w.at });
-      return { ok: done.ok, says: done.says, pieces: done.pieces };
+      return { ok: done.ok, says: done.says, pieces: done.pieces, made: done.made };
     }
     catch (e) {
       if (!this.gone && !stop.signal.aborted) await new Promise((r) => setTimeout(r, Date.now() - (this.offAt ?? 0) < 1000 ? 3000 : 400)); // Firefox and Safari cut the line to the model before they say that the page goes. Then what is written down stays for the next one (see pickUp)
       if (this.gone) return { ok: false, says: interrupted, pieces: [] };
-      const quit = stop.signal.aborted; Object.assign(w, { on: false, ok: false, box: null, state: quit ? 'Stopped' : 'Not done', says: quit ? 'Stopped.' : String(e?.message ?? e), why: quit ? null : e?.why ?? null }); keep(false, w.says); return { ok: false, says: w.says, pieces: [] }; }
-    finally { if (!this.gone) { forgetTurn(this, w.id); end?.(); } show({}, true); if (!w.ok && !w.made?.length) this.spare(w); this.tellOthers(); if (piece && this.large.id === piece.id) this.large.done(w); }
+      const quit = stop.signal.aborted; Object.assign(w, { on: false, ok: false, box: null, state: quit ? 'Stopped' : 'Not done', says: quit ? 'Stopped.' : String(e?.message ?? e), why: quit ? null : e?.why ?? null, ...(w.parts && { made: w.parts.flatMap((x) => x.made ?? []) }) }); if (!w.parts) keep(false, w.says); return { ok: false, says: w.says, pieces: [], why: w.why }; }
+    finally { if (turns) line.over(); trail.rest(); if (!this.gone) { this.trails.keep(w.id); forgetTurn(this, w.id); end?.(); } show({}, true); if (!w.ok && !w.made?.length && !w.of) this.spare(w); this.tellOthers(); if (piece && this.large.id === piece.id) this.large.done(w); }
   }
   /** What the tabs of this browser call something that only one of them is to do. No such name may begin with a dash, and one address in sixty-four does. */
   turnOf(id) { return `canvas:${this.space.address}:${id}`; }
   /** A request is written down before anything is done about it, for the page may go away at any time: somebody closes it, or a phone needs the room. Gives back what strikes it out again. */
-  begun({ id, text, title, piece, just, typed, at }) {
-    (this.mine.asked ??= {})[id] = { text: title, ...(text !== title && typed && { whole: text }), piece, just, typed, at, on: true }; this.saveNow().catch(() => {}); const free = hold(this.turnOf(id));
+  begun({ id, text, title, piece, just, typed, at, part = null }) {
+    (this.mine.asked ??= {})[id] = { text: title, ...(text !== title && typed && { whole: text }), piece, just, typed, at, on: true, ...(part && { of: part.id, n: part.n, part }) }; this.saveNow().catch(() => {}); const free = hold(this.turnOf(id));
     return async () => { if (this.mine.asked?.[id]?.on) delete this.mine.asked[id]; try { await this.saveNow(); } catch { /* then it stands there once more */ } free(); }; // another tab, which has waited for this, reads there what came of it
   }
   /** What came of a request that nobody else is told of. The newest are kept, and of a few the whole text. One that is still going on is none of these yet. */
   remember(id, what) { const all = (this.mine.asked ??= {}); all[id] = what; const ids = Object.keys(all).filter((id) => !all[id].on).sort((a, b) => all[b].at - all[a].at); for (const id of ids.slice(OWN)) delete all[id]; for (const id of ids.slice(5, OWN)) delete all[id].whole; this.saveMine(); }
   /** One more for the list of what is going on, and of what was a moment ago. */
-  addWork(w) { this.works.unshift(w); this.works = this.works.filter((x, i) => i < 30 || x.on); }
+  addWork(w) { const whole = w.of ? this.works.findIndex((x) => x.id === w.of) : -1; this.works.splice(whole + 1, 0, w); /* a part stands after the request it belongs to, and the first is still what was asked for last */ this.works = this.works.filter((x, i) => i < 30 || x.on); }
   /** Only the original tab has a turn receipt. Another tab that was waiting on
    * its lock must give it time to reload and take the lock again. */
   pickUp() {
@@ -721,7 +735,7 @@ export class Canvas {
   }
   recover(id, waited = false) {
     whenFree(this.turnOf(id), async () => {
-      await this.saveNow(); const { on, typed, ...x } = this.mine.asked?.[id] ?? {};
+      await this.saveNow(); const { on, typed, part = null, ...x } = this.mine.asked?.[id] ?? {};
       if (!on || this.forgotten || this.gone) return;
       const saved = typed ? receipt(this, id) : null;
       if (this.space.state.records.has(`_said:${id}`)) {
@@ -732,7 +746,7 @@ export class Canvas {
       if (this.gone || this.forgotten) return;
       const p = this.piece(x.piece), text = x.whole ?? x.text;
       if (saved && (!x.piece || p) && !this.looking && (x.just || this.shapes) && !this.stale.get(x.piece)?.refused) {
-        try { await this.build(text, x.piece, saved.spot, x.just, true, false, null, { id, resume: saved }); }
+        try { await this.build(text, x.piece, saved.spot, x.just, true, false, part ? x.text : null, { id, resume: saved, part }); }
         finally { saved.retire(); }
         if (this.gone) return;
         if (this.mine.asked[id]?.on) delete this.mine.asked[id];
@@ -741,7 +755,7 @@ export class Canvas {
       saved?.retire(); forgetTurn(this, id); this.remember(id, { ...x, says: interrupted, ok: false, made: [] });
       await this.saveNow(); this.chat?.soon();
       for (let i = 0; i < 150 && !this.bar?.feeds.has('work'); i++) await new Promise((r) => setTimeout(r, 100));
-      this.failed(interrupted, { text, title: x.text, piece: p?.id ?? null, name: p?.name ?? null, just: x.just, typed }, id);
+      if (!part) this.failed(interrupted, { text, title: x.text, piece: p?.id ?? null, name: p?.name ?? null, just: x.just, typed }, id);
     }).catch((e) => { if (!this.gone) this.note(`Could not recover the request: ${e.message}`); });
   }
   /** Whether the bar can hold words until they are asked again. Ours keeps with them which tool they are for, and whom. One that somebody has made of it may lose that when the page is loaded again, and then what was to
@@ -772,7 +786,7 @@ export class Canvas {
   /** Whether a piece may use something of this person's. Asked once; asked again when someone else changes the piece. It goes by the code that runs and asks: that may be an older version than the one that is there by now. */
   async allow(frame, power, ask) {
     const { by, change } = this.whose(frame), own = this.space.isMe(by), stock = this.ours(frame.code);
-    if ((stock || own) && power === 'canvas') return {};
+    if ((stock || own) && ['canvas', 'thinking'].includes(power)) return {};
     if (power === 'model' && stock) return {};
     if (power === 'model' && own && this.models.free()) return { freeOnly: true };
     return permission(this, frame, power, ask, { change, own, by });
@@ -946,6 +960,7 @@ export class Canvas {
   keepFor(id, v, from = null) {
     const was = this.mine.kept[id], now = addKept(was, v), box = now.$box ?? {}; for (const k of Object.keys(box)) if (box[k] === null) delete box[k]; const text = JSON.stringify(now); if (text.length >= 500_000 || text === JSON.stringify(was)) return;
     this.mine.kept[id] = now;
+    if (id === '_piece:bar') this.chat?.ahead();
     if (id === '_piece:bar' && (now.wanted || was?.wanted)) this.saveNow().catch(() => this.saveMine());
     else this.saveMine();
     for (const f of this.running()) if (f.id === id && f !== from) f.behind = true;
@@ -974,9 +989,24 @@ export class Canvas {
     if (what === 'pieces') return this.pieces().map((p) => ({ id: p.id, name: p.name, x: p.x, y: p.y, w: p.w, h: p.h, dock: p.dock, align: p.dock ? p.align : null, by: this.nameOf(p.$by), mine: p.mine, focused: p.id === (p.dock ? this.focused : this.aim), fails: this.stale.has(p.id) }));
     if (what === 'camera') return { ...this.cam, w: innerWidth, h: innerHeight };
     if (what === 'theme') return this.theme; if (what === 'chat') return this.chat?.told() ?? [];
-    if (what === 'work') return { model: this.models.label(), schemaOnly: !!this.models.schemaOnly, ready: this.models.ready() && !this.going, chat: !!this.chat?.open, ...(this.models.ready() && !this.going ? { could: null } : { could: this.models.localOnly || this.models.chosen ? null : this.loans?.could ?? null, lack: this.models.lacking(), ended: this.planEnded?.() ?? false, tools: (this.shapes && this.onTools?.()) || [] }), list: this.works.filter((x, i) => i < 12 || x.on).map(({ id, text, title = text, piece, name, state, words, says, on, ok, took, model, made, away, just, typed, waits, why }) => ({ id, text: typed && !on && !ok ? text : title, piece: piece ?? null, name, state, words, says, on, ok: ok ?? null, took: took ?? null, model, made: made ?? [], away: away ?? null, why: why ?? null, mine: !!just, lost: !!typed && !on && !ok && !made?.length && this.fits({ piece, just }), waits: !!waits })) }; // lost: nothing came of what they wrote, and it goes back into the bar
+    if (what === 'work') return { model: this.models.label(), schemaOnly: !!this.models.schemaOnly, ready: this.models.ready() && !this.going, chat: !!this.chat?.open, ...(this.models.ready() && !this.going ? { could: null } : { could: this.models.localOnly || this.models.chosen ? null : this.loans?.could ?? null, lack: this.models.lacking(), ended: this.planEnded?.() ?? false, tools: (this.shapes && this.onTools?.()) || [] }), list: this.works.filter((x) => !x.of || !this.works.some((o) => o.id === x.of && o.parts)).filter((x, i) => i < 12 || x.on).map(this.workOf, this) };
     return null;
   }
+  /** What a tool hears of one request of this person. */
+  workOf({ id, text, title = text, piece, name, state, words, says, on, ok, took, model, made, away, just, typed, waits, why, of, parts }) {
+    return { id, text: typed && !on && !ok ? text : title, piece: piece ?? null, name, state, words, says, on, ok: ok ?? null, took: took ?? null, model, made: made ?? [], away: away ?? null, why: why ?? null, mine: !!just, lost: !!typed && !on && !ok && !made?.length && !of && this.fits({ piece, just }), waits: !!waits, ...(parts && { parts: parts.map(this.workOf, this) }) }; // lost: nothing came of what they wrote, and it goes back into the bar
+  }
+  /** How this person's own requests are being worked out, for a tool that shows it in its own way. What they asked only for themselves is left out, as in the chat, because a tool can write down what it is told
+   * where others see it. One that is only being tried out gets an example. */
+  thinkingOf(f) {
+    if (f.trial) return [{ id: 'example', text: 'Make a timer', on: true, state: 'Writing Timer', steps: [{ do: 'read', name: 'your words', text: 'Make a timer', on: false, ok: null }, { do: 'think', name: '', text: 'They want to see how much time is left.', on: false, ok: null }, { do: 'try', name: 'one thing goes wrong', text: 'It drew nothing.', on: false, ok: false }, { do: 'write', name: 'Timer, 12 lines', text: '<h2>Timer</h2>', on: true, ok: null }] }];
+    return this.works.filter((w) => !w.just && w.trail).slice(0, 12).reverse().map((w) => ({ id: w.id, of: w.of ?? null, text: w.title, on: w.on, state: w.state, steps: w.trail.steps.map((s) => ({ do: s.do, name: s.name, text: s.text.slice(-6000), at: s.at, took: s.took ?? null, on: !!s.on, ok: s.ok ?? null })) }));
+  }
+  async thinkingFor(f) {
+    if (!f.trial) await this.allow(f, 'thinking', { title: `Let “${f.name}” see how your models work?`, text: 'It sees what goes to them, what they think and what they answer, for everything you ask for here.' });
+    if (!f.dead) { f.feeds.add('thinking'); f.post({ feed: ['thinking', this.thinkingOf(f)] }); }
+  }
+  tellThinking() { for (const f of this.running()) if (f.feeds.has('thinking') && !f.trial) f.post({ feed: ['thinking', this.thinkingOf(f)] }); }
   tellAll(what, v) { for (const f of this.running()) if (f.feeds.has(what)) f.post({ feed: [what, (v ??= this.feedOf(what))] }); }
   trouble(f, p) { if (!f.trial && !f.poke) { console.warn(`[${f.name}]`, p.text, p.line ?? ''); if (this.written.has(f.id)) this.onDraft?.(f.id, p); } }
 
