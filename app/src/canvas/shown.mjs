@@ -11,9 +11,9 @@ function keep(box, was, want) {
 }
 
 // --- code. The editor knows these languages better, but it is a large file that comes only when somebody writes code. For reading, a few colours are enough.
-const STYLE = [/(\/\*[\s\S]*?(?:\*\/|$))|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|(#[\da-f]{3,8}(?![\w-])|(?<![\w#-])-?\.?\d[\d.]*(?:%|[a-z]+)?)|(--[\w-]+|[a-z-]+(?=\s*:\s))|(@[a-z-]+|![a-z]+)/gi, ['note', 'text', 'value', 'name', 'word']];
-const WORK = [/(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|(`(?:\\[\s\S]|[^`\\])*`?|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|(?<![\w$.])(\d[\w.]*|true|false|null|undefined|NaN|Infinity)(?![\w$])|(?<![\w$.])(const|let|var|function|return|if|else|for|while|do|of|in|new|await|async|class|extends|this|super|try|catch|finally|throw|typeof|instanceof|switch|case|default|break|continue|delete|void|yield|import|export|from)(?![\w$])|([\w$]+)(?=\()/g, ['note', 'text', 'value', 'word', 'name']];
-const PART = [/([\w:@.-]+)(?=\s*=)|("[^"]*"|'[^']*'|(?<==\s*)[^\s"'>=]+)/g, ['name', 'text']], TAG = /(<!--[\s\S]*?(?:-->|$))|<\/?([a-z][\w-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>?/gi;
+const STYLE = [/(\/\*[\s\S]*?(?:\*\/|$))|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|(#[\da-f]{3,8}(?![\w-])|(?<![\w#-])-?\.?\d[\d.]*(?:%|[a-z]+)?)|(--[\w-]+|(?<![\w-])[a-z-]+(?=\s*:\s))|(@[a-z-]+|![a-z]+)/gi, ['note', 'text', 'value', 'name', 'word']];
+const WORK = [/(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|(`(?:\\[\s\S]|[^`\\])*`?|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|(?<![\w$.])(\d[\w.]*|true|false|null|undefined|NaN|Infinity)(?![\w$])|(?<![\w$.])(const|let|var|function|return|if|else|for|while|do|of|in|new|await|async|class|extends|this|super|try|catch|finally|throw|typeof|instanceof|switch|case|default|break|continue|delete|void|yield|import|export|from)(?![\w$])|(?<![\w$])([\w$]+)(?=\()/g, ['note', 'text', 'value', 'word', 'name']];
+const PART = [/(?<![\w:@.-])([\w:@.-]+)(?=\s*=)|("[^"]*"|'[^']*'|(?=[^\s"'>=])(?<==\s*)[^\s"'>=]+)/g, ['name', 'text']], TAG = /(<!--[\s\S]*?(?:-->|$))|<\/?([a-z][\w-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>?/gi;
 /** Code by its lines, each as [[colour or nothing, text], …]. */
 export function coloured(code, kind = /^\s*</.test(code) ? 'html' : 'js') {
   const out = [[]], put = (is, text) => text.split('\n').forEach((t, n) => { if (n) out.push([]); if (t) out.at(-1).push([is, t]); }), low = code.toLowerCase();
@@ -42,13 +42,13 @@ class Code {
 const copies = (what) => { const b = el('button', { type: 'button', className: 'quiet copy', textContent: 'Copy', onclick: async () => { await toClipboard(what()); b.textContent = 'Copied'; clearTimeout(b.soon); b.soon = setTimeout(() => { b.textContent = 'Copy'; }, 1400); } }); return b; };
 
 // --- words. A model writes them with code between them, and with headings, lists and numbered lines.
-const FENCE = /^\s*(`{3,})\s*([\w-]*)/, NUMBERED = /^ {4,}(\d+): (.*)$/, ITEM = /^\s*(?:[-*•]|\d{1,3}[.)])\s/;
+const FENCE = /^\s*(`{3,})\s*([\w-]*)([^`]*)$/, NUMBERED = /^ {4,}(\d+): (.*)$/, ITEM = /^\s*(?:[-*•]|\d{1,3}[.)])\s/;
 /** Cuts a text where it can be cut: each paragraph, each list and each piece of code by itself. */
 function cuts(text) {
   const out = []; let last = null;
   for (const l of text.split('\n')) {
-    const fence = FENCE.exec(l); if (last?.is === 'code' && !last.over) { if (fence && fence[1].length >= last.marks && !fence[2]) last.over = true; else last.text += `${last.text ? '\n' : ''}${l}`; continue; }
-    if (fence) { out.push(last = { is: 'code', kind: { css: 'css', html: 'html', edit: 'html', svg: 'html', xml: 'html' }[fence[2].toLowerCase()] ?? (fence[2] ? 'js' : undefined), marks: fence[1].length, text: '' }); continue; }
+    const fence = FENCE.exec(l); if (last?.is === 'code' && !last.over) { if (fence && fence[1].length >= last.marks && !fence[2] && !fence[3].trim()) last.over = true; else last.text += `${last.text ? '\n' : ''}${l}`; continue; }
+    if (fence) { if (fence[3].trim()) out.push({ is: 'words', text: fence[3].trim() }); out.push(last = { is: 'code', kind: { css: 'css', html: 'html', edit: 'html', svg: 'html', xml: 'html' }[fence[2].toLowerCase()] ?? (fence[2] ? 'js' : undefined), marks: fence[1].length, text: '' }); continue; }
     const is = NUMBERED.test(l) ? 'lines' : ITEM.test(l) ? 'list' : 'words'; if (!l.trim()) { last = null; continue; } if (last?.is === is && is !== 'words') last.text += `\n${l}`; else out.push(last = { is, text: l, ...(is === 'lines' && { at: /\(line (\d+)\)\s*$/.exec(last?.text ?? '')?.[1] }) });
   }
   return out;
@@ -67,15 +67,15 @@ const fact = (name, ...more) => el('div', { className: 'fact' }, name && el('b',
 const label = (text, few = '') => el('p', { className: 'where' }, el('span', { textContent: text }), few && el('small', { textContent: few }));
 const plain = (v) => (typeof v === 'string' ? v : v === true ? 'yes' : v === false ? 'no' : v === null || v === undefined ? '' : Array.isArray(v) && v.every((x) => typeof x !== 'object') ? v.join(', ') : typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k}: ${plain(x)}`).join(', ') : String(v)), few = (s, n = 300) => (s.length > n ? `${s.slice(0, n)}…` : s);
 /** A record by what it says: its first words, then the rest of its fields. */
-const record = (r) => { const all = Object.entries(r).filter(([k, v]) => k !== 'id' && k[0] !== '$' && v !== null && v !== undefined && v !== ''), main = all.find(([, v]) => typeof v === 'string' && v.trim()); return fact(main ? few(main[1], 160) : r.id ?? '', all.filter((x) => x !== main).map(([k, v]) => `${k}: ${few(plain(v), 120)}`).join(' · ')); };
+const record = (r) => { const all = Object.entries(r).filter(([k, v]) => k !== 'id' && k[0] !== '$' && v !== null && v !== undefined && v !== ''), main = all.find(([, v]) => typeof v === 'string' && v.trim()); return fact(main ? few(main[1], 160) : r.id ?? '', all.filter((x) => x !== main).map(([k, v]) => `${k}: ${few(plain(v), 120)}`).join(' · '), [r.$by && !/^[\w-]{40,}$/.test(r.$by) && `by ${r.$by}`, /* a key tells nobody anything */ r.$at && new Date(r.$at).toLocaleDateString()].filter(Boolean).join(', ')); };
 /** As many of them as one reads in passing, and the others when somebody wants them. */
-function some(all, draw, most = 40) { const rest = all.length - most; if (rest < 5) return all.map(draw); const b = el('button', { type: 'button', className: 'quiet more', textContent: `Show the other ${rest.toLocaleString()}`, onclick: () => b.replaceWith(...all.slice(most).map(draw)) }); return [...all.slice(0, most).map(draw), b]; }
-/** What an agent gave, or got back. Nobody knows beforehand what is in it. */
+function some(all, draw, most = 40) { const rest = all.length - most; if (rest < 5) return all.flatMap(draw); const b = el('button', { type: 'button', className: 'quiet more', textContent: `Show the other ${rest.toLocaleString()}`, onclick: () => b.replaceWith(...all.slice(most).flatMap(draw)) }); return [...all.slice(0, most).flatMap(draw), b]; }
+/** What an agent gave, or got back. Nobody knows beforehand what is in it, nor how much. */
 function data(v) {
-  if (v === null || v === undefined || v === '') return []; if (typeof v === 'string' && /^[[{]/.test(v.trim())) { try { v = JSON.parse(v); } catch { /* then it is only words */ } }
+  if (v === null || v === undefined || v === '') return []; if (typeof v === 'string') v = few(v, 60_000); if (typeof v === 'string' && /^[[{]/.test(v.trim())) { try { v = JSON.parse(v); } catch { /* then it is only words */ } }
   if (typeof v === 'string') { if (v.includes('\n') && /<\/(style|script|div|html|body)>/i.test(v)) { const c = new Code(); c.show({ code: v, kind: 'html' }); return [c.el]; } const w = new Words(); w.show(v); return [w.el]; }
   if (Array.isArray(v)) return v.some((x) => x && typeof x === 'object') ? some(v, (x) => (x && typeof x === 'object' ? record(x) : fact('', plain(x)))) : [fact('', plain(v))]; if (typeof v !== 'object') return [fact('', plain(v))];
-  return Object.entries(v).flatMap(([k, x]) => (typeof x === 'string' && (x.includes('\n') || x.length > 200) ? [label(k), ...data(x)] : x && typeof x === 'object' && !Array.isArray(x) && Object.values(x).some((y) => y && typeof y === 'object') ? [label(k), ...Object.entries(x).map(([id, y]) => (y && typeof y === 'object' ? record({ id, ...y }) : fact(id, plain(y))))] : [fact(k, plain(x))]));
+  return some(Object.entries(v), ([k, x]) => (typeof x === 'string' && (x.includes('\n') || x.length > 200) ? [label(k), ...data(x)] : x && typeof x === 'object' && !Array.isArray(x) && Object.values(x).some((y) => y && typeof y === 'object') ? [label(k), ...some(Object.entries(x), ([id, y]) => (y && typeof y === 'object' ? record({ id, ...y }) : fact(id, few(plain(y)))))] : [fact(k, few(plain(x), 2000))]));
 }
 /** A look for the canvas, as its colours. Only a colour can be one here: nothing is fetched because a model wrote its address. */
 const palette = (look) => el('div', { className: 'palette' }, Object.entries(look).filter(([, v]) => typeof v === 'string' && CSS.supports('color', v)).map(([k, v]) => { const i = el('i', { title: `${k} ${v}` }); i.style.backgroundColor = v; return i; }));
@@ -85,7 +85,7 @@ const rowsOf = (parts) => el('div', { className: 'rows' }, parts.map((p) => fact
 const SIDE = { look: 'How it looks', work: 'What it does', page: 'What is on it' }, SIGN = { '+': 'ins', '-': 'del', ' ': 'div' };
 const row = ([sign, ...l]) => (sign === '…' ? el('p', { className: 'gap', textContent: `${counted(l[0], 'line')} as before` }) : line(SIGN[sign], l.join(''), l.map((s, i) => (i % 2 ? s && el('mark', { textContent: s }) : s))));
 /** One place where a tool changes. */
-const Place = () => { const e = el('section', { className: 'place' }); return { el: e, show: ({ line, side, rows }) => e.replaceChildren(el('p', { className: 'where' }, el('span', { textContent: SIDE[side] ?? 'A change' }), line && el('small', { textContent: `line ${line}` })), el('div', { className: 'lines', dir: 'ltr', translate: false }, rows.map(row))) }; };
+const Place = () => { const e = el('section', { className: 'place' }); return { el: e, show: ({ line, side, rows, more }) => e.replaceChildren(...[el('p', { className: 'where' }, el('span', { textContent: SIDE[side] ?? 'A change' }), line && el('small', { textContent: `line ${line}` })), el('div', { className: 'lines', dir: 'ltr', translate: false }, rows.map(row)), more && el('p', { className: 'gap', textContent: `And ${counted(more, 'more line')}` })].filter(Boolean)) }; };
 /** How many lines come and how many go. */
 export function count(e, add, cut) { const is = add || cut ? `${counted(add, 'line')} added, ${cut.toLocaleString()} taken out` : ''; if (e.title === is) return; e.title = is; e.replaceChildren(...(is ? [el('ins', { textContent: `+${add}` }), ' ', el('del', { textContent: `−${cut}` })] : [])); }
 /** The edit that is being written: what stands there, and as much as there is of what comes for it. */
@@ -105,7 +105,7 @@ const drawn = (draw) => () => { const e = el('div'); return { el: e, show: (v) =
 class Answer {
   constructor() { this.el = el('div', { className: 'answers' }); this.all = new Map(); }
   show({ text, did, on, was }) {
-    const r = readAnswer(text, { open: true }), all = (did ?? compared(r, was, undefined, on)).map((d) => ({ ...d })), key = (n) => (n ?? '').trim().toLowerCase(), next = on ? arriving(text) : null;
+    const r = readAnswer(text, { open: !!on }), all = (did ?? compared(r, was, undefined, on)).map((d) => ({ ...d })), key = (n) => (n ?? '').trim().toLowerCase(), next = on ? arriving(text) : null;
     if (next?.place.rows.length) { const last = all.findLast((d) => d.places && key(d.name) === key(next.name)); if (last) last.places = [...last.places, next.place]; else all.push({ name: next.name, places: [next.place] }); }
     this.all = keep(this.el, this.all, [
       ...(r.says ? [['says', r.says, () => new Words()]] : []), ...all.map(({ lines, ...d }, i) => { const code = d.places ? undefined : r.pieces.findLast((p) => key(p.name) === key(d.name))?.code ?? ''; return [`${i} ${key(d.name)} ${d.places ? 'to' : 'new'}`, { ...d, code, lines, alone: all.length < 2 }, () => new Tool()]; }),

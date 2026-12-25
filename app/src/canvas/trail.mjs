@@ -58,10 +58,11 @@ export class Steps {
   hold() { const at = this.rows.map((r) => [r.body, r.body.scrollTop]).filter(([, top]) => top > 0); return () => { for (const [body, top] of at) body.scrollTop = top; }; }
   row(s) {
     const what = el('b'), name = el('span'), lines = el('small', { className: 'count' }), view = inside(s.do), body = el('div', { className: 'all', tabIndex: 0 }, view.el), box = el('details', { open: s.do === 'think', className: `step ${s.do}` }, el('summary', {}, what, name, lines), body);
-    const says = (e, t) => { if (e.textContent !== t) e.textContent = t; }; let shown = null;
+    const says = (e, t) => { if (e.textContent !== t) e.textContent = t; }; let shown = null, plain = false;
     const fill = () => {
       if (!box.open || (shown && [s.text, !!s.on, s.did, s.guide].every((x, i) => x === shown[i]))) return; const done = shown?.[1] && !s.on; shown = [s.text, !!s.on, s.did, s.guide]; const low = body.scrollHeight - body.scrollTop - body.clientHeight < 30;
-      view.show(s); if (s.on && low) body.scrollTop = body.scrollHeight; else if (done && low && s.did?.some((d) => d.places)) body.scrollTop = 0; // whoever reads further up stays there; and what has changed is read from its beginning
+      // Whatever a model or an agent has come up with, the chat goes on: what cannot be drawn is still there to be read.
+      if (!plain) try { view.show(s); } catch (e) { plain = true; console.warn('A step could not be drawn', e); } if (plain) body.replaceChildren(el('div', { className: 'prose' }, el('p', { textContent: s.text }))); if (s.on && low) body.scrollTop = body.scrollHeight; else if (done && low && s.did?.some((d) => d.places)) body.scrollTop = 0; // whoever reads further up stays there; and what has changed is read from its beginning
     };
     box.ontoggle = fill; const tell = () => {
       const [now, then] = CALLED[s.do] ?? CALLED.did; says(what, s.on ? now : then); says(name, s.name || (s.do === 'think' && !s.on && seconds(s.took ?? 0) ? `for ${seconds(s.took)}` : '')); count(lines, ...['add', 'cut'].map((k) => (s.did ?? []).reduce((n, d) => n + (d[k] ?? 0), 0)));
