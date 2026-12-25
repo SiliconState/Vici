@@ -1,13 +1,15 @@
 // How a request was worked out: what the model was given, what it thought and wrote, what came of trying that, and what it was told then. It belongs to whoever asked, and stays on
 // their device: none of it goes into the history. What went out word for word is only there while the page is open, because samples of the records are in it, and those are kept, and
 // erased, elsewhere.
-import { el } from './canvas.mjs'; import { written } from './prose.mjs';
+import { el } from './canvas.mjs'; import { count, inside } from './shown.mjs';
 /** How much of one step is kept, and of how many requests. */
 const MOST = 60_000, KEPT = 60;
 
-/** A step: { do, name, text, at, took, on, ok, round }. `do` is one of the words below, `name` says in a few words what it was about, and `text` is all of it. */
+/** A step: { do, name, text, at, took, on, ok, round }. `do` is one of the words below, `name` says in a few words what it was about, and `text` is all of it. What more is known of it is for
+ * whoever looks (shown.mjs): `did`, what an answer changes in the tools that are there (diff.mjs); `parts`, what was shared out; and, only while the page is open, `seen` and `guide`, what the
+ * model was given, taken apart, and `was`, which finds the code that a tool had before. */
 export class Trail {
-  constructor(steps = [], heard = () => {}) { Object.assign(this, { steps, heard, round: 0 }); }
+  constructor(steps = [], heard = () => {}) { Object.assign(this, { steps, heard, round: 0, was: () => null }); }
   get last() { return this.steps.at(-1) ?? null; }
   add(what, name = '', text = '', more = {}) { this.rest(); const step = { do: what, name, text, at: Date.now(), round: this.round, ...more }; this.steps.push(step); this.heard(); return step; }
   /** The step that is under way is over. */
@@ -18,12 +20,12 @@ export class Trail {
   writes(all) {
     const [, thought = '', rest = all] = /^\s*<think>([\s\S]*?)(?:<\/think>([\s\S]*)|$)/.exec(all) ?? [], text = thought || /^\s*<think>/.test(all) ? rest === all ? '' : rest : all;
     if (thought.trim()) { let s = this.steps.findLast((s) => s.do === 'think' && s.round === this.round); if (!s) s = this.add('think', '', '', { on: true, aloud: true }); if (s.aloud) s.text = thought.trim(); }
-    if (!text.trim()) return this.heard(); const s = this.last; if (s?.do === 'write' && s.on) s.text = text; else this.add('write', '', text, { on: true }); this.heard();
+    if (!text.trim()) return this.heard(); const s = this.last; if (s?.do === 'write' && s.on) s.text = text; else this.add('write', '', text, { on: true, was: this.was }); this.heard();
   }
   /** The answer is whole now, and this is what it turned out to be. */
-  wrote(name) { if (this.last?.do === 'write') this.rest({ name }); else this.rest(); }
+  wrote(name, did) { if (this.last?.do === 'write') this.rest({ name, did }); else this.rest(); }
   /** What stays when the page is closed. */
-  kept() { return this.steps.map(({ guide, on, text, ...s }) => ({ ...s, text: s.do === 'read' ? '' : text.length > MOST ? `${text.slice(0, MOST)}\n…` : text })); }
+  kept() { return this.steps.map(({ guide, seen, was, on, text, ...s }) => ({ ...s, text: s.do === 'read' ? '' : text.length > MOST ? `${text.slice(0, MOST)}\n…` : text })); }
 }
 
 /** The trails of one canvas in this browser. Without a disk, as in a tour, they are only there while the page is. */
@@ -55,15 +57,14 @@ export class Steps {
   /** How far down somebody is in each. An element that is put somewhere else forgets that, and this gives it back. */
   hold() { const at = this.rows.map((r) => [r.body, r.body.scrollTop]).filter(([, top]) => top > 0); return () => { for (const [body, top] of at) body.scrollTop = top; }; }
   row(s) {
-    const what = el('b'), name = el('span'), prose = s.do === 'think', body = el(prose ? 'div' : 'pre', { className: 'all', tabIndex: 0 }), box = el('details', { open: prose, className: `step ${s.do}` }, el('summary', {}, what, name), body);
+    const what = el('b'), name = el('span'), lines = el('small', { className: 'count' }), view = inside(s.do), body = el('div', { className: 'all', tabIndex: 0 }, view.el), box = el('details', { open: s.do === 'think', className: `step ${s.do}` }, el('summary', {}, what, name, lines), body);
     const says = (e, t) => { if (e.textContent !== t) e.textContent = t; }; let shown = null;
     const fill = () => {
-      if (!box.open || (shown?.[0] === s.text && shown[1] === !!s.on)) return; shown = [s.text, !!s.on]; const low = body.scrollHeight - body.scrollTop - body.clientHeight < 30;
-      if (prose && !s.on) body.replaceChildren(...written(s.text)); else if (s.guide) body.replaceChildren(el('code', { textContent: s.text }), el('details', {}, el('summary', { textContent: 'And how to write a tool, the same each time' }), el('code', { textContent: s.guide }))); else body.textContent = s.text;
-      if (s.on && low) body.scrollTop = body.scrollHeight; // whoever reads further up stays there
+      if (!box.open || (shown && [s.text, !!s.on, s.did, s.guide].every((x, i) => x === shown[i]))) return; const done = shown?.[1] && !s.on; shown = [s.text, !!s.on, s.did, s.guide]; const low = body.scrollHeight - body.scrollTop - body.clientHeight < 30;
+      view.show(s); if (s.on && low) body.scrollTop = body.scrollHeight; else if (done && low && s.did?.some((d) => d.places)) body.scrollTop = 0; // whoever reads further up stays there; and what has changed is read from its beginning
     };
     box.ontoggle = fill; const tell = () => {
-      const [now, then] = CALLED[s.do] ?? CALLED.did; says(what, s.on ? now : then); says(name, s.name || (s.do === 'think' && !s.on && seconds(s.took ?? 0) ? `for ${seconds(s.took)}` : ''));
+      const [now, then] = CALLED[s.do] ?? CALLED.did; says(what, s.on ? now : then); says(name, s.name || (s.do === 'think' && !s.on && seconds(s.took ?? 0) ? `for ${seconds(s.took)}` : '')); count(lines, ...['add', 'cut'].map((k) => (s.did ?? []).reduce((n, d) => n + (d[k] ?? 0), 0)));
       box.classList.toggle('bad', s.ok === false); box.classList.toggle('on', !!s.on); box.classList.toggle('bare', !s.text.trim()); fill();
     };
     box.firstChild.onclick = (e) => { if (box.classList.contains('bare')) e.preventDefault(); }; return { el: box, body, step: s, tell };

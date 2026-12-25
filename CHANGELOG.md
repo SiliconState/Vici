@@ -3,6 +3,7 @@
 ## Not released yet
 
 - **See how it was done.** Press the line over an answer in the chat, and you see what the model was given, what it thought, wrote and tried, what went wrong and what it was told then, also while it is at it. **Show thinking** does that for every answer, or say so in the bar. Only you see how yours was done, and it stays in your browser. An agent's steps are there too.
+- **See what was changed.** Each edit to a tool stands by itself in the steps: what was there, what is there now, and the words that differ. A tool that is mended is compared with the last try. New code has its colours, records and tools are listed by name, and what a model was given is sorted into its parts, with all of it word for word at the end.
 - **Several things in one request** are done at the same time. The model sees that they are several, and each part stands under the request with how far it is, a stop of its own and its own result. Two tools that are made at once no longer end up in the same place.
 - **The eye beside a draft** shows what will be sent at the end of the chat, where the request will stand, and follows while you write. It was a window of its own.
 - **A model at home with a lot of room gets to use it.** Vici finds out how much llama.cpp was started with, and lets it read that much of a large canvas. Until now every model at home got to see the same small part. **Read more of a large canvas**, under **Model**, changes that for each model. If it does only a few things at a time, the parts of a request wait their turn.

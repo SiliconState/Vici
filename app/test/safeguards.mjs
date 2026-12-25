@@ -92,7 +92,7 @@ try {
       await p.key('Escape'); await until('it is gone, and the chat that was opened for it', () => p.run(() => !document.querySelector('.unsent') && !app.canvas.chat.open));
       assert.equal(await p.inside('Bar', () => document.querySelector('textarea').value), 'What is this?');
       await eye(); assert(await write('What is this here?')); await until('it follows what is written', () => p.run(() => document.querySelector('.unsent .words').textContent === 'What is this here?'));
-      const prompt = await p.run(async () => { document.querySelector('.unsent .step').open = true; await new Promise((ok) => setTimeout(ok, 50)); return [...document.querySelectorAll('.unsent pre code')].map((e) => e.textContent); });
+      const prompt = await p.run(async () => { document.querySelector('.unsent .step').open = true; await new Promise((ok) => setTimeout(ok, 50)); [...document.querySelectorAll('.unsent .fold')].at(-1).open = true; await new Promise((ok) => setTimeout(ok, 50)); return [...document.querySelectorAll('.unsent pre code')].map((e) => e.textContent); });
       const n = model.asked.length;
       await p.inside('Bar', () => document.querySelector('form').requestSubmit());
       await until('the previewed request', () => model.asked.length > n); await x.idle();
@@ -111,7 +111,7 @@ try {
       }));
       const there = (is) => until(is ? 'what will be sent' : 'only the draft', () => p.run((is) => !!document.querySelector('.unsent') === is, is));
       await p.key('Enter'); await there(true);
-      assert(await p.run(async () => { document.querySelector('.unsent .step').open = true; await new Promise((ok) => setTimeout(ok, 50)); return document.querySelector('.unsent pre').textContent.includes('Keep this draft'); }));
+      assert(await p.run(async () => { document.querySelector('.unsent .step').open = true; await new Promise((ok) => setTimeout(ok, 50)); return document.querySelector('.unsent .all').textContent.includes('Keep this draft'); }));
       await p.key('Escape'); await there(false);
       assert.deepEqual(await p.run(() => [app.canvas.chat.open, document.querySelector('.card.ask textarea')?.value]), [false, 'Keep this draft']);
       await p.run(() => document.querySelector('.ask .preview').click()); await there(true);

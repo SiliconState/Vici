@@ -169,7 +169,7 @@ export class Chat {
   has(i) { return i.job ? this.space.state.list('_step').some((s) => s.job === i.job) : !!i.key?.startsWith('_said:') && !!i.by && this.space.isMe(i.by) && this.canvas.trails.has(i.key.slice(6)); }
   stepsOf(i) {
     if (!i.job) return this.canvas.trails.get(i.key.slice(6), () => this.soon())?.steps ?? []; const known = this.did ??= new Map(), bare = (x) => (x === null || x === undefined ? '' : typeof x === 'string' ? x : JSON.stringify(x, null, 2));
-    return this.space.state.list('_step').filter((s) => s.job === i.job && Number.isInteger(s.n)).sort((a, b) => a.n - b.n).map((s) => { const step = known.get(s.id) ?? {}; known.set(s.id, step); return Object.assign(step, { do: 'did', name: did(s).slice(0, 300), text: [bare(s.what), bare(s.out)].filter(Boolean).join('\n\n').slice(0, 60_000), ok: s.state === 'failed' ? false : null }); });
+    return this.space.state.list('_step').filter((s) => s.job === i.job && Number.isInteger(s.n)).sort((a, b) => a.n - b.n).map((s) => { const step = known.get(s.id) ?? {}; known.set(s.id, step); return Object.assign(step, { do: 'did', name: did(s).slice(0, 300), text: [bare(s.what), bare(s.out)].filter(Boolean).join('\n\n').slice(0, 60_000), gave: s.what, came: s.out, ok: s.state === 'failed' ? false : null }); });
   }
   /** The line over an answer: who gave it and how long that took, or how far it is. Where it is known how it came about, pressing the line shows that beneath it. */
   how(i, says, name = '') {
@@ -190,7 +190,7 @@ export class Chat {
   /** The request as it would go out now: see ahead(). */
   coming() {
     const { canvas, draft } = this, { models } = canvas, { text, piece = null, just = false } = draft.get(), target = piece && canvas.piece(piece), recent = !target && canvas.recent?.at > Date.now() - 900_000 ? canvas.piece(canvas.recent.id) : null, line = models.line(), to = line.length ? `Goes to ${line.map((r) => models.label(r)).join(', or else ')}` : models.lacking(); let why = null;
-    try { const q = prepare(canvas, { text: text.trim(), target, recent, just: just || !canvas.shapes }), sent = q.messages[0].content; Object.assign(draft.step, { name: given(q), text: sent, guide: q.system }); } catch (e) { why = e.message; }
+    try { const q = prepare(canvas, { text: text.trim(), target, recent, just: just || !canvas.shapes }), sent = q.messages[0].content; Object.assign(draft.step, { name: given(q), text: sent, guide: q.system, seen: q.seen }); } catch (e) { why = e.message; }
     return { text: text.trim(), just, to, why, about: target?.name ?? null, steps: why ? [] : [draft.step], says: JSON.stringify([text.trim(), just, to, why, target?.name]) };
   }
   unsent({ text, just, to, why, about }) {

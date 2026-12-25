@@ -3,14 +3,17 @@
 import { listed } from './canvas.mjs';
 /** How many run at once, for a browser holds only so many lines to one server open; the others wait their turn. And how many there may be. */
 const AT_ONCE = 5, MANY = 24;
+const lines = (canvas) => Math.min(AT_ONCE, canvas.models.first?.lines ?? AT_ONCE); // a model at home may say that it does fewer
+/** How `n` of them are done, in words. */
+export const pace = (canvas, n) => { const most = lines(canvas); return most >= n ? 'all at the same time' : most > 1 ? `${most} at a time` : 'one after the other'; };
 export const tooMany = (n) => (n > MANY ? `That is ${n} things at once. Ask for ${MANY} or fewer.` : null);
 
 /** Does all parts of the request `w`. `begin` starts one, as build() does, and gives what came of it. Gives the same for all of them together. */
 export async function apart(canvas, w, parts, begin) {
-  const line = []; let free = Math.min(AT_ONCE, canvas.models.first?.lines ?? AT_ONCE); /* one at home may say that it does fewer: then the others wait here, where one sees it */ const { signal } = w.stop;
+  const line = []; let free = lines(canvas); /* the others wait here, where one sees it */ const how = free >= parts.length ? 'at once' : free > 1 ? `things, ${free} at a time` : 'things, one after the other'; const { signal } = w.stop;
   const turn = () => (free > 0 ? void free-- : new Promise((ok) => { line.push(ok); })), /* nothing to wait for, or when it is over */ over = () => { const next = line.shift(); if (next) next(); else free++; };
   const named = (name) => canvas.pieces().find((p) => p.name.trim().toLowerCase() === name.toLowerCase()) ?? null, all = parts.map((p, n) => ({ ...p, n, line: `${p.name}: ${p.what}`, piece: named(p.name) }));
-  w.parts = []; const tell = () => { const done = w.parts.filter((x) => !x.on).length; w.state = `${all.length} at once${done ? `, ${done} done` : ''}`; canvas.tellAll('work'); canvas.chat?.live(); };
+  w.parts = []; const tell = () => { const done = w.parts.filter((x) => !x.on).length; w.state = `${all.length} ${how}${done ? `, ${done} done` : ''}`; canvas.tellAll('work'); canvas.chat?.live(); };
   const got = all.map(async (p) => {
     const child = begin(p, { id: w.id, n: p.n, of: w.text, others: all.filter((o) => o !== p).map((o) => o.line) }, { turn, over }); tell();
     const r = await child.finally(tell); return { ...r, name: p.name };

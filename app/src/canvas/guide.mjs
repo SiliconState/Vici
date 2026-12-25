@@ -110,14 +110,14 @@ export function drift(writes, rowsOf, usedBy) {
 }
 
 const line = (r, n) => cut(JSON.stringify(Object.fromEntries(Object.entries(r).filter(([k]) => k[0] !== '$').map(([k, v]) => [k, typeof v === 'string' ? cut(v, n) : v]))), n * 3) + (r.$by ? ` by ${r.$by}` : '') + (r.$at ? `, ${new Date(r.$at).toISOString().slice(0, 10)}` : '');
-/** What is in the records, as much as there is room for: what the request is about first, and of each kind the newest. */
+/** What is in the records, as much as there is room for: what the request is about first, and of each kind the newest. As text, and which they are. */
 function rowsText(kinds, room, near) {
-  const out = [];
+  const out = [], which = [];
   for (const k of [...kinds].sort((a, b) => near(b) - near(a) || a.count - b.count)) {
-    const lines = []; for (const r of [...k.rows].reverse()) { const l = line(r, 400); if (l.length + 1 > room) break; room -= l.length + 1; lines.unshift(l); }
-    if (lines.length) out.push(`${k.kind}${lines.length < k.count ? ` (the newest ${lines.length} of ${k.count})` : ''}:\n${lines.join('\n')}`);
+    const lines = [], rows = []; for (const r of [...k.rows].reverse()) { const l = line(r, 400); if (l.length + 1 > room) break; room -= l.length + 1; lines.unshift(l); rows.unshift(r); }
+    if (lines.length) which.push({ kind: k.kind, count: k.count, rows }); if (lines.length) out.push(`${k.kind}${lines.length < k.count ? ` (the newest ${lines.length} of ${k.count})` : ''}:\n${lines.join('\n')}`);
   }
-  return out.join('\n');
+  return { text: out.join('\n'), which };
 }
 /** What was said last. A request often means something only after that: "the same for breakfast", "no, the other way round". It is kept short, because a small model would rather answer all of it again. */
 function saidText(before, room) {
@@ -127,7 +127,7 @@ function saidText(before, room) {
     const lines = [`${s.by}${s.talk ? ' to everyone' : s.agent ? ` to ${s.agent}, an agent` : ''}: ${flat(s.text, 300)}`, ...(s.talk ? [] : [s.failed ? `${by} could not do it: ${flat(s.says, 160)}` : did ? `${by} ${did}. ${flat(s.says, 160)}`.trim() : `${by}${s.asks ? ' asked back' : ''}: ${flat(s.says, 300)}`])].join('\n');
     if (lines.length + 1 > room) break; room -= lines.length + 1; out.unshift(lines);
   }
-  return out.join('\n');
+  return out;
 }
 /** Whether the person asks something instead of asking for something. */
 export const isQuestion = (text) => /[?？؟]\s*$/.test(text) && !/^\s*(?:(?:can|could|would|will) (?:you|we)\b|(?:please\s+)?(?:make|build|create|change|add|fix|update|replace|revise|design|implement|remove)\b)/i.test(text);
@@ -144,7 +144,7 @@ export function speaksOf(text, name) {
   const word = name.trim(); if (!word) return false; if (RUNS_ON.test(word)) return text.toLowerCase().includes(word.toLowerCase());
   return new RegExp(`(?<![\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(text);
 }
-/** The request as a model gets it: what is on the canvas, what is in it, the code it may change, and what the person said. */
+/** The request as a model gets it: what is on the canvas, what is in it, the code it may change, and what the person said. `seen` is the same once more, taken apart, for people to read (shown.mjs). */
 export function brief({ text, pieces, kinds, people, target, recent = null, before = [], look = null, budget = 60_000, linux = false, schemaOnly = false, part = null, several = !part }) {
   const usable = pieces.filter((p) => p.code), named = usable.filter((p) => p.id === target?.id || speaksOf(text, p.name));
   // Without a name in the request it may still be about something here. So the tools go along that have most of its words in them, then the room around them, as far as is
@@ -156,14 +156,15 @@ export function brief({ text, pieces, kinds, people, target, recent = null, befo
   const where = (p) => (p.dock ? { back: 'behind everything, full screen, cannot be clicked', over: 'over everything, full screen, cannot be clicked' }[p.dock] ?? `fixed to the ${p.dock}${{ start: ' left', end: ' right' }[p.align] ?? ' edge'}, ${p.w}x${p.h}` : `${p.w}x${p.h}`);
   const lines = ['THE CANVAS NOW', pieces.length ? 'Pieces:\n' + pieces.map((p) => `- ${p.name} (${where(p)})${p.id === recent?.id ? ', made or changed for this person just now, so they may mean this one' : ''}`).join('\n') : 'No pieces yet.', kinds.length ? 'Records in it:\n' + kinds.map((k) => `- ${k.kind} (${k.count}): ${shapeText(k.rows, schemaOnly)}.${k.used?.length ? ` Used by ${k.used.join(', ')}.` : ''}`).join('\n') : 'No records yet.', schemaOnly ? 'People omitted.' : `People: ${people.map((p) => p.name).join(', ')}`, ...(look ? [`Its look: ${JSON.stringify(look)}`] : [])];
   const about = new Set(named.map((p) => p.name)), rows = schemaOnly ? '' : rowsText(kinds, Math.min(isQuestion(text) ? 60_000 : 6000, budget / 3), (k) => Number(text.toLowerCase().includes(k.kind) || !!k.used?.some((n) => about.has(n))));
-  if (rows) lines.push(`THE RECORDS (today is ${new Date().toISOString().slice(0, 10)})\n${rows}`);
-  if (full.length) lines.push(`CODE NOW${full.length < usable.length ? ' (of the pieces that matter here)' : ''}`, ...full.map((p) => `Piece ${p.name}:\n\`\`\`html\n${p.code}\n\`\`\``));
-  const said = schemaOnly ? '' : saidText(before, Math.min(2400, budget / 12)); if (said) lines.push(`SAID BEFORE (all of it is done; only for you to understand the request)\n${said}`);
-  if (said && before.at(-1).asks) lines.push('The last thing said was your own question. The request is most likely the answer to it: then do now what was asked for there.');
-  if (part) lines.push(`ONE PART OF A LARGER REQUEST. Do only what stands under THE REQUEST. For you to understand it, this is all that was asked for:\n${cut(part.of, WHOLE)}${part.others.length ? `\nOthers do these at the same time, so leave them alone:\n${part.others.map((o) => `- ${cut(o, 400)}`).join('\n')}` : ''}`);
+  const seen = [{ what: 'words', text, about: target?.name ?? null }, { what: 'canvas', tools: pieces.toSorted((a, b) => !!a.dock - !!b.dock).map((p) => [p.name, where(p)]), kinds: kinds.map((k) => [k.kind, k.count, shapeText(k.rows, schemaOnly)]), people: schemaOnly ? null : people.map((p) => p.name), look }];
+  if (rows?.text) { lines.push(`THE RECORDS (today is ${new Date().toISOString().slice(0, 10)})\n${rows.text}`); seen.push({ what: 'records', kinds: rows.which }); }
+  if (full.length) lines.push(`CODE NOW${full.length < usable.length ? ' (of the pieces that matter here)' : ''}`, ...full.map((p) => `Piece ${p.name}:\n\`\`\`html\n${p.code}\n\`\`\``)); seen.push(...full.map((p) => ({ what: 'code', id: p.id, name: p.name, code: p.code })));
+  const said = schemaOnly ? [] : saidText(before, Math.min(2400, budget / 12)); if (said.length) { lines.push(`SAID BEFORE (all of it is done; only for you to understand the request)\n${said.join('\n')}`); seen.push({ what: 'said', said }); }
+  if (said.length && before.at(-1).asks) lines.push('The last thing said was your own question. The request is most likely the answer to it: then do now what was asked for there.');
+  if (part) seen.push({ what: 'part', text: cut(part.of, WHOLE), others: part.others.map((o) => cut(o, 400)) }); if (part) lines.push(`ONE PART OF A LARGER REQUEST. Do only what stands under THE REQUEST. For you to understand it, this is all that was asked for:\n${cut(part.of, WHOLE)}${part.others.length ? `\nOthers do these at the same time, so leave them alone:\n${part.others.map((o) => `- ${cut(o, 400)}`).join('\n')}` : ''}`);
   lines.push(target ? `THE REQUEST, about the piece ${target.name}. Change that piece, and keep everything else in it as it is. Only if they clearly ask for something else, make a new piece with a name of its own:\n${text}` : `THE REQUEST\n${text}`);
   const guide = GUIDE.replace('SEVERAL_THINGS', several ? `\n${SEVERAL}` : '').replace('LINUX_CAPABILITY', linux ? LINUX : 'No Linux or shell here. Compute in this page with JavaScript.');
-  return { system: guide + (full.length ? EDITS : ''), messages: [{ role: 'user', content: lines.join('\n\n') }], shown: new Set(full.map((p) => p.id)) };
+  return { system: guide + (full.length ? EDITS : ''), messages: [{ role: 'user', content: lines.join('\n\n') }], seen, shown: new Set(full.map((p) => p.id)) };
 }
 
 /** Where a piece is to stand if it stays in place: along an edge, in the middle of it or, with a second word, in a corner. */
