@@ -9,17 +9,24 @@ async function owner() {
       const { port1, port2 } = new MessageChannel();
       const end = (v) => { clearTimeout(timer); port1.close(); resolve(v); };
       const timer = setTimeout(() => end(null), 2000);
-      port1.onmessage = ({ data }) => end(data === 'canvas-turns:1' ? worker : null);
+      port1.onmessage = ({ data }) => end(data === 'canvas-turns:2' ? worker : null);
       worker.postMessage({ op: 'canvas-turns?' }, [port2]);
     });
   } catch { return null; } // blocked storage, or a worker that is being replaced
+}
+
+/** Release a turn that cannot be followed. Ask for no part of its answer. */
+export async function endWorkerTurn(id) {
+  const worker = await owner(); if (!worker) return;
+  const { port1, port2 } = new MessageChannel();
+  port1.close(); worker.postMessage({ op: 'canvas-turn', id, end: true }, [port2]);
 }
 
 /** Send a model turn once, and on reload send only its random id. */
 export async function inWorker(route, q) {
   const { turn, system, messages, signal, onText } = q;
   const worker = await owner();
-  signal.throwIfAborted();
+  signal.throwIfAborted(); q.beforeSend?.();
   if (!worker && !turn.resume) return route.think(q);
   const old = turn.resume?.handle;
   const lost = () => Object.assign(Error('The browser lost the model session. Check before trying again.'), { interrupted: true });
@@ -38,7 +45,13 @@ export async function inWorker(route, q) {
       else port1.postMessage('here');
     }, 2000);
     port1.onmessage = ({ data }) => {
+      if (closed) return;
       seen = Date.now(); heard = true;
+      if (data.check) {
+        try { q.beforeSend?.(); port1.postMessage('proceed'); }
+        catch (e) { release(); no(e); }
+        return;
+      }
       if (data.error) no(Object.assign(Error(data.error), { why: data.why }));
       if (data.t) onText(data.t);
       if (data.done) ok({ text: data.text });

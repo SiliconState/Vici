@@ -64,7 +64,8 @@ document.querySelector('button').onclick = () => {
   space.set('test:1', { value: v }); document.querySelector('p').textContent = '${word} ' + v;
 };</script>`;
 const shell = html('Unavailable | 320x200', `<button onclick="space.run('date').catch(()=>{})">Count</button>`);
-const model = await fakeModel([[/use a shell|no linux/i, shell], [/change Tester/i, html('Tester', code('New'))], [/make a chart/i, 'Which column should I plot?'], [/./, 'Prose only.']]);
+let finishFirst;
+const model = await fakeModel([[/make a globe/i, () => new Promise((ok) => { finishFirst = ok; })], [/use a shell|no linux/i, shell], [/change Tester/i, html('Tester', code('New'))], [/make a chart/i, 'Which column should I plot?'], [/./, 'Prose only.']]);
 const x = await visit('safeguards', { model }), { p } = x, id = '_piece:tester';
 const click = (word) => p.run((w) => [...document.querySelectorAll('#cards button')].find((b) => b.textContent === w).click(), word);
 const shows = (word) => until(word, () => p.run((w) => document.querySelector('#cards').innerText.includes(w), word));
@@ -74,6 +75,33 @@ try {
     assert.equal((await x.build('Build a counter')).ok, false); assert.equal((await x.last()).state, 'No tool made');
     assert.equal(model.asked.length - n, 2);
     assert.equal((await x.build('What is this?')).ok, true); assert.equal((await x.last()).state, 'Answered');
+  });
+  await check('a repair cannot reuse the old prompt after turning on Schema only', async () => {
+    const n = model.asked.length, build = x.build('Make a globe', null, null, false, true);
+    try {
+      await until('first request', () => !!finishFirst);
+      await p.run(() => app.models.policy({ schemaOnly: true }));
+      finishFirst('I can make that.');
+      const result = await build; assert(!result.ok); assert.match(result.says, /schema only/i);
+      assert.equal(model.asked.length, n + 1);
+    } finally { finishFirst?.(''); await p.run(() => app.models.policy({ schemaOnly: false })); }
+  });
+  await check('Stop before a plain answer reaches the front of the write queue keeps it out of shared chat', async () => {
+    await p.run(() => {
+      const { space } = app, set = space.set;
+      space.next(() => new Promise((ok) => { globalThis.unblockAnswer = ok; }));
+      space.set = function (v, ...args) {
+        if (Object.keys(v).some((k) => k.startsWith('_said:'))) { globalThis.queuedAnswer = app.canvas.works[0].id; space.set = set; }
+        return set.call(this, v, ...args);
+      };
+    });
+    const build = x.build('What is this?');
+    try {
+      await until('the answer is queued', () => p.run(() => globalThis.queuedAnswer));
+      await p.run(() => app.canvas.stopWork(queuedAnswer));
+    } finally { await p.run(() => unblockAnswer()); }
+    assert(!(await build).ok); assert.equal((await x.last()).state, 'Stopped');
+    assert.equal(await p.run(() => app.space.state.get('_said:' + queuedAnswer)), null);
   });
   await check('a request for clarification does not start a repair or claim success', async () => {
     const n = model.asked.length;
@@ -132,6 +160,69 @@ try {
     assert.doesNotMatch(JSON.stringify(model.asked.at(-1)), /private-fixture|unrelated-sample/);
     assert.equal(await p.run(() => app.space.state.get('test:1')), null);
   }, 25_000);
+  await check('a late private change cannot replace a newer personal version', async () => {
+    const build = x.build('Change Tester', id, null, true);
+    await shows('Use tested change');
+    try {
+      await p.run((id) => app.canvas.wear(id, '<p>My newer edit</p>'), id);
+      await click('Use tested change');
+      const result = await build;
+      assert(!result.ok); assert.match(result.says, /changed meanwhile/);
+      assert.equal((await x.piece('Tester')).code, '<p>My newer edit</p>');
+    } finally { await p.run((id) => app.canvas.wear(id, null), id); }
+  }, 25_000);
+  await check('Stop while a tested change is waiting in the write queue prevents publication', async () => {
+    const build = x.build('Change Tester', id);
+    await shows('Use tested change');
+    const before = await p.run((id) => {
+      const { space } = app, set = space.set;
+      space.next(() => new Promise((ok) => { globalThis.resumeWrites = ok; }));
+      space.set = function (v, ...args) {
+        if (v[id]) { globalThis.queued = true; space.set = set; }
+        return set.call(this, v, ...args);
+      };
+      return space.state.records.get(id).last.id;
+    }, id);
+    try {
+      await click('Use tested change'); await until('queued', () => p.run(() => globalThis.queued));
+      await p.run(() => app.canvas.stopWork(app.canvas.works[0].id));
+    } finally { await p.run(() => resumeWrites()); }
+    assert(!(await build).ok); assert.equal((await x.last()).state, 'Stopped');
+    assert.equal(await p.run((id) => app.space.state.records.get(id).last.id, id), before);
+  }, 25_000);
+  await check('a queued change cannot pass a new example it never ran', async () => {
+    const build = x.build('Change Tester', id);
+    await shows('Use tested change');
+    const before = await p.run((id) => {
+      const { space } = app, set = space.set;
+      space.next(() => new Promise((ok) => { globalThis.unblockApproval = ok; }));
+      space.set = function (v, ...args) {
+        if (v[id]) { globalThis.queuedApproval = true; space.set = set; }
+        return set.call(this, v, ...args);
+      };
+      return space.state.records.get(id).last.id;
+    }, id);
+    try {
+      await click('Use tested change'); await until('queued', () => p.run(() => globalThis.queuedApproval));
+      await p.run((id) => { app.canvas.mine.examples[id][0].expected = 'Not in either version'; }, id);
+    } finally { await p.run(() => unblockApproval()); }
+    const result = await build; assert(!result.ok); assert.match(result.says, /examples changed/i);
+    assert.equal(await p.run((id) => app.space.state.records.get(id).last.id, id), before);
+  }, 25_000);
+  await check('removing the example while testing cannot display a stale result', async () => {
+    const before = await p.run((id) => {
+      app.canvas.onExamples(app.canvas.piece(id)); return app.canvas.mine.examples[id];
+    }, id);
+    try {
+      await click('Test change'); await shows('Checking…'); await click('Remove');
+      await until('testing stopped', () => p.run(() => !document.querySelector('.dialog').innerText.includes('Checking…')), 3000);
+      const text = await p.run(() => document.querySelector('.dialog').innerText);
+      assert.doesNotMatch(text, /Checks passed|Needs attention|private-fixture/);
+      assert.match(text, /No examples/);
+    } finally {
+      await p.run((id, before) => { document.querySelector('.dialog').remove(); app.canvas.mine.examples[id] = before; }, id, before);
+    }
+  });
   await check('replay denies live calls even if the page would catch errors and print success', async () => {
     const mock = `<button onclick="space.fetch('https://other.example').catch(()=>{})">Go</button><p>New private-fixture</p>`;
     await p.run((id, code) => {
@@ -169,6 +260,11 @@ try {
     await p.inside('Tester', () => off()); await p.run(() => app.space.set({ 'row:a': { n: 4 } }));
     await until('read it', () => p.inside('Tester', () => space.get('row:a').n === 4));
     assert.deepEqual((await batches()).slice(1), [[['row:a', 3]], [['row:b', null]], [['row', 5]]]);
+  });
+  await check('a tool using watchChanges is found as a view of those records', async () => {
+    const view = '_piece:rowview';
+    await p.run((view) => app.space.set({ [view]: { name: 'Row view', code: `<p>Rows</p><script>space.watchChanges('row', ids => {});</script>` } }), view);
+    assert(await p.run((id) => app.canvas.showing('row').some((p) => p.id === id), view));
   });
   await check('the host can review an ordinary record and refuses to approve a stale screen', async () => {
     await p.run(() => {

@@ -104,6 +104,40 @@ await check('an unsupported worker gets no prompt; only fresh requests can go di
     assert.equal(direct, 1); assert.deepEqual(probes, [{ op: 'canvas-turns?' }, { op: 'canvas-turns?' }]);
   } finally { delete navigator.serviceWorker; }
 });
+await check('tightening model privacy before a handoff or a repair prevents the next request', async () => {
+  let calls = 0;
+  const route = { id: 'a', name: 'Provider', near: 3, stream: () => ({}), think: async () => { calls++; return { text: 'OK' }; } };
+  const m = await new Models({ keep: new Map(), sources: [{ routes: () => [route] }], inWorker }).open();
+  const controller = { postMessage(_, [p]) { m.policy({ localOnly: true }); p.postMessage('old'); p.close(); } };
+  Object.defineProperty(navigator, 'serviceWorker', { value: { controller }, configurable: true });
+  try {
+    const turn = { select() {}, discard() {} };
+    await assert.rejects(m.think({ ...user('one'), turn }), /device only/i);
+    await m.policy({ localOnly: false, schemaOnly: true });
+    await assert.rejects(m.think({ ...user('two'), talk: { route, schemaOnly: false } }), /schema only/i);
+    assert.equal(calls, 0);
+  } finally { delete navigator.serviceWorker; }
+});
+await check('a direct model cannot ask for another part after a switch to this device only', async () => {
+  let calls = 0;
+  const think = whole('Model', async () => {
+    calls++;
+    await m.policy({ localOnly: true });
+    return { text: 'A'.repeat(100), more: calls === 1 };
+  });
+  const m = await new Models({ keep: new Map(), sources: [{ routes: () => [{ id: 'remote', name: 'Model', near: 3, think }] }] }).open();
+  await assert.rejects(m.think(user('one')), /device only/i);
+  assert.equal(calls, 1);
+});
+await check('retrying without optional provider settings still requires permission to send the prompt', async () => {
+  let calls = 0;
+  const think = chat({ base: 'https://model.example/v1', model: 'test', more: { max_tokens: 4000 }, call: async () => {
+    calls++; await m.policy({ localOnly: true }); return new Response('unsupported', { status: 400 });
+  } });
+  const m = await new Models({ keep: new Map(), sources: [{ routes: () => [{ id: 'remote', name: 'Model', near: 3, think }] }] }).open();
+  await assert.rejects(m.think(user('one')), /device only/i);
+  assert.equal(calls, 1);
+});
 await check('a machine can hand a finished turn back to the returning device, while permission still holds', async () => {
   const on = {}, heard = [], from = { by: 'Ana', sid: 'before' }, now = { by: 'Ana', sid: 'after' };
   const space = { address: 'one', me: { pub: 'Me' }, people: new Map(), self: (k) => k,
@@ -122,6 +156,20 @@ await check('a machine can hand a finished turn back to the returning device, wh
     assert.deepEqual(heard.pop(), { id: 'one', sid: 'after', done: true, text: 'one result' });
     on['say:unthink'](turn, from); assert.equal(lend.running.size, 1);
     on['say:unthink'](turn, now); assert.equal(lend.running.size, 0); assert.equal(calls, 1);
+  } finally { close(); }
+});
+await check('a reloaded page can retire its unclaimed machine turn, but not one already being followed elsewhere', async () => {
+  const on = {}, space = { address: 'one', me: { pub: 'Me' }, people: new Map(), self: (k) => k, inside: () => true,
+    takesPart: () => true, on: (k, f) => { on[k] = f; return () => delete on[k]; }, say: async () => {} };
+  const lend = new Lending(), close = lend.serve(space, () => true), model = 'local', from = { by: 'Ana', sid: 'old' };
+  lend.routes.set(model, { think: async () => ({ text: 'one result' }) });
+  try {
+    const request = { model, messages: user('x').messages, follow: true };
+    for (const id of ['first', 'second']) on['say:think']({ ...request, id }, from);
+    on['say:follow']({ model, id: 'first' }, { by: 'Ana', sid: 'other' });
+    const retire = (by, id) => on['say:unthink']({ id, previous: from.sid }, { by, sid: 'new' });
+    retire('Ana', 'first'); retire('Bo', 'second'); assert.equal(lend.running.size, 2);
+    retire('Ana', 'second'); assert.equal(lend.running.size, 1);
   } finally { close(); }
 });
 await check('two servers with the same model stay two, and the one that is chosen answers', async () => {

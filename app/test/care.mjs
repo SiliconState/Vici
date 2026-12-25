@@ -322,6 +322,19 @@ sections.cut = async () => {
     assert.equal(await p.run((id) => !!sessionStorage.getItem(`making:${app.address}:${id}`) || !!app.space.state.get('_said:' + id), id), false);
     await empty();
   }, 45_000);
+  await check('an expired receipt releases the waiting call and restores the request without resending', async () => {
+    const n = model.asked.length; go = null; await a.say('a tide table please'); await asks(n + 1);
+    try {
+      await p.run(() => {
+        const key = `making:${app.address}:${app.canvas.works[0].id}`, saved = JSON.parse(sessionStorage.getItem(key));
+        saved.at -= 31 * 60_000; sessionStorage.setItem(key, JSON.stringify(saved));
+      });
+      await p.afresh(); await back();
+      await until('the words are back', async () => (await stands())[0] === 'a tide table please', 10_000);
+      await until('the expired call closes', () => model.cancelled.includes(model.asked[n]), 3000);
+      assert.equal(model.asked.length, n + 1);
+    } finally { go(); await empty(); }
+  }, 30_000);
   await check('a reload never applies an old reply to a changed tool, and restores the original target and private scope', async () => {
     const n = model.asked.length, board = await a.piece('Board'); go = null;
     await p.run((id) => { app.canvas.build('more columns, just here', id, null, true, true); }, board.id);
@@ -332,10 +345,12 @@ sections.cut = async () => {
     const w = await a.last(); assert(!w.ok); assert.match(w.says, /context changed/);
     await until('the private draft returns', async () => (await stands())[0] === 'more columns, just here');
     assert.equal((await stands())[2], 'Board'); assert(await p.inside('Bar', () => document.querySelector('#who input').checked));
+    const cancelled = await until('the abandoned call closes', () => model.cancelled.includes(model.asked[n]), 3000).catch(() => false);
     go(); await sleep(350);
     assert.equal((await a.piece('Board')).code, '<p>another version</p>'); assert.equal(model.asked.length, n + 1);
     assert.equal(await p.run((id) => !!sessionStorage.getItem(`making:${app.address}:${id}`) || !!app.space.state.get('_said:' + id), id), false);
     await empty();
+    assert(cancelled, 'discarding an obsolete receipt should release the worker call');
     await until('the recovered draft is cleared before opening another tab', () => p.run(() => !app.canvas.keptFor('_piece:bar').draft));
     await p.run(() => app.canvas.saveNow());
   }, 45_000);

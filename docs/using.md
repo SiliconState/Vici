@@ -9,6 +9,7 @@
 - [Going back](#going-back)
 - [People](#people)
 - [Files](#files)
+- [Microphone, camera and screen](#microphone-camera-and-screen)
 - [Agents](#agents)
 - [Heavy work](#heavy-work)
 - [The panel, the look and the keyboard](#the-panel-the-look-and-the-keyboard)
@@ -40,6 +41,8 @@ A request from a link waits for you to check and submit. If you already have a d
 **Answered** means words, not a new tool. **Needs clarification** means the model asked you a question instead of making the change. Add the missing detail to your request. **No tool made** means the model did not supply one. **Built — examples not checked** means the ordinary trial ran, not that the result is correct. That trial can make permitted reads. **Needs attention** means something still needs checking.
 
 Under ··· choose **Examples**. Enter text for the first field, optionally the exact label of a button, and text you expect in the output. You can also specify how many different records should be written, including zero for a bad input. Press **Keep this example**, then **Test change**. Try both good and bad inputs. Examples stay in this browser and are not added to model requests or backups.
+
+If you change the examples before saving, test the change again. Switching **Only for me** on or off while saving a hand edit cancels the pending save. Press **Save** again for the new audience.
 
 Each replay starts from a separate copy of the same records. It checks the result after a quarter of a second. It cannot run jobs, contact live services, use external libraries, download anything or read existing file bytes. A recorded GET supplies a response instead of contacting a site. **Saving one also limits the tool's live requests on this device to the exact GET addresses in its examples.** Never put a secret there. Remove an example to drop its restriction.
 
@@ -152,6 +155,14 @@ If you have copies from before version 0.0.7, delete them and save new ones. [Th
 ## Files
 
 Drop them on the canvas, up to 2 GB each. Pictures, sound and video show themselves, and tools can read whatever is there. Files travel between your computers like everything else.
+
+## Microphone, camera and screen
+
+Press the button in the tool that starts listening or recording. The canvas names the tool and the input. Choose **Not now** or **Allow once**. Your browser may ask too. For screen sharing, choose a tab, window or screen in the browser and decide whether to include its sound, if offered.
+
+Only allow a tool you trust. The canvas does not save or share the stream, but the tool can record it or put it on the shared canvas. **Stop** on the live notice turns off the input. It cannot take back a recording. Closing or replacing the tool, looking back or leaving the canvas ends access too. Reloading never restarts it.
+
+Open the canvas in its own tab over HTTPS, on localhost or in the extension. If the browser refuses, check its permissions for this site and your device’s privacy settings. On a managed site, the administrator may need to [allow capture on the canvas page](tools.md#live-input).
 
 ## Agents
 

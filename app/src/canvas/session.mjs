@@ -3,6 +3,7 @@
  * start again. In particular it contains no server key or sign-in. */
 import { b64, toBytes } from '../core/bytes.mjs';
 import { sha256 } from '../core/crypto.mjs';
+import { endWorkerTurn } from './turn.mjs';
 
 export const interrupted = 'The page was closed or loaded again before this was done.';
 const name = (canvas, id) => `making:${canvas.space.address}:${id}`;
@@ -13,10 +14,29 @@ export function receipt(canvas, id) {
     const saved = JSON.parse(sessionStorage.getItem(name(canvas, id)));
     const age = Date.now() - saved?.at, step = saved?.step;
     if (saved?.handle && saved.route && Number.isInteger(step?.round) && step.round >= 1 &&
-        Array.isArray(step.shown) && Array.isArray(step.extra) && age >= 0 && age < 30 * 60_000) return saved;
+        Array.isArray(step.shown) && Array.isArray(step.extra)) {
+      if (!(age >= 0 && age < 30 * 60_000)) {
+        // Too old to resume, but the worker or engine may still be waiting.
+        forgetTurn(canvas, id);
+        retireTurn(canvas, saved.handle).catch(() => {});
+        return null;
+      }
+      // Only a successful handoff takes responsibility for releasing the turn.
+      let claimed = false;
+      return { ...saved, claim() { claimed = true; }, retire() {
+        if (!claimed && !canvas.gone) retireTurn(canvas, saved.handle).catch(() => {});
+      } };
+    }
   } catch { /* no storage */ }
   return null;
 }
+async function retireTurn({ models, space }, handle) {
+  if (handle.call) return endWorkerTurn(handle.call);
+  if (handle.thread) return models.sources.find((s) => s.retireThread)?.retireThread(handle);
+  const { id, previous, sid } = handle;
+  if (id && previous && sid) return space.say('unthink', { id, previous }, sid);
+}
+
 export function forgetTurn(canvas, id) {
   try { sessionStorage.removeItem(name(canvas, id)); } catch { /* no storage */ }
 }
@@ -61,7 +81,7 @@ export async function session(canvas, id, context, { just, recent, near }, signa
         },
         keep(handle, release) {
           signal.throwIfAborted();
-          finish = release;
+          saved?.claim(); finish = release;
           clear();
           try {
             sessionStorage.setItem(name(canvas, id), JSON.stringify({ stamp, route, near: distance, handle, step, recent: recent?.id, spot: near, at: Date.now() }));

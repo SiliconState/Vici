@@ -37,7 +37,7 @@ const briefly = (text) => (text.length > SAID ? `${text.slice(0, SAID - 2)} …`
 /** A few names as one says them. */
 export const listed = (names) => { const all = [...new Set(names)], some = all.length > 3 ? [...all.slice(0, 2), `${all.length - 2} more`] : all; return some.length > 1 ? `${some.slice(0, -1).join(', ')} and ${some.at(-1)}` : some[0] ?? ''; };
 /** Whether this code reads or writes records of that kind, as far as it says so itself: in what it asks the canvas for, or on what it shows. */
-const works = (code, kind) => new RegExp(`(?:\\b(?:watch|list|get|add|set|remove)\\(\\s*(?:\\{\\s*\\[)?['"\`]|\\bdata-(?:text|record)=["']?)${kind.replace(/[^\w-]/g, '\\$&')}(?=['"\`:])`).test(code);
+const works = (code, kind) => new RegExp(`(?:\\b(?:watch|watchChanges|list|get|add|set|remove)\\(\\s*(?:\\{\\s*\\[)?['"\`]|\\bdata-(?:text|record)=["']?)${kind.replace(/[^\w-]/g, '\\$&')}(?=['"\`:])`).test(code);
 
 /** Where libraries come from, and how large one, or an answer from the web, may be. */
 const LIBRARIES = new Set(['cdn.jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com']), LIBRARY = 3_500_000, ANSWER = 25_000_000;
@@ -118,7 +118,7 @@ export class Canvas {
     clearTimeout(this.saving); this.saving = null; if (this.forgotten) return; const mine = structuredClone(this.mine), d = news(this.saved, mine, PARTS), now = await this.keep.change((there) => noted(there, d)); this.saved = structuredClone(now); follow(this.mine, mine, now, PARTS);
   }
   /** The page goes away. What was changed last is not left to a disk that wants to be asked first. */
-  leave() { this.gone = true; this.starting(); const d = news(this.saved, this.mine, PARTS); if (!this.forgotten && Object.values(d.parts).some((x) => Object.keys(x).length)) this.keep.leave?.(d); return this.saveNow(); }
+  leave() { this.gone = true; this.capture?.stop(); this.starting(); const d = news(this.saved, this.mine, PARTS); if (!this.forgotten && Object.values(d.parts).some((x) => Object.keys(x).length)) this.keep.leave?.(d); return this.saveNow(); }
 
   // --- what there is
   /** Whether this person may change the tools for everyone. Guests may still change them for themselves. */
@@ -221,7 +221,7 @@ export class Canvas {
       else if (fits(f, p)) this.stale.delete(p.id);
       for (const x of [f, this.coming.get(p.id)]) if (x?.code === p.code && !x.trial) x.from = this.author(p.id); // the same words, in a newer change
     }
-    this.layAll(); this.tellAll('pieces');
+    this.capture?.check(); this.layAll(); this.tellAll('pieces');
   }
   /** Whether an answer of a model is being tried out for it. Such a trial is ended by nobody else: what is cut off looks as if it had never finished, and the model would be told to mend it. */
   tried(id) { const f = this.coming.get(id); return !!f?.trial && f !== this.drafting; }
@@ -490,7 +490,7 @@ export class Canvas {
     on('pointermove', (x) => { const by = [x.clientX - clientX, x.clientY - clientY]; far ||= Math.hypot(...by) > 3; if (far) move(...by); }); for (const what of ['pointerup', 'pointercancel']) on(what, () => { quit.abort(); this.grabbing(false); end(far); });
   }
   /** Changes something for everybody, for somebody who has just pressed a button: if it may not be, they are told why. Gives the change, or null. */
-  put(v, why, undoable) { return this.space.set(v, why, undoable).catch((e) => { this.note(e.message); return null; }); }
+  put(v, why, undoable, only) { return this.space.set(v, why, undoable, only).catch((e) => { this.note(e.message); return null; }); }
   /** Takes back what this person did last, or just that one change, or does it again. */
   async undo({ again = false, change = null } = {}) {
     if (this.looking) return this.refused('You are looking back. Come back to now first.'); try { return await (again ? this.space.redo() : this.space.undo(null, change)); } catch (e) { this.note(e.message); }
@@ -607,7 +607,22 @@ export class Canvas {
     const open = !just && this.space.may('set', { '_said:x': 1 }), say = (says, made = []) => ({ text: w.title, says: String(says).slice(0, 4000), ...(w.by && { model: String(w.by).slice(0, 60) }), took: Date.now() - w.at, made }), tells = (says, made) => (open ? { [`_said:${w.id}`]: say(says, made) } : null);
     const keep = (ok, says, made) => { if (!typed && !title && !made?.length) return; this.remember(w.id, { ...say(says, made), ...(typed && w.text !== w.title && { whole: w.text }), piece: w.piece, at: w.at, ok, just }); };
     const end = !id && (typed || title) ? this.begun(w) : null; show({}, true); this.tellOthers();
-    try { const done = await make(this, { text: w.text, words: w.title, target: piece, recent, near, just, anyone, signal: stop.signal, show, tells, sessionId: typed ? w.id : null, resume }); if (!open || !done.ok) keep(done.ok, done.whole ?? done.says, done.made); else if (!done.pieces.length && !done.kept) await this.space.set(tells(done.whole, []), w.title, false).catch(() => keep(true, done.whole)); if (done.pieces.length) this.recent = { id: done.pieces.at(-1), at: Date.now() }; Object.assign(w, { on: false, ok: done.ok, says: done.says, state: done.outcome ?? (done.ok ? 'Done' : 'Not done'), made: done.pieces, away: done.away ?? null, box: null, took: Date.now() - w.at }); return { ok: done.ok, says: done.says, pieces: done.pieces }; }
+    try {
+      const done = await make(this, { text: w.text, words: w.title, target: piece, recent, near, just, anyone, signal: stop.signal, show, tells, sessionId: typed ? w.id : null, resume });
+      if (!open || !done.ok) keep(done.ok, done.whole ?? done.says, done.made);
+      else if (!done.pieces.length && !done.kept) {
+        // A plain answer has its own queued write, unlike one published with a tool.
+        const sent = await this.space.set(tells(done.whole, []), w.title, false, () => !stop.signal.aborted && !this.gone).catch(() => null);
+        if (!sent) {
+          stop.signal.throwIfAborted();
+          if (this.gone) throw Error(interrupted);
+          keep(true, done.whole);
+        }
+      }
+      if (done.pieces.length) this.recent = { id: done.pieces.at(-1), at: Date.now() };
+      Object.assign(w, { on: false, ok: done.ok, says: done.says, state: done.outcome ?? (done.ok ? 'Done' : 'Not done'), made: done.pieces, away: done.away ?? null, box: null, took: Date.now() - w.at });
+      return { ok: done.ok, says: done.says, pieces: done.pieces };
+    }
     catch (e) {
       if (!this.gone && !stop.signal.aborted) await new Promise((r) => setTimeout(r, Date.now() - (this.offAt ?? 0) < 1000 ? 3000 : 400)); // Firefox and Safari cut the line to the model before they say that the page goes. Then what is written down stays for the next one (see pickUp)
       if (this.gone) return { ok: false, says: interrupted, pieces: [] };
@@ -634,21 +649,22 @@ export class Canvas {
     whenFree(this.turnOf(id), async () => {
       await this.saveNow(); const { on, typed, ...x } = this.mine.asked?.[id] ?? {};
       if (!on || this.forgotten || this.gone) return;
+      const saved = typed ? receipt(this, id) : null;
       if (this.space.state.records.has(`_said:${id}`)) {
-        forgetTurn(this, id); delete this.mine.asked[id]; return this.saveNow();
+        saved?.retire(); forgetTurn(this, id); delete this.mine.asked[id]; return this.saveNow();
       }
-      const saved = typed && receipt(this, id);
       if (!saved && !waited) { setTimeout(() => this.recover(id, true), 3000); return; }
       await this.settled();
       if (this.gone || this.forgotten) return;
       const p = this.piece(x.piece), text = x.whole ?? x.text;
       if (saved && (!x.piece || p) && !this.looking && (x.just || this.shapes) && !this.stale.get(x.piece)?.refused) {
-        await this.build(text, x.piece, saved.spot, x.just, true, false, null, id, saved);
+        try { await this.build(text, x.piece, saved.spot, x.just, true, false, null, id, saved); }
+        finally { saved.retire(); }
         if (this.gone) return;
         if (this.mine.asked[id]?.on) delete this.mine.asked[id];
         return this.saveNow();
       }
-      forgetTurn(this, id); this.remember(id, { ...x, says: interrupted, ok: false, made: [] });
+      saved?.retire(); forgetTurn(this, id); this.remember(id, { ...x, says: interrupted, ok: false, made: [] });
       await this.saveNow(); this.chat?.soon();
       for (let i = 0; i < 150 && !this.bar?.feeds.has('work'); i++) await new Promise((r) => setTimeout(r, 100));
       this.failed(interrupted, { text, title: x.text, piece: p?.id ?? null, name: p?.name ?? null, just: x.just, typed }, id);
@@ -687,10 +703,12 @@ export class Canvas {
   }
   /** Asks the person, in the host's own card. With the frame it is about, if there is one: when that goes, so does the question. It takes the keyboard from nobody who is in a tool or in a field, and
    * never puts a yes under anybody's fingers: Escape leads to it from anywhere, and once more says no. Whoever has answered is back where they were. */
-  ask({ title, text = '', yes = 'Allow', no = 'Not now', who = null, frame = null, choices = false }) {
+  ask({ title, text = '', yes = 'Allow', no = 'Not now', who = null, frame = null, choices = false, signal = null }) {
     return new Promise((ok) => {
-      const from = this.where, more = who ? `This piece was last changed by ${who}.` : '', end = (v) => { const inside = card.contains(document.activeElement); frame?.questions?.delete(card); card.remove(); if (inside && from?.isConnected) this.goTo(from); ok(v); };
+      const from = this.where, more = who ? `This piece was last changed by ${who}.` : '', end = (v) => { signal?.removeEventListener('abort', card.no); const inside = card.contains(document.activeElement); frame?.questions?.delete(card); card.remove(); if (inside && from?.isConnected) this.goTo(from); ok(v); };
       const card = el('div', { className: 'card asks', role: 'alertdialog', ariaLabel: title, tabIndex: -1 }, el('b', { textContent: title }), text && el('p', { textContent: text }), more && el('p', { className: 'small', textContent: more }), el('div', { className: 'row' }, el('button', { textContent: no, onclick: () => end(false) }), choices && el('button', { textContent: 'Block', onclick: () => end('block') }), choices && el('button', { textContent: 'Allow once', onclick: () => end('once') }), el('button', { className: 'primary', textContent: yes, title: choices ? 'Remember for this tool' : yes, onclick: () => end(true) }))); card.no = () => end(false);
+      if (signal?.aborted) return ok(false);
+      signal?.addEventListener('abort', card.no);
       if (frame) (frame.questions ??= new Set()).add(card);
       if (choices) card.lastChild.before(el('p', { className: 'small', textContent: 'Allow or Block remembers this choice for this tool. Change it in Permissions.' }));
       this.cards.append(card); this.voice.textContent = [title, text, more, 'Press Escape to answer.'].filter(Boolean).join(' '); if (!/^(IFRAME|INPUT|TEXTAREA|SELECT)$/.test(from?.tagName) && !from?.isContentEditable) card.focus({ preventScroll: true });

@@ -43,6 +43,7 @@ export function whole(model, once, at = null) {
   return async (q) => {
     let text = '', told = 0, brief = false; const out = flow((t) => q.onText?.(t)); // told: how far it has been passed on
     for (let n = 1; ; n++) {
+      if (n > 1) await q.beforeSend?.();
       const block = open(text); let part = '', grown = 0, fits = !text; const tell = (t) => { grown += t.length; if (grown > told) { out.add(t.slice(told - grown)); told = grown; } };
       // Of a later part, nothing is passed on before it is clear how it fits: as long as it is short, or says only what was there already.
       const hear = (t) => { if (fits) return tell(t); part += t; const rest = part.slice(begin(block, part, true)).trimStart(); if (rest.length < 300 || text.slice(-TAIL).includes(rest)) return; const [keep, skip] = seam(text, block, part, true); fits = true; grown = keep; tell(part.slice(skip)); };

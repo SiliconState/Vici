@@ -14,11 +14,21 @@ export function examplesFor(sheet, p) {
   const examples = canvas.mine.examples ??= {}, list = el('div'), results = el('div'), notice = label('');
   const input = field('Input in the first text field', 'textarea'), button = field('Button text (optional)'), expected = field('Expected result contains'), count = field('Distinct records written (optional)', 'input', { type: 'number', min: 0 });
   const url = field('Exact GET address', 'input', { type: 'url' }), response = field('Recorded response body', 'textarea');
+  let testing, shown;
   const refresh = () => {
+    testing?.abort(); testing = null;
+    shown = JSON.stringify(examples[id] ?? []);
     list.replaceChildren(...(examples[id] ?? []).map((x, i) => sheet.row(el('span', { className: 'grow', textContent: `${x.button || 'Input'} → ${x.expected.slice(0, 80)}${x.url ? ' · GET pinned' : ''}` }), sheet.button('Remove', () => {
+      if (!current()) return;
       examples[id].splice(i, 1); if (!examples[id].length) delete examples[id]; canvas.saveMine(); refresh();
     }))));
     run.disabled = !examples[id]?.length; results.replaceChildren();
+    notice.textContent = run.disabled ? 'No examples saved.' : '';
+  };
+  // Another tab can change the list. Never remove or test by a stale row number.
+  const current = () => {
+    if (shown === JSON.stringify(examples[id] ?? [])) return true;
+    refresh(); notice.textContent = 'The examples changed. Check the list again.'; return false;
   };
   const add = sheet.button('Keep this example', () => {
     if (!expected.value.trim()) return expected.focus();
@@ -30,21 +40,26 @@ export function examplesFor(sheet, p) {
     examples[id] = next; canvas.saveMine(); refresh(); notice.textContent = 'Kept on this device.';
     for (const e of [input, button, expected, count, url, response]) e.value = '';
   });
-  const stop = new AbortController();
   const run = sheet.button('Test change', async () => {
-    const now = canvas.piece(id); if (!now) return;
-    run.disabled = true; notice.textContent = 'Checking…';
+    if (!current()) return;
+    const now = canvas.piece(id); if (!now) { notice.textContent = 'The tool has been removed.'; return; }
+    testing = new AbortController(); const { signal } = testing;
+    run.disabled = true; results.replaceChildren(); notice.textContent = 'Checking…';
     try {
-      const tested = await compareExamples(canvas, { ...now, code: now.saved }, now.code, structuredClone(examples[id]), stop.signal);
+      const tested = await compareExamples(canvas, { ...now, code: now.saved }, now.code, structuredClone(examples[id]), signal);
+      if (signal.aborted || !current()) return;
+      const latest = canvas.piece(id);
+      if (latest?.code !== now.code || latest.saved !== now.saved) { notice.textContent = 'The tool changed. Test it again.'; return; }
       results.replaceChildren(...reports(tested)); notice.textContent = tested.every((r) => r.after.ok) ? 'Checks passed' : 'Needs attention';
-    } catch (e) { notice.textContent = e.message; } finally { run.disabled = !examples[id]?.length; }
+    } catch (e) { if (!signal.aborted) notice.textContent = e.message; }
+    finally { if (!signal.aborted) { testing = null; run.disabled = !examples[id]?.length; } }
   }, 'primary');
   refresh();
   const d = sheet.dialog(`Examples · ${p.name}`, label('Try one action on a disposable copy of today’s records. Check output after 250 ms. No live services. Saved examples are local, not sent to a model.'),
     list, el('div', { className: 'examples' }, input, button, expected, count,
       el('details', {}, el('summary', { textContent: 'Recorded website response' }), label('Do not store secrets. This also restricts live website requests by this tool to saved GET addresses on this device.'), url, response)),
     sheet.row(add, run), notice, results);
-  const close = d.remove; d.remove = () => { stop.abort(); close(); };
+  const close = d.remove; d.remove = () => { testing?.abort(); close(); };
 }
 
 /** Await a real decision, even on success. Closing or stopping never publishes. */

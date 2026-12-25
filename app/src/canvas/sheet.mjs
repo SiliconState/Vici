@@ -293,7 +293,15 @@ export class Sheet {
   both(p, others) {
     const { canvas } = this, who = canvas.nameOf(canvas.author(p.id, true).by), name = (o) => canvas.nameOf(o.by), take = (code, libs, why) => { d.remove(); canvas.put({ [p.id]: { code, ...(libs && { libs }) } }, why); }, d = this.dialog(`${p.name} was changed twice at once`, el('p', { textContent: `You see the version by ${who}.` }), el('div', { className: 'list' }, others.map((o) => el('div', { className: 'item' }, el('b', { className: 'grow', textContent: `The one by ${name(o)}` }), this.button('Use it', () => take(o.v, canvas.versions(p.id).find((v) => v.change === o.change)?.libs, `Took ${name(o)}’s ${p.name}`))))), this.row(this.button('Keep this one', () => take(p.shared, canvas.pins(p.id), `Kept ${who}’s ${p.name}`)), this.button('Make one of both', () => { if (canvas.lacks()) return; d.remove(); canvas.build(`Two people changed this piece at the same moment. Make one version that has what each of them added.\n\n${others.map((o) => `The version by ${name(o)}:\n\`\`\`html\n${o.v}\n\`\`\``).join('\n\n')}`, p.id, null, false, false, false, `One ${p.name} out of the versions that were made at once`); }, 'primary')));
   }
-  lost({ name, count, of, names }) { return new Promise((ok) => { const end = (v) => { d.remove(); ok(v); }, d = this.dialog(`The new ${name} shows less`, el('p', { textContent: `${count} of ${of} that you could see are no longer shown: ${names}${count > 3 ? ' and more' : ''}. They are still saved.` }), this.row(this.button('Keep the old one', () => end('keep')), this.button('That is fine', () => end('use')), this.button('Have it show them', () => end('mend'), 'primary'))); d.querySelector('.plain').onclick = () => end('keep'); }); }
+  lost({ name, count, of, names, signal }) {
+    return new Promise((ok) => {
+      const d = this.dialog(`The new ${name} shows less`, el('p', { textContent: `${count} of ${of} that you could see are no longer shown: ${names}${count > 3 ? ' and more' : ''}. They are still saved.` }),
+        this.row(this.button('Keep the old one', () => d.remove()), this.button('That is fine', () => end('use')), this.button('Have it show them', () => end('mend'), 'primary')));
+      const close = d.remove, end = (v) => { signal?.removeEventListener('abort', d.remove); close(); ok(v); };
+      d.remove = () => end('keep'); signal?.addEventListener('abort', d.remove, { once: true });
+      if (signal?.aborted) d.remove();
+    });
+  }
 
   // --- a copy in a file: everything, still sealed, with the key to it and one that may do here what this person may, so that whoever has the file can go on as they were. Their own key opens other
   // canvases too: it stays here

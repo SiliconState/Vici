@@ -1,6 +1,7 @@
 // From words to working pieces: a model writes, the host runs the result out of sight and tries it like a person would, what
 // goes wrong is sent back to be mended, and only what works takes its place, for everyone at once.
 import { Frame } from './frame.mjs';
+import { guardExamples } from './examples.mjs';
 import { reconnect, session } from './session.mjs';
 import { join } from '../core/lines.mjs'; import { DECIDE_REPAIR, NO_PIECE, brief, complaint, drift, edited, isQuestion, readAnswer, speaksOf, wantsWords } from './guide.mjs';
 import { shortId } from '../core/space.mjs'; import { TOKENS, asLook } from './theme.mjs';
@@ -38,6 +39,7 @@ export function prepare(host, { text, target, recent, just }) {
  * that go into the same change, so that the two come, and are erased, together. It has room for the whole answer; `says` is what the bar shows of it. */
 export async function make(host, { text, words = text, target = null, recent = null, near = null, just = false, anyone = false, signal, show, tells = () => null, sessionId = null, resume = null }) {
   if (resume) { show({ state: 'Reconnecting' }, true); resume = await reconnect(host.models, resume, signal); }
+  const mayWrite = () => { signal.throwIfAborted(); if (host.gone) throw Error('The page closed.'); return true; };
   const context = prepare(host, { text, target, recent, just });
   const active = sessionId && await session(host, sessionId, context, { just, recent, near }, signal, resume);
   const { basis, pieces, here, room, schemaOnly, system, shown } = context;
@@ -51,7 +53,7 @@ export async function make(host, { text, words = text, target = null, recent = n
   // The view goes to where something new will stand once the model begins to write it. Until then nobody knows: it may change what is here, or only say something.
   // Whoever has gone somewhere else meanwhile is left there: the bar tells them when it is finished, and takes them to it.
   const began = Date.now(), gone = () => host.went > began; let from = null, to = null, stay = false; const place = () => { if (to) return; from = host.cam; if (!gone()) host.reveal(box); to = host.cam; show({ box }, true); }, back = () => { if (to && to !== from && host.cam === to) host.move(from, true); };
-  signal.addEventListener('abort', drop); const talk = {}; // the rounds of one request are one conversation, with one model
+  signal.addEventListener('abort', drop); const talk = { schemaOnly }; // repairs use the original context, with the same model
   try {
     rounds: for (let round = resume?.step.round ?? 1; ; round++) {
       signal.throwIfAborted();
@@ -65,7 +67,7 @@ export async function make(host, { text, words = text, target = null, recent = n
       const look = (p) => { if (pieces.reduce((n, x) => n + (shown.has(x.id) ? x.code.length : 0), p.code.length) > room || !next(LOOK(p), ROUNDS, p.code.length * 1.3)) return false; shown.add(p.id); return true; };
       let plan = read.pieces.length || read.edits.length ? plan_(host, read, { target, pieces, box, text, shown, look }) : null;
       if (wears && just) throw Error('The canvas looks the same for everyone, so it was left as it is. Ask again without “Only for me”.');
-      if (read.look && plan === null && !tried) { const whole = read.says || 'The canvas has another look.'; await host.space.set({ '_theme:main': wears, ...tells(whole, []) }, words); return { ok: true, says: brief_(whole), whole, pieces: [], kept: true }; }
+      if (read.look && plan === null && !tried) { const whole = read.says || 'The canvas has another look.'; await host.space.set({ '_theme:main': wears, ...tells(whole, []) }, words, true, mayWrite); return { ok: true, says: brief_(whole), whole, pieces: [], kept: true }; }
       if (plan === null) {
         const whole = read.says;
         if (whole && wantsWords(text)) return { ok: true, outcome: 'Answered', says: whole.length > 1200 ? `${whole.slice(0, 1200)}…` : whole, whole, pieces: [] };
@@ -87,12 +89,15 @@ export async function make(host, { text, words = text, target = null, recent = n
         if (bad.length && !schemaOnly && again(`I ran it. This went wrong:\n${bad.map((t) => `In ${t.name}:\n${complaint(t.problems, t.code)}`).join('\n')}\n${DECIDE_REPAIR}`)) { drop(); continue rounds; }
         if (broken.length) throw weak(`It did not work${round > 1 ? ` after ${round} tries` : ''}. ${ended(broken[0].problems[0]?.text ?? 'It drew nothing.')}${broken[0].was ? ` ${broken[0].name} is as it was.` : ''}`);
         // Changing a tool must not quietly lose what it showed.
-        const lost = live.flatMap((t) => (t.lost?.length ? [t] : []));
-        if (lost.length) {
-          show({ state: 'Waiting for you' }, true); const t = lost[0], names = t.lost.slice(0, 3).map((x) => `“${x.name}”`).join(', '), pick = await host.onLost({ name: t.name, count: t.lost.length, of: t.had, names, all: t.lost }); signal.throwIfAborted();
+        for (const t of live) if (t.lost?.length) {
+          show({ state: 'Waiting for you' }, true);
+          const names = t.lost.slice(0, 3).map((x) => `“${x.name}”`).join(', ');
+          const pick = await host.onLost({ name: t.name, count: t.lost.length, of: t.had, names, all: t.lost, signal });
+          signal.throwIfAborted();
           if (pick === 'keep') { drop(); return { ok: false, says: `Kept ${t.name} as it was.`, pieces: [] }; }
           if (pick === 'mend') { if (schemaOnly || !again(`It works, but it no longer shows ${t.lost.length} of the ${t.had} records it showed before: ${t.lost.slice(0, 12).map((x) => `${x.id} (${x.name})`).join(', ')}. Show them all again. ${DECIDE_REPAIR}`, ROUNDS + 2)) { drop(); return { ok: false, says: `The model could not show them all. ${t.name} is as it was.`, pieces: [] }; } drop(); continue rounds; }
         }
+        const sameExamples = guardExamples(host, live.filter((t) => t.was).map((t) => t.id));
         let checked = 0;
         for (const t of live) if (t.was && host.mine.examples?.[t.id]?.length) {
           show({ state: 'Checking examples' }, true);
@@ -111,8 +116,23 @@ export async function make(host, { text, words = text, target = null, recent = n
         const alone = `Made ${now.map((t) => t.name).join(' and ')}.`, more = [...now.filter((t) => t.beside).map((t) => `“${t.beside}” is as it was: this model could not see all of it.`), ...(left.length ? [`One thing still goes wrong: ${ended(left[0].text)}`] : [])].join(' '), own = now.filter((t) => t.was?.mine && !just).map((t) => t.name).join(' and '), says = [brief_(told) || alone, more, own && `You still see your own version of ${own}.`].filter(Boolean).join(' '), whole = [told.trim() || alone, more].filter(Boolean).join('\n\n');
         const late = () => now.filter((t) => t.was && (!host.space.state.get(t.id) || (!just && madeIn(host, t.id) !== t.was.from))); let moved = late();
         if (!moved.length) {
-          live = []; for (const t of now) { t.poke?.close(); if (host.coming.get(t.id) !== t.frame) { t.frame.whole(); t.frame.behind = true; } /* something else was tried in its place meanwhile, and it was told of nothing */ host.coming.set(t.id, t.frame); } // it is as good as done, and nobody can stop it any more
-          let is = !Object.keys(v).length; try { is ||= !!(await host.space.set(just ? v : { ...v, ...tells(whole, made) }, just ? 'Keeps a library' : words, true, () => !(moved = late()).length)); } finally { if (!is) live = now; } // what somebody wants only for themselves is not told to all
+          live = []; for (const t of now) { t.poke?.close(); if (host.coming.get(t.id) !== t.frame) { t.frame.whole(); t.frame.behind = true; } /* something else was tried in its place meanwhile, and it was told of nothing */ host.coming.set(t.id, t.frame); }
+          // The queue can still be busy when Stop is pressed. Check again at the head of it.
+          const ready = () => {
+            mayWrite(); sameExamples();
+            if (just) for (const { id, name, was } of worn) {
+              const p = host.piece(id);
+              if (p?.code !== was.code || p.saved !== was.saved || p.mine !== was.mine) throw Error(`${name} changed meanwhile. Check your version before asking again.`);
+            }
+            moved = late(); return !moved.length;
+          };
+          let is = false;
+          try {
+            if (Object.keys(v).length) await host.space.set(just ? v : { ...v, ...tells(whole, made) }, just ? 'Keeps a library' : words, true, ready);
+            // Only library text was shared for a personal edit; its own save is still ahead.
+            if (just) ready();
+            is = !moved.length;
+          } finally { if (!is) live = now; }
         }
         if (moved.length) { // nobody's work is written over by an answer that did not know of it
           const gone_ = moved.find((t) => !host.space.state.get(t.id)), by = (t, f) => host.space.state.records.get(t.id)?.fields.get(f)?.[0]?.e.by, who = (pub) => (host.space.isMe(pub) ? ['You have', 'you'] : [`${host.nameOf(pub)} has`, 'they']); if (gone_) throw Error(`${who(by(gone_, '$gone'))[0]} removed ${gone_.name} meanwhile, so nothing was changed.`);

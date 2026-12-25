@@ -1,4 +1,5 @@
 // One running piece, seen from outside: a sealed frame, a private line to it, and nothing else. What it asks for goes through the host.
+import { inputFor } from './inputs.mjs';
 import { BASE } from './theme.mjs'; import { weave } from '../core/text.mjs';
 const kindOf = (id) => { const i = id.indexOf(':'); return i < 0 ? id : id.slice(0, i); };
 
@@ -54,7 +55,7 @@ export class Frame {
   give() { this.host.goTo(this.el); }
   trouble(text, line = null) { const p = { text: String(text).slice(0, 500), line: line ? this.back(line) : null, doing: this.doing }; if (this.problems.length < 30) this.problems.push(p); this.host.trouble(this, p); }
   /** `linger`: what it shows stays that long under what takes its place, so that nothing blinks. */
-  close(linger = 0) { this.host.starting?.(this, false); clearTimeout(this.timer); this.timer = -1; if (!this.trial && !this.dead) this.flush(); this.dead = true; // what it wrote last is still saved
+  close(linger = 0) { if (this.host.capture?.frame === this) this.host.capture.stop(); this.host.starting?.(this, false); clearTimeout(this.timer); this.timer = -1; if (!this.trial && !this.dead) this.flush(); this.dead = true; // what it wrote last is still saved
     clearTimeout(this.watch); for (const card of this.questions ?? []) card.no(); removeEventListener('message', this.start); for (const job of this.spreads ?? []) job.stop(); this.port?.close(); if (linger) { this.el.style.pointerEvents = 'none'; /* a press is meant for the one that takes its place */ setTimeout(() => this.el.remove(), linger); } else this.el.remove(); this.show(null); }
 
   async become() {
@@ -133,6 +134,10 @@ export class Frame {
         return job.finally(() => { clearTimeout(timer); this.spreading.delete(m.id); });
       });
       case 'unspread': return this.spreading?.get(a[0])?.stop();
+      case 'input': return inputFor(this, a[0] === true, a[1]).then((value) => {
+        try { this.port.postMessage({ answer: m.id, value }, [value.pipe]); }
+        catch { value.pipe.close(); if (host.capture?.frame === this) host.capture.stop(); }
+      }, (e) => this.post({ answer: m.id, error: e.message, name: e.name }));
       case 'fetch': return answer(() => host.fetchFor(this, String(a[0]), a[1] ?? {}));
       case 'open': return host.openFor(this, String(a[0]));
       case 'file': return answer(() => host.addFor(this, a[0], String(a[1] ?? 'file')));

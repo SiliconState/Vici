@@ -83,14 +83,22 @@ export class Models {
   async think({ talk, ...q }) { if (talk) return this.answer({ ...q, talk }); const once = {}; try { return await this.answer({ ...q, talk: once }); } finally { once.end?.(); } }
   async answer({ system = '', messages, signal = null, onText = null, talk, anyone = false, turn = null }) {
     const resume = turn?.resume;
-    const line = (talk.route ? [talk.route] : this.line()).filter((r) => (!anyone || !r.only) && (!this.localOnly || r.near === 0) && (!resume || (r.id === resume.route && r.near === resume.near))); if (!line.length) throw Error(this.lacking());
+    const line = (talk.route ? [talk.route] : this.line()).filter((r) => (!anyone || !r.only) && (!resume || (r.id === resume.route && r.near === resume.near)));
+    if (!line.length) throw Error(this.lacking());
     let why = null, begun = false;
     for (const r of line) {
-      if (this.localOnly && r.near !== 0) throw Error('This device only. No further requests sent.');
       let all = ''; const quiet = new AbortController(), stop = () => quiet.abort(); signal?.addEventListener('abort', stop); if (signal?.aborted) quiet.abort();
+      // Selection, worker discovery and engine setup can all yield to a change
+      // of policy. A repair cannot drop samples already in its conversation.
+      const beforeSend = () => {
+        quiet.signal.throwIfAborted();
+        if (this.localOnly && r.near !== 0) throw Object.assign(Error('This device only. No further requests sent.'), { interrupted: true });
+        if (this.schemaOnly && talk.schemaOnly === false) throw Object.assign(Error('Schema only is now on. Ask again to leave out samples, people and chat.'), { interrupted: true });
+      };
       try {
-        const q = { system, messages, signal: quiet.signal, talk, turn, onText: (t) => { all += t; onText?.(t, all); } };
+        const q = { system, messages, signal: quiet.signal, talk, turn, beforeSend, onText: (t) => { all += t; onText?.(t, all); } };
         if (turn) await turn.select(r);
+        beforeSend();
         const worker = turn && this.inWorker && r.stream;
         if (resume && !worker && !r.resumable) throw Error('That model session is no longer available.');
         const out = await (worker ? this.inWorker(r, q) : r.think(q));
@@ -137,9 +145,10 @@ export function ollama({ root, model, most = 32_768, key = null, call = (...a) =
 
 /** Any server that speaks the common chat format: LM Studio, llama.cpp, vLLM, and most providers. */
 export function chat({ base, model, key = null, call = (...a) => fetch(...a), more = {} }) {
-  return whole(model, async ({ system, messages, signal, onText }) => {
+  return whole(model, async ({ system, messages, signal, onText, beforeSend }) => {
     const ask = (more) => call(`${base.replace(/\/$/, '')}/chat/completions`, { ...direct, method: 'POST', signal, headers: { 'content-type': 'application/json', ...(key && { authorization: `Bearer ${key}` }) }, body: JSON.stringify({ model, stream: true, messages: [...(system ? [{ role: 'system', content: system }] : []), ...messages], ...more }) });
-    let res = await ask(more); if (res.status === 400 && Object.keys(more).length) res = await ask({}); // what a provider wants today, it may refuse tomorrow
+    let res = await ask(more);
+    if (res.status === 400 && Object.keys(more).length) { await beforeSend?.(); res = await ask({}); } // what a provider wants today, it may refuse tomorrow
     const need = () => tokens(system + messages.map((m) => m.content).join('')) + WRITE;
     if (!res.ok) { const said = await why_(res); throw tight(model, said, need()) ?? Error(`${model} answered ${res.status}: ${said}`); }
     let text = '', over = null; for await (const e of events(res, () => { over ??= 'stop'; })) { if (e.error) { const said = e.error.message ?? (typeof e.error === 'string' ? e.error : 'The model stopped with an error.'); throw tight(model, said, need()) ?? Error(said); } const c = e.choices?.[0], t = c?.delta?.content; if (t) { text += t; onText?.(t); } if (c?.finish_reason) over = c.finish_reason; }
@@ -211,7 +220,7 @@ export function machines(space) {
     if (old && (old.sid !== sid || !old.id)) throw Error('That machine no longer has this turn.');
     const id = old?.id ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) => v.toString(16).padStart(2, '0')).join('');
     const release = () => space.say('unthink', { id }, sid).catch(() => {});
-    turn?.keep({ id, sid }, release);
+    turn?.keep({ id, sid, previous: space.sid }, release);
     return new Promise((ok, no) => {
       const end = (f) => (x) => { clearInterval(wait); calls.delete(id); signal?.removeEventListener('abort', stop); f(x); };
       const stop = () => { if (!turn) release(); c.no(Error('Stopped.')); };

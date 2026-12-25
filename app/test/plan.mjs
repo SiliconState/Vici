@@ -218,6 +218,39 @@ parts.extension = async () => {
     assert.equal(ai.begun[0].agent_name_hint, NAME, 'under its own name'); assert.equal((await x.c.targets()).filter((t) => t.type === 'page' && /openai|127\.0\.0\.1/.test(t.url)).length, 0, 'the tab is closed again'); const m = await model(p); assert.match(m, /Using ChatGPT plan/); assert.match(m, /ana@example\.com/); assert.match(m, /gpt-one/); assert.doesNotMatch(m, /gpt-6/, 'only what this account has'); await shot('plan-ext-in'); assert.equal(await p.run(() => document.querySelector('#sheet .pick.on').innerText.split('\n')[0]), 'gpt-one', 'and it is the one that is ticked'); }, 60_000);
   await check('it makes tools, by the plan and by nothing else', async () => { await x.made('A shopping list'); assert(ai.asked.length >= 1 && ai.asked.every((q) => q.by === 'user-1')); }, 40_000);
   await refresh({ ...x, ai });
+  await check('the extension follows a repair already running in the original thread', async () => {
+    const was = ai.answer, n = ai.asked.length; let finish;
+    ai.answer = () => ai.asked.length === n + 1 ? 'I can make that.' : new Promise((ok) => { finish = ok; });
+    try {
+      await x.say('Build a sundial'); await until('the repair is running', () => !!finish, 15_000);
+      const id = await p.run(() => app.canvas.works[0].id);
+      await p.afresh();
+      await until('the repair returns', () => p.run((id) => globalThis.app?.canvas.works.some((w) => w.id === id && w.state === 'Mending it'), id).catch(() => false), 20_000);
+      finish(html('Sundial | 300x200', '<p>Noon</p>')); await x.idle();
+      const result = await x.last(); assert(result.ok, result.says);
+      assert.match((await x.piece('Sundial')).code, /Noon/); assert.equal(ai.asked.length, n + 2);
+      await until('the engine released it', async () => (await engine('hello')).threads.length === 0, 6000);
+      await x.nobody();
+    } finally { finish?.(''); ai.answer = was; }
+  }, 55_000);
+  await check('news of unrelated engine threads cannot detach a running canvas turn', async () => {
+    const was = ai.answer, n = ai.asked.length; let finish;
+    ai.answer = () => new Promise((ok) => { finish = ok; });
+    try {
+      await x.say('Build a compass'); await until('the model is busy', () => !!finish, 15_000);
+      await p.run(async () => {
+        const { CHANNEL } = await import(chrome.runtime.getURL('shared.mjs'));
+        const news = new BroadcastChannel(CHANNEL);
+        for (let i = 0; i < 60; i++) news.postMessage({ type: 'turn_end', thread: `elsewhere-${i}` });
+        news.close();
+      });
+      finish(html('Compass | 300x200', '<p>North</p>'));
+      await until('the turn finishes', () => p.run(() => !app.canvas.works[0].on), 6000);
+      assert.match((await x.piece('Compass')).code, /North/); assert.equal(ai.asked.length, n + 1);
+      await until('no abandoned thread', async () => (await engine('hello')).threads.length === 0, 6000);
+      await x.nobody();
+    } finally { finish?.(''); ai.answer = was; }
+  }, 40_000);
   await check('Stop after reloading an engine turn finishes it and leaves no thread, even when the provider is still waiting', async () => {
     const n = ai.asked.length, was = ai.answer;
     let finish; ai.answer = () => new Promise((ok) => { finish = ok; });
@@ -235,6 +268,22 @@ parts.extension = async () => {
       await p.click(...(await p.find('Bar', 'textarea'))); await p.key('a', 2); await p.key('Backspace');
     } finally { finish?.(''); ai.answer = was; }
   }, 55_000);
+  await check('a changed request context retires the extension turn instead of leaving a running thread', async () => {
+    const n = ai.asked.length, was = ai.answer; let finish;
+    ai.answer = () => new Promise((ok) => { finish = ok; });
+    try {
+      await x.say('Build a pocket calendar'); await until('waiting for the answer', () => !!finish, 15_000);
+      const id = await p.run(() => app.canvas.works[0].id);
+      await p.run(() => app.space.set({ '_piece:later': { code: '<p>Later</p>', name: 'Later' } }));
+      await p.afresh();
+      await until('the request is returned', () => p.run((id) => globalThis.app?.canvas.works.some((w) => w.id === id && !w.on && /context changed/.test(w.says)), id).catch(() => false), 20_000);
+      await until('no abandoned thread', async () => (await engine('hello')).threads.length === 0, 6000);
+      assert.equal(ai.asked.length, n + 1);
+    } finally {
+      finish?.(''); ai.answer = was;
+      await p.inside('Bar', () => { const t = document.querySelector('textarea'); t.value = ''; t.dispatchEvent(new Event('input')); });
+    }
+  }, 45_000);
   await check('its owner cannot lend it, for it is not among what can be lent; nobody else hears of it', async () => {
     assert.equal(await p.run(() => app.sheet.loans.mine().flatMap((m) => app.sheet.loans.switches(m)).length), 0); const den = await start({ port: await freePort(), dir: path.join(tmp, 'ext-den'), models: false, quiet: true, name: 'Den' }); await p.run((l) => app.sheet.pair(l), den.line.replace(/\/\/[^/:]+/, '//localhost')); const link = await p.run(() => app.space.invite({ hints: { name: 'Test' } })), y = await visit('ext-bo', { home: den, url: here(link, den), who: 'Bo' });
     await until('they see each other', () => y.p.run(() => app.space.everyone().some((e) => e.name === 'Ana' && e.here))); await panel(y.p); await sleep(500); assert.equal(await y.p.run(() => app.models.all.length), 0); assert(!(await y.p.run(() => JSON.stringify(app.space.present))).includes('gpt-')); assert.doesNotMatch(await model(y.p), /gpt-|ana@/); await y.end(); await den.close(); }, 60_000);

@@ -186,6 +186,7 @@ html:not(.entering) body:not(.ready) #home { visibility: hidden; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; box-shadow: 0 18px 50px -14px var(--shade); animation: rise .16s ease-out; }
 .card p { margin: 4px 0 10px; }
 .card.note { display: flex; align-items: center; gap: 12px; padding: 11px 12px 11px 15px; } .card.note span { flex: 1; } .card.note button { flex: none; }
+#cards .capture { order: 1; flex: none; } .capture span { overflow-wrap: anywhere; } .capture button { min-height: 40px; }
 .card.ask { width: min(340px, calc(100vw - 16px)); padding: 10px; } .card.ask textarea { width: 100%; border: 0; resize: vertical; background: none; padding: 4px 6px; min-height: 52px; }
 .dialog .examples :is(input, textarea) { display: block; width: 100%; margin-block: 6px; }
 .dialog .examples textarea { min-height: 64px; resize: vertical; }

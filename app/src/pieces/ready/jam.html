@@ -45,7 +45,8 @@ const nze=(ft,fr,q,v,d,t)=>{const n=ac.createBufferSource(),g=G(v,bus);n.buffer=
 function unlock(){
   if(!ac){
     const A=window.AudioContext||window.webkitAudioContext;if(!A)return;
-    ac=new A();const c=ac.createDynamicsCompressor(),d=ac.createDelay(1);
+    ac=new A();ac.onstatechange=updSt;
+    const c=ac.createDynamicsCompressor(),d=ac.createDelay(1);
     c.threshold.value=-14;c.ratio.value=4;c.connect(G(.78,ac.destination));bus=c;
     ech=G(.2);d.delayTime.value=.28;ech.connect(d).connect(F('lowpass',2e3)).connect(c);
     nb=ac.createBuffer(1,ac.sampleRate*.22,ac.sampleRate);const ch=nb.getChannelData(0);for(let i=0;i<ch.length;i++)ch[i]=M.random()*2-1;

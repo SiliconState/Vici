@@ -8,6 +8,7 @@ This is what models write when you ask for something. Open the code of any tool 
 - [Records](#records)
 - [People, live](#people-live)
 - [Text and files](#text-and-files)
+- [Live input](#live-input)
 - [Models, the web, Linux, agents](#models-the-web-linux-agents)
 - [Heavy work](#heavy-work)
 - [The tool itself](#the-tool-itself)
@@ -130,6 +131,16 @@ It fills and saves itself, and everybody's letters end up in the right place.
 | `space.list('file')` | all files in the canvas |
 | `await space.openFile(id)` | one of them, to read |
 | `space.saveFile(id)` | offers the person a copy to save |
+
+## Live input
+
+In a click handler, use `await navigator.mediaDevices.getUserMedia({ audio: true })` for the microphone, `{ video: true }` for the camera, or request both in **one** call. For a tab, window or screen, use `await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true })`. The browser chooses what to offer; shared sound is optional and is not the microphone. Feature-test these methods first. Show the error if the request fails and offer a file input as an alternative.
+
+You get a `MediaStream` for Web Audio, a video element or `MediaRecorder`. Listen for `ended` on the tracks. When finished, call `stream.getTracks().forEach(track => track.stop())`. One capture at a time per canvas tab. The canvas asks each time. Code checks and saved examples cannot open devices. Do not save or share the result without asking.
+
+The canvas passes along common audio processing and video size, frame rate and facing preferences, not device identifiers or advanced controls. The tracks are rebuilt in the tool, so their settings are not the original hardware settings. Files, drag and drop, pointer, touch, keyboard and gamepad input do not use this path.
+
+**For hosts:** serve the built files together over HTTPS (localhost also works). Keep `microphone=(self), camera=(self), display-capture=(self)` in the canvas page’s `Permissions-Policy` alongside the existing `unload` rule. A stricter policy upstream can still block capture. Open the canvas as a top-level page. The tool has an opaque origin: adding `allow="microphone"` to its iframe alone cannot give it direct access. Keep the sandbox intact. The canvas opens the source and sends samples and pictures only to the approved tool.
 
 ## Models, the web, Linux, agents
 

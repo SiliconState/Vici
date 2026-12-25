@@ -11,6 +11,7 @@ const model = await fakeModel([
   [(l, m) => /stick for good$/.test(first(m)), (l, m) => html('Shopping', m.messages.length < 8 ? '<script>throw Error("bad")</script>' : LIST() + "<button id=go>Go</button><script>document.querySelector('#go').onclick = () => /^(a+)+$/.test('a'.repeat(60) + 'b');</script>")],
   [/^I ran it[\s\S]*trimmed/, (l) => (assert(/line \d+/.test(l), 'the complaint names a line'), html('Broken first | 400x380', LIST()))],
   [/no longer shows/, html('Shopping', LIST(" + ' (all)'"))],
+  [/shorten both/i, ['Shopping', 'Broken first'].map((name) => html(name, LIST('', 'items.slice(0, 1)'))).join('\n')],
   [/keeps changing|over and over/, html('Loop', '<p>calm</p>')], [/as text/, html('Counter', "<button>+</button><script>document.querySelector('button').onclick = () => space.set('score:a', { n: 2 }); space.watch('score', (l) => { for (const s of l) document.body.dataset.n = s.n; });</script>")],
   [/^I ran it[\s\S]*In Ice/, html('Ice', '<p>water</p>')],
   [/^I ran it[\s\S]*reads \.n from the list itself[\s\S]*'tally:main'/, `Mended it. ${html('Tally | 300x200', TALLY("'tally:main', (t) => { p.textContent = t?.n ?? 0; }"))}`],
@@ -49,6 +50,29 @@ sections.guard = async () => {
   await made('A shopping list'); await p.run(() => app.space.set({ 'item:a': { title: 'Milk' }, 'item:b': { title: 'Bread' }, 'item:c': { title: 'Cheese' } }));
   await check('code that fails when clicked is found before anyone sees it, and mended', async () => { await nobody(); await made('Something broken'); assert(!(await piece('Broken first')).code.includes('trimmed')); });
   await check('a change that would hide records asks first, and is mended when told so', async () => { await aim('Shopping'); await say('Show only the first'); const card = await until('the question', () => p.run(() => document.querySelector('.dialog')?.innerText)); assert(/2 of 3/.test(card), card); await shot('4-lost'); await p.run(() => [...document.querySelectorAll('.dialog button')].find((b) => b.textContent === 'Have it show them').click()); await idle(); await until('all three', async () => /Milk[\s\S]*Bread[\s\S]*Cheese \(all\)/.test(await seen('Shopping'))); });
+  await check('Stop dismisses a pending record-loss decision and keeps the old version', async () => {
+    const shopping = await piece('Shopping'); await aim('Shopping'); await say('Show only the first');
+    await until('the choice', () => p.run(() => document.querySelector('.dialog')?.innerText.includes('shows less')));
+    await p.inside('Bar', () => document.querySelector('#stop').click());
+    try {
+      await until('no longer waiting', () => p.run(() => !document.querySelector('.dialog') && !app.canvas.works[0].on), 3000);
+      assert.equal((await last()).state, 'Stopped'); assert.equal((await piece('Shopping')).code, shopping.code);
+    } finally {
+      await p.run(() => document.querySelector('.dialog .plain')?.click()); await idle();
+      await p.inside('Bar', () => { const t = document.querySelector('textarea'); t.value = ''; t.dispatchEvent(new Event('input')); });
+    }
+  });
+  await check('accepting fewer records in one tool does not accept the same change in another', async () => {
+    const names = ['Shopping', 'Broken first'], before = await Promise.all(names.map((n) => piece(n)));
+    await aim('Shopping'); await say('Shorten both Shopping and Broken first');
+    const choice = (name) => p.run((name) => document.querySelector('.dialog')?.innerText.includes(`The new ${name} shows less`), name);
+    await until('the first change', () => choice(names[0]));
+    await p.run(() => [...document.querySelectorAll('.dialog button')].find((b) => b.textContent === 'That is fine').click());
+    await until('the other change', () => choice(names[1]), 3000);
+    await p.run(() => document.querySelector('.dialog .plain').click()); await idle();
+    for (const old of before) assert.equal((await piece(old.name)).code, old.code);
+    await p.inside('Bar', () => { const t = document.querySelector('textarea'); t.value = ''; t.dispatchEvent(new Event('input')); });
+  });
   await check('a piece that writes in circles is stopped, told why, and mended', async () => { await nobody(); await say('A spinning loop'); await idle(); assert((await last()).ok, (await last()).says); assert((await piece('Loop')).code.includes('calm')); assert.equal(await p.run(() => app.space.state.list('loop').length), 0); });
   await check('a piece that would spoil other tools’ data is told what the data looks like', async () => { await p.run(() => app.space.set({ 'score:a': { n: 1 }, 'score:b': { n: 5 } })); await say('A counter as text'); await idle(); assert((await last()).ok, (await last()).says); await p.click(...(await p.find('Counter', 'button'))); await until('a number', () => p.run(() => app.space.state.get('score:a').n === 2)); });
   await check('much work in short pieces is not taken for a loop that never ends, however many of them wait in line', async () => {
@@ -101,8 +125,21 @@ sections.small = async () => {
   await end(); model.close();
 };
 sections.long = async () => {
-  const row = '  "................................",\n', game = html('Race | 640x480', `<h2 id="end"></h2><script>\nconst CAR = [\n${row.repeat(60)}];\n${Array.from({ length: 80 }, (_, i) => `const part${i} = (x) => x + ${i};`).join('\n')}\ndocument.querySelector('#end').textContent = 'Ready: ' + CAR.length + ' rows, ' + part79(1);\n</script>`), model = await fakeModel([[/racing game/i, game]], { most: 1300 }), { made, piece, seen, p, end } = await visit('long', { model });
+  let firstPart;
+  const row = '  "................................",\n', game = html('Race | 640x480', `<h2 id="end"></h2><script>\nconst CAR = [\n${row.repeat(60)}];\n${Array.from({ length: 80 }, (_, i) => `const part${i} = (x) => x + ${i};`).join('\n')}\ndocument.querySelector('#end').textContent = 'Ready: ' + CAR.length + ' rows, ' + part79(1);\n</script>`), model = await fakeModel([[/racing game/i, game], [/long answer/i, (text, m) => m.messages.length <= 2 ? new Promise((ok) => { firstPart = ok; }) : 'x'.repeat(1500)]], { most: 1300 }), { made, piece, seen, p, end, build } = await visit('long', { model });
   await check('a game that is longer than the model may write in one answer arrives whole, in one change', async () => { const changes = () => p.run(() => [...app.space.history.log.values()].filter((e) => Object.keys(e.v ?? {}).some((k) => k.startsWith('_piece:'))).length), n = await changes(); assert(n > 0); /* of the tools: the machine at home says that it is there too, and that may be now */ await made('Build us a little racing game in pixel art'); assert.match(await seen('Race'), /Ready: 60 rows, 80/); assert(model.asked.length > 3, `${model.asked.length} answers`); assert.equal(await changes(), n + 1); assert.equal((await piece('Race')).code.trim(), /-->\n([\s\S]*?)\n```/.exec(game)[1].trim()); });
+  await check('a worker cannot resend the prompt for another part after Schema only is switched on', async () => {
+    await until('the worker', () => p.run(() => !!navigator.serviceWorker.controller));
+    const n = model.asked.length, reply = build('What is the long answer?', null, null, false, true);
+    try {
+      await until('first part', () => !!firstPart);
+      assert(await p.run(() => JSON.parse(sessionStorage.getItem(`making:${app.address}:${app.canvas.works[0].id}`))?.handle.call));
+      await p.run(() => app.models.policy({ schemaOnly: true }));
+      firstPart('x'.repeat(1500));
+      const result = await reply;
+      assert(!result.ok); assert.match(result.says, /schema only/i); assert.equal(model.asked.length, n + 1);
+    } finally { firstPart?.(''); }
+  });
   await end(); model.close();
 };
 sections.self = async () => {

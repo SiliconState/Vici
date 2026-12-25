@@ -7,6 +7,8 @@
 - See whether a model answered, made a tool or passed your saved examples. Compare changes on a disposable copy before accepting them. On the web, a tool that needs Linux no longer passes its trial by pretending it worked.
 - Allow a request once, dismiss it for now, or change a saved permission. Choose who an invitation is for before making a link, or send just a file. Copies say which attachments are missing and check the file parts when opened.
 - Review records, resolve conflicting decisions and export only current, verified rows. Forms have more room on phones. Tools can follow changed records and keep heavy work on this device with a time limit.
+- Tools can ask to use your microphone, camera or a screen, window or tab you choose. Allow once and stop from the canvas. Access never carries over to a new version or a reload.
+- Stop cancels changes and answers still waiting to be saved. Switching to **Only for me** during a check cancels the shared save. If the examples change, the old checks no longer count.
 
 ## 0.0.9 (2026-12-24)
 

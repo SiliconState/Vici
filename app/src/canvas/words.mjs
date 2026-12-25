@@ -2,6 +2,7 @@
 /** [name, what is put in (with places to fill in), how it reads, what it does] */
 export const SPACE = [
   ['watch', "watch('${kind}', (${rows}) => {\n\t${}\n})", "('task', tasks => …)", 'Runs now, and again after every change by anyone. Draw from here.'],
+  ['watchChanges', "watchChanges('${kind}', (${ids}) => {\n\t${}\n})", "('task', ids => …)", 'All record IDs once, then only the changed IDs. Use space.get(id); null means removed.'],
   ['add', "add('${kind}', { ${} })", "('task', { title })", 'Makes a record that everyone has, and gives back its id.'],
   ['set', 'set(${id}, { ${} })', '(id, { done: true })', 'Changes only the fields given.'],
   ['remove', 'remove(${id})', '(id)', 'Takes a record away. Undo brings it back.'],
@@ -12,8 +13,8 @@ export const SPACE = [
   ['say', "say('${topic}', ${data})", "('ping', data)", 'Reaches everyone at once and is not kept: pointers, games.'],
   ['hear', "hear('${topic}', (${data}, ${from}) => {\n\t${}\n})", "('ping', (data, from) => …)", 'Hears what others say.'],
   ['ask', 'ask(${text})', "('Summarise: ' + text)", 'Asks this person’s own model. With { json: true } it gives back a value.'],
-  ['fetch', "fetch('https://${}')", "('https://…')", 'The web, like fetch(). The person allows each site once.'],
-  ['spread', 'spread(${items}, (${item}) => {\n\treturn ${}\n})', '(items, (item, data) => answer)', 'Heavy work, shared out between the computers that help.'],
+  ['fetch', "fetch('https://${}')", "('https://…')", 'The web, like fetch(). Reading and sending need separate permission.'],
+  ['spread', 'spread(${items}, (${item}) => {\n\treturn ${}\n})', '(items, (item, data) => answer)', 'Helpers may get inputs. For private work pass { localOnly: true }. Use timeout in ms, job.stop() and job.partial().'],
   ['addFile', 'addFile(${file})', '(file)', 'Keeps a file in the canvas, and gives back its id.'],
   ['openFile', 'openFile(${id})', '(id)', 'A file that is in the canvas, to read.'],
   ['saveFile', 'saveFile(${id})', '(id)', 'Offers the person a file to save.'],

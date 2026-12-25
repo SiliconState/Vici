@@ -77,7 +77,9 @@ export class Lending {
       space.on('say:unthink', (d, from) => {
         if (typeof d?.id !== 'string') return;
         const j = this.running.get(key(from, d.id));
-        if (j?.space === space && j.sid === from.sid) this.drop(j.k);
+        // A tab that cannot reattach can cancel its previous session's turn,
+        // but not one already claimed by a different session of the device.
+        if (j?.space === space && (j.sid === from.sid || (j.follow && typeof d.previous === 'string' && (j.sid === null || j.sid === d.previous)))) this.drop(j.k);
       }),
       space.on('left', (sid) => {
         for (const j of this.running.values()) if (j.space === space && j.sid === sid) {

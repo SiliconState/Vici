@@ -48,7 +48,13 @@ export class Work {
   follow(id, model, text, frame, at = Date.now()) {
     this.canvas.addWork({ id, text, job: true, frame, state: 'Waiting', on: true, model, at, stop: { abort: () => this.stop(id) } });
   }
-  stop(id) { return this.canvas.put({ [id]: { state: 'stopped', says: 'Stopped.', ended: Date.now() } }, 'Stopped a job'); }
+  stop(id) {
+    // Check inside the write queue: the answer can arrive after the click.
+    return this.canvas.put({ [id]: { state: 'stopped', says: 'Stopped.', ended: Date.now() } }, 'Stopped a job', false, () => {
+      const { state } = this.space, job = state.get(id);
+      return job && !outcome(state, job).over;
+    });
+  }
 
   /** Which agent the words are for, and what is left of them then. */
   meant(text) { const rest = text.slice(1), a = names(this.space.state).filter((a) => rest.toLowerCase().startsWith(a.name.toLowerCase()) && /^\s/.test(rest.slice(a.name.length))).sort((a, b) => b.name.length - a.name.length)[0]; return a ? { name: a.name, text: rest.slice(a.name.length).trim() } : null; }
@@ -168,10 +174,13 @@ export class Work {
     const reply = el('textarea', { placeholder: 'Your answer', ariaLabel: 'Your answer', maxLength: 12000, style: 'width:100%' });
     const give = async (ok, always = false) => {
       if (ok === '') return reply.focus();
-      const current = space.state.get(j.id);
-      if (!current || this.question(current)?.step.last !== step.last) return this.questions();
+      // Stop or an answer from another tab may be ahead of us in the queue.
+      const pending = () => {
+        const current = space.state.get(j.id);
+        return current && this.question(current)?.step.last === step.last;
+      };
       const v = { ok, always, on: j.on, $question: step.last.id, $gone: false };
-      await space.set({ [yesId(j.id, j.step)]: v }, `Answered ${a.name}`).catch((e) => canvas.note(note(e)));
+      if (!await space.set({ [yesId(j.id, j.step)]: v }, `Answered ${a.name}`, true, pending).catch((e) => canvas.note(note(e)))) this.questions();
     };
     const actions = s.row(s.button('Stop job', () => this.stop(j.id)), s.button('No', () => give(false)), free ? s.button('Answer', () => give(reply.value.trim()), 'primary') : unknown ? s.button('Yes, it went through', () => give(true), 'primary') : [s.button('Allow once', () => give(true), 'primary'), s.button(j.by === this.me ? 'Always for this site' : `Always, when ${canvas.nameOf(j.by)} asks`, () => give(true, true))]);
     const home = machine(space.state, j.on);

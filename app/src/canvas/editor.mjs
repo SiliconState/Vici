@@ -57,7 +57,7 @@ const news = StateField.define({ create: () => RangeSet.empty, update(v, tr) { f
 const offers = Object.fromEntries([['space', SPACE], ['piece', PIECE]].map(([of, list]) => [of, list.map(([label, put, detail, info], i) => snippetCompletion(put, { label, detail, info, type: 'function', boost: 50 - i }))]));
 const suggest = (kinds) => (c) => {
   const call = c.matchBefore(/\b(?:space|piece)\.\w*$/); if (call) { const dot = call.text.indexOf('.'); return { from: call.from + dot + 1, options: offers[call.text.slice(0, dot)], validFor: /^\w*$/ }; }
-  const kind = c.matchBefore(/\bspace\.(?:watch|add|list)\(\s*['"][\w-]*$/); if (kind) return { from: c.pos - /[\w-]*$/.exec(kind.text)[0].length, options: kinds().map((label) => ({ label, type: 'text' })), validFor: /^[\w-]*$/ };
+  const kind = c.matchBefore(/\bspace\.(?:watch|watchChanges|add|list)\(\s*['"][\w-]*$/); if (kind) return { from: c.pos - /[\w-]*$/.exec(kind.text)[0].length, options: kinds().map((label) => ({ label, type: 'text' })), validFor: /^[\w-]*$/ };
   return null;
 };
 const colours = (c) => { const at = c.matchBefore(/var\(--[\w-]*$/); return at && { from: at.from + 4, options: LOOK.map((name) => ({ label: `--${name}`, type: 'variable' })), validFor: /^--[\w-]*$/ }; };

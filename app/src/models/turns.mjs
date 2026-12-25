@@ -10,11 +10,12 @@ export function followTurns(path) {
     if (!port || source?.type !== 'window' || source.frameType !== 'top-level') return;
     const u = new URL(source.url);
     if (u.origin !== location.origin || !(u.pathname === path || (path.endsWith('/') && u.pathname === path + 'index.html'))) return;
-    if (data?.op === 'canvas-turns?') return port.postMessage('canvas-turns:1');
+    if (data?.op === 'canvas-turns?') return port.postMessage('canvas-turns:2');
     if (data?.op !== 'canvas-turn') return;
     const { id, start } = data;
     if (!/^[a-f0-9-]{36}$/.test(id)) return;
     let job = calls.get(id);
+    if (data.end === true) { job?.reap(); port.close(); return; }
     const fail = (error) => port.postMessage({ error });
     if (start) {
       if (job || calls.size >= MAX) return fail('Too many model requests at once.');
@@ -29,14 +30,21 @@ export function followTurns(path) {
       const held = new Promise((ok) => { release = ok; });
       const send = (m) => { if (!stop.signal.aborted) job.port.postMessage(m); };
       const reap = () => {
-        clearInterval(timer); calls.delete(id); job.port.close(); stop.abort(); release();
+        clearInterval(timer); calls.delete(id); job.port.close(); stop.abort(); job.proceed?.(); release();
       };
       const timer = setInterval(() => { if (Date.now() - job.seen > GRACE) reap(); }, 10_000);
       job.reap = reap;
       const onText = (t) => { job.text += t; send({ t }); };
+      // A continuation sends the original prompt again. Wait for the current
+      // page's privacy check, even if it is still reloading. Never start over.
+      const beforeSend = async () => {
+        stop.signal.throwIfAborted();
+        await new Promise((ok) => { job.proceed = ok; send({ check: true }); });
+        stop.signal.throwIfAborted();
+      };
       const run = async () => {
         try {
-          const { text } = await build(options)({ system, messages, signal: stop.signal, onText });
+          const { text } = await build(options)({ system, messages, signal: stop.signal, onText, beforeSend });
           job.result = { text, done: true };
         } catch (e) { job.result = { error: e.message || 'The model stopped.', why: e.why }; }
         send(job.result);
@@ -47,10 +55,12 @@ export function followTurns(path) {
       job.port.close(); job.port = port; job.seen = Date.now();
       if (job.text) port.postMessage({ t: job.text });
       if (job.result) port.postMessage(job.result);
+      if (job.proceed) port.postMessage({ check: true });
     }
     port.onmessage = ({ data }) => {
       if (job.port !== port) return;
       if (data === 'end') job.reap();
+      else if (data === 'proceed') { job.proceed?.(); job.proceed = null; }
       else { job.seen = Date.now(); port.postMessage({ alive: true }); }
     };
     port.postMessage({ alive: true });

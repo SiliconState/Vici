@@ -1,11 +1,34 @@
 // Every provider Wasm Spindle can use: keys and sign-ins stay in its vault on this device, and its engine makes the calls.
 import { REQUESTS, CHANNEL, answersFor, startEngine } from 'spindle/shared.mjs'; import { cloudOf, whose } from './models.mjs'; import { NAME } from '../name.mjs'; const PLAN = 'chatgpt-plan';
+import { b64, toBytes } from '../core/bytes.mjs';
+import { sha256 } from '../core/crypto.mjs';
+
+const plain = (m) => m?.content?.filter((b) => b.type === 'text').map((b) => b.text).join('');
+const fingerprint = async (provider, model, prompt) => b64(await sha256(toBytes(JSON.stringify([provider, model, prompt]))));
+// Do not stop or remove a thread if someone has since used it for another turn.
+async function matches(opened, handle) {
+  const { thread, status, history, queued } = opened;
+  if (!status || (status.settings?.runner ?? 'none') !== 'none' || queued) return false;
+  const prompt = history?.messages?.findLast((m) => m.role === 'user');
+  return prompt && handle.prompt === await fingerprint(thread.provider, thread.model, plain(prompt));
+}
+
 export function spindle() {
   const me = crypto.randomUUID(), out = new BroadcastChannel(REQUESTS), back = new BroadcastChannel(answersFor(me)), all = new BroadcastChannel(CHANNEL), wait = new Map(), hears = new Set(), turns = new Map(), refused = new Set(); let n = 0, know = null;
   back.onmessage = ({ data: d }) => { const w = d?.to === me && wait.get(d.id); if (!w) return; wait.delete(d.id); clearTimeout(w.clock); if (d.ok) w.ok(d.result); else w.no(Error(d.error?.message ?? 'Spindle could not do that.')); };
+  // Events can beat the answer to create, send or open on the other channel.
+  // Only hold them during that handoff. Other tabs' threads have no place in
+  // the map of live listeners, and must never displace one of them.
+  const early = new Map(); let starting = 0;
   all.onmessage = ({ data: d }) => {
     if (['found', 'vault', 'ready'].includes(d?.type)) { know = null; for (const run of hears) run(); }
-    if (d?.thread && ['event', 'turn_end'].includes(d.type)) { if (!turns.has(d.thread)) { if (turns.size > 50) turns.clear(); turns.set(d.thread, { early: [] }); } const t = turns.get(d.thread); if (t.run) t.run(d); else t.early.push(d); }
+    if (!d?.thread || !(d.type === 'turn_end' || (d.type === 'event' && ['model_delta', 'model_text_withdrawn'].includes(d.event?.type)))) return;
+    const hear = turns.get(d.thread);
+    if (hear) hear(d);
+    else if (starting) {
+      if (!early.has(d.thread)) early.set(d.thread, []);
+      early.get(d.thread).push(d);
+    }
   };
   const ask = (op, args, ms = 30_000) => new Promise((ok, no) => { const id = ++n, clock = setTimeout(() => { wait.delete(id); no(Error('Spindle’s engine did not answer.')); }, ms); wait.set(id, { ok, no, clock }); out.postMessage({ to: 'engine', from: me, id, op, args }); });
   const hello = async () => { await startEngine(); for (let i = 0; ; i++) try { return await ask('hello', {}, 2500); } catch (e) { if (i > 7) throw e; } };
@@ -15,6 +38,20 @@ export function spindle() {
     // `state` is what the engine knows: its providers, what was found, whose sign-ins it keeps. After a change that was made from here it is asked anew.
     // `refused`: the plans whose sign-in was not accepted any more, though the engine still counts on it: so it is when somebody ends it at OpenAI.
     ask, on: (run) => hears.add(run), state, stale: () => { know = null; }, refused,
+    async retireThread(handle) {
+      const id = handle.thread;
+      if (!handle.prompt || !/^[a-f0-9]{16}$/.test(id)) return;
+      const opened = await ask('open', { id });
+      if (!await matches(opened, handle)) return;
+      // stop returns before the engine lets go of the thread. Never resend.
+      if (opened.running) await ask('stop', { id });
+      for (let i = 0; i < 40; i++) {
+        const now = await ask('open', { id });
+        if (!await matches(now, handle)) return;
+        if (!now.running) { await ask('remove', { id }); turns.delete(id); return; }
+        await new Promise((ok) => setTimeout(ok, 100));
+      }
+    },
     async routes() {
       const k = await state(), has = k.vault?.kinds ?? {}, out = [];
       for (const s of k.found?.local ?? []) if (s.running) for (const m of s.models.slice(0, 12)) { const name = typeof m === 'string' ? m : m.id ?? m.name; if (!name) continue; const far = cloudOf(name); out.push({ id: `spindle:${s.id}|${name}`, ...(s.base && { is: whose(s.base, name) }), name: name.split('/').pop().slice(0, 40), where: far ?? `${s.name}, this computer`, near: far ? 3 : 0, free: !far, resumable: true, think: run(s.id, name) }); }
@@ -23,27 +60,43 @@ export function spindle() {
       return out;
     },
   };
-  function run(provider, model, plan = false) { return async ({ system, messages, signal, onText, talk, turn }) => {
+  function run(provider, model, plan = false) { return async ({ system, messages, signal, onText, talk, turn, beforeSend }) => {
     const only = 'Answer in your message itself. Use no tools and write no files.';
     const first = `${system}\n\n${only}\n\n${messages.map((m) => (m.role === 'assistant' ? 'YOU ANSWERED:\n' : '') + m.content).join('\n\n')}`;
     const old = turn?.resume?.handle;
     let id = talk.thread, opened;
-    signal?.throwIfAborted();
-    if (old) {
-      // The engine, not this tab, runs the turn. It can already be done by
-      // the time this listener is back. Never send the prompt a second time.
-      id = old.thread;
-      if (!id) throw Error('The original model thread is gone.');
-      opened = await ask('open', { id });
-      const t = opened.thread;
-      if ((opened.status?.settings?.runner ?? 'none') !== 'none' || t?.provider !== provider || t.model !== model) throw Error('The model thread changed.');
-    } else if (id) await ask('send', { id, text: messages.at(-1).content });
-    else ({ id } = await ask('create', { provider, model, runner: 'none', text: first }, 60_000));
+    const prompt = id || (old && turn.resume.step.round > 1) ? messages.at(-1).content : first;
+    const stamp = turn && await fingerprint(provider, model, prompt);
+    signal?.throwIfAborted(); beforeSend?.();
+    let pending;
+    starting++;
+    try {
+      if (old) {
+        // The engine, not this tab, runs the turn. It can already be done by
+        // the time this listener is back. Never send the prompt a second time.
+        id = old.thread;
+        if (!id) throw Error('The original model thread is gone.');
+        opened = await ask('open', { id });
+        const t = opened.thread;
+        if (t?.provider !== provider || t.model !== model || stamp !== old.prompt || !await matches(opened, old)) throw Error('The model thread changed.');
+      } else if (id) await ask('send', { id, text: prompt });
+      else ({ id } = await ask('create', { provider, model, runner: 'none', text: prompt }, 60_000));
+      pending = early.get(id) ?? []; early.delete(id);
+    } finally { starting--; if (!starting) early.clear(); }
     talk.thread = id; talk.end = () => ask('remove', { id }).catch(() => {});
     let text = ''; const stop = () => ask('stop', { id }).catch(() => {});
-    if (signal?.aborted) stop(); else { signal?.addEventListener('abort', stop); turn?.keep({ thread: id }); }
+    if (signal?.aborted) stop(); else { signal?.addEventListener('abort', stop); turn?.keep({ thread: id, prompt: stamp }); }
     try {
-      if (!opened || opened.running) await new Promise((ok) => { const t = turns.get(id) ?? { early: [] }; turns.set(id, t); t.run = (d) => { if (d.type === 'turn_end') return ok(); const e = d.event; if (e?.type === 'model_delta' && typeof e.text === 'string') { text += e.text; onText?.(e.text); } else if (e?.type === 'model_text_withdrawn') text = ''; }; for (const d of t.early.splice(0)) t.run(d); });
+      if (!opened || opened.running) await new Promise((ok) => {
+        const hear = (d) => {
+          if (d.type === 'turn_end') return ok();
+          const e = d.event;
+          if (e.type === 'model_delta' && typeof e.text === 'string') { text += e.text; onText?.(e.text); }
+          else if (e.type === 'model_text_withdrawn') text = '';
+        };
+        turns.set(id, hear);
+        for (const d of pending) hear(d);
+      });
     } finally { signal?.removeEventListener('abort', stop); turns.delete(id); }
     const { thread, history } = opened && !opened.running ? opened : await ask('open', { id });
     if (thread?.state === 'failed') {
@@ -52,9 +105,8 @@ export function spindle() {
     }
     if (signal?.aborted) throw Error('Stopped.');
     if (old) {
-      const last = history?.messages?.at(-1), prompt = history?.messages?.at(-2);
-      const plain = (m) => m?.content?.filter((b) => b.type === 'text').map((b) => b.text).join('');
-      if (thread?.state !== 'idle' || last?.role !== 'assistant' || prompt?.role !== 'user' || plain(prompt) !== (turn.resume.step.round === 1 ? first : messages.at(-1).content)) throw Error('The original model turn is not complete.');
+      const last = history?.messages?.at(-1), request = history?.messages?.at(-2);
+      if (thread?.state !== 'idle' || last?.role !== 'assistant' || request?.role !== 'user' || plain(request) !== prompt) throw Error('The original model turn is not complete.');
       text = plain(last);
     }
     return { text };

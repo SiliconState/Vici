@@ -1,5 +1,6 @@
 // Lives inside every sealed frame. It becomes the piece it is given, and gives it `space` (the shared data, the people, the
 // models, the machines) and `piece` (itself). The frame has no other way out, so everything here is asked of the host.
+import { liveInputs } from './streams.mjs';
 import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; import { takeAlong } from './around.mjs'; import { placed } from './loops.mjs'; import FACES from 'font-faces';
 (() => {
   'use strict';
@@ -752,6 +753,10 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     restore(); const store = (more) => { const all = { ...info.kept?.$box, ...more }; for (const k of Object.keys(more)) if (more[k] === null) delete all[k]; hold({ ...info.kept, $box: all }, { $box: more }); restore(); };
     put('localStorage', { getItem: (k) => stored.get(String(k)) ?? null, setItem: (k, v) => { if (stored.get(String(k)) !== String(v)) store({ [k]: String(v) }); }, removeItem: (k) => { if (stored.has(String(k))) store({ [k]: null }); }, clear: () => { if (stored.size) store(Object.fromEntries([...stored.keys()].map((k) => [k, null]))); }, key: (i) => [...stored.keys()][i] ?? null, get length() { return stored.size; } });
     const session = new Map(); put('sessionStorage', { getItem: (k) => session.get(String(k)) ?? null, setItem: (k, v) => void session.set(String(k), String(v)), removeItem: (k) => void session.delete(String(k)), clear: () => session.clear(), key: (i) => [...session.keys()][i] ?? null, get length() { return session.size; } });
+    liveInputs((display, options) => {
+      if (info.trial || !active()) throw new DOMException('Press a button in the open tool to start live input.', 'NotAllowedError');
+      return call('input', [display, options]);
+    });
     const own = W.fetch.bind(W); put('fetch', (url, o) => (/^(blob|data):/.test(String(url?.url ?? url)) ? own(url, o) : space.fetch(url, o)));
     put('open', (url) => { if (url) space.open(url); return null; });
     for (const [name, back] of [['alert', undefined], ['confirm', false], ['prompt', null]]) put(name, (text) => { trouble(`${name}(${JSON.stringify(String(text ?? '')).slice(0, 80)}) shows nothing here. Draw it in the piece instead.`); return back; });

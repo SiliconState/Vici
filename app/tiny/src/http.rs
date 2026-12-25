@@ -28,10 +28,10 @@ const FORWARDED: [&[u8]; 6] = [
 const NAMES: &str = include_str!("../../src/name.mjs");
 
 /// How the canvas itself is answered: only its own scripts, and never inside another page. The same as PAGE_CSP and HEARS in ../src/extension/sealed.mjs.
-pub const PAGE_HEADERS: &str = "content-security-policy: default-src 'self'; script-src 'self' 'sha256-aaGEZs21QhtCxQkuoqiHEuHZ/ary1yMFX407NJLdPDc=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src * data: blob:; frame-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'\r\npermissions-policy: unload=(self)\r\n";
+pub const PAGE_HEADERS: &str = "content-security-policy: default-src 'self'; script-src 'self' 'sha256-aaGEZs21QhtCxQkuoqiHEuHZ/ary1yMFX407NJLdPDc=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src * data: blob:; frame-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'\r\npermissions-policy: unload=(self), microphone=(self), camera=(self), display-capture=(self)\r\n";
 
 /// How the page is answered that hands over what somebody made at an earlier address. The same as CARRY_CSP and HEARS in ../src/extension/sealed.mjs.
-pub const CARRY_HEADERS: &str = "content-security-policy: default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'\r\npermissions-policy: unload=(self)\r\n";
+pub const CARRY_HEADERS: &str = "content-security-policy: default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'\r\npermissions-policy: unload=(self), microphone=(self), camera=(self), display-capture=(self)\r\n";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Method {

@@ -15,6 +15,7 @@ If the person only asks something, answer in a few plain words, with no piece. R
 
 DATA: \`space\` is already there. What is in it is shared with everyone, live, and kept.
 space.watch('task', tasks => draw(tasks))  // runs now, and after every change by anyone: draw from here
+space.watchChanges('task', ids => update(ids)) // for large lists instead: all IDs, then only changed ones; space.get(id) is null when removed
 const id = space.add('task', { title: 'Buy milk', done: false })
 space.set(id, { done: true })              // changes only the fields given
 space.remove(id)
@@ -37,6 +38,8 @@ space.watch(id, job => draw(job))          // job.state, job.step and job.says.
 HEAVY WORK: pictures, simulations, searches. For private or local computation set localOnly: true; otherwise helpers may get inputs. Split long jobs into bounded steps, show progress and let Stop or input changes call job.stop(). Option timeout in ms stops with AbortError. job.partial() gives the answers so far with holes. Ignore stale answers.
 const job = space.spread(items, (item, data) => answer, { data, localOnly: true, onPart: (answer, i, { done, of, by }) => draw(i, answer) }); const all = await job
 The function runs elsewhere, away from the page. Values and helper functions it uses go along by themselves, as they are at that moment. It cannot draw, reach the page, or change anything outside itself: it gives back an answer, and onPart draws it. Best are 50 to 2000 items of 10 to 300 ms each. Answers: numbers, text, lists, objects, typed arrays.
+
+LIVE INPUT: only from a button press, await navigator.mediaDevices.getUserMedia({audio:true}) for mic, video:true for camera, or getDisplayMedia({video:true}) for screen. The canvas asks each time. Show errors, handle ended, stop all tracks when done. Never save or share without asking.
 
 FILES
 const id = await space.addFile(file)       // a File from <input type="file">, a drop or a paste. It is a record too: { id: 'file:…', name, type, size }

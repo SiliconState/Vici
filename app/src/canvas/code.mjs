@@ -1,6 +1,7 @@
 // A tool's code, in a window beside the tool. It goes where one wants it, as large as one wants it. What somebody writes there runs on the canvas a moment later, for
 // them alone, as long as nothing goes wrong in it; the others get it when it is saved. Nothing written is lost: closed without saving, it is there again next time.
 import { el } from './canvas.mjs'; import { Floating } from './float.mjs'; import { changes, join } from '../core/lines.mjs';
+import { guardExamples } from './examples.mjs';
 const PAUSE = 450, FREE = { top: 66, low: 96, side: 14 }, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** If the editor cannot be fetched, a plain box does for it. */
@@ -25,7 +26,7 @@ export class Code {
     this.name = el('select', { className: 'name', title: 'Whose code this is', ariaLabel: 'Tool', onchange: () => { const p = canvas.piece(this.name.value); if (p) this.open(p); } }); this.when = el('select', { className: 'when', title: 'Earlier versions, and what changed in each', ariaLabel: 'Version', onchange: () => this.look(this.when.value) }); this.fold = sheet.button('Wrap', () => { this.wrapped = !this.wrapped; this.fold.ariaPressed = String(this.wrapped); this.ed?.wrap(this.wrapped); this.keep(); }); this.fold.title = 'Break long lines'; this.fold.ariaPressed = String(this.wrapped);
     const find = sheet.button('Find', () => this.ed?.find()), all = el('button', { className: 'fill', title: 'As large as it goes, and back', ariaLabel: 'As large as it goes, and back', onclick: () => this.float.fill() }); find.title = 'Find and replace (Ctrl+F)';
     this.head = el('header', { title: 'Drag it where you want it. Double-click makes it as large as it goes.' }, el('span', { className: 'dots' }), this.name, this.when, el('span', { className: 'grow' }), el('span', { className: 'acts' }, find, this.fold, sheet.button('Copy', (b) => sheet.copy(this.version?.code ?? this.ed?.text ?? this.text, b))), all, sheet.button('×', () => this.close(), 'plain'));
-    this.room = el('div', { className: 'room' }); this.light = el('i', { className: 'light' }); this.says = el('span', { className: 'says' }); this.only = el('input', { type: 'checkbox', onchange: () => { this.hold(); this.tell(); } }); this.just = el('label', { className: 'only', title: 'Only you get this version of the tool. What is in it stays shared.' }, this.only, 'Only for me'); this.acts = el('span', { className: 'row' }); this.foot = el('footer', {}, el('span', { className: 'word', role: 'status' }, this.light, this.says), this.just, this.acts);
+    this.room = el('div', { className: 'room' }); this.light = el('i', { className: 'light' }); this.says = el('span', { className: 'says' }); this.only = el('input', { type: 'checkbox', onchange: () => { this.saving?.abort(); this.hold(); this.tell(); } }); this.just = el('label', { className: 'only', title: 'Only you get this version of the tool. What is in it stays shared.' }, this.only, 'Only for me'); this.acts = el('span', { className: 'row' }); this.foot = el('footer', {}, el('span', { className: 'word', role: 'status' }, this.light, this.says), this.just, this.acts);
     const d = (this.el = el('div', { className: 'card dialog code', role: 'dialog', ariaLabel: 'Code', tabIndex: -1 }, this.head, this.room, this.foot)), gone = d.remove.bind(d); d.remove = () => { const inside = d.contains(document.activeElement); gone(); if (inside && by?.isConnected) canvas.goTo(by); }; canvas.cards.append(d);
     this.float = new Floating(d, { head: this.head, sides: true, whole: true, narrow: () => canvas.narrow, hold: (on) => canvas.grabbing(on), save: (at) => { this.at = at; this.keep(); } }); this.float.put(this.at ?? this.place());
   }
@@ -72,24 +73,29 @@ export class Code {
     if (both === null) { this.clash = p.saved; this.by = by; return this.tell(); } const more = mine !== this.base && both !== p.saved; this.clash = this.saved = null; this.base = p.saved; this.text = both; if (this.version) this.look(''); this.ed?.put(both); this.ed?.base(p.saved); this.went = by && !this.space.isMe(by) ? [canvas.nameOf(by), more] : null; this.clean(); if (more) this.later(0); else { canvas.undraft(id); this.tried = both; } this.tell();
   }
   async save() {
-    const { canvas, space, id } = this, shut = () => this.id !== id || this.version || this.clash || this.gone || this.locked; if (shut() || this.saving || this.text === this.base) return; const just = this.only.checked, late = Date.now() + 60_000; this.saving = true; let text;
+    const { canvas, space, id } = this, just = this.only.checked, saving = new AbortController();
+    const shut = () => saving.signal.aborted || this.id !== id || this.only.checked !== just || this.version || this.clash || this.gone || this.locked;
+    if (shut() || this.saving || this.text === this.base) return;
+    const late = Date.now() + 60_000; this.saving = saving; let text;
     try {
       for (;;) { // what is saved has been tried out just as it is: again, if meanwhile somebody has written on, here or elsewhere
         if (this.tried !== this.text) { this.tell(); await this.try(); for (let i = 0; i < 60 && this.busy; i++) await sleep(200); } if (shut() || Date.now() > late) return; // somebody else has changed the same lines, or taken it away: then the one who writes decides
         ({ text } = this); const { base } = this; if (this.tried !== text) { await sleep(50); continue; } /* a change is there a moment before anybody is told of it: that word must be able to get through */ if (text === base) return; if (this.faults.length && !this.anyway) { this.anyway = true; return; }
         const p = canvas.piece(id), f = canvas.frames.get(id), { texts, libs } = canvas.keeps(f?.code === text ? f : null); if (!p) return;
+        const sameExamples = guardExamples(canvas, [id]);
         if (canvas.mine.examples?.[id]?.length) {
-          if (!await canvas.checkChange({ ...p, code: base }, text) || shut()) return;
+          if (!await canvas.checkChange({ ...p, code: base }, text, saving.signal) || shut()) return;
           if (this.text !== text || this.base !== base) continue;
         }
-        this.sent = text; if (just) { canvas.wear(id, text, libs.libs); break; }
-        if (await space.set({ ...texts, [id]: { code: text, ...libs } }, `Edited ${p.name} by hand`, true, () => canvas.piece(id)?.saved === base)) { if (p.mine) canvas.wear(id, null); break; } if (this.id !== id) return; this.follow();
+        this.sent = text; if (just) { sameExamples(); canvas.wear(id, text, libs.libs); break; }
+        if (await space.set({ ...texts, [id]: { code: text, ...libs } }, `Edited ${p.name} by hand`, true, () => !shut() && sameExamples() && canvas.piece(id)?.saved === base)) { if (p.mine) canvas.wear(id, null); break; } if (shut()) return; this.follow();
       }
       if (this.id !== id) { if (canvas.mine.drafts?.[id]?.code === text) this.forget(id); return; } this.base = text; this.ed?.base(text); this.anyway = false; this.saved = just ? 'me' : 'all'; this.from = this.went = null; canvas.undraft(id); this.forget(); if (this.text !== text) this.later();
-    } catch (e) { this.faults = [{ text: `It was not saved. ${e.message}`, line: null }]; } finally { this.saving = false; this.sent = null; if (this.id === id) this.tell(); }
+    } catch (e) { if (!saving.signal.aborted) this.faults = [{ text: `It was not saved. ${e.message}`, line: null }]; }
+    finally { this.saving = null; this.sent = null; this.tell(); }
   }
   /** Everything as it was. The editor can still take that back. */
-  restart() { this.text = this.base; this.clash = null; this.ed?.put(this.base, true); this.clean(); this.from = null; this.forget(); this.try(); }
+  restart() { this.saving?.abort(); this.text = this.base; this.clash = null; this.ed?.put(this.base, true); this.clean(); this.from = null; this.forget(); this.try(); }
   /** What stands here and is not saved is kept with every pause, so that not even a page that is closed takes it along. */
   hold() { const { canvas, id } = this, d = canvas.mine.drafts?.[id], just = this.only?.checked === true; if (!id || (this.locked && this.text === this.base)) return; if (this.text === this.base) { if (d) this.forget(); } else if (d?.code !== this.text || d.base !== this.base || d.just !== just) { (canvas.mine.drafts ??= {})[id] = { code: this.text, base: this.base, just, at: Date.now() }; canvas.saveMine(); canvas.drawHands(); } }
   forget(id = this.id) { delete this.canvas.mine.drafts?.[id]; this.canvas.saveMine(); }
@@ -123,7 +129,7 @@ export class Code {
   aside(p) { const r = this.el.getBoundingClientRect(), { canvas } = this; if (p.dock || this.float.at.full) return; if (canvas.narrow) return void canvas.frames.get(p.id)?.el.scrollIntoView({ block: 'start', behavior: 'smooth' }); const left = r.left - FREE.side, right = innerWidth - r.right - FREE.side; this.moved = canvas.asideOf(p, left >= right ? [FREE.side, FREE.top, r.left - FREE.side, innerHeight - FREE.low] : [r.right + FREE.side, FREE.top, innerWidth - FREE.side, innerHeight - FREE.low]); }
   /** Goes on to something else. What is not saved is kept for next time, and the tool is again what everyone has. */
   leave() {
-    const { canvas, id } = this; clearTimeout(this.soon); this.turn = (this.turn ?? 0) + 1; const open = this.text !== this.base; this.hold(); canvas.undraft(id); if (this.moved && canvas.cam === this.moved.to) canvas.move(this.moved.from, true); this.moved = null; this.id = null; return open;
+    const { canvas, id } = this; this.saving?.abort(); clearTimeout(this.soon); this.turn = (this.turn ?? 0) + 1; const open = this.text !== this.base; this.hold(); canvas.undraft(id); if (this.moved && canvas.cam === this.moved.to) canvas.move(this.moved.from, true); this.moved = null; this.id = null; return open;
   }
   close() {
     const p = this.canvas.piece(this.id), open = this.leave(); this.ed?.close(); this.ed = null; this.el.remove(); this.el = null; if (open && p) this.canvas.note(`What you wrote for ${p.name} is kept, but not saved for ${this.only.checked ? 'use' : 'the others'} yet.`, 'Go on with it', () => { const now = this.canvas.piece(p.id); if (now) this.open(now); }, 9000);

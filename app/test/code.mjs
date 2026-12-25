@@ -37,6 +37,24 @@ sections.write = async () => {
     await until('Bo gets the tested edit', async () => (await b.seen('Shopping')).includes('Shopping tomorrow'));
     assert.deepEqual(await items(), before, 'replaying the form did not add Bread to the shared list');
   }, 35_000);
+  await check('switching to Only for me while the check is open cannot save the draft for everyone', async () => {
+    const { p } = a, before = await shared(a);
+    await write(a, 'Shopping tomorrow', ' late'); await press(a, 'Save');
+    await until('the tested change', () => p.run(() => document.querySelector('.dialog:not(.code)')?.innerText.includes('Use tested change')), 12_000);
+    await p.run(() => {
+      document.querySelector('.code .only input').click();
+      [...document.querySelectorAll('.dialog:not(.code) button')].find((b) => b.textContent === 'Use tested change')?.click();
+    });
+    await until('the save finishes', () => p.run(() => !app.sheet.writing.saving));
+    assert.equal(await shared(a), before); assert.match(await text(a), /tomorrow late/);
+  }, 20_000);
+  await check('Start over cancels the pending example approval as well as the edit', async () => {
+    const { p } = a; await press(a, 'Save');
+    await until('the tested change', () => p.run(() => document.querySelector('.dialog:not(.code)')?.innerText.includes('Use tested change')), 12_000);
+    await press(a, 'Start over');
+    await until('no outstanding save', () => p.run(() => !app.sheet.writing.saving && !document.querySelector('.dialog:not(.code)')), 2500);
+    assert.equal(await text(a), await shared(a));
+  }, 20_000);
   await Promise.all([a.end(), b.end()]);
 };
 
@@ -151,7 +169,12 @@ sections.window = async () => {
   await check('closed while somebody has it in hand, it leaves nothing behind: the tools hear the pointer again', async () => {
     const [x, y] = await rect(); await mouse('mousePressed', x + 420, y + 20); await mouse('mouseMoved', x + 380, y + 60); assert(await p.run(() => app.canvas.root.classList.contains('grabbing'))); await p.run(() => app.sheet.writing.close()); await mouse('mouseMoved', x + 360, y + 70); await mouse('mouseReleased', x + 360, y + 70); assert(!(await p.run(() => app.canvas.root.classList.contains('grabbing')))); await a.still(); await p.click(...(await p.find('Shopping', 'input'))); await p.type('Eggs'); await p.key('Enter'); await until('they do', async () => (await a.seen('Shopping')).includes('Eggs')); await open(a);
   });
-  await check('it suggests what a tool can call, and what is kept here', async () => { await behind(a, 'form.reset(); };'); await p.type(' space.wa'); await until('watch', () => p.run(() => document.querySelector('.cm-completionLabel')?.textContent === 'watch')); await sleep(150); await p.key('Enter'); await until('put in', async () => /space\.watch\('/.test((await text(a)).split('form.reset(); };')[1])); await p.key('Escape'); });
+  await check('it suggests what a tool can call, and what is kept here', async () => {
+    await behind(a, 'form.reset(); };'); await p.type(' space.wa');
+    await until('watch', () => p.run(() => document.querySelector('.cm-completionLabel')?.textContent === 'watch'));
+    assert(await p.run(() => [...document.querySelectorAll('.cm-completionLabel')].some((e) => e.textContent === 'watchChanges')));
+    await sleep(150); await p.key('Enter'); await until('put in', async () => /space\.watch\('/.test((await text(a)).split('form.reset(); };')[1])); await p.key('Escape');
+  });
   await check('however a text differs, putting another in its place ends in exactly that', async () => { const n = await p.run(() => { const e = app.sheet.writing.ed, pick = (n) => Math.floor(Math.random() * n), some = () => Array.from({ length: pick(7) }, () => ['', 'a', 'b', ' c', 'ddd'][pick(5)]).join('\n'); for (let i = 0; i < 400; i++) { const t = some(); e.put(t, i % 2 === 0); if (e.text !== t) return `${i}: ${JSON.stringify([t, e.text])}`; } return 'all'; }); assert.equal(n, 'all'); });
   await a.end();
 };

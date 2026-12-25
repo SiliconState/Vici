@@ -65,8 +65,15 @@ await check('timer: they share the countdown', async () => {
   await sleep(1100); assert.match(await b.seen('Timer'), /04:5\d/); await click(b, 'Timer', '#start'); await until('paused for Ana', () => a.p.inside('Timer', () => document.querySelector('#status').textContent === 'Paused'));
 });
 await looks('Timer');
-await check('jam: a beat one taps in plays for both', async () => { await view('Jam'); await click(a, 'Jam', 'button', 'Groove'); await until('the pattern at Bo’s', () => b.p.run(() => app.space.state.list('step').length > 0)); await click(b, 'Jam', 'button', 'Play'); await until('it plays at Ana’s', () => a.p.inside('Jam', () => /Stop|Playing/i.test(document.body.innerText)), 5000); await shot('r-jam'); await click(b, 'Jam', 'button', 'Stop').catch(() => {}); });
+await check('jam: a beat one taps in plays for both', async () => {
+  await view('Jam'); await click(a, 'Jam', '#sd');
+  await until('the pattern at Bo’s', () => b.p.inside('Jam', () => document.querySelector('[aria-label="Kick, step 1"]').ariaPressed === 'true'));
+  const playback = (state, button) => until(`both show ${state} and offer ${button}`, async () => (await Promise.all(both.map((x) => x.p.inside('Jam', (s, b) => document.querySelector('#st').textContent.startsWith(s) && document.querySelector('#play').textContent === b, state, button)))).every(Boolean));
+  await click(b, 'Jam', '#play', 'Play'); await playback('Playing', 'Stop'); await shot('r-jam');
+  await click(b, 'Jam', '#play', 'Stop'); await playback('Stopped', 'Play');
+}, 40_000);
 await check('jam: step, instrument and tempo have names and a pressed step reports its state', async () => {
+  await view('Jam');
   const kick = '[aria-label="Kick, step 5"]'; assert(await a.p.inside('Jam', () => [...document.querySelectorAll('button')].every((b) => b.ariaLabel || /[A-Za-z]/.test(b.textContent))));
   await click(a, 'Jam', kick); await until('kick is on', () => b.p.inside('Jam', (s) => document.querySelector(s).ariaPressed === 'true', kick));
 });
