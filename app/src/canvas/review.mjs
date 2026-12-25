@@ -4,24 +4,64 @@ import { decide, review, verifiedCSV } from './decisions.mjs';
 
 export function reviewRecords(sheet) {
   const { space, canvas } = sheet;
-  const kinds = [...space.state.kinds().keys()].filter((k) => k && !k.startsWith('_') && k !== 'file');
-  if (!kinds.length) return canvas.note('There are no records to review yet.');
-  const kind = el('select', { ariaLabel: 'Record kind' }, kinds.map((k) => el('option', { textContent: k, value: k })));
-  const records = el('select', { ariaLabel: 'Record' }), details = el('div'), status = el('p', { role: 'status', className: 'small' });
+  const kinds = () => [...space.state.kinds()].filter(([k]) => k && !k.startsWith('_') && k !== 'file');
+  if (!kinds().length) return canvas.note('There are no records to review yet.');
+  const body = el('div', { className: 'review' }), dialog = sheet.dialog('Review records', body);
+  const small = (textContent) => el('small', { textContent });
+  const count = (n) => `${n} record${n === 1 ? '' : 's'}`;
   const who = (d) => `${canvas.nameOf(d.by)} · ${new Date(d.at).toLocaleString()}`;
-  const note = el('textarea', { placeholder: 'Shared review note', ariaLabel: 'Shared review note', maxLength: 4000 });
-  function show() {
-    const id = records.value, row = space.state.get(id);
-    details.replaceChildren(); note.value = '';
-    if (!row) return;
+  const back = (label, run) => sheet.button(`‹ ${label}`, run, 'plain');
+  const entry = (name, note, run) => el('button', { className: 'item', onclick: run }, el('b', { textContent: name }), small(note));
+  const show = (...kids) => {
+    const inside = body.contains(document.activeElement);
+    body.replaceChildren(...kids); dialog.scrollTop = 0;
+    if (inside) canvas.goTo(dialog);
+  };
+  function browse() {
+    const all = kinds();
+    if (all.length === 1) return records(all[0][0]);
+    show(sheet.row(small(all.length ? 'Choose a kind of record.' : 'No records to review.'), sheet.button('Refresh', browse, 'plain')),
+      el('div', { className: 'list kinds' }, all.map(([kind, n]) => entry(kind, count(n), () => records(kind)))));
+  }
+  function records(kind, selected) {
+    const rows = space.state.list(kind);
+    if (!rows.length) return browse();
+    const status = el('small', { role: 'status', textContent: 'Only current, uncontested approvals are included.' });
+    const download = () => {
+      const { included, excluded, text } = verifiedCSV(space.state, kind, (by) => canvas.nameOf(by));
+      status.textContent = `${included} included, ${excluded} excluded.`;
+      if (!included) return;
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+      el('a', { download: 'verified.csv', href: url }).click(); setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    };
+    const list = el('div', { className: 'list records' });
+    let current;
+    for (const { id, title, name, text } of rows) {
+      const label = [title, name, text].find((v) => typeof v === 'string' && v.trim() && !v.startsWith('data:'));
+      const button = entry(label?.length > 120 ? `${label.slice(0, 120)}…` : label || id, review(space.state, id).status, () => inspect(kind, id));
+      if (label) button.title = id;
+      if (id === selected) current = button;
+      list.append(button);
+    }
+    show(sheet.row(kinds().length > 1 && back('All kinds', browse), small(`${kind} · ${count(rows.length)}`), sheet.button('Refresh', () => records(kind), 'plain')),
+      list, el('footer', { className: 'row' }, status, sheet.button('Export verified CSV', download)));
+    if (current) { canvas.goTo(current); current.scrollIntoView({ block: 'nearest' }); }
+  }
+  function inspect(kind, id, message = '', draft = '') {
+    const row = space.state.get(id);
+    if (!row) return records(kind);
     const seen = review(space.state, id), may = canvas.shapes && !canvas.looking;
-    const record = Object.fromEntries(Object.entries(row).filter(([k]) => !k.startsWith('$')));
-    details.append(el('b', { textContent: seen.status }), el('pre', { textContent: JSON.stringify(record, null, 2) }));
-    const write = async (fn) => {
+    const fields = el('dl');
+    for (const [key, v] of Object.entries(row)) if (!key.startsWith('$')) {
+      fields.append(el('dt', { textContent: key }), el('dd', { textContent: typeof v === 'string' && v.trim() ? v : JSON.stringify(v) }));
+    }
+    const status = el('small', { role: 'status', textContent: message });
+    const details = el('div', { className: 'decision' }, status, fields);
+    const write = async (fn, note) => {
       try {
         if (canvas.looking) throw Error('Come back to now first.');
         const changed = await fn();
-        refresh(); status.textContent = changed ? 'Saved.' : 'This changed meanwhile. Read it again before deciding.';
+        if (details.isConnected) inspect(kind, id, changed ? 'Saved.' : 'This changed meanwhile. Read it again before deciding.', changed ? '' : note?.value);
       } catch (e) { status.textContent = e.message; }
     };
     for (const { field, options } of seen.conflicts) {
@@ -29,29 +69,16 @@ export function reviewRecords(sheet) {
       for (const o of options) {
         const use = () => space.set({ [id]: { [field]: o.v } }, 'Resolved a field', true,
           () => !!space.state.get(id) && JSON.stringify(review(space.state, id)) === JSON.stringify(seen));
-        details.append(sheet.row(el('span', { className: 'grow', textContent: who(o) }), may && sheet.button('Use value', () => write(use))), el('pre', { textContent: JSON.stringify(o.v) }));
+        details.append(sheet.item(who(o), may && sheet.button('Use value', () => write(use))), el('pre', { textContent: JSON.stringify(o.v) }));
       }
     }
-    for (const d of seen.decisions) details.append(el('p', { textContent: `${who(d)} · ${d.choice}${d.stale ? ' · earlier source' : ''}` }), el('pre', { textContent: d.note }));
-    if (!may || seen.conflicts.length) return;
-    const choose = (v) => sheet.button(v, () => write(() => decide(space, seen, v, note.value)));
-    details.append(el('div', { className: 'examples' }, note), sheet.row(choose('Verified'), choose('Flagged')));
+    for (const d of seen.decisions) details.append(small(`${who(d)} · ${d.choice}${d.stale ? ' · earlier source' : ''}`), d.note ? el('p', { textContent: d.note }) : '');
+    if (may && !seen.conflicts.length) {
+      const note = el('textarea', { placeholder: 'Shared review note', ariaLabel: 'Shared review note', maxLength: 4000, value: draft });
+      const choose = (v) => sheet.button(v, () => write(() => decide(space, seen, v, note.value), note));
+      details.append(small('A new decision replaces earlier ones. Review again if any field changes.'), note, sheet.row(choose('Verified'), choose('Flagged')));
+    }
+    show(sheet.row(back('Records', () => records(kind, id)), small(seen.status)), details);
   }
-  function refresh() {
-    const selected = records.value;
-    const rows = space.state.list(kind.value);
-    records.replaceChildren(...rows.map(({ id }) => el('option', { value: id, selected: selected === id, textContent: `${review(space.state, id).status} · ${id}` })));
-    status.textContent = `${rows.length} records. Only current, uncontested approvals go in this CSV.`;
-    show();
-  }
-  const download = () => {
-    const { included, excluded, text } = verifiedCSV(space.state, kind.value, (by) => canvas.nameOf(by));
-    status.textContent = `${included} included, ${excluded} excluded.`;
-    if (!included) return;
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
-    el('a', { download: 'verified.csv', href: url }).click(); setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  };
-  kind.onchange = refresh; records.onchange = show; refresh();
-  sheet.dialog('Review records', el('p', { className: 'small', textContent: 'Members review the whole record. A change to any field needs a new decision. A new decision replaces those shown. Other exports do not apply this check.' }),
-    sheet.row(kind, sheet.button('Refresh', refresh)), sheet.row(records), status, details, sheet.row(sheet.button('Export verified CSV', download)));
+  browse();
 }

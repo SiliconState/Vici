@@ -50,9 +50,9 @@ With examples saved here, a model change or a save in the code editor must pass 
 
 ## Reviewing records
 
-In the panel under **This canvas**, open **Review records**. Members and admins can mark a record **Verified** or **Flagged** with a shared note. This is separate from any status field a tool writes. The review covers every field, so changing even one means reviewing it again. If two people decide offline, you see both decisions and notes after they reconnect. Resolve conflicting field values, then decide again. Refresh to see new changes.
+In the panel under **This canvas**, open **Review records**. Choose a kind if there’s more than one, then open a record to see its fields. Members and admins can mark it **Verified** or **Flagged** with a shared note. This is separate from any status field a tool writes. The review covers every field, so changing even one means reviewing it again. If two people decide offline, you see both decisions and notes after they reconnect. Resolve conflicting field values, then decide again. Refresh to see new changes.
 
-**Export verified CSV** checks the current records again. It leaves out unreviewed, changed, flagged and conflicting rows. A tool's own export does not do this automatically. Cells that could start spreadsheet formulas are prefixed with a single quote.
+Go back to **Records** to see the updated list. **Export verified CSV** checks the current records again. It leaves out unreviewed, changed, flagged and conflicting rows. A tool's own export does not do this automatically. Cells that could start spreadsheet formulas are prefixed with a single quote.
 
 ## Finding something
 

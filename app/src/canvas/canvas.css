@@ -188,6 +188,7 @@ html:not(.entering) body:not(.ready) #home { visibility: hidden; }
 .card.note { display: flex; align-items: center; gap: 12px; padding: 11px 12px 11px 15px; } .card.note span { flex: 1; } .card.note button { flex: none; }
 #cards .capture { order: 1; flex: none; } .capture span { overflow-wrap: anywhere; } .capture button { min-height: 40px; }
 .card.ask { width: min(340px, calc(100vw - 16px)); padding: 10px; } .card.ask textarea { width: 100%; border: 0; resize: vertical; background: none; padding: 4px 6px; min-height: 52px; }
+.card.ask .draft { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 8px; } .card.ask .preview { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; }
 .dialog .examples :is(input, textarea) { display: block; width: 100%; margin-block: 6px; }
 .dialog .examples textarea { min-height: 64px; resize: vertical; }
 .dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 35vh; overflow: auto; }
@@ -204,6 +205,22 @@ html:not(.entering) body:not(.ready) #home { visibility: hidden; }
 .list { display: flex; flex-direction: column; }
 .item { display: flex; align-items: center; gap: 12px; padding: 10px 4px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; text-align: left; color: inherit; font: inherit; } .item:first-child { border-top: 0; }
 .item b { display: block; font-weight: 500; overflow-wrap: anywhere; } button.item { cursor: pointer; } button.item:hover { background: var(--wash); } button.item b { flex: 1; }
+
+/* Scroll the records, keeping the way back and the export in sight. */
+.dialog:has(> .review > .list), .review { display: flex; flex-direction: column; }
+.review { min-height: 0; overflow-wrap: anywhere; }
+.review > .row:first-child { margin-bottom: 6px; } .review button.plain { margin-inline: -8px; }
+.review > .row:first-child small:last-child { text-align: right; }
+.review .list { max-height: 52vh; min-height: 48px; overflow: auto; scrollbar-width: thin; }
+.review .list .item { flex: none; padding-block: 13px; } .review .item:focus-visible { outline-offset: -2px; } .review .item small { white-space: nowrap; }
+.review .records b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.review footer { border-top: 1px solid var(--line); padding-top: 16px; gap: 12px; }
+.review footer small { flex-basis: 190px; }
+.decision dl { display: grid; grid-template-columns: minmax(60px, 22%) 1fr; gap: 8px 16px; margin: 0 0 14px; padding: 14px 0; border-block: 1px solid var(--line); }
+.decision dt { color: var(--muted); } .decision dd { margin: 0; } .decision [role=status]:empty { display: none; } .decision :is(dd, p) { white-space: pre-wrap; unicode-bidi: isolate; }
+.decision small { display: block; margin: 10px 0; } .decision textarea { display: block; width: 100%; min-height: 64px; resize: vertical; margin: 10px 0 14px; }
+.context { overflow-wrap: anywhere; } .context > .row { margin-top: 14px; }
+@media (max-height: 620px) { .decision dl { row-gap: 5px; } .decision textarea { min-height: 52px; } }
 
 /* --- the window with a tool's code. Its colours are mixed with the ink of the canvas, so they can be read whatever somebody makes of the look. */
 .code { --code-word: color-mix(in oklab, var(--ink) 22%, light-dark(#c2410c, #ffa270)); --code-text: color-mix(in oklab, var(--ink) 22%, light-dark(#15803d, #8ddba4)); --code-value: color-mix(in oklab, var(--ink) 22%, light-dark(#1d4ed8, #9dbcff)); --code-tag: color-mix(in oklab, var(--ink) 30%, light-dark(#6d28d9, #cdb4ff)); --code-name: color-mix(in oklab, var(--ink) 40%, light-dark(#0e7490, #8bd5e6)); --code-mark: color-mix(in srgb, light-dark(#1d4ed8, #9dbcff) 20%, transparent); --code-new: light-dark(#1d4ed8, #9dbcff);

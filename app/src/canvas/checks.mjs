@@ -18,7 +18,7 @@ export function examplesFor(sheet, p) {
   const refresh = () => {
     testing?.abort(); testing = null;
     shown = JSON.stringify(examples[id] ?? []);
-    list.replaceChildren(...(examples[id] ?? []).map((x, i) => sheet.row(el('span', { className: 'grow', textContent: `${x.button || 'Input'} → ${x.expected.slice(0, 80)}${x.url ? ' · GET pinned' : ''}` }), sheet.button('Remove', () => {
+    list.replaceChildren(...(examples[id] ?? []).map((x, i) => sheet.item(`${x.button || 'Input'} → ${x.expected.slice(0, 80)}${x.url ? ' · GET pinned' : ''}`, sheet.button('Remove', () => {
       save(examples[id]?.filter((_, j) => i !== j) ?? []);
     }))));
     run.disabled = !examples[id]?.length; results.replaceChildren();

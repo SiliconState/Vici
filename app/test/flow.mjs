@@ -120,6 +120,41 @@ sections.phone = async () => {
     await turn(320, 568); await p.run(() => app.canvas.focus('_piece:t2')); for (const at of ['start', 'center', 'end']) { await p.run((at) => app.canvas.frames.get('_piece:t2').el.scrollIntoView({ block: at }), at); await sleep(80); if (!(await where('.tab'))) continue; await hand('⋯'); const m = await where('.menu'); assert(whole(m, 320, 568), JSON.stringify([at, m])); await p.run(() => app.canvas.shut()); await hand('Change'); const b = await where('.card.ask'); assert(whole(b, 320, 568), JSON.stringify([at, b])); await p.run(() => app.canvas.box.close()); }
     await turn(390, 780);
   });
+  await check('a long tool name leaves the audience and Change beside it on a small phone', async () => {
+    await turn(320, 568);
+    try {
+      const name = 'Planning board for the rest of the year';
+      await p.run((name) => app.space.set({ '_piece:t2': { name } }), name); await x.aim(name);
+      assert(await p.inside('Bar', () => {
+        const bottom = (s) => document.querySelector(s).getBoundingClientRect().bottom;
+        return bottom('#about') === bottom('#who') && bottom('form .primary') <= bottom('#about');
+      }));
+    } finally { await p.run(() => app.space.set({ '_piece:t2': { name: 'Tool 2' } })); await turn(390, 780); }
+  });
+  await check('file downloads have separate rows and reviewing a long list leaves export in sight', async () => {
+    await turn(320, 568);
+    try {
+      const files = await p.run(async () => {
+        for (const name of ['One.pdf', 'Two.txt', 'Verylongname'.repeat(10) + '.csv']) await app.space.files.add(new File([name], name));
+        app.sheet.handoff();
+        const d = document.querySelector('.dialog'), buttons = [...d.querySelectorAll('button')].filter((b) => b.textContent === 'Download');
+        const rects = buttons.map((b) => b.getBoundingClientRect());
+        return [buttons.length, d.scrollWidth <= d.clientWidth, rects.every((r, i) => r.right === rects[0].right && (!i || r.top - rects[i - 1].bottom >= 12))];
+      });
+      assert.deepEqual(files, [3, true, true]);
+      await p.run(() => {
+        document.querySelector('.dialog').remove(); app.sheet.toggle(true);
+        [...document.querySelectorAll('#sheet button')].find((b) => b.textContent === 'Review records').click();
+        [...document.querySelectorAll('.dialog .kinds b')].find((b) => b.textContent === 'task')?.click();
+      });
+      await sleep(200);
+      assert(whole(await where('.dialog footer button'), 320, 568));
+      assert(await p.run(() => {
+        const d = document.querySelector('.dialog'), list = d.querySelector('.records');
+        return d.scrollHeight <= d.clientHeight && d.scrollWidth <= d.clientWidth && list.scrollHeight > list.clientHeight;
+      }));
+    } finally { await p.run(() => { document.querySelector('.dialog')?.remove(); app.sheet.toggle(false); }); await turn(390, 780); }
+  });
   await check('a ready-made tool is what one sees next, wherever it lies', async () => {
     await scroll(1e6); await p.run(() => { app.sheet.toggle(true); [...document.querySelectorAll('#sheet [data-part=ready] button')].find((b) => b.textContent === 'Decide').click(); }); const id = await until('it is there', () => p.run(() => { const q = app.canvas.pieces().find((q) => q.name === 'Decide'); return app.canvas.frames.get(q?.id)?.seen ? q.id : null; }));
     await until('it stands between the name and the bar', async () => { const r = await tool(id), [top, low] = await p.run(() => app.canvas.clear), mid = (r.y + r.b) / 2; return mid > top + 100 && mid < low - 100; });

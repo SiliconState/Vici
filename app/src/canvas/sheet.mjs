@@ -61,6 +61,7 @@ export class Sheet {
     home.dataset.state = state; home.querySelector('b').textContent = this.title; home.querySelector('small').textContent = text;
   }
   row(...kids) { return el('div', { className: 'row' }, ...kids); }
+  item(textContent, action) { return el('div', { className: 'item' }, el('span', { className: 'grow', textContent }), action); }
   part(name, title, ...kids) { const s = el('section', {}, el('h3', { textContent: title }), ...kids); s.dataset.part = name; return s; }
   /** Several of one kind, in one box. `on` is the one that is chosen, where one is. */
   cells(n, list, on) { const e = el('div', { className: 'cells' }, list.filter(Boolean).map(([text, run]) => { const b = this.button(text, run); if (on !== undefined) b.ariaPressed = String(text === on); return b; })); e.style.setProperty('--n', n); return e; }
@@ -128,11 +129,12 @@ export class Sheet {
       const show = (title, content) => el('details', {}, el('summary', { textContent: title }), el('pre', { textContent: content }));
       const d = this.dialog('Before you ask',
         el('b', { textContent: routes.join(' → ') || models.lacking() }),
-        el('p', { textContent: `${schemaOnly ? 'Schema only. ' : 'Records may be sampled. '}This is a preview now, not a saved snapshot. Repairs can send more code${schemaOnly ? '' : ' and error details'}. Only for me keeps your version private, not the records.` }),
+        el('p', { textContent: `${schemaOnly ? 'Schema only.' : 'Records may be sampled.'} The canvas can change before you send. Repairs may include more code${schemaOnly ? '' : ' and error details'}. Only for me keeps your version private, not the records.` }),
         el('p', { className: 'small', textContent: `Tools can request website access. Linux commands ${canvas.linux ? 'require permission' : 'are unavailable here'}. Ready-made tools need no model.` }),
         show('Request and canvas context', messages[0].content), show('Instructions', system),
         this.row(this.button('Model settings', () => { d.remove(); canvas.panel('model'); })));
-      d.querySelectorAll('pre').forEach((e) => { e.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;max-height:35vh;overflow:auto'; });
+      d.classList.add('context');
+      if (canvas.where === canvas.bar?.el || canvas.box?.contains(canvas.where)) canvas.goTo(d);
     } catch (e) { canvas.note(e.message); }
   }
   permissions({ id, name }) {
@@ -144,7 +146,7 @@ export class Sheet {
       if (!keys.size) list.textContent = 'No permissions remembered for this tool.';
       for (const power of keys) {
         const grant = grants[power], allowed = power === 'all' || grant?.ok, status = !grant ? 'Not now' : allowed ? 'Allowed' : 'Blocked';
-        list.append(this.row(el('span', { className: 'grow', textContent: `${powerName(power)} · ${status}` }), this.button(allowed ? 'Revoke' : 'Reconsider', async () => {
+        list.append(this.item(`${powerName(power)} · ${status}`, this.button(allowed ? 'Revoke' : 'Reconsider', async () => {
           try {
             if (grant) await canvas.changeGrant(id, power, grant, null);
             paused?.delete(power);
@@ -172,8 +174,12 @@ export class Sheet {
     this.draw(); pick.focus({ preventScroll: true }); pick.scrollIntoView({ block: 'nearest' });
   }
   handoff() {
-    this.dialog('Send just one file', el('p', { textContent: 'Download a file to send separately. It gives no access to the canvas. Check its contents before sending.' }),
-      el('div', { className: 'list' }, this.space.files.list.map((f) => this.row(el('span', { className: 'grow', textContent: String(f.name) }), this.button('Download', () => this.canvas.saveFile(f.id).catch((e) => this.canvas.note(e.message)))))));
+    this.dialog('Send just one file', el('p', { className: 'small', textContent: 'Check the file before you send it. It gives no access to the canvas.' }),
+      el('div', { className: 'list' }, this.space.files.list.map((f) => {
+        const save = this.button('Download', () => this.canvas.saveFile(f.id).catch((e) => this.canvas.note(e.message)));
+        save.ariaLabel = `Download ${f.name}`;
+        return this.item(String(f.name), save);
+      })));
   }
   /** One after the other: whoever presses twice gets one link, and not two that are open. */
   invite() { const p = (this.asking ?? Promise.resolve()).then(() => this.link()); this.asking = p.catch(() => {}); return p; }

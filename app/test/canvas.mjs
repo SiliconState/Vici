@@ -207,7 +207,7 @@ sections.hands = async () => {
     });
     try {
       await p.inside('Bar', () => about.querySelector('button').click());
-      await until('the old focus arrived', () => p.inside('Bar', () => document.querySelector('#preview').textContent.startsWith('Between')));
+      await until('the old focus arrived', () => p.inside('Bar', () => document.querySelector('#preview').title.includes('Between')));
       assert.deepEqual(await p.inside('Bar', () => [about.hidden, document.querySelector('form > button').textContent]), [true, 'Make']);
     } finally { await p.run(() => { globalThis.clearAim?.(); delete app.canvas.aimFrom; app.canvas.tellAll('work'); }); }
   });

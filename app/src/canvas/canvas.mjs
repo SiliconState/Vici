@@ -508,7 +508,7 @@ export class Canvas {
   /** Where one says what one wants, as long as somebody has not taken it away. */
   get bar() { return [...this.frames.values()].find((f) => EDGES.has(f.dock) && f.code.includes('space.build')) ?? null; }
   key({ key, shift, held, up }) {
-    if (key === 'escape') { if (up) { clearTimeout(this.escape); this.escape = null; return; } if (held || this.escape) return; this.escape = setTimeout(() => this.onDot?.(), 700); const at = document.activeElement, q = [...this.cards.querySelectorAll('.asks')].at(-1); if (this.shut || this.box) { this.shut?.(); this.box?.close(); } else if (q && !at?.closest('.dialog, #sheet, #chat, #finder')) { if (q.contains(at)) q.no(); else q.focus({ preventScroll: true }); } else if (this.large.id && !this.cards.querySelector('.dialog')) this.large.close(); else this.onEscape?.(); return; }
+    if (key === 'escape') { if (up) { clearTimeout(this.escape); this.escape = null; return; } if (held || this.escape) return; this.escape = setTimeout(() => this.onDot?.(), 700); const at = document.activeElement, q = [...this.cards.querySelectorAll('.asks')].at(-1); if (this.shut || (this.box && !at?.closest('.dialog'))) { this.shut?.(); this.box?.close(); } else if (q && !at?.closest('.dialog, #sheet, #chat, #finder')) { if (q.contains(at)) q.no(); else q.focus({ preventScroll: true }); } else if (this.large.id && !this.cards.querySelector('.dialog')) this.large.close(); else this.onEscape?.(); return; }
     if (key === 'z') return this.undo({ again: shift }); if (key === 'f') return void (!held && this.onFind?.());
     if (key === 'k') { if (this.large.id) return this.write(this.piece(this.large.id), this.large.change.getBoundingClientRect()); const f = this.bar; if (f) { f.give(); f.post({ said: ['focus', null, null] }); } else this.write(null); }
   }
@@ -641,7 +641,9 @@ export class Canvas {
       if (this.lacks()) return;
       box.close(); this.build(text, p?.id ?? null, where, only.checked, true);
     } }), why = el('p', { className: 'small bad', hidden: true });
-    const box = el('div', { className: 'card ask' }, t, why, el('button', { className: 'plain', textContent: `Preview context · ${this.models.label()}`, onclick: () => this.onPreview?.(t.value, p, only.checked) }), el('div', { className: 'row' }, p || (just && this.shapes) ? el('label', { className: 'only', title: 'Only you get this version of the tool. What is in it stays shared.' }, only, 'Only for me') : el('small', { className: 'grow', textContent: this.models.label() }), el('button', { textContent: 'Cancel', onclick: () => box.close() }), go)); box.close = () => { box.remove(); if (this.box === box) this.box = null; }; this.box = box;
+    const preview = el('button', { className: 'plain preview', title: `Preview context · ${this.models.label()}`, ariaLabel: 'Preview context', ariaHasPopup: 'dialog', onclick: () => this.onPreview?.(t.value, p, only.checked),
+      innerHTML: '<svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1 9Q9 -2 17 9Q9 20 1 9Z"/><circle cx="9" cy="9" r="2.4"/></svg>' });
+    const box = el('div', { className: 'card ask' }, el('div', { className: 'draft' }, t, preview), why, el('div', { className: 'row' }, p || (just && this.shapes) ? el('label', { className: 'only', title: 'Only you get this version of the tool. What is in it stays shared.' }, only, 'Only for me') : null, el('button', { textContent: 'Cancel', onclick: () => box.close() }), go)); box.close = () => { box.remove(); if (this.box === box) this.box = null; }; this.box = box;
     t.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go.click(); } if (e.key === 'Escape') { e.stopPropagation(); box.close(); } }; this.cards.append(box); if (at) this.beside(box, at); t.focus();
   }
   /** Two tools have a child: a new piece made from both, over the records of both. The two stay as they are. */

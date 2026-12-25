@@ -83,15 +83,36 @@ try {
     }, v);
     try {
       assert(await write('What is this?'));
-      await p.inside('Bar', () => document.querySelector('#preview').click()); await shows('Before you ask');
+      assert(await p.inside('Bar', () => {
+        const eye = document.querySelector('[aria-label="Preview context"]'), text = document.querySelector('textarea').getBoundingClientRect();
+        return eye.getBoundingClientRect().bottom <= text.bottom && eye.getBoundingClientRect().left >= text.right;
+      }));
+      await p.click(...await p.find('Bar', '#preview')); await shows('Before you ask');
       const prompt = await p.run(() => [...document.querySelectorAll('.dialog pre')].map((e) => e.textContent));
-      await p.run(() => document.querySelector('.dialog').remove());
+      assert(await p.run(() => document.activeElement.matches('.dialog')));
+      await p.key('Escape'); await until('the draft again', () => p.run(() => !document.querySelector('.dialog')));
       const n = model.asked.length;
       await p.inside('Bar', () => document.querySelector('form').requestSubmit());
       await until('the previewed request', () => model.asked.length > n); await x.idle();
       assert.deepEqual(prompt, model.asked.at(-1).messages.map((m) => m.content).reverse());
       assert.equal(await write('@everyone Lunch?'), false);
     } finally { await write(''); }
+  });
+  await check('preview beside a tool change takes no extra line; Escape leaves the draft alone', async () => {
+    const n = model.asked.length;
+    try {
+      await p.run(() => app.canvas.write(app.canvas.piece('_piece:board'), null, null, true, 'Keep this draft'));
+      await p.key('Tab');
+      assert(await p.run(() => {
+        const eye = document.activeElement, text = document.querySelector('.card.ask textarea').getBoundingClientRect();
+        return eye.ariaLabel === 'Preview context' && eye.getBoundingClientRect().bottom <= text.bottom;
+      }));
+      await p.key('Enter'); await shows('Before you ask');
+      assert(await p.run(() => document.querySelector('.dialog pre').textContent.includes('Keep this draft')));
+      await p.key('Escape');
+      assert.deepEqual(await p.run(() => [!!document.querySelector('.dialog'), document.querySelector('.card.ask textarea')?.value]), [false, 'Keep this draft']);
+      assert.equal(model.asked.length, n);
+    } finally { await p.run(() => { document.querySelector('.dialog')?.remove(); app.canvas.box?.close(); }); }
   });
   await check('a repair cannot reuse the old prompt after turning on Schema only', async () => {
     const n = model.asked.length, build = x.build('Make a globe', null, null, false, true);
@@ -456,12 +477,23 @@ try {
     await p.run(() => {
       app.sheet.toggle(true);
       [...document.querySelectorAll('#sheet button')].find((b) => b.textContent === 'Review records').click();
-      const kind = document.querySelector('.dialog [aria-label="Record kind"]'); kind.value = 'unrelated'; kind.onchange();
+      [...document.querySelectorAll('.dialog .kinds button')].find((b) => b.querySelector('b').textContent === 'unrelated').click();
+    });
+    await click('Refresh');
+    assert(await p.run(() => !document.querySelector('.dialog select') && document.querySelector('.dialog footer button').textContent === 'Export verified CSV'));
+    await p.run(() => {
+      document.querySelector('.dialog .records button').click();
+      document.querySelector('.dialog textarea').value = 'My note';
       return app.space.set({ 'unrelated:x': { secret: 'corrected' } });
     });
-    await click('Verified'); await shows('changed meanwhile'); await click('Verified'); await shows('Saved.');
+    assert.equal(await p.run(() => !!document.querySelector('.dialog footer')), false);
+    await click('Verified'); await shows('changed meanwhile');
+    assert.equal(await p.run(() => document.querySelector('.dialog textarea').value), 'My note');
+    await click('Verified'); await shows('Saved.');
     assert.equal(await p.run(() => app.space.state.get('_review:unrelated:x').decision.choice), 'Verified');
     assert.equal(await p.run(() => app.canvas.row('_review:unrelated:x')), null);
+    await click('‹ Records');
+    assert.equal(await p.run(() => document.activeElement.querySelector('small').textContent), 'Verified');
     await p.run(() => document.querySelector('.dialog').remove());
   });
   await check('a failed address update preserves the working server; forgetting it stops use in another tab', async () => {
