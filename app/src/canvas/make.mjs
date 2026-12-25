@@ -17,18 +17,18 @@ export function prepare(host, { text, target, recent, just, part = null }) {
   const basis = (p) => ({ ...p, code: just ? p.code : p.shared, from: madeIn(host, p.id) });
   const pieces = host.pieces(state).map(basis), here = (p) => (p && pieces.find((x) => x.id === p.id)) ?? null;
   const named = pieces.filter((p) => p.id === target?.id || speaksOf(text, p.name)).map((p) => p.name);
+  const more = Math.max(0, text.length + (part ? Math.min(part.of.length, 20_000) : 0) - 4000), room = host.models.room?.((here(target)?.code?.length ?? 0) + more) ?? 60_000, budget = Math.max(Math.min(room, 8000), room - more);
   const kinds = [];
   for (const [kind, count] of state.kinds()) {
     if (host.hidden(kind) || kind.startsWith('_')) continue;
     const used = usedBy(pieces, kind);
     if (!speaksOf(text, kind) && !speaksOf(text, kind + 's') && !used.some((name) => named.includes(name)) && !(isQuestion(text) && !named.length)) continue;
-    const rows = state.list(kind, 300).map((r) => {
+    const rows = state.list(kind, room > 60_000 ? 2000 : 300).map((r) => {
       const { key, parts, step, ...plain } = r;
       return { ...(kind === 'file' ? plain : r), $by: host.nameOf(r.$by) };
     });
     kinds.push({ kind, count, rows, used });
   }
-  const room = host.models.room?.() ?? 60_000, budget = Math.max(Math.min(room, 8000), room - Math.max(0, text.length + (part ? Math.min(part.of.length, 20_000) : 0) - 4000));
   const before = schemaOnly ? [] : host.chat?.before(just, part?.id) ?? [];
   const q = brief({ text, pieces, kinds, people: host.space.everyone().filter((p) => !p.machine), target: here(target), recent: here(recent), before, look: worn_(state), budget, linux: !!host.linux, schemaOnly, part, several: !part && room >= 8000 }); // a model with little room needs all of it to mend what it wrote
   return { ...q, pieces, basis, here, room, schemaOnly, kinds, part, text };

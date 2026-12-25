@@ -3,7 +3,7 @@
 // Everything else on screen, the bar you type in and the background too, is a piece that anyone can have changed.
 import { Frame, addKept, readsSite } from './frame.mjs';
 import { dressOf } from './theme.mjs'; import { isDark, onLook } from './look.mjs';
-import { another, make } from './make.mjs'; import { apart } from './parts.mjs'; import { Trails } from './trail.mjs';
+import { another, make } from './make.mjs'; import { apart, tooMany } from './parts.mjs'; import { Trails } from './trail.mjs';
 import { permission } from './permissions.mjs';
 import { MOST, tooLong } from './request.mjs';
 import { forgetTurn, interrupted, receipt } from './session.mjs';
@@ -681,12 +681,17 @@ export class Canvas {
     const keep = (ok, says, made) => { if (!typed && !title && !w.of && !made?.length) return; this.remember(w.id, { ...say(says, made), ...(typed && w.text !== w.title && { whole: w.text }), piece: w.piece, at: w.at, ok, just }); };
     const end = !id && (typed || title) ? this.begun(w) : null, trail = await this.trails.begin(w.id, () => show({}), resume?.step.round ?? 0); w.trail = trail; show({}, true); this.tellOthers(); let turns = false;
     try {
-      if (line) { w.state = 'Waits its turn'; await Promise.race([line.turn().then(() => { if (stop.signal.aborted && !turns) line.over(); turns = !stop.signal.aborted; }), new Promise((ok) => stop.signal.addEventListener('abort', ok, { once: true }))]); stop.signal.throwIfAborted(); }
+      stop.signal.throwIfAborted();
+      if (line) {
+        const wait = line.turn(); if (!wait) turns = true; else { show({ state: 'Waits its turn' }, true); await Promise.race([wait.then(() => { if (stop.signal.aborted) line.over(); else turns = true; }), new Promise((ok) => stop.signal.addEventListener('abort', ok, { once: true }))]); }
+        stop.signal.throwIfAborted();
+      }
       // A receipt can restore an answer, not a tool's permission or an
       // audience restriction. Leave those requests as drafts on reload.
       const sessionId = typed && !checkPermission && !anyone ? w.id : null;
       const done = await make(this, { text: w.text, words: w.title, target: piece, recent, near, just, anyone, signal: stop.signal, show, tells, sessionId, resume, checkPermission, trail, part });
       if (done.parts) {
+        const no = tooMany(done.parts.length); if (no) throw Error(no); // before anybody is told that they are being done
         // From here on the request itself is answered, and each part stands for itself: also after the page was loaded again.
         const sent = open && await this.space.set(tells(done.whole, []), w.title, false, async () => { await checkPermission?.(); return !stop.signal.aborted && !this.gone; }).catch((e) => { if (e.interrupted) throw e; return null; });
         stop.signal.throwIfAborted(); if (!sent) keep(true, done.whole); show({ room: null, box: null, words: 0 });
@@ -1006,7 +1011,8 @@ export class Canvas {
     if (!f.trial) await this.allow(f, 'thinking', { title: `Let “${f.name}” see how your models work?`, text: 'It sees what goes to them, what they think and what they answer, for everything you ask for here.' });
     if (!f.dead) { f.feeds.add('thinking'); f.post({ feed: ['thinking', this.thinkingOf(f)] }); }
   }
-  tellThinking() { for (const f of this.running()) if (f.feeds.has('thinking') && !f.trial) f.post({ feed: ['thinking', this.thinkingOf(f)] }); }
+  tellThinking() { this.thinkingSoon ??= setTimeout(() => { this.thinkingSoon = null; this.tellThinkingNow(); }, 150); } // there can be a lot of it, and several write at the same time
+  tellThinkingNow() { for (const f of this.running()) if (f.feeds.has('thinking') && !f.trial) f.post({ feed: ['thinking', this.thinkingOf(f)] }); }
   tellAll(what, v) { for (const f of this.running()) if (f.feeds.has(what)) f.post({ feed: [what, (v ??= this.feedOf(what))] }); }
   trouble(f, p) { if (!f.trial && !f.poke) { console.warn(`[${f.name}]`, p.text, p.line ?? ''); if (this.written.has(f.id)) this.onDraft?.(f.id, p); } }
 

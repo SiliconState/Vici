@@ -127,7 +127,8 @@ export class Chat {
   // --- drawing it
   soon() { this.clock ??= setTimeout(() => this.draw(), 120); }
   /** How far one's own requests are changes many times a second: only those words, then. */
-  live() {
+  live() { this.beat ??= setTimeout(() => { this.beat = null; this.follow(); }, 50); } // once for all that are under way at the same time
+  follow() {
     let known = true; const all = new Map(), end = this.open && this.atEnd; for (const r of this.rows.values()) for (const h of r.hows ?? []) all.set(h.key, h);
     for (const w of this.canvas.works) if (!w.job) { const h = all.get(`_said:${w.id}`); if (w.on && h?.state) h.tell(this.doing(w.state, w.words)); else if (w.on || h?.state) known = false; } if (end) this.toEnd(); if (!known) this.soon();
   }
@@ -188,14 +189,14 @@ export class Chat {
   }
   /** The request as it would go out now: see ahead(). */
   coming() {
-    const { canvas, draft } = this, { models } = canvas, { text, piece = null, just = false } = draft.get(), target = piece && canvas.piece(piece), recent = !target && canvas.recent?.at > Date.now() - 900_000 ? canvas.piece(canvas.recent.id) : null, to = models.line().map((r) => models.label(r)).join(', or else ') || models.lacking(); let why = null;
+    const { canvas, draft } = this, { models } = canvas, { text, piece = null, just = false } = draft.get(), target = piece && canvas.piece(piece), recent = !target && canvas.recent?.at > Date.now() - 900_000 ? canvas.piece(canvas.recent.id) : null, line = models.line(), to = line.length ? `Goes to ${line.map((r) => models.label(r)).join(', or else ')}` : models.lacking(); let why = null;
     try { const q = prepare(canvas, { text: text.trim(), target, recent, just: just || !canvas.shapes }), sent = q.messages[0].content; Object.assign(draft.step, { name: given(q), text: sent, guide: q.system }); } catch (e) { why = e.message; }
     return { text: text.trim(), just, to, why, about: target?.name ?? null, steps: why ? [] : [draft.step], says: JSON.stringify([text.trim(), just, to, why, target?.name]) };
   }
   unsent({ text, just, to, why, about }) {
-    const me = this.space.me.pub, steps = this.steps.get('draft') ?? new Steps(); this.steps.set('draft', steps); const quiet = (text, title, run) => el('button', { type: 'button', className: 'quiet', textContent: text, title, onclick: run });
-    return { el: el('article', { className: 'turn unsent', ariaLabel: 'Not sent yet' }, this.face(me), el('div', {}, el('p', { className: 'from' }, el('b', { textContent: 'You' }), el('small', { textContent: 'not sent yet' }), el('span', { className: 'acts' }, quiet('×', 'Close this. What you wrote stays where it is.', () => this.behind()))), el('p', { className: 'words', dir: 'auto' }, about && el('b', { textContent: `${about}: ` }), text || 'What you write stands here.'),
-      el('div', { className: 'answer' }, el('p', { className: 'by' }, el('span', { textContent: [just && 'Only for you', `Goes to ${to}`].filter(Boolean).join(' · ') }), quiet('Change', 'Choose the model, and what it may see', () => this.canvas.panel('model'))), why ? el('div', { className: 'says bad', textContent: why }) : steps.el, el('p', { className: 'small', textContent: 'If something has to be mended on the way, its code and what went wrong go there too. All of it stands here afterwards.' })))) };
+    const me = this.space.me.pub, steps = this.steps.get('draft') ?? new Steps(); this.steps.set('draft', steps); this.held.push(steps.hold()); const quiet = (text, title, run) => el('button', { type: 'button', className: 'quiet', textContent: text, title, onclick: run });
+    return { el: el('article', { className: 'turn unsent', ariaLabel: 'Not sent yet', ariaLive: 'off' }, this.face(me), el('div', {}, el('p', { className: 'from' }, el('b', { textContent: 'You' }), el('small', { textContent: 'not sent yet' }), el('span', { className: 'acts' }, quiet('×', 'Close this. What you wrote stays where it is.', () => this.behind()))), el('p', { className: 'words', dir: 'auto' }, about && el('b', { textContent: `${about}: ` }), text || 'What you write stands here.'),
+      el('div', { className: 'answer' }, el('p', { className: 'by' }, el('span', { textContent: [just && 'Only for you', to].filter(Boolean).join(' · ') }), quiet('Change', 'Choose the model, and what it may see', () => this.canvas.panel('model'))), why ? el('div', { className: 'says bad', textContent: why }) : steps.el, el('p', { className: 'small', textContent: 'If something has to be mended on the way, its code and what went wrong go there too. You can follow that here.' })))) };
   }
   /** What it says while it is folded away: the last thing that somebody else has said since one last looked, and how many there are. */
   small(news) {

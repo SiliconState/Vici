@@ -155,7 +155,7 @@ export function brief({ text, pieces, kinds, people, target, recent = null, befo
   if (target && !full.some((p) => p.id === target.id)) throw Error(`${target.name} is too large for this model: it would not see all of it, and make something else instead. Choose a larger model.`);
   const where = (p) => (p.dock ? { back: 'behind everything, full screen, cannot be clicked', over: 'over everything, full screen, cannot be clicked' }[p.dock] ?? `fixed to the ${p.dock}${{ start: ' left', end: ' right' }[p.align] ?? ' edge'}, ${p.w}x${p.h}` : `${p.w}x${p.h}`);
   const lines = ['THE CANVAS NOW', pieces.length ? 'Pieces:\n' + pieces.map((p) => `- ${p.name} (${where(p)})${p.id === recent?.id ? ', made or changed for this person just now, so they may mean this one' : ''}`).join('\n') : 'No pieces yet.', kinds.length ? 'Records in it:\n' + kinds.map((k) => `- ${k.kind} (${k.count}): ${shapeText(k.rows, schemaOnly)}.${k.used?.length ? ` Used by ${k.used.join(', ')}.` : ''}`).join('\n') : 'No records yet.', schemaOnly ? 'People omitted.' : `People: ${people.map((p) => p.name).join(', ')}`, ...(look ? [`Its look: ${JSON.stringify(look)}`] : [])];
-  const about = new Set(named.map((p) => p.name)), rows = schemaOnly ? '' : rowsText(kinds, Math.min(isQuestion(text) ? 30_000 : 6000, budget / 3), (k) => Number(text.toLowerCase().includes(k.kind) || !!k.used?.some((n) => about.has(n))));
+  const about = new Set(named.map((p) => p.name)), rows = schemaOnly ? '' : rowsText(kinds, Math.min(isQuestion(text) ? 60_000 : 6000, budget / 3), (k) => Number(text.toLowerCase().includes(k.kind) || !!k.used?.some((n) => about.has(n))));
   if (rows) lines.push(`THE RECORDS (today is ${new Date().toISOString().slice(0, 10)})\n${rows}`);
   if (full.length) lines.push(`CODE NOW${full.length < usable.length ? ' (of the pieces that matter here)' : ''}`, ...full.map((p) => `Piece ${p.name}:\n\`\`\`html\n${p.code}\n\`\`\``));
   const said = schemaOnly ? '' : saidText(before, Math.min(2400, budget / 12)); if (said) lines.push(`SAID BEFORE (all of it is done; only for you to understand the request)\n${said}`);
@@ -181,7 +181,7 @@ function lookIn(text, sure) {
 function partsIn(text) {
   const out = [];
   for (const line of text.split('\n')) {
-    const [, name, what] = /^\s{0,3}(?:[-*•]\s+|\d{1,2}[.)]\s+)?(?:\*\*|["“])?([^:：\n]{1,60}?)(?:\*\*|["”])?\s*[:：](?:\*\*)?\s*(\S.*)$/.exec(line) ?? [], same = name && out.find((p) => p.name.toLowerCase() === name.toLowerCase());
+    const [, name, what] = /^\s{0,3}(?:[-*•]\s+|\d{1,2}[.)]\s+)?(?:\*\*|["“])?([^:：\n]{1,60}?)(?:\*\*|["”])?\s*[:：](?!\/\/)(?:\*\*)?\s*(\S.*)$/.exec(line) ?? [], same = name && out.find((p) => p.name.toLowerCase() === name.toLowerCase());
     if (same) same.what += ` ${what.trim()}`; else if (name) out.push({ name: name.trim(), what: what.trim() }); else if (out.length && line.trim()) out.at(-1).what += ` ${line.trim()}`;
   }
   return out;

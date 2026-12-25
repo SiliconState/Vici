@@ -3,7 +3,7 @@
 import { asked, direct, isClaude, nameOf, pass, rowsOf, titleOf } from './providers.mjs'; import { whole } from './whole.mjs'; import { hereAt } from '../core/near.mjs';
 const PLACE = ['this computer', 'your machine', 'lent to you', 'the internet'];
 
-/** A route: { id, name, where, near: 0 to 3, free, room (characters it can take), is (see `whose`), think({ system, messages, signal, onText, onThought, talk }) -> { text } }.
+/** A route: { id, name, where, near: 0 to 3, free, room (characters it can take), ample (it has that room already, and using it costs no more memory), lines (how many requests it answers at the same time), is (see `whose`), think({ system, messages, signal, onText, onThought, talk }) -> { text } }.
  * onThought hears what a model thinks before it writes, from those that tell.
  * `only`: it answers this person alone, by a plan of theirs, and is never offered to others. A source: { routes() -> [route], on?(run), look?() }. */
 /** How many billion numbers a model is made of, as far as its server or its name says. Most that say nothing are of middling size. */
@@ -24,7 +24,11 @@ export const whose = (base, model) => { let at = String(base); try { const u = n
 /** Whose cloud a model of Ollama runs in, by its name: then it is not on this computer, though it is listed there. */
 export const cloudOf = (model) => (/[:-]cloud$/.test(model) ? 'ollama.com' : null);
 
+/** How much of a canvas a model gets to read, in characters: as a rule, and at the most. */
+const USUAL = 60_000, FULL = 200_000;
+
 export class Models {
+  reads = {};
   constructor({ sources = [], keep, far = false, inWorker = null }) { this.inWorker = inWorker; this.far = far; this.sources = sources; this.keep = keep; this.hears = new Set(); this.asked = new Map(); this.all = []; this.chosen = null; for (const s of sources) s.on?.(() => this.look(s)); }
   async open(channel = null) {
     this.channel = channel;
@@ -39,9 +43,9 @@ export class Models {
       if (saving) await saving;
       const [choice, policy] = await Promise.all([this.keep.get('model'), this.keep.get('modelPolicy')]);
       if (saving !== this.saving) return this.settings();
-      const chosen = choice ?? null, localOnly = policy?.localOnly === true, schemaOnly = policy?.schemaOnly === true;
-      if (this.chosen === chosen && this.localOnly === localOnly && this.schemaOnly === schemaOnly) return;
-      Object.assign(this, { chosen, localOnly, schemaOnly });
+      const chosen = choice ?? null, localOnly = policy?.localOnly === true, schemaOnly = policy?.schemaOnly === true, reads = policy?.reads ?? {};
+      if (this.chosen === chosen && this.localOnly === localOnly && this.schemaOnly === schemaOnly && JSON.stringify(this.reads) === JSON.stringify(reads)) return;
+      Object.assign(this, { chosen, localOnly, schemaOnly, reads });
     } catch { throw Object.assign(Error('Could not check your model settings. No request sent.'), { interrupted: true }); }
     for (const run of this.hears) run();
   }
@@ -56,7 +60,7 @@ export class Models {
   }
   policy(patch) {
     // Ticking one box must not untick the other in another tab.
-    const merge = (old) => ({ localOnly: old?.localOnly === true, schemaOnly: old?.schemaOnly === true, ...patch });
+    const merge = (old) => ({ localOnly: old?.localOnly === true, schemaOnly: old?.schemaOnly === true, ...(old?.reads && { reads: old.reads }), ...(typeof patch === 'function' ? patch(old) : patch) });
     const key = 'modelPolicy';
     const write = async () => this.keep.change ? this.keep.change(key, merge) : this.keep.set(key, merge(await this.keep.get(key)));
     return this.save(write());
@@ -70,7 +74,7 @@ export class Models {
     const ask = async (s) => { try { return await Promise.race([s === only && checked ? s.routes(checked) : s.routes(), new Promise((r) => setTimeout(r, 6000, []))]); } catch { return []; } };
     for (const s of this.sources) if (!only || s === only || !this.asked.has(s)) this.asked.set(s, ask(s)); const n = (this.n = (this.n ?? 0) + 1), lists = await Promise.all(this.sources.map((s) => this.asked.get(s)));
     if (n < (this.got ?? 0)) return this.all; this.got = n;
-    const shown = () => JSON.stringify([this.label(), this.all.map((r) => [r.id, r.near, r.free, r.also])]), was = shown();
+    const shown = () => JSON.stringify([this.label(), this.all.map((r) => [r.id, r.near, r.free, r.room, r.also])]), was = shown();
     // Found twice, it is listed once: as the first source knows it, which asked the server itself. It still answers to its other names.
     const all = []; for (const r of lists.flat()) { const twin = r.is && all.find((x) => x.is === r.is); if (twin) twin.also.push(r.id); else all.push({ ...r, i: all.length, also: [] }); }
     this.all = all.sort((a, b) => place(a) - place(b) || a.i - b.i); if (only?.checkServer || shown() !== was) for (const run of this.hears) run(); return this.all;
@@ -91,8 +95,12 @@ export class Models {
   get first() { return this.line()[0] ?? null; }
   ready() { return !!this.first; }
   free() { return this.first?.free === true; }
-  /** How many characters of what is on the canvas may go along with a request. More than this helps no model, and makes the ones at home slow. */
-  room() { return Math.min(this.first?.room ?? 60_000, this.first?.near === 3 ? 200_000 : 60_000); }
+  /** Whether the model that is next reads as much of a large canvas as it can take, or only what matters most. It does so by itself where the room for it is there already. Where a model at home would
+   * have to be loaded anew for that, with more memory, it does not. Either can be changed, for each model. null: it can take no more than that anyway, so there is nothing to choose. */
+  get large() { const r = this.first; return r?.room > USUAL ? this.reads[r.is ?? r.id] ?? (r.near === 3 || r.ample === true) : null; }
+  read(large) { const r = this.first; return r ? this.policy((old) => ({ reads: { ...old?.reads, [r.is ?? r.id]: large } })) : Promise.resolve(); }
+  /** How many characters of what is on the canvas may go along with a request. `least`: what it cannot do without, such as the tool that is to be changed, goes along wherever it fits. */
+  room(least = 0) { return Math.min(this.first?.room ?? USUAL, Math.max(this.large ? FULL : USUAL, least)); }
   /** Whether a whole question fits, and an answer of so many letters after it, as far as anybody knows. How much a model takes is reckoned back from `room`, which is all
    * that is known of a lent one: see `fit` below. */
   fits({ system = '', messages, talk = {}, letters = Infinity }) { const room = (talk.route ?? this.first)?.room; if (!room) return true; const half = (room * MORE + GUIDES) / LETTERS, most = half + Math.min(half, WRITE); return asks(system, messages) + Math.min(letters / LETTERS, half, WRITE) <= most; }
@@ -206,21 +214,22 @@ export function servers({ saved = async () => [], call = (...a) => fetch(...a), 
   /** Of several on one server, the one that is likely to do best goes first: not a very small one, and rather one made for writing programs. Else as the server lists them. */
   const best = (id, size) => (billions(id, size) < 3 ? 2 : 0) + (/cod(e|er|ing)|devstral/i.test(id) ? 0 : 1);
   const short = (id) => id.split('/').pop().replace(/\.gguf$/i, '').slice(0, 40), fit = (most) => (most > 0 ? { room: Math.max(4000, Math.round(((most - Math.min(WRITE, most / 2)) * LETTERS - GUIDES) / MORE)) } : {});
-  const route = (base, model, name, key, call, { most = null, far = null, size = null, longest = null, title = null, ollamaAt = null, thinks = false } = {}) => {
+  const route = (base, model, name, key, call, { most = null, ample = false, lines = null, far = null, size = null, longest = null, title = null, ollamaAt = null, thinks = false } = {}) => {
     // A server may still accept the model by name when discovery failed.
     if (isHere(base) || isHome(base)) far ||= cloudOf(model);
     const here = isHere(base) && !far, home = isHome(base) && !far;
     const type = ollamaAt ? 'ollama' : isClaude(base) ? 'claude' : 'chat';
     const options = { model, key, ...(ollamaAt ? { root: ollamaAt, most } : { base, ...(type === 'claude' ? { most: longest, thinks } : { more: asked(base) }) }) };
     const think = { ollama, chat, claude }[type]({ ...options, call });
-    return { id: `url:${base}|${model}`, is: whose(base, model), name: title ?? short(model), where: here ? `${name}, this computer` : far ?? nameOf(base) ?? new URL(base).host, near: here ? 0 : home ? 1 : 3, free: here || (home && !key), tiny: billions(model, size) < 3, ...fit(most), think, stream: () => ({ type, options }) };
+    return { id: `url:${base}|${model}`, is: whose(base, model), name: title ?? short(model), where: here ? `${name}, this computer` : far ?? nameOf(base) ?? new URL(base).host, near: here ? 0 : home ? 1 : 3, free: here || (home && !key), tiny: billions(model, size) < 3, ...fit(most), ...(ample && { ample }), ...(lines > 0 && { lines }), think, stream: () => ({ type, options }) };
   };
   /** The models of a server, each as what `route` needs to know. Any server may be Ollama, wherever it is, and that one is asked in its own way. Both questions go out
    * at once, so that one that is switched off holds nobody up twice; what it turned out to be is remembered. */
-  const own = new Map();
+  const own = new Map(), started = new Map();
   const list = async (base, key, call, ms = PATIENCE, want = null) => {
+    const since = Date.now();
     const meant = (name) => name === want || name === `${want}:latest`, among = (all, name, rank) => (want ? all.filter((m) => meant(name(m))) : all.filter((m) => fine(name(m))).sort((a, b) => rank(a) - rank(b)).slice(0, 12)); // one that was chosen by name counts wherever it stands in the list
-    const ask = async (url, body) => { const r = await call(url, { ...direct, signal: AbortSignal.timeout(ms), headers: { ...pass(base, key), ...(body && { 'content-type': 'application/json' }) }, ...(body && { method: 'POST', body: JSON.stringify(body) }) }); if (!r.ok) throw Error(String(r.status)); return r.json(); }, fine = (x) => typeof x === 'string' && !/embed|rerank|whisper|tts/i.test(x), root = /\/v1$/.test(base) && !nameOf(base) ? base.slice(0, -3) : null; // a provider that is known by name is no Ollama
+    const ask = async (url, body, most = ms) => { const r = await call(url, { ...direct, signal: AbortSignal.timeout(most), headers: { ...pass(base, key), ...(body && { 'content-type': 'application/json' }) }, ...(body && { method: 'POST', body: JSON.stringify(body) }) }); if (!r.ok) throw Error(String(r.status)); return r.json(); }, fine = (x) => typeof x === 'string' && !/embed|rerank|whisper|tts/i.test(x), root = /\/v1$/.test(base) && !nameOf(base) ? base.slice(0, -3) : null; // a provider that is known by name is no Ollama
     const [is, plain] = await Promise.all([own.get(base) ?? (root && ask(`${root}/api/version`).then((v) => typeof v?.version === 'string', () => false)), ask(`${base}/models${isClaude(base) ? '?limit=200' : ''}`).catch((e) => e)]); if (is || !(plain instanceof Error)) own.set(base, !!is);
     if (is) {
       const { models } = await ask(`${root}/api/tags`).catch(() => ({})); if (Array.isArray(models)) { const own_ = among(models, (m) => m?.name, (m) => best(m.name, m.details?.parameter_size)); if (want && !own_.length) own_.push({ name: want }); return (await Promise.all(own_.map(async (m) => {
@@ -228,7 +237,12 @@ export function servers({ saved = async () => [], call = (...a) => fetch(...a), 
         const far = m.remote_host ? String(m.remote_host).replace(/^https?:\/\//, '').replace(/[:/].*$/, '') : cloudOf(m.name); const able = most > 0 ? most : far ? 131_072 : 32_768; return [m.name, { most: able, far, size: m.details?.parameter_size, ollamaAt: root }]; // a model may run in its maker's cloud, though it is listed here
       }))).filter(Boolean); }
     }
-    if (plain instanceof Error) throw plain; return among(want ? (Array.isArray(plain) ? plain : plain.data ?? []) : rowsOf(plain), (m) => m?.id, (m) => (isHere(base) || isHome(base) ? best(m.id) : 0)).map((m) => [m.id, { title: nameOf(base) ? titleOf(m) : null, longest: m.max_tokens > 0 ? m.max_tokens : null, thinks: m.capabilities?.thinking?.types?.adaptive?.supported === true && !/-4-/.test(m.id), /* those before the fifth think only when they are told to, and that would cost more than what was asked for */ most: [m.max_input_tokens, m.max_model_len, m.loaded_context_length, m.context_length, m.context_window, m.max_context_length, m.meta?.n_ctx].find((x) => x > 0) ?? null }]);
+    if (plain instanceof Error) throw plain; const rows = among(want ? (Array.isArray(plain) ? plain : plain.data ?? []) : rowsOf(plain), (m) => m?.id, (m) => (isHere(base) || isHome(base) ? best(m.id) : 0));
+    // The list of llama.cpp says what a model was made for, and not what it was started with. That it tells elsewhere. One with several models to load says it in the list, and must not be asked: it would load one.
+    // Whoever is too busy to say it is taken for what they last said, and nobody waits long for it: see look().
+    const [one] = rows, at = `${base}|${one?.id}`; if (root && rows.length === 1 && one.owned_by === 'llamacpp' && !one.status) await ask(`${root}/props`, null, Math.max(1, Math.min(1500, 5500 - (Date.now() - since)))).then((p) => { const n = p?.default_generation_settings?.n_ctx; if (n > 0) started.set(at, { n_ctx: n, lines: p.total_slots > 0 ? p.total_slots : null }); }, () => {});
+    const has = (m) => [started.get(`${base}|${m.id}`)?.n_ctx, m.max_model_len, m.loaded_context_length, m.context_length, m.context_window, m.meta?.n_ctx].find((x) => x > 0) ?? null;
+    return rows.map((m) => [m.id, { ample: has(m) !== null, lines: started.get(`${base}|${m.id}`)?.lines ?? null, title: nameOf(base) ? titleOf(m) : null, longest: m.max_tokens > 0 ? m.max_tokens : null, thinks: m.capabilities?.thinking?.types?.adaptive?.supported === true && !/-4-/.test(m.id), /* those before the fifth think only when they are told to, and that would cost more than what was asked for */ most: m.max_input_tokens > 0 ? m.max_input_tokens : has(m) ?? (m.max_context_length > 0 ? m.max_context_length : null) }]);
   };
   // A worker or repair may still hold a route from before a key was
   // forgotten. Do not wait for the next round of discovery to retire it.
@@ -259,7 +273,7 @@ export function machines(space) {
   space.on('left', (sid) => { for (const c of calls.values()) if (c.sid === sid) c.no(Object.assign(Error('That machine went away.'), { interrupted: true })); });
   return {
     think, on: (run) => space.on('people', run),
-    async routes() { const out = []; for (const s of space.present) { const p = space.people.get(s.by); if (!p || s.by === space.me.pub || !space.inside(s.by) || !Array.isArray(s.offers?.think)) continue; const mine = owner(s.by) === space.self(space.me.pub), may = space.takesPart(space.me.pub); for (const m of s.offers.think.slice(0, 20)) if (typeof m?.id === 'string' && (mine || (may && m.all === true)) && !out.some((r) => r.id === `machine:${s.by}|${m.id}`)) out.push({ id: `machine:${s.by}|${m.id}`, name: String(m.name ?? m.id).slice(0, 50), where: p.machine || !mine ? p.name : 'another device of yours', near: mine ? 1 : 2, free: m.free !== false, ...(Number.isFinite(m.room) && { room: m.room }), ...(m.own === true && { only: true }), resumable: true, think: (r) => think(s.sid, m.id, r) }); } return out; },
+    async routes() { const out = []; for (const s of space.present) { const p = space.people.get(s.by); if (!p || s.by === space.me.pub || !space.inside(s.by) || !Array.isArray(s.offers?.think)) continue; const mine = owner(s.by) === space.self(space.me.pub), may = space.takesPart(space.me.pub); for (const m of s.offers.think.slice(0, 20)) if (typeof m?.id === 'string' && (mine || (may && m.all === true)) && !out.some((r) => r.id === `machine:${s.by}|${m.id}`)) out.push({ id: `machine:${s.by}|${m.id}`, name: String(m.name ?? m.id).slice(0, 50), where: p.machine || !mine ? p.name : 'another device of yours', near: mine ? 1 : 2, free: m.free !== false, ...(Number.isFinite(m.room) && { room: m.room }), ...(m.ample === true && { ample: true }), ...(m.lines > 0 && { lines: Number(m.lines) }), ...(m.own === true && { only: true }), resumable: true, think: (r) => think(s.sid, m.id, r) }); } return out; },
   };
   function think(sid, model, { system, messages, signal, onText, onThought, turn }) {
     signal?.throwIfAborted();

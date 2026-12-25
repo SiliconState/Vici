@@ -31,6 +31,8 @@ Press the eye beside what you are writing. At the end of the chat you then see w
 - **What you write to everyone** in the chat is part of that. What is meant for one person, with `@` and a name, is not.
 - **What you asked for *only for yourself*** goes along only with more requests of that kind, so it cannot end up in a tool that everyone sees.
 
+**How much of a large canvas it reads** is worked out for you. A small canvas goes along whole wherever it fits. On a large one, Vici asks how much your model can take: llama.cpp, for one, says how much it was started with, and then that room is used. Under **Model** you can change this for each model that can take more than the usual amount: untick **Read more of a large canvas, even if it takes longer** for quicker answers, or tick it for one in Ollama, which then needs more memory. The tool you are changing goes along in any case, as long as the model can take it.
+
 **Leave out what is in the records, the chat and who is here** keeps people, chat and sample values out of the context for making tools. Field names, types, counts, tool names, code and what you type can still contain private information. A tool that asks a model directly writes its own prompt. **Only for me** controls who sees your version of a tool, not where the model runs or who sees the shared records.
 
 Model choices and privacy settings apply across tabs in the same browser profile. Changing them cannot take back a request already sent. Vici checks again before handing off a request, continuing a long answer on a direct server or asking for a repair. If you tick that while a tool is being made, a continuation or repair that would reuse the old context stops. Check your words and ask again.

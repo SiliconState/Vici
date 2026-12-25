@@ -3,14 +3,14 @@
 import { listed } from './canvas.mjs';
 /** How many run at once, for a browser holds only so many lines to one server open; the others wait their turn. And how many there may be. */
 const AT_ONCE = 5, MANY = 24;
+export const tooMany = (n) => (n > MANY ? `That is ${n} things at once. Ask for ${MANY} or fewer.` : null);
 
 /** Does all parts of the request `w`. `begin` starts one, as build() does, and gives what came of it. Gives the same for all of them together. */
 export async function apart(canvas, w, parts, begin) {
-  if (parts.length > MANY) throw Error(`That is ${parts.length} things at once. Ask for ${MANY} or fewer.`);
-  const line = []; let free = AT_ONCE; const { signal } = w.stop;
-  const turn = async () => { if (free > 0) free--; else await new Promise((ok) => { line.push(ok); }); }, over = () => { const next = line.shift(); if (next) next(); else free++; };
+  const line = []; let free = Math.min(AT_ONCE, canvas.models.first?.lines ?? AT_ONCE); /* one at home may say that it does fewer: then the others wait here, where one sees it */ const { signal } = w.stop;
+  const turn = () => (free > 0 ? void free-- : new Promise((ok) => { line.push(ok); })), /* nothing to wait for, or when it is over */ over = () => { const next = line.shift(); if (next) next(); else free++; };
   const named = (name) => canvas.pieces().find((p) => p.name.trim().toLowerCase() === name.toLowerCase()) ?? null, all = parts.map((p, n) => ({ ...p, n, line: `${p.name}: ${p.what}`, piece: named(p.name) }));
-  w.parts = []; const tell = () => { const done = w.parts.filter((x) => !x.on).length; w.state = `${all.length} at once${done ? `, ${done} done` : ''}`; canvas.tellAll('work'); };
+  w.parts = []; const tell = () => { const done = w.parts.filter((x) => !x.on).length; w.state = `${all.length} at once${done ? `, ${done} done` : ''}`; canvas.tellAll('work'); canvas.chat?.live(); };
   const got = all.map(async (p) => {
     const child = begin(p, { id: w.id, n: p.n, of: w.text, others: all.filter((o) => o !== p).map((o) => o.line) }, { turn, over }); tell();
     const r = await child.finally(tell); return { ...r, name: p.name };

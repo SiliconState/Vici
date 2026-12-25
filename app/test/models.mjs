@@ -220,6 +220,20 @@ await check('a computer in one’s own house is one’s own, and not the interne
   const of = async (more) => { const [r] = await servers({ knock: false, saved: async () => [{ base: 'http://192.168.1.5:8080/v1', ...more }], typed: (u, o) => fetch(u.replace('http://192.168.1.5:8080/v1', plain.url).replace('http://192.168.1.5:8080', plain.url.slice(0, -3)), o) }).routes(); return [r.name, r.where, r.near, r.free]; };
   assert.deepEqual(await of({}), ['stand-in', '192.168.1.5:8080', 1, true]); assert.deepEqual(await of({ key: 'k' }), ['stand-in', '192.168.1.5:8080', 1, false]);
 });
+await check('llama.cpp is taken for what it was started with, which its list does not say; one that loads its models on demand is not made to', async () => {
+  const llama = { n_ctx: 102_400, slots: 4 }, s = await fakeModel([[/./, 'Fine.']], { name: '/models/Qwen4-35B-A3B-Q4.gguf', llama }), source = at(s.url), [r] = await source.routes();
+  assert.deepEqual([r.name, r.near, r.ample, r.lines, r.tiny], ['Qwen4-35B-A3B-Q4', 0, true, 4, false]); assert(r.room > 180_000 && r.room < 200_000, String(r.room));
+  llama.busy = true; const t = Date.now(), [again] = await source.routes(); assert.deepEqual([again.room, again.lines], [r.room, 4], 'too busy to say it: then it is as it was'); assert(Date.now() - t < 2500); s.close();
+  const many = { n_ctx: 65_536, router: true }, b = await fakeModel([[/./, 'Fine.']], { llama: many }), [x] = await at(b.url).routes(); assert(x.room > 100_000 && x.ample); assert.equal(many.asked, undefined); b.close();
+  const [p] = await at(plain.url).routes(); assert.deepEqual([p.room, p.ample, p.lines], [undefined, undefined, undefined]);
+});
+await check('a large canvas is read as far as there is room for it already; each model can be told otherwise, and what is to be changed goes along in any case', async () => {
+  const kept = new Map(), keep = { get: async (k) => structuredClone(kept.get(k)), set: async (k, v) => { kept.set(k, structuredClone(v)); } }, route = (id, more) => ({ id, is: id, name: `${id}:8b`, near: 0, ...more }), source = { routes: async () => [route('qwen', { room: 188_000, ample: true }), route('ollama', { room: 700_000 }), route('small', { room: 20_000, ample: true }), route('unknown'), route('far', { near: 3, room: 900_000 })] };
+  const m = await new Models({ keep, sources: [source] }).open(), of = async (id) => { await m.choose(id); return [m.large, m.room()]; };
+  assert.deepEqual(await of('qwen'), [true, 188_000]); assert.deepEqual(await of('ollama'), [false, 60_000]); assert.deepEqual(await of('small'), [null, 20_000]); assert.deepEqual(await of('unknown'), [null, 60_000]); assert.deepEqual(await of('far'), [true, 200_000]);
+  await m.choose('qwen'); await m.read(false); assert.deepEqual([m.large, m.room(), m.room(90_000), m.room(400_000)], [false, 60_000, 90_000, 188_000]); await m.policy({ schemaOnly: true }); await m.choose('ollama'); await m.read(true); assert.deepEqual([m.large, m.room()], [true, 200_000]); assert.deepEqual(await of('far'), [true, 200_000]);
+  const other = await new Models({ keep, sources: [source] }).open(); await other.choose('qwen'); assert.deepEqual([other.large, other.schemaOnly, other.room()], [false, true, 60_000]); await other.read(true); await m.settings(); assert.deepEqual([m.large, m.room()], [true, 188_000]);
+});
 await check('what still fits is told by how much there is to read and how much to write', async () => {
   const m = new Models({ keep: {}, sources: [{ routes: async () => [{ id: 'a', name: 'a', near: 0, room: Math.round(((8192 - 4096) * 2.8 - 5000) / 1.34) }] }] }); await m.look(); const fits = (asked, letters) => m.fits({ messages: [{ content: 'x'.repeat(asked * 2.8) }], letters });
   assert.deepEqual([fits(4000), fits(4200), fits(6000, 2000), fits(7500, 2000), fits(7500, 1000)], [true, false, true, false, true]); assert(new Models({ keep: {} }).fits({ messages: [{ content: 'x'.repeat(1e6) }] }), 'nothing is known: then it is tried');

@@ -9,7 +9,7 @@ const LETTERS = 400_000, EACH = 8, LINE = 40, GRACE = 60_000;
 export class Lending {
   constructor({ together = 1 } = {}) { Object.assign(this, { together, routes: new Map(), running: new Map(), queue: [], turns: new Map(), busy: 0, n: 0 }); }
   /** What the others hear about the models here. `lends` is { free, paid }: which of them are for everyone. */
-  offers(lends = {}) { return [...this.routes].filter(([, r]) => !r.only).slice(0, 20).map(([id, r]) => ({ id, name: r.name, free: r.free !== false, ...(r.room && { room: r.room }), ...(r.own ? { own: true } : lends[kindOf(r)] && { all: true }) })); }
+  offers(lends = {}) { return [...this.routes].filter(([, r]) => !r.only).slice(0, 20).map(([id, r]) => ({ id, name: r.name, free: r.free !== false, ...(r.room && { room: r.room }), ...(r.ample && { ample: true }), ...(r.lines && { lines: r.lines }), ...(r.own ? { own: true } : lends[kindOf(r)] && { all: true }) })); }
   /** An agent on this computer waits its turn too. A stopped job can leave the line without waiting for the model. */
   think(route, question) {
     const { signal } = question; signal.throwIfAborted();

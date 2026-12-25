@@ -18,7 +18,7 @@
 
 **Make one:** type what you want into the bar. **Change one:** click it and say what should be different. If you click nothing, the model works out from your words which tool you mean. **Rename one:** double-click its name, or choose **Rename** under ··· above it.
 
-**Several things at once:** just say them. “A timer, a packing list, and give every card a due date” is one request, and the model shares it out: each part is done at the same time as the others. In the chat they stand under your request, each with how far it is. You can stop one and leave the rest, and if one fails, the others are not held up. You can also send the next request while the last one is still being worked on, as always.
+**Several things at once:** just say them. “A timer, a packing list, and give every card a due date” is one request, and the model shares it out: each part is done at the same time as the others. In the chat they stand under your request, each with how far it is. You can stop one and leave the rest, and if one fails, the others are not held up. Up to five are done at once. A model on your computer may be set to do fewer, and then the others wait their turn. You can also send the next request while the last one is still being worked on, as always.
 
 You can go on using everything while a tool is being made. If the new version fails, the one that works stays, and what went wrong goes back to the model so that it can mend it.
 
