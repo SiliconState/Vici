@@ -174,9 +174,16 @@ export class Sheet {
     this.draw(); pick.focus({ preventScroll: true }); pick.scrollIntoView({ block: 'nearest' });
   }
   handoff() {
+    const files = this.space.files.list;
+    if (!files.length) return this.canvas.note('There are no files to send.');
     this.dialog('Send just one file', el('p', { className: 'small', textContent: 'Check the file before you send it. It gives no access to the canvas.' }),
-      el('div', { className: 'list' }, this.space.files.list.map((f) => {
-        const save = this.button('Download', () => this.canvas.saveFile(f.id).catch((e) => this.canvas.note(e.message)));
+      el('div', { className: 'list' }, files.map((f) => {
+        const save = this.button('Download', async () => {
+          save.disabled = true;
+          try { await this.canvas.saveFile(f.id); }
+          catch (e) { this.canvas.note(e.message); }
+          finally { save.disabled = false; }
+        });
         save.ariaLabel = `Download ${f.name}`;
         return this.item(String(f.name), save);
       })));

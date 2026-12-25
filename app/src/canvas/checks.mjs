@@ -52,9 +52,13 @@ export function examplesFor(sheet, p) {
     const example = { input: input.value, button: button.value.trim(), expected: expected.value.trim(), count: count.value === '' ? null : count.valueAsNumber, url: url.value, response: response.value };
     const next = [...(examples[id] ?? []), example];
     if (next.length > 8 || JSON.stringify(next).length > 500_000) { notice.textContent = 'Keep up to 8 examples and 500,000 characters per tool.'; return; }
-    if (!await save(next)) return;
-    notice.textContent = 'Kept on this device.';
-    for (const e of [input, button, expected, count, url, response]) e.value = '';
+    const fields = [input, button, expected, count, url, response], before = fields.map((e) => e.value);
+    add.disabled = true;
+    try {
+      if (!await save(next)) return;
+      notice.textContent = 'Kept on this device.';
+      if (fields.every((e, i) => e.value === before[i])) for (const e of fields) e.value = '';
+    } finally { add.disabled = false; }
   });
   const run = sheet.button('Test change', async () => {
     if (!current()) return;

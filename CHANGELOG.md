@@ -11,8 +11,9 @@
 - Stop cancels changes and answers still waiting to be saved. Switching to **Only for me** during a check cancels the shared save. If the examples change, the old checks no longer count.
 - Model choices and privacy settings follow across tabs. A failed server change leaves the working address in place. A tool allowed to ask a free model without a prompt cannot fall back to a paid one.
 - Revoking a permission also stops requests and changes still waiting for that permission, including file additions and commands. A tested edit cannot replace a newer personal version saved in another tab.
-- Clearing the tool in the bar with × keeps it cleared even if a previous click is still catching up.
-- Browse records and files in spaced rows. Review one record at a time and export from the list. The eye beside a draft opens the request preview without adding a line to the bar.
+- Clearing the tool in the bar with × keeps it cleared even if a previous click is still catching up. If you ticked **Only for me**, your draft keeps that choice.
+- Browse records and files in spaced rows. Records with the same title show their IDs. Unsent review notes stay with each record while the window is open. Export from the list.
+- The eye beside a draft opens the request preview without adding a line to the bar. On small screens, long tool names leave more room to type.
 
 ## 0.0.9 (2026-12-24)
 

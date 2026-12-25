@@ -212,7 +212,7 @@ html:not(.entering) body:not(.ready) #home { visibility: hidden; }
 .review > .row:first-child { margin-bottom: 6px; } .review button.plain { margin-inline: -8px; }
 .review > .row:first-child small:last-child { text-align: right; }
 .review .list { max-height: 52vh; min-height: 48px; overflow: auto; scrollbar-width: thin; }
-.review .list .item { flex: none; padding-block: 13px; } .review .item:focus-visible { outline-offset: -2px; } .review .item small { white-space: nowrap; }
+.review .list .item { flex: none; padding-block: 13px; } .review .item:focus-visible { outline-offset: -2px; } .review .item > small { white-space: nowrap; }
 .review .records b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .review footer { border-top: 1px solid var(--line); padding-top: 16px; gap: 12px; }
 .review footer small { flex-basis: 190px; }

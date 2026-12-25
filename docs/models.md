@@ -26,7 +26,7 @@ For a firm limit, select **This device only for model requests**. This rules out
 
 ## What a model gets to see
 
-Press the eye beside your draft (**Preview context**) to see which model will receive it and what will go with it. Your words and tool code can go along with record shapes, sample values, names and recent chat. A question without a named tool can include samples from across the canvas. Samples are not a whole catalog: use a tool that counts records for an exact answer. A repair can include more code and error details. The canvas can change between preview and sending.
+Press the eye beside your draft (**Preview context**) to see which models Vici may ask and what it would send right now. Your words and tool code can go along with record shapes, sample values, names and recent chat. A question without a named tool can include samples from across the canvas. Samples are not a whole catalog: use a tool that counts records for an exact answer. A repair can include more code and error details. The canvas can change between preview and sending.
 
 - **What you write to everyone** in the chat is part of that. What is meant for one person, with `@` and a name, is not.
 - **What you asked for *only for yourself*** goes along only with more requests of that kind, so it cannot end up in a tool that everyone sees.

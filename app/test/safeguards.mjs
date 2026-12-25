@@ -111,6 +111,9 @@ try {
       assert(await p.run(() => document.querySelector('.dialog pre').textContent.includes('Keep this draft')));
       await p.key('Escape');
       assert.deepEqual(await p.run(() => [!!document.querySelector('.dialog'), document.querySelector('.card.ask textarea')?.value]), [false, 'Keep this draft']);
+      await p.run(() => document.querySelector('.ask .preview').click()); await shows('Before you ask');
+      await p.run(() => document.querySelector('.card.ask textarea').focus()); await p.key('Escape');
+      assert.deepEqual(await p.run(() => [!!document.querySelector('.dialog'), document.querySelector('.card.ask textarea')?.value]), [false, 'Keep this draft']);
       assert.equal(model.asked.length, n);
     } finally { await p.run(() => { document.querySelector('.dialog')?.remove(); app.canvas.box?.close(); }); }
   });
@@ -297,7 +300,13 @@ try {
       const fields = document.querySelectorAll('.examples input,.examples textarea');
       ['private-fixture', 'Go', 'New private-fixture', '1'].forEach((v, i) => { fields[i].value = v; });
     }, id);
-    await click('Keep this example'); await shows('Kept on this device.'); await click('Test change'); await shows('Needs attention');
+    await p.run(() => {
+      const save = [...document.querySelectorAll('.dialog button')].find((b) => b.textContent === 'Keep this example');
+      save.click(); save.click(); document.querySelector('.examples textarea').value = 'the next example';
+    });
+    await shows('Kept on this device.');
+    assert.deepEqual(await p.run(() => [document.querySelector('.examples textarea').value, document.querySelectorAll('.dialog .item').length]), ['the next example', 1]);
+    await click('Test change'); await shows('Needs attention');
     assert.match(await p.run(() => document.querySelector('.dialog').innerText), /Old private-fixture/);
     await p.run(() => document.querySelector('.dialog').remove());
     const build = x.build('Change Tester', id);
@@ -495,6 +504,32 @@ try {
     await click('‹ Records');
     assert.equal(await p.run(() => document.activeElement.querySelector('small').textContent), 'Verified');
     await p.run(() => document.querySelector('.dialog').remove());
+  });
+  await check('same-name rows are distinct, notes survive browsing, and a queued review only accepts one choice', async () => {
+    await p.run(async () => {
+      await app.space.set({ 'pair:a': { title: 'Draft' }, 'pair:b': { title: 'Draft' } });
+      app.sheet.toggle(true);
+      [...app.sheet.el.querySelectorAll('button')].find((b) => b.textContent === 'Review records').click();
+      [...document.querySelectorAll('.kinds b')].find((b) => b.textContent === 'pair').click();
+    });
+    const open = (i) => p.run((i) => { document.querySelectorAll('.records button')[i].click(); return document.querySelector('.decision textarea').value; }, i);
+    try {
+      assert.deepEqual(await p.run(() => [...document.querySelectorAll('.records button')].map((b) => b.innerText.includes(b.title))), [true, true]);
+      await open(0);
+      await p.run(() => { document.querySelector('.decision textarea').value = 'For A'; });
+      await click('‹ Records'); assert.equal(await open(1), '');
+      await click('‹ Records'); await click('Refresh'); assert.equal(await open(0), 'For A');
+      await p.run(() => { app.space.next(() => new Promise((ok) => { globalThis.finishReview = ok; })); });
+      await click('Flagged');
+      assert(await p.run(() => document.querySelector('.decision textarea').readOnly && !document.querySelector('.decision button:enabled')));
+      await p.run(() => finishReview()); await shows('Saved.');
+      assert.deepEqual(await p.run(() => {
+        const d = app.space.state.get('_review:pair:a').decision;
+        return [d.choice, d.note, document.querySelector('.decision textarea').value];
+      }), ['Flagged', 'For A', '']);
+      await click('‹ Records'); await click('Export verified CSV'); await shows('0 included, 2 excluded.');
+      assert.equal(await open(0), '');
+    } finally { await p.run(() => { globalThis.finishReview?.(); delete globalThis.finishReview; document.querySelector('.dialog')?.remove(); }); }
   });
   await check('a failed address update preserves the working server; forgetting it stops use in another tab', async () => {
     const server = await fakeModel([[/./, 'Yes']], { key: 'fixture' }); let tab;

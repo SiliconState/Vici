@@ -50,7 +50,9 @@ With examples saved here, a model change or a save in the code editor must pass 
 
 ## Reviewing records
 
-In the panel under **This canvas**, open **Review records**. Choose a kind if there’s more than one, then open a record to see its fields. Members and admins can mark it **Verified** or **Flagged** with a shared note. This is separate from any status field a tool writes. The review covers every field, so changing even one means reviewing it again. If two people decide offline, you see both decisions and notes after they reconnect. Resolve conflicting field values, then decide again. Refresh to see new changes.
+In the panel under **This canvas**, open **Review records**. Choose a kind if there’s more than one, then open a record to see its fields. Members and admins can mark it **Verified** or **Flagged** with a shared note. You can look at another record and come back to finish your note. Closing **Review records** discards unsent notes.
+
+A review is separate from any status field a tool writes. The review covers every field, so changing even one means reviewing it again. If two people decide offline, you see both decisions and notes after they reconnect. Resolve conflicting field values, then decide again. Refresh to see new changes.
 
 Go back to **Records** to see the updated list. **Export verified CSV** checks the current records again. It leaves out unreviewed, changed, flagged and conflicting rows. A tool's own export does not do this automatically. Cells that could start spreadsheet formulas are prefixed with a single quote.
 
@@ -94,7 +96,7 @@ Like the panel, it is a window: drag it by its top, and pull any edge or corner.
 
 ## Only for you
 
-Tick **Only for me** in the bar and the change is yours alone. Everyone else keeps their version, and you all go on sharing what is in it. Your tool says **Yours**; press that to give your version to everyone, or to return to theirs. Until then it stays on this device, and nobody else is told what is in it. If you then ask for a change for everyone, it starts from everyone's version, not from yours. The tick belongs to the words beside it: if they come back into the bar because something went wrong, so does the tick.
+Tick **Only for me** in the bar and the change is yours alone. Everyone else keeps their version, and you all go on sharing what is in it. Your tool says **Yours**; press that to give your version to everyone, or to return to theirs. Until then it stays on this device, and nobody else is told what is in it. If you then ask for a change for everyone, it starts from everyone's version, not from yours. If you tick **Only for me** yourself, clearing the tool with × keeps the tick with your draft. If the words come back into the bar because something went wrong, so does the tick.
 
 ## The code behind a tool
 

@@ -129,7 +129,24 @@ sections.phone = async () => {
         const bottom = (s) => document.querySelector(s).getBoundingClientRect().bottom;
         return bottom('#about') === bottom('#who') && bottom('form .primary') <= bottom('#about');
       }));
-    } finally { await p.run(() => app.space.set({ '_piece:t2': { name: 'Tool 2' } })); await turn(390, 780); }
+      await turn(550, 740);
+      assert(await p.inside('Bar', () => document.querySelector('textarea').offsetWidth >= 160));
+      await turn(320, 568);
+      await p.inside('Bar', () => {
+        const text = document.querySelector('textarea'); text.value = 'Only mine'; text.dispatchEvent(new Event('input'));
+        document.querySelector('#who input').click();
+      });
+      await p.inside('Bar', () => document.querySelector('#about button').click());
+      await until('× clears the target', () => p.run(() => app.canvas.aim === null));
+      assert(await p.inside('Bar', () => document.querySelector('#about').hidden && !document.querySelector('#who').hidden && document.querySelector('#who input').checked && document.querySelector('textarea').offsetWidth >= 240), '× keeps an explicit Only for me tick and the full typing row');
+      await until('the saved draft is still personal', () => p.run(() => {
+        const { draft, about } = app.canvas.keptFor('_piece:bar');
+        return draft === 'Only mine' && about?.mine && !about.piece;
+      }));
+    } finally {
+      await p.inside('Bar', () => { const text = document.querySelector('textarea'); text.value = ''; text.dispatchEvent(new Event('input')); });
+      await p.run(() => app.space.set({ '_piece:t2': { name: 'Tool 2' } })); await turn(390, 780);
+    }
   });
   await check('file downloads have separate rows and reviewing a long list leaves export in sight', async () => {
     await turn(320, 568);
@@ -142,6 +159,14 @@ sections.phone = async () => {
         return [buttons.length, d.scrollWidth <= d.clientWidth, rects.every((r, i) => r.right === rects[0].right && (!i || r.top - rects[i - 1].bottom >= 12))];
       });
       assert.deepEqual(files, [3, true, true]);
+      assert.deepEqual(await p.run(async () => {
+        const buttons = document.querySelectorAll('.dialog .item button'), calls = [];
+        app.canvas.saveFile = async (id) => { calls.push(id); };
+        try {
+          buttons[1].click(); buttons[1].click(); await Promise.resolve();
+          return [calls.length, calls[0] === app.space.files.list[1].id, buttons[1].disabled];
+        } finally { delete app.canvas.saveFile; }
+      }), [1, true, false]);
       await p.run(() => {
         document.querySelector('.dialog').remove(); app.sheet.toggle(true);
         [...document.querySelectorAll('#sheet button')].find((b) => b.textContent === 'Review records').click();

@@ -10,12 +10,12 @@
   #live { display: inline-block; width: 7px; height: 7px; background: var(--accent); margin-right: 10px; vertical-align: 1px; animation: beat 1.1s ease-in-out infinite; } @keyframes beat { 50% { opacity: .2; } }
   form { display: flex; align-items: flex-start; margin: 0; }
   textarea { flex: 1; min-width: 0; height: 46px; max-height: 150px; padding: 12px 15px; border: 0; background: none; resize: none; outline: none; font-size: 15px; line-height: 22px; }
-  #about { flex: none; display: flex; align-items: center; align-self: stretch; max-width: 210px; padding-left: 15px; border-right: 1px solid var(--line); font-size: 13.5px; font-weight: 550; white-space: nowrap; } #about span { overflow: hidden; text-overflow: ellipsis; }
+  #about { flex: none; display: flex; align-items: center; align-self: stretch; max-width: min(210px, 100% - 410px); padding-left: 15px; border-right: 1px solid var(--line); font-size: 13.5px; font-weight: 550; white-space: nowrap; } #about span { overflow: hidden; text-overflow: ellipsis; }
   #about button { align-self: stretch; padding: 0 11px; border: 0; background: none; color: var(--muted); font-size: 15px; } #about button:hover { color: var(--ink); }
   #who { flex: none; display: flex; align-items: center; gap: 7px; height: 46px; padding: 0 12px; font-size: 12.5px; color: var(--muted); white-space: nowrap; cursor: pointer; } #who:has(:checked) { color: var(--ink); } #who input { width: 13px; height: 13px; }
   form > button { flex: none; height: 36px; margin: 5px 5px 5px 0; padding: 0 17px; }
   #ideas { display: grid; grid-template-columns: repeat(var(--n, 4), 1fr); gap: 1px; background: var(--line); border-top: 1px solid var(--line); } #ideas button { border: 0; border-radius: 0; padding: 11px 14px; text-align: left; font-size: 12.5px; font-weight: 450; line-height: 1.4; color: var(--muted); } #ideas button:hover { background: var(--wash); color: var(--ink); } #ideas b { display: block; font-size: 13.5px; font-weight: 550; color: var(--ink); } #ideas button:focus-visible { outline-offset: -2px; }
-  @media (max-width: 520px) { #says { flex-wrap: wrap; row-gap: 3px; } #says p { min-width: 45%; } #says small { order: 1; flex: 1 0 100%; max-width: none; } #says small:empty { display: none; } #ideas { grid-template-columns: repeat(min(var(--n, 4), 2), 1fr); } form.aimed { flex-wrap: wrap; } .aimed .draft { flex: 1 0 100%; } .aimed #about { order: 1; flex: 1 1 0; min-width: 0; max-width: none; height: 46px; border-right: 0; } .aimed #who { order: 2; } .aimed > button { order: 3; } }
+  @media (max-width: 520px) { #says { flex-wrap: wrap; row-gap: 3px; } #says p { min-width: 45%; } #says small { order: 1; flex: 1 0 100%; max-width: none; } #says small:empty { display: none; } #ideas { grid-template-columns: repeat(min(var(--n, 4), 2), 1fr); } form.aimed { flex-wrap: wrap; } .aimed .draft { flex: 1 0 100%; } .aimed #about { order: 1; flex: 1 1 0; min-width: 0; max-width: none; height: 46px; border-right: 0; } .aimed #who { order: 2; margin-left: auto; } .aimed > button { order: 3; } }
   @media (min-width: 521px) { #says.bad small { max-width: 26%; } } /* what went wrong matters more than who wrote it */
   [hidden] { display: none !important; }
 </style>
@@ -50,7 +50,7 @@
       const p = find(meant.piece); if (!p) meant = { piece: null, mine: words && meant.mine }; else if (guest || (p.id === was?.id && !p.mine !== !was.mine)) meant = { piece: p.id, mine: guest || !!p.mine || (words && mine) };
     }
     front = now; target = find(meant.piece) ?? null; loose = !target && !guest && words && (loose || meant.mine); if (words && (meant.piece !== id || meant.mine !== mine)) lay();
-    only.checked = meant.mine; only.disabled = guest; about.hidden = !target; who.hidden = !target && !loose; if (target) about.querySelector('span').textContent = target.name; $('form').classList.toggle('aimed', !!target);
+    only.checked = meant.mine; only.disabled = guest; about.hidden = !target; who.hidden = !target && !loose; if (target) about.querySelector('span').textContent = target.name; $('form').classList.toggle('aimed', !who.hidden);
     $('form > .primary').textContent = target ? 'Change' : 'Make'; // that one, and not another button that somebody has put into the bar
     text.placeholder = target ? `What should ${target.name} do differently?` : 'What do you want here?';
     tell();
@@ -72,7 +72,8 @@
     front = to; point();
   }
   who.firstChild.onchange = () => { const mine = (chosen = who.firstChild.checked); meant = { ...meant, mine }; if (wanted) wanted = { ...wanted, what: { ...wanted.what, mine } }; point(); lay(); };
-  about.querySelector('button:last-child').onclick = () => { wanted = null; aim({ piece: null, mine: false }); lay(); text.focus(); };
+  // Clearing the target must not turn a draft explicitly marked Only for me into a shared request.
+  about.querySelector('button:last-child').onclick = () => { wanted = null; aim({ piece: null, mine: chosen && !!text.value }); lay(); text.focus(); };
   /** The words no longer wait for a model. They stay where they are, for what they were. */
   function rest() { if (!wanted) return; const { what } = wanted; wanted = null; aim(what); lay(); }
   /** The words have done their work. What is in front counts again, if they were for something else. */
