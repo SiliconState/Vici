@@ -5,9 +5,17 @@ import { el } from './canvas.mjs'; import { count, inside } from './shown.mjs';
 /** How much of one step is kept, and of how many requests. */
 const MOST = 60_000, KEPT = 60;
 
+/** What stays of what a model was given: the words of the request, which tools there were, and how many records. What is in the records, the code and what was said before are kept where they belong, and changed
+ * and taken away there: a copy here would outlive them. Of those only stays that they went along, and of what is not named here nothing. */
+const STAYS = {
+  words: ({ text, about }) => ({ text: text.slice(0, MOST), about }), part: ({ text, others }) => ({ text, others }), canvas: ({ tools, kinds, look }) => ({ tools, kinds: kinds.map(([kind, n]) => [kind, n]), look }),
+  records: ({ kinds }) => ({ kinds: kinds.map(({ kind, count, n }) => ({ kind, count, n })) }), code: () => ({}), said: () => ({}),
+};
+const stays = (seen) => seen.filter((s) => Object.hasOwn(STAYS, s.what)).map((s) => ({ what: s.what, ...STAYS[s.what](s) }));
+
 /** A step: { do, name, text, at, took, on, ok, round }. `do` is one of the words below, `name` says in a few words what it was about, and `text` is all of it. What more is known of it is for
- * whoever looks (shown.mjs): `did`, what an answer changes in the tools that are there (diff.mjs); `parts`, what was shared out; and, only while the page is open, `seen` and `guide`, what the
- * model was given, taken apart, and `was`, which finds the code that a tool had before. */
+ * whoever looks (shown.mjs): `did`, what an answer changes in the tools that are there (diff.mjs); `parts`, what was shared out; `seen`, what the model was given, taken
+ * apart, of which only names and numbers stay; and, only while the page is open, `guide`, what every model is told, and `was`, which finds the code that a tool had before. */
 export class Trail {
   constructor(steps = [], heard = () => {}) { Object.assign(this, { steps, heard, round: 0, was: () => null }); }
   get last() { return this.steps.at(-1) ?? null; }
@@ -25,7 +33,7 @@ export class Trail {
   /** The answer is whole now, and this is what it turned out to be. */
   wrote(name, did) { if (this.last?.do === 'write') this.rest({ name, did }); else this.rest(); }
   /** What stays when the page is closed. */
-  kept() { return this.steps.map(({ guide, seen, was, on, text, ...s }) => ({ ...s, text: s.do === 'read' ? '' : text.length > MOST ? `${text.slice(0, MOST)}\n…` : text })); }
+  kept() { return this.steps.map(({ guide, seen, was, on, text, ...s }) => ({ ...s, ...(seen && { seen: stays(seen) }), text: s.do === 'read' ? '' : text.length > MOST ? `${text.slice(0, MOST)}\n…` : text })); }
 }
 
 /** The trails of one canvas in this browser. Without a disk, as in a tour, they are only there while the page is. */
@@ -66,7 +74,7 @@ export class Steps {
     };
     box.ontoggle = fill; const tell = () => {
       const [now, then] = CALLED[s.do] ?? CALLED.did; says(what, s.on ? now : then); says(name, s.name || (s.do === 'think' && !s.on && seconds(s.took ?? 0) ? `for ${seconds(s.took)}` : '')); count(lines, ...['add', 'cut'].map((k) => (s.did ?? []).reduce((n, d) => n + (d[k] ?? 0), 0)));
-      box.classList.toggle('bad', s.ok === false); box.classList.toggle('on', !!s.on); box.classList.toggle('bare', !s.text.trim()); fill();
+      box.classList.toggle('bad', s.ok === false); box.classList.toggle('on', !!s.on); const bare = !s.text.trim() && s.do !== 'read'; box.classList.toggle('bare', bare); box.firstChild.tabIndex = bare ? -1 : 0; /* nothing is in it: then it is a line to read, and nothing to press */ fill();
     };
     box.firstChild.onclick = (e) => { if (box.classList.contains('bare')) e.preventDefault(); }; return { el: box, body, step: s, tell };
   }

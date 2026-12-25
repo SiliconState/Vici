@@ -1,6 +1,6 @@
 // What stands in a step of a trail (trail.mjs), the way people read it: words as words, a change as what was there and what is there now, code in its colours, records by what they
 // say, and what a model was given as the things it was given. Whatever is written while one looks is added to, never drawn anew: somebody may be reading it, or have marked it.
-import { el, toClipboard } from './canvas.mjs'; import { compared } from './diff.mjs'; import { readAnswer } from './guide.mjs'; import { written } from './prose.mjs';
+import { el, listed, toClipboard } from './canvas.mjs'; import { compared } from './diff.mjs'; import { readAnswer } from './guide.mjs'; import { written } from './prose.mjs';
 
 const counted = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`, says = (e, t) => { if (e.textContent !== t) e.textContent = t; };
 /** Puts `want`, [[key, what, make], …], into the box in this order. What is there already stays the element it is, and is only told when something in it is different. */
@@ -133,25 +133,32 @@ const GIVEN = {
   words: ({ text, about }) => ({ name: 'Your words', few: few(text.replace(/\s+/g, ' '), 120), text, about }),
   part: ({ text, others }) => ({ name: 'What you asked for in all', few: counted(others.length + 1, 'part'), text, others }),
   canvas: ({ tools, kinds, people, look }) => ({ name: 'What is on the canvas', few: counted(tools.length, 'tool'), tools, kinds, people, look }),
-  records: ({ kinds }) => ({ name: 'What is in it', few: counted(kinds.reduce((n, k) => n + k.rows.length, 0), 'record'), kinds }),
+  records: ({ kinds }) => ({ name: 'What is in it', few: counted(kinds.reduce((n, k) => n + k.n, 0), 'record'), kinds }),
   code: ({ name, code }) => ({ name, few: counted(code.trim().split('\n').length, 'line'), code }),
   said: ({ said }) => ({ name: 'What was said before', few: said.length > 1 ? `the last ${said.length}` : '', said }),
 };
 const DRAWS = {
   words: ({ text, about }) => [about && label(`About ${about}`), ...written(text)],
   part: ({ text, others }) => [...written(text), others.length > 0 && label('Done by others'), ...others.map((o) => { const at = o.indexOf(': '); return at > 0 ? fact(o.slice(0, at), o.slice(at + 2)) : fact('', o); })],
-  canvas: ({ tools, kinds, people, look }) => [...tools.map((t) => fact(...t)), kinds.length > 0 && label('Kinds of records'), ...kinds.map(([kind, n, shape]) => fact(kind, `${n.toLocaleString()} · ${shape}`)), people?.length > 0 && label('People'), people?.length > 0 && fact('', people.join(', ')), look && label('Its look'), look && palette(look)],
-  records: ({ kinds }) => kinds.flatMap((k) => [label(k.kind, k.rows.length < k.count ? `the newest ${k.rows.length.toLocaleString()} of ${k.count.toLocaleString()}` : ''), ...some(k.rows, record)]),
+  canvas: ({ tools, kinds, people, look }) => [...tools.map((t) => fact(...t)), kinds.length > 0 && label('Kinds of records'), ...kinds.map(([kind, n, shape]) => fact(kind, shape ? `${n.toLocaleString()} · ${shape}` : counted(n, 'record'))), people?.length > 0 && label('People'), people?.length > 0 && fact('', people.join(', ')), look && label('Its look'), look && palette(look)],
+  records: ({ kinds }) => kinds.flatMap((k) => { const some_ = k.n < k.count ? `the newest ${k.n.toLocaleString()} of ${k.count.toLocaleString()}` : ''; return k.rows ? [label(k.kind, some_), ...some(k.rows, record)] : fact(k.kind, some_ || counted(k.n, 'record')); }),
   code: ({ code }) => { const c = new Code(); c.show({ code, kind: 'html' }); return [c.el]; },
   said: ({ said }) => said.map((s) => { const [, who, words, back = ''] = /^([^:\n]{1,80}): ([^\n]*)\n?([\s\S]*)$/.exec(s) ?? [null, '', s]; return fact(who, words, back); }),
   guide: ({ text }) => lesson(text),
   exact: ({ text, guide }) => [copies(() => [text, guide].filter(Boolean).join('\n\n')), el('pre', {}, el('code', { textContent: text })), guide && el('pre', {}, el('code', { textContent: guide }))],
 };
+/** What went along and is not here any more (trail.mjs says why), in a sentence: a row that has nothing in it would only look broken. */
+function gone(seen) {
+  const all = Object.entries({ code: 'the code of the tools', said: 'what was said before', records: 'what was in your records' }).filter(([what]) => seen.some((s) => s.what === what)).map(([, is]) => is);
+  return seen.length ? `Not kept once the page is closed: ${listed(all) || 'the exact text'}.` : 'For a request as old as this one, what the model was given was not kept.';
+}
+const Note = () => { const e = el('p', { className: 'rest' }); return { el: e, show: (t) => says(e, t) }; };
 class Given {
-  constructor() { this.el = el('div', { className: 'framed' }); this.all = new Map(); }
-  show({ seen, text, guide }) {
-    const all = (seen ?? []).map((s) => [`${s.what} ${s.id ?? ''}`, GIVEN[s.what](s), () => new Fold(DRAWS[s.what])]); if (guide) all.push(['guide', { name: 'How to write a tool', few: 'the same each time', text: guide }, () => new Fold(DRAWS.guide)]);
-    this.all = keep(this.el, this.all, [...all, ['exact', { name: 'Word for word', few: counted(text.length + (guide?.length ?? 0), 'character'), text, guide }, () => new Fold(DRAWS.exact)]]);
+  constructor() { this.el = el('div'); this.all = new Map(); }
+  show({ seen = [], text, guide }) {
+    const whole = !!text, in_ = new Set(seen.flatMap((s) => (s.what === 'records' ? s.kinds.map((k) => k.kind) : []))), left = whole ? seen : seen.filter((s) => s.what !== 'code' && s.what !== 'said').map((s) => (s.what === 'canvas' ? { ...s, kinds: s.kinds.filter(([kind]) => !in_.has(kind)) } : s)); // those of which there were records stand under those, and once is enough
+    const all = left.map((s) => [`${s.what} ${s.id ?? ''}`, GIVEN[s.what](s), () => new Fold(DRAWS[s.what])]); if (guide) all.push(['guide', { name: 'How to write a tool', few: 'the same each time', text: guide }, () => new Fold(DRAWS.guide)]);
+    this.el.classList.toggle('framed', whole || all.length > 0); this.all = keep(this.el, this.all, [...all, !whole ? ['rest', gone(seen), Note] : ['exact', { name: 'Word for word', few: counted(text.length + (guide?.length ?? 0), 'character'), text, guide }, () => new Fold(DRAWS.exact)]]);
   }
 }
 

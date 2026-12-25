@@ -115,7 +115,7 @@ function rowsText(kinds, room, near) {
   const out = [], which = [];
   for (const k of [...kinds].sort((a, b) => near(b) - near(a) || a.count - b.count)) {
     const lines = [], rows = []; for (const r of [...k.rows].reverse()) { const l = line(r, 400); if (l.length + 1 > room) break; room -= l.length + 1; lines.unshift(l); rows.unshift(r); }
-    if (lines.length) which.push({ kind: k.kind, count: k.count, rows }); if (lines.length) out.push(`${k.kind}${lines.length < k.count ? ` (the newest ${lines.length} of ${k.count})` : ''}:\n${lines.join('\n')}`);
+    if (lines.length) which.push({ kind: k.kind, count: k.count, n: rows.length, rows }); if (lines.length) out.push(`${k.kind}${lines.length < k.count ? ` (the newest ${lines.length} of ${k.count})` : ''}:\n${lines.join('\n')}`);
   }
   return { text: out.join('\n'), which };
 }

@@ -730,7 +730,7 @@ export class Canvas {
     return async () => { if (this.mine.asked?.[id]?.on) delete this.mine.asked[id]; try { await this.saveNow(); } catch { /* then it stands there once more */ } free(); }; // another tab, which has waited for this, reads there what came of it
   }
   /** What came of a request that nobody else is told of. The newest are kept, and of a few the whole text. One that is still going on is none of these yet. */
-  remember(id, what) { const all = (this.mine.asked ??= {}); all[id] = what; const ids = Object.keys(all).filter((id) => !all[id].on).sort((a, b) => all[b].at - all[a].at); for (const id of ids.slice(OWN)) delete all[id]; for (const id of ids.slice(5, OWN)) delete all[id].whole; this.saveMine(); }
+  remember(id, what) { const all = (this.mine.asked ??= {}); all[id] = what; const ids = Object.keys(all).filter((id) => !all[id].on).sort((a, b) => all[b].at - all[a].at); for (const id of ids.slice(OWN)) delete all[id]; for (const id of ids.slice(5, OWN)) delete all[id].whole; this.saveMine(); this.chat?.soon(); /* it may have been over before the chat ever saw it begin */ }
   /** One more for the list of what is going on, and of what was a moment ago. */
   addWork(w) { const whole = w.of ? this.works.findIndex((x) => x.id === w.of) : -1; this.works.splice(whole + 1, 0, w); /* a part stands after the request it belongs to, and the first is still what was asked for last */ this.works = this.works.filter((x, i) => i < 30 || x.on); }
   /** Only the original tab has a turn receipt. Another tab that was waiting on
