@@ -122,6 +122,9 @@ await check('an unsupported worker gets no prompt; only fresh requests can go di
     assert.deepEqual(await run(null), { text: 'OK' });
     await assert.rejects(run({ handle: { call: 'old' } }), /lost the model session/);
     assert.equal(direct, 1); assert.deepEqual(probes, [{ op: 'canvas-turns?' }, { op: 'canvas-turns?' }]);
+    controller.postMessage = (m, [p]) => { probes.push(m); p.postMessage('canvas-turns:3'); p.close(); };
+    await inWorker(route, { ...user('private'), effort: 'off', turn: {}, signal: new AbortController().signal });
+    assert.equal(direct, 2); assert.deepEqual(probes.at(-1), { op: 'canvas-turns?' });
   } finally { delete navigator.serviceWorker; }
 });
 await check('tightening model privacy before a handoff or a repair prevents the next request', async () => {
@@ -250,6 +253,44 @@ await check('model capabilities limit effort choices, including explicit opt-out
   assert.deepEqual(levels('gpt-5.2', { supported_reasoning_levels: [{ effort: 'high' }, 'unknown', 'low'] }), ['low', 'high']);
   assert.deepEqual(effortsFor('claude', '', 'claude-opus-4-6', { capabilities: { effort: { levels: { low: { supported: false }, high: { supported: true } } } } }), ['high']);
   assert.deepEqual(effortsFor('chat', '', 'unknown', { supported_parameters: ['temperature'] }), []);
+});
+await check('a saved DeepSeek key can switch models, without adding a paid fallback or making a pinned machine offer more models', async () => {
+  const base = 'https://api.deepseek.com/v1', flash = 'deepseek-flash', pro = 'deepseek-v4-pro', id = (m) => `url:${base}|${m}`;
+  const saved = [{ base, key: 'one', model: flash }], bodies = [], keep = new Map();
+  let offered = [pro, flash, 'unrelated'];
+  const call = async (u, o) => {
+    if (u === base + '/models') return Response.json({ data: offered.map((id) => ({ id })) });
+    assert.equal(u, base + '/chat/completions');
+    bodies.push({ ...JSON.parse(o.body), auth: o.headers.authorization });
+    return new Response('data: [DONE]\n');
+  };
+  const options = { saved: async () => saved, knock: false, call }, source = servers({ ...options, paired: true });
+  const m = await new Models({ keep, sources: [source] }).open();
+  assert.deepEqual(m.all.map((r) => r.id), [id(flash), id(pro)]);
+  assert.deepEqual(m.line().map((r) => r.id), [id(flash)]);
+  await m.policy({ efforts: { [whose(base, flash)]: 'medium' } }); assert.equal(m.effort(), 'high');
+  assert.deepEqual((await servers(options).routes()).map((r) => r.id), [id(flash)]);
+  for (const r of m.all) {
+    assert.deepEqual(r.efforts, ['off', 'low', 'high', 'max']); await m.choose(r.id);
+    for (const level of ['auto', 'off', 'low', 'high', 'max']) {
+      await m.setEffort(level); await m.think(user('hi')); const b = bodies.at(-1);
+      assert.equal(b.auth, 'Bearer one'); assert.equal(id(b.model), r.id);
+      assert.equal(b.max_tokens, 393216);
+      assert.deepEqual(b.thinking, level === 'auto' ? undefined : { type: level === 'off' ? 'disabled' : 'enabled' });
+      assert.equal(b.reasoning_effort, ['auto', 'off'].includes(level) ? undefined : level);
+    }
+  }
+  const reopened = await new Models({ keep, sources: [source] }).open();
+  assert.equal(reopened.first.id, id(pro)); assert.equal(reopened.effort(), 'max');
+  const old = reopened.first;
+  offered = [flash]; await reopened.look(); assert(!reopened.ready(), 'no silent switch back');
+  saved.push({ base, model: pro, key: 'another' }); await assert.rejects(old.checkSaved(), /saved model changed/);
+  saved.length = 0; await assert.rejects(old.checkSaved(), /saved model changed/);
+  offered = [flash, pro]; saved.push({ base, model: 'deepseek-v4-flash', key: 'a' }, { base, model: pro, key: 'b' });
+  await m.look(); assert.equal(m.all.length, 2);
+  for (const r of m.all) { await m.choose(r.id); await m.think(user('separate')); }
+  assert.deepEqual(bodies.slice(-2).map((b) => [b.model, b.auth]), [['deepseek-v4-flash', 'Bearer a'], [pro, 'Bearer b']]);
+  assert.deepEqual(effortsFor('chat', 'https://proxy.example/v1', pro), ['low', 'medium', 'high']);
 });
 await check('effort follows the model, not the tab or the repair, and Auto sends no override', async () => {
   const keep = new Map(), source = at(plain.url), a = await new Models({ keep, sources: [source] }).open();

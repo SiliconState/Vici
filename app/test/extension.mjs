@@ -42,6 +42,13 @@ sections.first = async () => {
     await until('it runs', () => a.p.run(() => !!app.canvas.frames.get('_piece:keep')?.seen)); await a.fit(); await a.p.click(...(await a.p.find('Keep', 'button'))); await allow(a.p); let said = ''; await until('it answers', async () => (said = await a.p.inside('Keep', () => o.textContent)).split('|').length > all.length, 90_000).catch((e) => { throw Error(`${e.message}: ${said}`); });
     assert.deepEqual(said.split('|').slice(1, -1), ['large note.txt', 'large note.txt 40000000', 'note.txt was not kept: a tool\'s folder holds 64 MB.', 'small 40000000']);
   }, 110_000);
+  await check('the extension catalog offers DeepSeek Flash and Pro with Max, without entering a key', async () => {
+    assert.deepEqual(await a.p.run(async () => {
+      const engine = app.models.sources.find((s) => s.state && s.ask), k = await engine.state(), provider = 'deepseek';
+      const ids = k.has(k.catalog.providers.find((p) => p.id === provider));
+      return Promise.all(['deepseek-flash', 'deepseek-v4-pro'].map(async (model) => ids.includes(model) && (await engine.ask('efforts', { provider, model })).some((v) => v.effort === 'max')));
+    }), [true, true]);
+  });
   await check('Wasm Spindle’s own panel still opens, for keys and sign-ins', async () => { const p = await a.c.open('panel.html'); await until('it draws', () => p.run(() => (document.body?.innerText ?? '').trim().length > 40)); await sleep(500); const bad = p.said.filter((x) => /^error/.test(x)); assert.deepEqual(bad.filter((x) => !/ERR_CONNECTION_REFUSED|CORS|ERR_FAILED/.test(x)), []); if (SHOTS) await p.shot(path.join(SHOTS, '12-panel.png')); await p.close(); }, 30_000);
   await check('the button brings back the open canvas instead of opening another', async () => { const w = await until('the worker', async () => (await a.c.targets()).find((t) => t.type === 'service_worker' && t.url.includes('space-worker.js')) ?? (await a.p.run(() => chrome.runtime.getContexts({})), null)), s = await a.c.attach(w.targetId), count = async () => (await a.c.targets()).filter((t) => t.type === 'page' && t.url.includes('canvas.html')).length; assert.equal(await count(), 1); await s.run(() => chrome.action.onClicked.dispatch({ id: 1 })); await sleep(600); assert.equal(await count(), 1); await a.p.close(); await until('closed', async () => (await count()) === 0); await s.run(() => chrome.action.onClicked.dispatch({ id: 1 })); await until('open again', async () => (await count()) === 1); }, 30_000);
   await a.c.kill(); model.close();

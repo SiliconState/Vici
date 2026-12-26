@@ -1,7 +1,7 @@
 // Which model answers. Anything that can turn words into words will do, wherever it runs. The nearest that is ready goes first:
 // this device, then your own machines, then ones others lend you, then the internet. Once tried on this device, a request is never retried elsewhere.
-import { asked, direct, isClaude, nameOf, pass, rowsOf, titleOf } from './providers.mjs'; import { whole } from './whole.mjs'; import { hereAt } from '../core/near.mjs';
-import { accepts, effortsFor, levels, title } from './effort.mjs';
+import { asked, deepSeek, direct, isClaude, nameOf, pass, rowsOf, titleOf, variant } from './providers.mjs'; import { whole } from './whole.mjs'; import { hereAt } from '../core/near.mjs';
+import { accepts, effortsFor, levels, reasoning, title } from './effort.mjs';
 const PLACE = ['this computer', 'your machine', 'lent to you', 'the internet'];
 
 /** A route: { id, name, where, near: 0 to 3, free, room (characters it can take), ample (it has that room already, and using it costs no more memory), lines (how many requests it answers at the same time), is (see `whose`), think({ system, messages, signal, onText, onThought, talk }) -> { text } }.
@@ -76,7 +76,7 @@ export class Models {
     const ask = async (s) => { try { return await Promise.race([s === only && checked ? s.routes(checked) : s.routes(), new Promise((r) => setTimeout(r, 6000, []))]); } catch { return []; } };
     for (const s of this.sources) if (!only || s === only || !this.asked.has(s)) this.asked.set(s, ask(s)); const n = (this.n = (this.n ?? 0) + 1), lists = await Promise.all(this.sources.map((s) => this.asked.get(s)));
     if (n < (this.got ?? 0)) return this.all; this.got = n;
-    const shown = () => JSON.stringify([this.label(), this.all.map((r) => [r.id, r.near, r.free, r.room, r.efforts, r.defaultEffort, r.also])]), was = shown();
+    const shown = () => JSON.stringify([this.label(), this.all.map((r) => [r.id, r.near, r.free, r.room, r.efforts, r.defaultEffort, r.alternative, r.also])]), was = shown();
     // Found twice, it is listed once: as the first source knows it, which asked the server itself. It still answers to its other names.
     const all = []; for (const r of lists.flat()) { const twin = r.is && all.find((x) => x.is === r.is); if (twin) twin.also.push(r.id); else all.push({ ...r, i: all.length, also: [] }); }
     this.all = all.sort((a, b) => place(a) - place(b) || a.i - b.i); if (only?.checkServer || shown() !== was) for (const run of this.hears) run(); return this.all;
@@ -87,7 +87,7 @@ export class Models {
   // An explicit choice is a constraint, not an ordering hint. Do not silently
   // send a request elsewhere if discovery loses that route or a local call fails.
   line() {
-    const candidates = this.chosen ? [this.picked].filter(Boolean) : this.all;
+    const candidates = this.chosen ? [this.picked].filter(Boolean) : this.all.filter((r) => !r.alternative);
     if (this.localOnly) return candidates.filter((r) => r.near === 0);
     // A tiny local model can come after a machine of one's own. Once the
     // request reaches this device, never retry it on a more distant route.
@@ -103,6 +103,8 @@ export class Models {
   read(large) { const r = this.first; return r ? this.policy((old) => ({ reads: { ...old?.reads, [r.is ?? r.id]: large } })) : Promise.resolve(); }
   effort(r = this.first) {
     const value = r && this.efforts[r.is ?? r.id];
+    // Older browsers offered Medium, which the direct DeepSeek API treats as High.
+    if (value === 'medium' && r.id.startsWith('url:') && deepSeek(r.id.slice(4, r.id.indexOf('|'))) && !accepts(r, value) && accepts(r, 'high')) return 'high';
     return accepts(r, value) ? value : 'auto';
   }
   setEffort(value, r = this.first) {
@@ -207,7 +209,7 @@ export function ollama({ root, model, most = 32_768, key = null, call = (...a) =
 /** Any server that speaks the common chat format: LM Studio, llama.cpp, vLLM, and most providers. */
 export function chat({ base, model, key = null, call = (...a) => fetch(...a), more = {} }) {
   return whole(model, async ({ system, messages, signal, onText, onThought, beforeSend, effort }) => {
-    const ask = (more) => call(`${base.replace(/\/$/, '')}/chat/completions`, { ...direct, method: 'POST', signal, headers: { 'content-type': 'application/json', ...(key && { authorization: `Bearer ${key}` }) }, body: JSON.stringify({ model, stream: true, messages: [...(system ? [{ role: 'system', content: system }] : []), ...messages], ...more, ...(effort && (base.startsWith('https://openrouter.ai/') ? { reasoning: { effort } } : { reasoning_effort: effort })) }) });
+    const ask = (more) => call(`${base.replace(/\/$/, '')}/chat/completions`, { ...direct, method: 'POST', signal, headers: { 'content-type': 'application/json', ...(key && { authorization: `Bearer ${key}` }) }, body: JSON.stringify({ model, stream: true, messages: [...(system ? [{ role: 'system', content: system }] : []), ...messages], ...more, ...reasoning(base, effort) }) });
     let res = await ask(more);
     if (res.status === 400 && Object.keys(more).length) { await beforeSend?.(); res = await ask({}); } // what a provider wants today, it may refuse tomorrow
     const need = () => tokens(system + messages.map((m) => m.content).join('')) + WRITE;
@@ -234,7 +236,7 @@ export const PATIENCE = 5000;
 export const HERE = [['Ollama', 11434], ['LM Studio', 1234], ['llama.cpp', 8080], ['vLLM', 8000], ['Jan', 1337]];
 /** Model servers on this computer, found by knocking, and any address the person typed in, which `typed` may reach in ways a knock should not.
  * `saved` gives [{ base, model, key, name }]. `knock` may be a question of its own: a page from the web has to ask first. */
-export function servers({ saved = async () => [], call = (...a) => fetch(...a), typed: reach = call, knock = true, ports = HERE } = {}) {
+export function servers({ saved = async () => [], paired = false, call = (...a) => fetch(...a), typed: reach = call, knock = true, ports = HERE } = {}) {
   /** Of several on one server, the one that is likely to do best goes first: not a very small one, and rather one made for writing programs. Else as the server lists them. */
   const best = (id, size) => (billions(id, size) < 3 ? 2 : 0) + (/cod(e|er|ing)|devstral/i.test(id) ? 0 : 1);
   const short = (id) => id.split('/').pop().replace(/\.gguf$/i, '').slice(0, 40), fit = (most) => (most > 0 ? { room: Math.max(4000, Math.round(((most - Math.min(WRITE, most / 2)) * LETTERS - GUIDES) / MORE)) } : {});
@@ -271,20 +273,37 @@ export function servers({ saved = async () => [], call = (...a) => fetch(...a), 
   // A worker or repair may still hold a route from before a key was
   // forgotten. Do not wait for the next round of discovery to retire it.
   const same = (x, s) => x.base === s.base && x.model === s.model && x.key === s.key;
-  const from = async (s) => {
-    const all = await list(s.base, s.key, reach, s.model ? 2500 : 5000, s.model).catch(() => []);
-    const checkSaved = async () => {
-      if (!(await saved()).some((x) => same(x, s)))
-        throw Object.assign(Error('The saved model changed. Check your choice before asking again.'), { interrupted: true });
-    };
-    return (s.model && !all.length ? [[s.model]] : all).map(([m, more]) => ({ ...route(s.base, m, s.name ?? 'Model server', s.key, reach, more), checkSaved }));
+  const canPair = (s, mine) => paired && !s.separate && deepSeek(s.base) && variant(s.model) && !mine.some((x) => x !== s && x.base === s.base && variant(x.model));
+  const from = async (s, pair = false) => {
+    const all = await list(s.base, s.key, reach, s.model ? 2500 : 5000, pair ? null : s.model).catch(() => []);
+    // A browser key can switch to the other model the provider lists. This is
+    // an explicit choice only, never an automatic fallback or a new loan.
+    // A machine's models.json and separately saved keys stay pinned as written.
+    let rows = all;
+    if (pair) {
+      const other = all.find(([id]) => variant(id) && variant(id) !== variant(s.model));
+      rows = [all.find(([id]) => id === s.model) ?? [s.model]];
+      if (other) rows.push(other);
+    }
+    if (s.model && !rows.length) rows = [[s.model]];
+    return rows.map(([m, more]) => {
+      const r = route(s.base, m, s.name ?? 'Model server', s.key, reach, more);
+      if (pair && m !== s.model) r.alternative = true;
+      if (paired && !pair && s.model && deepSeek(s.base)) r.separate = true;
+      r.checkSaved = async () => {
+        const mine = await saved(), current = mine.find((x) => same(x, s));
+        if (!current || (r.alternative && !canPair(current, mine)))
+          throw Object.assign(Error('The saved model changed. Check your choice before asking again.'), { interrupted: true });
+      };
+      return r;
+    });
   };
   return {
     async checkServer(s) { return { server: s, routes: await from(s) }; },
     async routes(checked) {
       const mine = await saved(), known = new Set(mine.map((s) => s.base));
       const look = async () => ((typeof knock === 'function' ? await knock() : knock) ? Promise.all(ports.map(async ([name, port]) => { const base = `http://127.0.0.1:${port}/v1`; if (known.has(base)) return []; try { return (await list(base, null, call)).map(([m, more]) => route(base, m, name, null, call, more)); } catch { return []; } })) : []);
-      const [found, typed] = await Promise.all([look(), Promise.all(mine.map((s) => checked && same(s, checked.server) ? checked.routes : from(s).catch(() => [])))]);
+      const [found, typed] = await Promise.all([look(), Promise.all(mine.map((s) => checked && same(s, checked.server) ? checked.routes : from(s, canPair(s, mine)).catch(() => [])))]);
       return [...typed.flat(), ...found.flat()]; // both at once: neither waits for the other
     },
   };

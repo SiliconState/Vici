@@ -114,8 +114,10 @@ export class Sheet {
   connection() {
     const configured = this.relay.server(), old = configured?.server;
     let only = configured?.only === true;
-    const field = (name, value = '', type = 'text') => el('input', { ariaLabel: name, placeholder: name, value, type, spellcheck: false, autocomplete: 'off' });
+    const field = (ariaLabel, value = '', type = 'text') => el('input', { ariaLabel, value, type, spellcheck: false, autocapitalize: 'none', autocomplete: 'off' });
     const url = field('TURN address', old?.urls), user = field('TURN username', old?.username), password = field('TURN password', '', 'password');
+    url.placeholder = 'turn:relay.example.com:3478';
+    password.placeholder = old ? 'Re-enter to save' : 'Temporary password';
     const why = el('p', { className: 'small bad', role: 'alert' });
     const save = async (remove) => {
       try {
@@ -126,12 +128,13 @@ export class Sheet {
       } catch (e) { why.textContent = e.message; }
     };
     const dialog = this.dialog('Connection options',
-      el('p', { textContent: 'If two networks cannot connect directly, add a machine both can reach or use your own TURN relay.' }),
-      el('p', { className: 'small', textContent: 'Optional, for all canvases in this browser. The relay can see addresses and traffic volume, not canvas contents. Its password is stored here, not in invites. Use a temporary password.' }),
-      this.row(url), this.row(user), this.row(password),
-      this.tick('Use only the relay for new WebRTC connections', only, (v) => { only = v; }), why,
+      el('p', { textContent: 'If a direct connection fails, use your own TURN relay for all canvases in this browser.' }),
+      el('div', { className: 'fields' }, el('label', {}, 'TURN address', url), el('label', {}, 'Username', user), el('label', {}, 'Password', password)),
+      this.tick('Use only the relay for new WebRTC connections', only, (v) => { only = v; }),
+      el('p', { className: 'small', textContent: 'The relay sees addresses and traffic volume, not canvas contents. Use a temporary password. It stays in this browser, not in invites.' }), why,
       configured && !old && el('p', { className: 'small bad', textContent: 'Relay settings could not be read. New WebRTC connections are paused until you save or forget the relay.' }),
-      this.row(configured && this.button('Forget relay', () => save(true)), this.button('Save relay', () => save(false), 'primary')));
+      this.row(configured && this.button('Forget relay', () => save(true), 'plain'), this.button('Save relay', () => save(false), 'primary')));
+    dialog.classList.add('relay');
   }
   addMachine() {
     const line = this.field('http://192.168.1.20:4747/#pair=…', 'Add', (v) => this.pair(v)), small = (textContent) => el('p', { className: 'small', textContent });

@@ -22,6 +22,10 @@ await check('two browsers exchange signed changes through a local TURN relay', a
     const press = (label) => [...document.querySelectorAll('button')].find((b) => b.textContent === label).click();
     press('Connection options');
     const [url, user, pass, only] = document.querySelectorAll('.dialog input');
+    const fields = [url, user, pass];
+    if (fields.some((e) => !e.labels[0]?.textContent.trim())) throw Error('Missing visible TURN label');
+    const [a, b, c] = fields.map((e) => e.getBoundingClientRect());
+    if (a.bottom + 10 > b.top || (b.right + 10 > c.left && b.bottom + 10 > c.top)) throw Error('Crowded TURN fields');
     url.value = `turn:127.0.0.1:${port}?transport=udp`; user.value = 'browser'; pass.value = secret;
     only.click(); press('Save relay');
   }, port, password);

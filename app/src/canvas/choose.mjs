@@ -1,22 +1,41 @@
 // Choosing a model: the ones that were found, a provider with a sign-in or a key, a server by its address, or what runs on this computer.
 import { NAME } from '../name.mjs'; import { el } from './canvas.mjs'; import { ChatGPT } from './chatgpt.mjs'; import { quoted } from './lend.mjs'; import { mute } from './reach.mjs';
-import { PROVIDERS, nameOf, offered } from '../models/providers.mjs'; import { canSignIn, signIn } from '../models/signin.mjs'; import { HERE, isHere } from '../models/models.mjs';
+import { PROVIDERS, deepSeek, nameOf, offered, variant } from '../models/providers.mjs'; import { canSignIn, signIn } from '../models/signin.mjs'; import { HERE, isHere } from '../models/models.mjs';
 import { title } from '../models/effort.mjs';
 const OPEN = 'https://openrouter.ai/api/v1';
 /** What to do about a program that is there and does not answer this page. All kinds of programs use llama.cpp's port, so it may be another one; about the ports that are left out nothing is known. */
 const none = (who) => `${who}, but answers no page from the web that it was not told about.`, SHY = [[11434, () => `${none('Ollama runs on this computer')} Start it with OLLAMA_ORIGINS=${location.origin} set, then look again.`], [1234, () => `${none('LM Studio runs on this computer')} Switch on “Enable CORS” in its server settings, then look again.`], [8080, () => `${none('Something is at port 8080 on this computer')} If it is llama.cpp, start it with --cors-origins ${location.origin}, then look again.`]];
 
+/** Put Flash and Pro on one line only when they come from the same source.
+ * Keep independently configured keys separate, each with its own Forget. */
+function choices(routes) {
+  const rows = [], pairs = new Map();
+  for (const r of routes) {
+    const at = r.id.lastIndexOf('|'), source = r.id.slice(0, at), model = r.id.slice(at + 1);
+    const kind = !r.separate && variant(model), server = source.replace(/^machine:[^|]+\|/, '');
+    if (kind && (server === 'spindle:deepseek' || (server.startsWith('url:') && deepSeek(server.slice(4))))) {
+      const other = pairs.get(source);
+      if (other && !other[kind]) { other[kind] = r; continue; }
+      const row = { [kind]: r, first: r }; pairs.set(source, row); rows.push(row);
+    } else rows.push({ first: r });
+  }
+  return rows;
+}
+
 export class Choice {
   constructor(sheet) { this.sheet = sheet; this.adding = null; this.says = ''; this.gpt = new ChatGPT(sheet); }
   part(company) {
-    const { sheet } = this, { models, loans, extras, doors, plans } = sheet, all = models.all.slice(0, 14), own = !extras.models, gpt = this.gpt.ways(!all.length); // the extension has keys and sign-ins of its own
-    const nearest = models.localOnly ? models.all.find((r) => r.near === 0) : all[0];
+    const { sheet } = this, { models, loans, extras, doors, plans } = sheet, all = choices(models.all).slice(0, 14), own = !extras.models, gpt = this.gpt.ways(!all.length); // the extension has keys and sign-ins of its own
+    const nearest = models.localOnly ? models.all.find((r) => r.near === 0) : models.all[0];
+    const automatic = nearest && all[0].Flash && all[0].Pro && nearest === all[0].first ? `DeepSeek ${nearest === all[0].Flash ? 'Flash' : 'Pro'}` : nearest?.name;
+    const current = models.first;
+    const next = !current ? models.lacking() : all.some((row) => Object.values(row).includes(current)) ? '' : `Next: ${models.label(current)}.`;
     // A saved server can be offline or outside the short list. Its key must
     // still be removable. Read the addresses once for the whole panel.
-    const routes = all.map((r) => this.route(r.id, r.name, r.where ?? '')), others = el('div', { hidden: true });
+    const routes = all.map(({ first: r, Flash, Pro }) => Flash && Pro ? this.deepSeek(Flash, Pro) : this.route(r.id, r.name, r.where ?? '')), others = el('div', { hidden: true });
     this.saved().then((servers) => {
       for (const s of servers) {
-        const i = all.findIndex((r) => this.is(s, r.id));
+        const i = all.findIndex(({ first, Flash, Pro }) => [first, Flash, Pro].some((r) => r && this.is(s, r.id)));
         const name = s.name ?? (URL.canParse(s.base) ? new URL(s.base).host : 'Model server');
         const forget = el('button', { className: 'plain', textContent: '×', title: s.key ? 'Forget it, and its key' : 'Forget it', ariaLabel: `Forget ${name}`, onclick: (e) => { e.preventDefault(); this.forget(s); } });
         if (i >= 0) routes[i].append(forget);
@@ -27,23 +46,38 @@ export class Choice {
       }
     });
     return sheet.part('model', 'Model', ...[
-      all.length ? this.route(null, 'Nearest that is ready', nearest ? `now ${nearest.name}` : 'none on this device') : sheet.canvas.planEnded() ? null : el('p', { className: 'small', textContent: `A model turns what you say into tools. There is none yet.${plans.all.length ? ` Use the ChatGPT plan you have${own && canSignIn() ? ', or OpenRouter, which has free ones' : ', a key, or a model on this computer'}.` : own && canSignIn() ? ' OpenRouter has free ones: sign in there, and you come back here with one.' : ''}` }), ...routes, others, this.gpt.view(),
-      this.effort(models.first),
+      all.length ? this.route(null, 'Automatic', !nearest ? 'none on this device' : models.chosen ? 'Nearest available' : `now ${automatic}`) : sheet.canvas.planEnded() ? null : el('p', { className: 'small', textContent: `A model turns what you say into tools. There is none yet.${plans.all.length ? ` Use the ChatGPT plan you have${own && canSignIn() ? ', or OpenRouter, which has free ones' : ', a key, or a model on this computer'}.` : own && canSignIn() ? ' OpenRouter has free ones: sign in there, and you come back here with one.' : ''}` }), ...routes, others, this.gpt.view(),
+      this.effort(current),
       sheet.tick('Only models on this device', models.localOnly, (localOnly) => models.policy({ localOnly })),
       sheet.tick('Leave out what is in the records, the chat and who is here', models.schemaOnly, (schemaOnly) => models.policy({ schemaOnly })),
       models.large === null ? null : sheet.tick('Read more of a large canvas, even if it takes longer', models.large, (on) => models.read(on)),
-      el('p', { className: 'small', textContent: `${models.ready() ? `Next: ${models.label()}.` : models.lacking()} Your words and the code of the tools always go along. A tool that you let ask a model writes its own questions. The eye beside what you write shows what will be sent.` }),
+      el('p', { className: 'small', textContent: `${next ? next + ' ' : ''}Your words and tool code always go along. Use the eye to preview them. Tools you allow can ask their own questions.` }),
       ...loans.lenders.map((l) => sheet.row(el('span', { className: 'grow', textContent: `${l.name} has ${quoted(l.models)}` }), l.sids.length ? sheet.button('Ask to use it', () => loans.borrow(l)) : el('small', { textContent: 'away now' }))), ...(company ? loans.mine().filter((x) => !x.pub).flatMap((x) => loans.switches(x)) : []),
       this.says ? el('p', { className: 'small', textContent: this.says }) : null,
       this.adding ?? sheet.row(...gpt, ...(own ? [canSignIn() ? sheet.button('Sign in with OpenRouter', () => sheet.canvas.saveNow().then(() => signIn(sheet.kv, `${NAME} in this browser`)).catch((e) => this.say(e.message)), all.length || plans.all.length ? '' : 'primary') : null, sheet.button('Use a key', () => this.show(this.withKey()))] : []), doors.far ? sheet.button('Look on this computer', (b) => this.here(b)) : null, sheet.button('Add one by address', () => this.show(sheet.field('http://127.0.0.1:8080/v1', 'Add', (v) => this.byAddress(v)))), ...(extras.models ?? []).map((x) => sheet.button(x.text, x.run)))].filter(Boolean));
   }
+  deepSeek(Flash, Pro) {
+    const { models } = this.sheet, where = Flash.near === 3 ? '' : Flash.where;
+    const choice = (r, textContent) => el('label', { title: r.name },
+      el('input', { type: 'radio', name: 'model', ariaLabel: `DeepSeek ${textContent}${where ? ` · ${where}` : ''}`, checked: models.picked === r, disabled: models.localOnly,
+        onchange: () => models.choose(r.id).then(() => this.sheet.draw()) }), el('span', { textContent }));
+    return el('div', { className: 'pick deepseek' }, el('span', { textContent: 'DeepSeek' }), where && el('small', { textContent: where, title: where }),
+      el('div', { className: 'days' }, choice(Flash, 'Flash'), choice(Pro, 'Pro')));
+  }
   effort(route) {
     if (!route?.efforts?.length) return null;
-    const { models } = this.sheet, current = models.effort(route);
-    const pick = el('select', { ariaLabel: 'Reasoning effort', title: 'Auto uses the model’s default. More effort can take longer and cost more.',
-      onchange: () => models.setEffort(pick.value, route).then(() => this.sheet.draw(), (e) => this.say(e.message)) },
-      ['auto', ...route.efforts].map((value) => el('option', { value, selected: value === current, textContent: value === 'auto' && route.defaultEffort ? `Auto (${title(route.defaultEffort)})` : title(value) })));
-    return el('label', { className: 'row' }, el('span', { textContent: 'Reasoning effort' }), pick);
+    const { models } = this.sheet, steps = ['auto', ...route.efforts], value = steps.indexOf(models.effort(route));
+    const pick = el('input', { type: 'range', min: 0, max: steps.length - 1, step: 1, value, ariaLabel: 'Reasoning effort' }), level = el('span');
+    const show = () => {
+      const v = steps[pick.value];
+      level.textContent = pick.ariaValueText = v === 'auto' && route.defaultEffort ? `Auto (${title(route.defaultEffort)})` : title(v);
+      pick.style.setProperty('--at', `${100 * pick.value / pick.max}%`);
+    };
+    show(); pick.oninput = show;
+    pick.onchange = () => models.setEffort(steps[pick.value], route).catch((e) => this.say(e.message));
+    const row = el('label', { className: 'effort', title: 'Auto uses the model’s default. More effort can take longer and cost more.' }, 'Effort', pick, level);
+    if (route.defaultEffort) level.dataset.auto = `Auto (${title(route.defaultEffort)})`;
+    return row;
   }
   route(id, name, where) {
     const { models } = this.sheet, on = id === null ? !models.chosen : models.picked?.id === id, box = el('label', { className: 'pick' + (on ? ' on' : '') }, el('input', { type: 'radio', name: 'model', checked: on, disabled: !!id && models.localOnly && models.all.find((r) => r.id === id)?.near !== 0, onchange: () => models.choose(id).then(() => this.sheet.draw()) }), el('span', { textContent: name }), el('small', { textContent: where }));
@@ -52,7 +86,12 @@ export class Choice {
   saved = async () => (await this.sheet.kv.get('servers')) ?? [];
   is(s, id) { return id === `url:${s.base}|${s.model}` || (!s.model && id.startsWith(`url:${s.base}|`)); }
   async forget(s) {
-    await this.sheet.kv.change('servers', (all = []) => all.filter((x) => x.base !== s.base || x.model !== s.model || x.key !== s.key));
+    await this.sheet.kv.change('servers', (all = []) => {
+      const rest = all.filter((x) => x.base !== s.base || x.model !== s.model || x.key !== s.key);
+      // A separately configured key must not take over the forgotten route.
+      if (rest.length === all.length || !deepSeek(s.base) || !variant(s.model)) return rest;
+      return rest.map((x) => x.base === s.base && variant(x.model) ? { ...x, separate: true } : x);
+    });
     await this.sheet.models.serversChanged(); this.sheet.draw();
   }
 
@@ -79,7 +118,18 @@ export class Choice {
     return el('div', {}, sheet.row(pick, get), sheet.row(key, go, sheet.button('×', () => this.show(null), 'plain')), why, el('p', { className: 'small', textContent: 'The key stays in this browser and goes to that provider only. What you ask for is sent there too, with what the tools need from the canvas.' }));
   }
   which(base, key, list, now = null) {
-    const { sheet } = this, name = nameOf(base) ?? 'That server', pick = el('select', { ariaLabel: 'Model' }, list.map((m) => el('option', { value: m.id, textContent: m.name })));
+    const { sheet } = this, name = nameOf(base) ?? 'That server';
+    if (deepSeek(base) && list.length === 2 && list.every((m) => variant(m.id)) && variant(list[0].id) !== variant(list[1].id)) {
+      const choices = ['Flash', 'Pro'].map((kind) => sheet.button(kind, async () => {
+        for (const b of choices) b.disabled = true;
+        const model = list.find((m) => variant(m.id) === kind).id;
+        try { if (!await this.take({ base, key, name, model })) this.say(`${name} does not answer.`); }
+        catch (e) { this.say(e.message); }
+        finally { for (const b of choices) b.disabled = false; }
+      }));
+      return sheet.row(el('span', { className: 'grow', textContent: name }), ...choices, sheet.button('×', () => this.show(null), 'plain'));
+    }
+    const pick = el('select', { ariaLabel: 'Model' }, list.map((m) => el('option', { value: m.id, textContent: m.name })));
     const signed = sheet.models.localOnly ? `You are signed in. “${now}” is saved but cannot answer with This device only.` : `You are signed in. “${now}” answers now.`;
     return el('div', {}, el('p', { className: 'small', textContent: now ? `${signed} ${name} has ${list.length} more to choose from.` : `${name} has ${list.length === 1 ? 'this one' : `${list.length} models`} for you. Which one should answer?` }), sheet.row(pick, sheet.button('Use it', async (b) => { b.disabled = true; if (!(await this.take({ base, key, name, model: pick.value }))) this.say(`${name} does not answer.`); }, 'primary'), sheet.button('×', () => this.show(null), 'plain')));
   }

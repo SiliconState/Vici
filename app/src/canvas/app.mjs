@@ -83,7 +83,7 @@ export async function boot({ root = document.body, frameUrl, boxed = false, sour
   }
   const settings = new BroadcastChannel('canvas-model-settings');
   addEventListener('pagehide', () => settings.close(), { once: true });
-  const addresses = servers({ saved: async () => (await kv.get('servers')) ?? [], knock: doors.may, ...(web && { typed: web }) });
+  const addresses = servers({ saved: async () => (await kv.get('servers')) ?? [], paired: true, knock: doors.may, ...(web && { typed: web }) });
   const lent = machines(space), plans = new Plans(space, lent.think, extras.plan), models = await new Models({ sources: [addresses, ...sources(space), lent, plans], keep: kv, far: doors.far, inWorker }).open(settings);
   if (remembering) await remembering;
   const bar_ = space.state.get('_piece:bar'), takes = typeof bar_?.code === 'string' && renewed(bar_.code).includes('piece.kept.draft'); // somebody may have made another bar of it, or none

@@ -26,6 +26,12 @@ async function providers() {
       }
       return stream([{ choices: [{ delta: { content: TOOL } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }, '[DONE]']);
     }
+    if (at === 'api.deepseek.com') {
+      if (q.headers.authorization !== 'Bearer ds-key') return json({}, 401);
+      if (u.pathname === '/v1/models') return json({ data: [{ id: 'deepseek-v4-pro' }, { id: 'deepseek-flash' }] });
+      seen.asked.push(m);
+      return stream([{ choices: [{ delta: { content: TOOL }, finish_reason: 'stop' }] }, '[DONE]']);
+    }
     if (at === 'api.anthropic.com') {
       if (q.headers['anthropic-dangerous-direct-browser-access'] !== 'true' || !q.headers['anthropic-version']) return json({ type: 'error', error: { type: 'authentication_error', message: 'CORS requests must set the header' } }, 401); if (q.headers['x-api-key'] !== 'an-key') return json({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }, 401);
       if (u.pathname === '/v1/models') return json({ data: [{ type: 'model', id: 'claude-new', display_name: 'Claude New', created_at: '2026-12-01T00:00:00Z', max_input_tokens: 1_000_000, max_tokens: 128_000 }, { type: 'model', id: 'claude-small', display_name: 'Claude Small', created_at: '2026-01-01T00:00:00Z', max_input_tokens: 200_000, max_tokens: 32_000 }], has_more: false });
@@ -36,7 +42,7 @@ async function providers() {
 }
 /** A page from the internet, on a computer where something listens on `doors`: [[port, where it really is]]. */
 async function guest(name, { doors = [], at = null, hash = '', ...more } = {}) {
-  const web = await host({ bare: false }), port = new URL(web.url).port, x = await visit(name, { url: web.url + hash, before: watched, flags: flagsFor([...['openrouter.ai', 'api.anthropic.com'].map((h) => (at ? `MAP ${h}:443 127.0.0.1:${at.port}` : null)), ...[11434, 1234, 8080, 8000, 1337].map((p) => `MAP 127.0.0.1:${p} ${doors.find(([d]) => d === p)?.[1] ?? '~NOTFOUND'}`)], [`--ip-address-space-overrides=${[port, at?.port].filter(Boolean).map((p) => `127.0.0.1:${p}=public`)}`]), ...more });
+  const web = await host({ bare: false }), port = new URL(web.url).port, x = await visit(name, { url: web.url + hash, before: watched, flags: flagsFor([...['openrouter.ai', 'api.anthropic.com', 'api.deepseek.com'].map((h) => (at ? `MAP ${h}:443 127.0.0.1:${at.port}` : null)), ...[11434, 1234, 8080, 8000, 1337].map((p) => `MAP 127.0.0.1:${p} ${doors.find(([d]) => d === p)?.[1] ?? '~NOTFOUND'}`)], [`--ip-address-space-overrides=${[port, at?.port].filter(Boolean).map((p) => `127.0.0.1:${p}=public`)}`]), ...more });
   return Object.assign(x, { web, went: () => local(x), allow: (setting) => x.c.send('Browser.setPermission', { permission: { name: 'loopback-network' }, setting, origin: new URL(web.url).origin }), leave: async () => { await x.end(); await web.stop(); } });
 }
 
@@ -127,6 +133,44 @@ test('whoever presses Make first and signs in then finds it being made when they
 test('a sign-in that did not begin here is not taken, and neither is a refusal', async () => {
   const at = await providers(), x = await guest('forged', { at }), note = (re) => until(String(re), () => x.p.run((s) => !globalThis.old && !!globalThis.app && new RegExp(s).test(document.querySelector('#cards')?.innerText ?? ''), re.source).catch(() => false), 15_000), go = async () => { await panel(x); await x.p.run(() => { globalThis.old = true; }); await press(x, 'Sign in with OpenRouter'); }; at.seen.codes.set('stolen', 'x'); await x.p.run(() => { globalThis.old = true; }); await x.p.send('Page.navigate', { url: x.web.url + '?code=stolen&state=x' }); await note(/did not begin here/); assert.equal(await x.p.run(() => location.search), '');
   at.seen.state = 'another'; await go(); await note(/did not begin here/); at.seen.no = true; await go(); await note(/You were not signed in/); assert.equal(await x.p.run(() => app.models.ready()), false); await x.leave(); await at.stop();
+});
+test('DeepSeek with a key: one compact row, per-model slider, Max in the request and one Forget', async () => {
+  const at = await providers(), x = await guest('deepseek', { at, width: 320, height: 740 }), { p } = x;
+  try {
+    await panel(x); await press(x, 'Use a key');
+    await p.run(() => {
+      const pick = document.querySelector('#sheet select[aria-label=Provider]'); pick.value = 'https://api.deepseek.com/v1'; pick.onchange();
+      document.querySelector('#sheet input[type=password]').value = 'ds-key';
+    });
+    await press(x, 'Go on'); await until('both choices', async () => /Flash/.test(await model(x)) && /Pro/.test(await model(x)));
+    await press(x, 'Flash');
+    await until('Flash selected', () => p.run(() => document.querySelector('.deepseek :checked')?.ariaLabel === 'DeepSeek Flash'));
+    assert.deepEqual(await p.run(async () => {
+      const section = document.querySelector('#sheet [data-part=model]'), row = section.querySelector('.deepseek');
+      section.scrollIntoView({ block: 'start' });
+      return [(await app.sheet.choice.saved()).length, row.querySelectorAll('label').length, row.scrollWidth <= row.clientWidth, !!section.querySelector('select'), app.sheet.loans.own.routes.size];
+    }), [1, 2, true, false, 1]);
+    await p.click(...await p.run(() => { const b = document.querySelector('.deepseek label:last-child').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; }));
+    await until('Pro selected', () => p.run(() => app.models.first.id.endsWith('|deepseek-v4-pro')));
+    assert.doesNotMatch(await model(x), /now DeepSeek Flash/);
+    await p.run(() => document.querySelector('.effort input').focus()); await p.key('End');
+    await until('Max', () => p.run(() => app.models.effort() === 'max' && document.querySelector('.effort input').ariaValueText === 'Max'));
+    await p.afresh(); await until('saved Pro at Max', () => p.run(() => globalThis.app?.models.first?.id.endsWith('|deepseek-v4-pro') && app.models.effort() === 'max').catch(() => false));
+    await x.made('A shopping list');
+    assert.equal(at.seen.asked.length, 1); const [body] = at.seen.asked;
+    assert.deepEqual([body.model, body.thinking, body.reasoning_effort], ['deepseek-v4-pro', { type: 'enabled' }, 'max']);
+    await panel(x); await p.run(() => document.querySelector('.deepseek label').click());
+    await until('Flash still uses Auto', () => p.run(() => app.models.first.id.endsWith('|deepseek-flash') && app.models.effort() === 'auto'));
+    await p.run(() => document.querySelector('.deepseek .plain').click());
+    await until('both gone', () => p.run(async () => !app.models.all.length && !(await app.sheet.choice.saved()).length));
+    assert.deepEqual(await p.run(async () => {
+      const { choice } = app.sheet, base = 'https://api.deepseek.com/v1';
+      const flash = { base, key: 'ds-key', model: 'deepseek-flash' }, pro = { base, key: 'other-key', model: 'deepseek-v4-pro' };
+      await app.sheet.kv.set('servers', [flash, pro]); await app.models.serversChanged();
+      await app.models.choose(`url:${base}|${pro.model}`); await choice.forget(pro);
+      return [app.models.ready(), app.models.all.map((m) => m.name)];
+    }), [false, ['deepseek-flash']], 'forgetting an independent Pro key never silently charges the Flash key');
+  } finally { await x.leave(); await at.stop(); }
 });
 test('a provider with a key: a wrong one is said to be wrong, the newest model comes first, a tool is made, and the key can be forgotten', async () => {
   const at = await providers(), x = await guest('key', { at }); await panel(x); await press(x, 'Use a key'); const give = (k) => x.p.run((k) => { const p = document.querySelector('#sheet [data-part=model]'), s = p.querySelector('select'); s.value = 'https://api.anthropic.com/v1'; s.onchange(); p.querySelector('input[type=password]').value = k; [...p.querySelectorAll('button')].find((b) => b.textContent === 'Go on').click(); }, k);

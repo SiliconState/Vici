@@ -16,6 +16,9 @@ export const PROVIDERS = [
   { name: 'xAI', base: 'https://api.x.ai/v1', keys: 'https://console.x.ai' },
 ];
 export const nameOf = (base) => PROVIDERS.find((p) => p.base === base)?.name ?? null;
+// The former Flash IDs are still accepted. Keep saved IDs (and their settings) intact.
+export const deepSeek = (base) => /^https:\/\/api\.deepseek\.com(?:\/v1)?\/?$/.test(base);
+export const variant = (id) => id === 'deepseek-v4-pro' ? 'Pro' : /^deepseek-(?:flash|v4-flash(?:-vision-exp)?)$/.test(id) ? 'Flash' : null;
 /** What a provider has to be told with every question. */
 export const asked = (base) => PROVIDERS.find((p) => p.base === base)?.more ?? {};
 

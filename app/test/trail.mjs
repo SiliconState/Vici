@@ -166,8 +166,8 @@ sections.room = async () => {
   await check('it can be told to read less, and that stays so', async () => { await press(); await until('it reads less', async () => (await sees()) === 'Will see Notes'); assert.equal(await tick(), false); await a.build(WORDS, null, null, false, true); assert(model.asked.at(-1).messages.at(-1).content.length < 60_000); await back(a); await until('its model', () => a.p.run(() => app.models.ready())); assert.equal(await tick(), false); });
   await check('the effort in the picker and preview is sent by the worker, and the receipt keeps it after a change', async () => {
     const choose = (value) => a.p.run((value) => {
-      const pick = document.querySelector('#sheet select[aria-label="Reasoning effort"]'), was = pick.value;
-      pick.value = value; pick.dispatchEvent(new Event('change')); return was;
+      const pick = document.querySelector('#sheet input[type=range][aria-label="Reasoning effort"]'), was = pick.ariaValueText;
+      pick.value = value === 'high' ? pick.max : pick.min; pick.dispatchEvent(new Event('input')); pick.dispatchEvent(new Event('change')); return was.toLowerCase();
     }, value);
     assert.equal(await choose('high'), 'auto');
     await until('high effort', () => a.p.run(() => app.models.effort() === 'high'));

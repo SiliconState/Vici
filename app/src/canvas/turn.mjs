@@ -9,7 +9,8 @@ async function owner(needsEffort = false) {
       const { port1, port2 } = new MessageChannel();
       const end = (v) => { clearTimeout(timer); port1.close(); resolve(v); };
       const timer = setTimeout(() => end(null), 2000);
-      port1.onmessage = ({ data }) => end(data === 'canvas-turns:3' || (!needsEffort && data === 'canvas-turns:2') ? worker : null);
+      // Version 3 sent DeepSeek Off as reasoning_effort instead of disabling thinking.
+      port1.onmessage = ({ data }) => end(data === 'canvas-turns:4' || (!needsEffort && ['canvas-turns:2', 'canvas-turns:3'].includes(data)) ? worker : null);
       worker.postMessage({ op: 'canvas-turns?' }, [port2]);
     });
   } catch { return null; } // blocked storage, or a worker that is being replaced

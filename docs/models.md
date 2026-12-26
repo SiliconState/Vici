@@ -14,6 +14,8 @@ It has no model of its own and prefers none. Click the name of the canvas at the
 
 A key stays on the device where you typed it, and goes to that provider only.
 
+**DeepSeek:** choose **Use a key** once. When the key lists both models, press **Flash** or **Pro** on the same line to switch. This also works with a key you already saved. Each model remembers its own effort. Switching doesn’t add the other model to automatic fallbacks or lend it to anyone.
+
 **Which one is used?** Automatic selection prefers a nearby model. A larger one on another machine can come before a very small one here. Once a model on this device has been tried, a failed request is not retried elsewhere. If you select a particular model, Vici waits for that route instead of quietly using another one.
 
 For a firm limit, tick **Only models on this device**. This rules out providers, other computers and borrowed models for requests from this browser, including tool prompts and repairs. Waiting requests can start as soon as a permitted model is ready. Check the destination in the bar. A local server can itself forward requests; use one you trust. This setting does not turn off discovery, canvas sharing, agents or a tool's website access.
@@ -31,7 +33,7 @@ Press the eye beside what you are writing. At the end of the chat you then see w
 - **What you write to everyone** in the chat is part of that. What is meant for one person, with `@` and a name, is not.
 - **What you asked for *only for yourself*** goes along only with more requests of that kind, so it cannot end up in a tool that everyone sees.
 
-**Reasoning effort** under **Model** sets how much thinking to request. **Auto** leaves it up to the model or the machine’s configured default. Higher effort can take longer and cost more. The choice stays with that model in this browser. The eye shows the requested level before you send; afterwards it’s under **Saw** in your chat. This is a request, not a measure of how much work the model did. Some servers ignore levels or reject them. If that happens, choose **Auto**. Models with no known effort control, such as ordinary shell commands, don’t show a picker.
+Move the **Effort** slider under **Model** to set how much thinking to request. You can also use the arrow keys. With a direct DeepSeek key, the steps are **Auto**, **Off**, **Low**, **High** and **Max**. The extension’s engine may offer more steps. **Auto** leaves it up to the model or the machine’s configured default. Higher effort can take longer and cost more. The choice stays with that model in this browser. The eye shows the requested level before you send; afterwards it’s under **Saw** in your chat. This is a request, not a measure of how much work the model did. Some servers ignore levels or reject them. If that happens, choose **Auto**. Models with no known effort control, such as ordinary shell commands, don’t show a slider.
 
 **How much of a large canvas it reads** is worked out for you. A small canvas goes along whole wherever it fits. On a large one, Vici asks how much your model can take: llama.cpp, for one, says how much it was started with, and then that room is used. Under **Model** you can change this for each model that can take more than the usual amount: untick **Read more of a large canvas, even if it takes longer** for quicker answers, or tick it for one in Ollama, which then needs more memory. The tool you are changing goes along in any case, as long as the model can take it.
 

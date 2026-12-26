@@ -14,7 +14,7 @@ export class Loans {
   }
   /** What the models of this very browser are to the others. The ones that come from others are not offered again, and neither is what a plan of this person's pays for. */
   offer() {
-    const { space, own } = this; own.routes = new Map(this.models.all.filter((r) => !r.id.startsWith('machine:') && !r.only && (!this.models.localOnly || r.near === 0)).map((r) => [r.id, r])); const { think, lends, ...rest } = space.offers ?? {}, now = own.routes.size ? { think: own.offers(this.canvas.mine.lends), lends: this.canvas.mine.lends ?? {} } : {};
+    const { space, own } = this; own.routes = new Map(this.models.all.filter((r) => !r.id.startsWith('machine:') && !r.only && !r.alternative && (!this.models.localOnly || r.near === 0)).map((r) => [r.id, r])); const { think, lends, ...rest } = space.offers ?? {}, now = own.routes.size ? { think: own.offers(this.canvas.mine.lends), lends: this.canvas.mine.lends ?? {} } : {};
     if (JSON.stringify({ think, lends }) !== JSON.stringify({ think: now.think, lends: now.lends })) { space.offers = { ...rest, ...now }; space.here(); }
   }
   /** What this person could let the others use: at their machines that are there now, and in this browser. */

@@ -10,7 +10,7 @@ export function followTurns(path) {
     if (!port || source?.type !== 'window' || source.frameType !== 'top-level') return;
     const u = new URL(source.url);
     if (u.origin !== location.origin || !(u.pathname === path || (path.endsWith('/') && u.pathname === path + 'index.html'))) return;
-    if (data?.op === 'canvas-turns?') return port.postMessage('canvas-turns:3');
+    if (data?.op === 'canvas-turns?') return port.postMessage('canvas-turns:4');
     if (data?.op !== 'canvas-turn') return;
     const { id, start } = data;
     if (!/^[a-f0-9-]{36}$/.test(id)) return;

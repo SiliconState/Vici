@@ -1,5 +1,10 @@
 # Changelog
 
+## Not released yet
+
+- Switch between DeepSeek **Flash** and **Pro** on one line with one key. The **Effort** slider goes up to **Max** on both.
+- **Connection options** has labeled relay fields with room between them. Username and password sit side by side when they fit.
+
 ## 0.0.11 (2026-12-26)
 
 Vici is now open source under the [GNU Affero General Public License, version 3 only](LICENSE). The desktop remembers your identity and canvases across browser changes. Tools ask before using more of your computer or changing the canvas.
