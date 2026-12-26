@@ -97,7 +97,7 @@ const landOf = (W, H) => ({ W, H, c: new Uint16Array(W * H), u: new Uint16Array(
 
 // --- the view: { x, y, w, colours, light }. `drawn` is the one the sheet shows, and `land` what is known of its points.
 const kept = piece.kept, hue = (n) => Math.abs(Math.trunc(n)) % COLOURS.length || 0, sun = (n) => (n === -1 ? -1 : Number.isFinite(n) ? ((Math.round(n) % 360) + 360) % 360 : 135), wide = (w) => (w > 0 && w < Infinity ? Math.min(WIDEST, Math.max(DEEPEST, w)) : HOME[3]);
-let view = kept.own ? { x: exact(kept.x), y: exact(kept.y), w: wide(kept.w), colours: hue(kept.colours), light: sun(kept.light) } : { x: exact(HOME[1]), y: exact(HOME[2]), w: HOME[3], colours: 0, light: 135 }, own = kept.own === true, looksOn = false;
+let view = kept.own ? { x: exact(kept.x), y: exact(kept.y), w: wide(kept.w), colours: hue(kept.colours), light: sun(kept.light) } : { x: exact(HOME[1]), y: exact(HOME[2]), w: HOME[3], colours: 0, light: 135 }, own = kept.own === true, looksOn = space.me.role === 'viewer';
 let drawn = null, land = null, lamp = null, job = null, flight = null, moving = false, glows = [], people = [], places = [], frame = 0, fresh = 0, soon = 0, later = 0, sentAt = 0, sending = 0;
 const helpers = new Set(), said = (v = view) => ({ x: words(v.x, v.w), y: words(v.y, v.w), w: v.w, colours: v.colours, light: v.light });
 const WHERE = ['x', 'y', 'w'], due = new Set(); // what the others are still to hear
@@ -179,11 +179,12 @@ addEventListener('keydown', (e) => { if (/INPUT/.test(e.target.tagName) || e.ctr
 // --- places, colours, and being on one's own
 const whereIs = ([, x, y, w]) => ({ x: exact(x), y: exact(y), w: wide(w) });
 $('#showPlaces').onclick = () => { $('#places').hidden = !$('#places').hidden; $('#showPlaces').classList.toggle('primary', !$('#places').hidden); };
+addEventListener('sought', (e) => { if ($('#places').hidden && places.some((p) => p.id === e.detail)) $('#showPlaces').click(); });
 $('#places form').onsubmit = (e) => { e.preventDefault(); const name = $('#places input'), c = el('canvas', { width: 96, height: 68 }); c.getContext('2d').drawImage(picture, 0, 0, 96, 68); space.add('zoomplace', { name: name.value.trim() || `${$('#depth').textContent} deep`, ...said(), picture: c.toDataURL('image/jpeg', 0.7) }); name.value = ''; };
 const card = (r, face, small) => el('div', { className: 'place' }, el('button', { className: 'go', onclick: () => visit({ ...whereIs([, r.x, r.y, r.w]), ...(r.colours !== undefined && { colours: hue(r.colours) }), ...(r.light !== undefined && { light: sun(r.light) }) }, 1200) }, face, el('span', { textContent: String(r.name) }, el('small', { textContent: small }))));
 function list() {
   $('#list').replaceChildren(...FAMOUS.map(([name, x, y, w, colours]) => { const face = el('i'), [, , a, b, c] = COLOURS[colours ?? 0]; face.style.background = `linear-gradient(135deg, ${a}, ${b}, ${c})`; return card({ name, x, y, w, colours }, face, times(w)); }),
-    ...places.map((r) => { const c = card(r, /^data:image\/jpeg;base64,/.test(r.picture) ? el('img', { src: r.picture, alt: '' }) : el('i'), `kept by ${r.$by}`); c.dataset.record = r.id; c.append(el('button', { className: 'drop', title: 'Remove', textContent: '×', onclick: () => space.remove(r.id) })); return c; }));
+    ...places.map((r) => { const c = card(r, /^data:image\/jpeg;base64,/.test(r.picture) ? el('img', { src: r.picture, alt: '' }) : el('i'), `kept by ${r.$by}`); c.dataset.record = r.id; c.append(el('button', { className: 'drop', disabled: looksOn, title: 'Remove', textContent: '×', onclick: () => space.remove(r.id) })); return c; }));
 }
 COLOURS.forEach(([name, , a, b, c], i) => { const dot = el('button', { title: name, onclick: () => { dress({ colours: i }); share(['colours']); } }); dot.style.background = `linear-gradient(135deg, ${a}, ${b}, ${c})`; $('#colours').append(dot); });
 const dial = $('#light'), turn = (light) => { dress({ light: sun(light) }); shareSoon('light'); }; let held = null, was = 135; // was: where it stood before it was turned off
@@ -199,7 +200,12 @@ function follow(r) {
   const there = said(to), here = said(aim); if (WHERE.some((k) => there[k] !== here[k])) fly(to, 450); else dress(to);
 }
 
-space.people((all) => { people = all; looksOn = all.find((p) => p.me)?.role === 'viewer'; $('#places form').hidden = looksOn; }); space.watch('zoomplace', (all) => { places = all; list(); }); marks();
+space.people((all) => {
+  people = all; looksOn = (all.find((p) => p.me)?.role ?? space.me.role) === 'viewer';
+  $('#places form').hidden = looksOn;
+  for (const b of document.querySelectorAll('#places .drop')) b.disabled = looksOn;
+});
+space.watch('zoomplace', (all) => { places = all; list(); }); marks();
 new ResizeObserver(() => { const by = Math.min(2, devicePixelRatio || 1); picture.width = Math.round(picture.clientWidth * by); picture.height = Math.round(picture.clientHeight * by); clearTimeout(soon); show(); if (!flight) soon = setTimeout(work, drawn ? 120 : 0); }).observe(picture);
 space.watch('zoom:view', follow);
 </script>

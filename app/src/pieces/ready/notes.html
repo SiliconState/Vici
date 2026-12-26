@@ -62,6 +62,7 @@ aside{width:186px;flex:none;background:var(--wash);border-right:1px solid var(--
 <script>
 const D=document,S=space,P=piece,$=s=>D.querySelector(s),el=(t,p={},...k)=>{const e=Object.assign(D.createElement(t),p);e.append(...k);return e};
 const cid=Math.random().toString(36).slice(2,9),pEls=new Map(),pres=new Map(),dirty=new Map();
+let viewer=S.me.role==='viewer';
 let pages=[],paras=[],ppl=[],curPg=P.kept.page||'',focId='',delArm=0,delOf='',ptTimer=0;
 if(P.name)$('h1').textContent=P.name;
 const pCol=n=>ppl.find(p=>p.name===n)?.color||'var(--accent)';
@@ -87,7 +88,7 @@ function renderMd(box,text,id){
   if((m=/^(#{1,3}) (.*)$/.exec(s))){box.classList.add('md-h'+m[1].length);inlineMd(m[2],box)}
   else if((m=/^> (.*)$/.exec(s))){box.classList.add('md-q');inlineMd(m[1],box)}
   else if((m=/^- \[([ xX])\] (.*)$/.exec(s))){
-    const done=m[1]!==' ',cb=el('input',{type:'checkbox',checked:done});
+    const done=m[1]!==' ',cb=el('input',{type:'checkbox',checked:done,disabled:viewer});
     cb.onclick=e=>{e.stopPropagation();S.get(id)&&S.set(id,{text:`- [${cb.checked?'x':' '}] ${m[2]}`})};
     const sp=el('span');inlineMd(m[2],sp);box.classList.add('md-ck');done&&box.classList.add('done');box.append(cb,sp);
   }else if((m=/^[-*] (.*)$/.exec(s))){box.classList.add('md-li');const sp=el('span');inlineMd(m[1],sp);box.append(sp)}
@@ -103,9 +104,12 @@ function openPage(id){curPg=id;P.keep({page:id});$('#side').classList.remove('op
 function makePage(){
   const id=S.add('page',{title:'',rank:Date.now()});
   const pid=S.add('para',{page:id,rank:1000,text:''});
+  // Watch callbacks run later. Select from the live lists, not yesterday’s pages.
+  pages=S.list('page').sort(byRank);paras=S.list('para');
   openPage(id);queueMicrotask(()=>focusPara(pid,0));
 }
 function focusPara(id,pos){
+  if(viewer)return;
   focId=id;drawParas();
   const row=pEls.get(id);if(!row)return;
   const ta=row._ta;ta.hidden=false;row._vw.hidden=true;fitTa(ta);ta.focus();
@@ -125,8 +129,14 @@ function makeParaRow(p){
     clearTimeout(tm);tm=setTimeout(flush,140);
   };
   ta.onfocus=()=>{focId=p.id;ta.className=blockCls(ta.value);fitTa(ta);const show=hasMd(ta.value);lv.hidden=!show;show&&renderMd(lv,ta.value,p.id);sayAt(p.id)};
-  ta.onblur=()=>{flush();if(focId===p.id)focId='';ta.hidden=true;lv.hidden=true;vw.hidden=false;renderMd(vw,ta.value,p.id);sayAt('')};
+  ta.onblur=()=>{
+    flush();if(focId===p.id)focId='';
+    // A blank paragraph may have been filled by somebody else while it had focus.
+    ta.value=S.get(p.id)?.text??ta.value;
+    ta.hidden=true;lv.hidden=true;vw.hidden=false;renderMd(vw,ta.value,p.id);sayAt('');
+  };
   ta.onkeydown=e=>{
+    if(viewer)return;
     const list=pgParas(),ix=list.findIndex(x=>x.id===p.id);
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){
       e.preventDefault();const a=ta.selectionStart,b=ta.selectionEnd,head=ta.value.slice(0,a),tail=ta.value.slice(b);
@@ -146,6 +156,8 @@ function makeParaRow(p){
 }
 
 function drawPages(){
+  $('#ptitle').readOnly=viewer;
+  $('#newPg').disabled=$('#newPg2').disabled=$('#delPg').disabled=viewer;
   const now=Date.now();for(const[k,v]of pres)if(now-v.at>6500)pres.delete(k);
   if(curPg&&!pages.some(p=>p.id===curPg))curPg='';
   if(!curPg&&pages.length)curPg=pages[0].id;
@@ -162,7 +174,10 @@ function drawParas(){
   const pg=pages.find(p=>p.id===curPg),has=!!pg;
   $('#emp').hidden=has;$('#sheet').hidden=!has;$('#delPg').hidden=!has;
   if(!has){$('#meta').textContent='';return}
-  const pt=$('#ptitle');if(pt.dataset.record!==pg.id||(D.activeElement!==pt&&pt.value!==(pg.title||''))){pt.dataset.record=pg.id;pt.value=pg.title||''} // it says whose title it is: if somebody deletes that page, what is typed there must not become the title of the next one
+  const pt=$('#ptitle');
+  if(pt.dataset.record!==pg.id){ // A pending edit must never become the title of the next page.
+    clearTimeout(ptTimer);ptTimer=0;pt.dataset.record=pg.id;pt.value=pg.title||'';
+  }else if(D.activeElement!==pt&&pt.value!==(pg.title||''))pt.value=pg.title||'';
   if(delArm&&delOf!==pg.id)disarm();
   const list=pgParas(),box=$('#paras'),keep=new Set(list.map(p=>p.id));
   for(const[id,node]of pEls)if(!keep.has(id))node.remove(),pEls.delete(id);
@@ -174,6 +189,7 @@ function drawParas(){
     const exp=box.children[idx];if(exp!==row)box.insertBefore(row,exp||null);
     const isFoc=D.activeElement===row._ta||focId===p.id,txt=p.text||'';
     row._vw.dataset.ph=idx?'':'Write here… (# Heading, **bold**, *italic*, - list, - [ ] task)';
+    row._ta.readOnly=viewer;
     if(!isFoc&&!dirty.has(p.id)){row._ta.value=txt;row._ta.hidden=true;row._lv.hidden=true;row._vw.hidden=false;renderMd(row._vw,txt,p.id)}
     const who=otherAt.get(p.id);
     row.classList.toggle('other',!!who);
@@ -191,10 +207,16 @@ const drawAll=()=>{drawPages();drawParas()};
 
 $('#newPg').onclick=$('#newPg2').onclick=makePage;
 $('#mob').onclick=()=>$('#side').classList.toggle('open');
-const svTitle=()=>{clearTimeout(ptTimer);const pt=$('#ptitle'),pg=pages.find(p=>p.id===pt.dataset.record),v=pt.value.trim();pg&&v!==(pg.title||'')&&S.set(pg.id,{title:v})};
+const svTitle=()=>{
+  const pending=ptTimer;clearTimeout(ptTimer);ptTimer=0;
+  const pt=$('#ptitle'),pg=S.get(pt.dataset.record);if(!pg)return;
+  const title=pt.value.trim();
+  if(!pending||viewer)pt.value=pg.title||'';
+  else if(title!==(pg.title||''))S.set(pg.id,{title});
+};
 $('#ptitle').oninput=()=>{clearTimeout(ptTimer);ptTimer=setTimeout(svTitle,200)};$('#ptitle').onblur=svTitle;
-$('#ptitle').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const l=pgParas();if(l.length)focusPara(l[0].id,0);else{const id=S.add('para',{page:curPg,rank:1000,text:''});queueMicrotask(()=>focusPara(id,0))}}};
-$('#sheet').onclick=e=>{if(e.target!==$('#sheet')&&e.target!==$('.doc'))return;const l=pgParas();if(l.length&&!(l.at(-1).text||''))focusPara(l.at(-1).id,0);else{const rk=l.length?(l.at(-1).rank??0)+1000:1000,id=S.add('para',{page:curPg,rank:rk,text:''});queueMicrotask(()=>focusPara(id,0))}};
+$('#ptitle').onkeydown=e=>{if(!viewer&&e.key==='Enter'){e.preventDefault();const l=pgParas();if(l.length)focusPara(l[0].id,0);else{const id=S.add('para',{page:curPg,rank:1000,text:''});queueMicrotask(()=>focusPara(id,0))}}};
+$('#sheet').onclick=e=>{if(viewer)return;if(e.target!==$('#sheet')&&e.target!==$('.doc'))return;const l=pgParas();if(l.length&&!(l.at(-1).text||''))focusPara(l.at(-1).id,0);else{const rk=l.length?(l.at(-1).rank??0)+1000:1000,id=S.add('para',{page:curPg,rank:rk,text:''});queueMicrotask(()=>focusPara(id,0))}};
 function disarm(){clearTimeout(delArm);delArm=0;const b=$('#delPg');b.textContent='Delete';b.classList.remove('bad')} // “Sure?” is about this page alone
 $('#delPg').onclick=()=>{
   const b=$('#delPg');
@@ -205,8 +227,9 @@ $('#delPg').onclick=()=>{
 
 setInterval(()=>{focId&&sayAt(focId);pres.size&&drawAll()},2600);
 S.hear('na',d=>{if(!d||d.cid===cid)return;pres.set(d.cid,{by:d.by,pg:d.pg,p:d.p,at:Date.now()});drawAll()});
-S.people(l=>{ppl=l;drawAll()});
+S.people(l=>{ppl=l;viewer=(l.find(p=>p.me)?.role??S.me.role)==='viewer';drawAll()});
 addEventListener('sought',e=>{const r=S.get(e.detail),id=r?.page??(pages.some(p=>p.id===e.detail)?e.detail:0);id&&id!==curPg&&openPage(id)});
-S.watch('page',l=>{pages=l.sort((a,b)=>(a.rank??0)-(b.rank??0));drawAll()});
+const byRank=(a,b)=>(a.rank??0)-(b.rank??0);
+S.watch('page',l=>{pages=l.sort(byRank);drawAll()});
 S.watch('para',l=>{paras=l;drawParas()});
 </script>

@@ -104,7 +104,7 @@ export function holder(space, urls, { Socket = globalThis.WebSocket, wait = 400,
 const MOST = 24;
 /** Straight from computer to computer. Introduced through whatever link already works; after that it needs none of them. */
 /** `stun` says which servers can tell this browser the address it is seen from; asked anew for every call, since a machine may have been added meanwhile. */
-export function direct(space, { stun = () => [], Peer = globalThis.RTCPeerConnection } = {}) {
+export function direct(space, { stun = () => [], relay, Peer = globalThis.RTCPeerConnection } = {}) {
   if (!Peer) return { close() {}, again() {}, busy: () => false, count: () => 0, calls: new Map() };
   const calls = new Map(), offs = [], tries = new Map(), strays = new Map(), knocks = new Set(); let over = false;
   /** Ends one line and whatever hangs on it, also when another has taken its place meanwhile: a link nobody owns would swallow what is sent to it. */
@@ -115,7 +115,16 @@ export function direct(space, { stun = () => [], Peer = globalThis.RTCPeerConnec
   /** Each call has a number. Its parts may take different ways, so one can come before the call it belongs to, or long after it was given up. */
   function call(sid, first, no = Math.random().toString(36).slice(2, 12)) {
     drop(sid);
-    const urls = stun(), pc = new Peer({ iceServers: urls.length ? [{ urls }] : [] }), c = { pc, no, early: strays.get(sid + no) ?? [], link: null, first, at: Date.now() }; c.found = c.early.length > 0; strays.delete(sid + no); calls.set(sid, c);
+    const urls = stun(), iceServers = urls.length ? [{ urls }] : [], turn = relay?.();
+    let pc;
+    if (turn) {
+      try {
+        if (turn.server) pc = new Peer(turn.only ? { iceServers: [turn.server], iceTransportPolicy: 'relay' } : { iceServers: [...iceServers, turn.server] });
+      } catch { /* An obsolete optional setting must not prevent a direct call. */ }
+      if (!pc && turn.only) { space.blocked = true; space.tell('links'); return null; }
+    }
+    pc ??= new Peer({ iceServers });
+    const c = { pc, no, early: strays.get(sid + no) ?? [], link: null, first, at: Date.now() }; c.found = c.early.length > 0; strays.delete(sid + no); calls.set(sid, c);
     const wait = (ms) => { clearTimeout(c.limit); if (!c.over && !c.link) c.limit = setTimeout(() => end(sid, c, true), ms); }; c.heard = () => wait(20_000); wait(25_000);
     /** A meeting place passes each word on to ten of those who are there, and forgets it. Where there are more, a part of a call made there may never arrive: the answer, or where the other one can be found, all of it or only the part that counts. Nobody waits for that once there is another way to them: they are called anew by that one. */
     const missed = () => { if (over || c.over || c.link) return; if (!space.way(sid) || (pc.remoteDescription && c.found && Date.now() - c.at < 8000)) return void setTimeout(missed, 1000).unref?.(); space.say('call', { no, end: true }, sid).catch(() => {}); drop(sid); tries.delete(sid); meet(sid); }; if (!space.way(sid)) setTimeout(missed, 2500).unref?.();
@@ -154,7 +163,7 @@ export function direct(space, { stun = () => [], Peer = globalThis.RTCPeerConnec
   }).catch(() => {}); }));
   /** Of two that meet, the one whose name sorts first calls. Tabs of one browser need no call. A program at home (`far`) goes to some trouble
    * for a line, so it has one only with those who still do not hear it otherwise after a moment. */
-  const meet = (sid) => { const s = space.sessions.get(sid); if (!s || s.kind === 'tab' || space.sid > sid || calls.has(sid) || calls.size >= MOST || tries.get(sid)?.at > Date.now() || s.offers?.direct === false || space.offers?.direct === false) return; if (s.offers?.direct === 'far' || space.offers?.direct === 'far') { const wait = s.met + 2500 - performance.now(); if (space.near(sid)) return; if (wait > 0) { setTimeout(meet, wait + 50, sid).unref?.(); return; } } call(sid, true); };
+  const meet = (sid) => { const s = space.sessions.get(sid); if (over || !s || s.kind === 'tab' || space.sid > sid || calls.has(sid) || calls.size >= MOST || tries.get(sid)?.at > Date.now() || s.offers?.direct === false || space.offers?.direct === false) return; if (s.offers?.direct === 'far' || space.offers?.direct === 'far') { const wait = s.met + 2500 - performance.now(); if (space.near(sid)) return; if (wait > 0) { setTimeout(meet, wait + 50, sid).unref?.(); return; } } call(sid, true); };
   const guest = (sid) => { if (over || space.offers?.direct === false) return; knocks.add(sid); setTimeout(() => { knocks.delete(sid); if (!over && !calls.has(sid)) call(sid, true); }, Math.random() * 300); }; // somebody who has only a link is always called, and never calls
   /** Somebody turned up, perhaps by another way than the one by which they were called in vain. Who does not call again waits for the answer. */
   const met = (sid) => { const c = calls.get(sid); if (space.sid < sid && c?.first && !c.link && !c.pc.remoteDescription && Date.now() - c.at > 500) { drop(sid); tries.delete(sid); } meet(sid); };

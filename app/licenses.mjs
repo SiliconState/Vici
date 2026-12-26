@@ -1,6 +1,6 @@
 // What others made is part of every build, and the words of their licences have to travel with it. They do, as licenses.txt.
 import { execFileSync } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-import { NAME, VERSION } from './src/name.mjs';
+import { NAME, SOURCE, VERSION } from './src/name.mjs';
 const at = (...p) => path.join(path.dirname(fileURLToPath(import.meta.url)), ...p), bar = '='.repeat(78);
 const MIT = (who) => `Copyright (c) ${who}
 
@@ -50,4 +50,7 @@ export function inTiny(targets) {
 export const inNode = (version, text) => [[`Node.js ${version}, and what is in it`, 'MIT and others', text.replaceAll('\r', '').trim()]];
 
 /** The whole file. `parts`: [what it is about, its list]. */
-export const licenses = (parts, more = '') => `${NAME} ${VERSION} is built with the work of others. Here they are, with the words of their licences.\n${more && `\n${more}\n`}\n\n${parts.map(([what, l]) => `${what.toUpperCase()}\n\n${list(l)}`).join('\n\n')}`;
+export const licenses = (parts, more = '') => `${NAME} ${VERSION}
+Project and build instructions: ${SOURCE}
+
+${NAME} ${VERSION} is built with the work of others. Here they are, with the words of their licences.\n${more && `\n${more}\n`}\n\n${parts.map(([what, l]) => `${what.toUpperCase()}\n\n${list(l)}`).join('\n\n')}`;

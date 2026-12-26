@@ -62,8 +62,14 @@ export async function reconnect(models, saved, signal) {
 export async function session(canvas, id, context, { just, recent, near, target }, signal, saved) {
   const { pieces, system, messages, part, text } = context;
   // Its neighbours may be finished meanwhile, and that is no other question: what one of several parts has to do with is its own words, and its own tool.
-  const about = part ? [part.of, text, pieces.filter((p) => p.id === target?.id)] : [messages[0], pieces];
-  const stamp = await fingerprint(JSON.stringify([canvas.space.me.pub, id, just, system, ...about.slice(0, -1), about.at(-1).map((p) => [p.id, p.from])]));
+  // A personal edit does not change the shared change ID. Include its actual
+  // input in the fingerprint too, without storing another copy of the code.
+  const tools = part ? pieces.filter((p) => p.id === target?.id) : pieces;
+  // The worker may still hold the original prompt for a continuation. A
+  // change to schema-only mode must invalidate even a single part's receipt.
+  const about = part ? [part.of, text, !!context.schemaOnly] : [messages[0]];
+  if (part && just) about.push(tools[0]?.code);
+  const stamp = await fingerprint(JSON.stringify([canvas.space.me.pub, id, just, system, ...about, tools.map((p) => [p.id, p.from])]));
   if (saved && saved.stamp !== stamp) throw Error('The canvas or request context changed during reload. Check it before trying again.');
   let finish;
   const clear = () => forgetTurn(canvas, id);
@@ -73,10 +79,11 @@ export async function session(canvas, id, context, { just, recent, near, target 
     close() { signal.removeEventListener('abort', clear); discard(); },
     turn(step) {
       if (finish) discard();
-      let route, distance;
+      let route, distance, effort;
       return {
         discard, resume: step.round === saved?.step.round ? saved : null,
-        async select(r) {
+        async select(r, level) {
+          effort = level;
           route = await fingerprint(r.id); distance = r.near;
           signal.throwIfAborted();
           if (canvas.gone) throw Object.assign(Error(interrupted), { interrupted: true });
@@ -86,7 +93,7 @@ export async function session(canvas, id, context, { just, recent, near, target 
           saved?.claim(); finish = release;
           clear();
           try {
-            sessionStorage.setItem(name(canvas, id), JSON.stringify({ stamp, route, near: distance, handle, step, recent: recent?.id, spot: near, at: Date.now() }));
+            sessionStorage.setItem(name(canvas, id), JSON.stringify({ stamp, route, near: distance, effort, handle, step, recent: recent?.id, spot: near, at: Date.now() }));
           } catch { /* the ordinary cut-short recovery still has the request */ }
         },
       };

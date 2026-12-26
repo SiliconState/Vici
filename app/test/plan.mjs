@@ -58,12 +58,30 @@ parts.machine = async () => {
   const signIn = async (p, how = {}) => { const x = p.all[0], { url } = await p.ask(x.sid, 'begin', how), back = new URL(await ai.goes(url)); return { back, page: await get(den.port, back.pathname + back.search) }; };
   await check('its owner signs in from their canvas, and then it answers there', async () => {
     assert.equal(mine.in, null); const { page } = await signIn(mine); assert.equal(page.code, 200); assert.match(page.text, /You are signed in/); assert(!/<script/.test(page.text)); assert.match(page.headers['content-security-policy'], /default-src 'none'/); await until('it says so', () => mine.in); assert.equal(mine.in.how.account, 'ana@example.com');
-    const all = await mine.routes(); assert.deepEqual(all.map((r) => r.name), ['GPT-ONE', 'GPT-TWO']); assert(all.every((r) => r.only)); assert.equal((await all[0].think(talk('Hi'))).text, 'From the plan.'); });
+    const all = await mine.routes(); assert.deepEqual(all.map((r) => r.name), ['GPT-ONE', 'GPT-TWO']); assert(all.every((r) => r.only)); assert.equal((await all[0].think(talk('Hi'))).text, 'From the plan.');
+    assert(!('reasoning' in ai.asked.at(-1)));
+    assert(all[0].efforts.includes('high'));
+    await all[0].think(talk('Think longer', { effort: 'high' }));
+    assert.deepEqual(ai.asked.at(-1).reasoning, { effort: 'high' });
+    await assert.rejects(all[0].think(talk('No', { effort: 'invalid' })), /Choose Auto/); });
   await check('nobody else hears of it, may use it, or may ask about it, even at a machine that lends to all', async () => {
     bo = await person('Bo', await ana.invite({ hints: { name: 'Test' } })); const heard = []; for (const x of ['planned', 'thought']) bo.on('say:' + x, (d) => heard.push(d)); to(bo, den); await until('Bo is in', async () => { await bo.join(); return bo.member; }); await until('Bo sees the machine', () => bo.everyone().find((p) => p.machine)?.here); const his = plans(bo); await sleep(300); assert.equal(his.all.length, 0); assert.deepEqual(await his.routes(), []); assert.deepEqual(await gpt(bo), []); assert.deepEqual(await gpt(ana), [], 'it is not among what the machine offers at all');
     const den_ = bo.present.find((s) => s.offers?.plan), id = (await mine.routes())[0].id.split('|').slice(1).join('|'), asked = ai.asked.length; await bo.say('think', { id: 'q', model: id, messages: talk('Hi').messages }, den_.sid); for (const what of ['how', 'begin', 'out']) await bo.say('plan', { id: 'x', do: what }, den_.sid); await sleep(400); assert.equal(ai.asked.length, asked); assert.equal(heard.length, 0); assert.equal(mine.in?.how.on, true); assert.equal(ai.begun.length, 1);
     assert(!JSON.stringify([...bo.state.records.values()].map((r) => [...r.fields])).includes('ana@example.com')); assert(!JSON.stringify(bo.present).includes('ana@example.com')); });
-  await check('what it tells its owner can be opened by that one device alone', async () => { const got = []; ana.on('say:planned', (d) => got.push(d)); await mine.ask(mine.all[0].sid, 'how'); assert.deepEqual(Object.keys(got[0]).sort(), ['box', 'from']); assert(!JSON.stringify(got).includes('ana@')); });
+  await check('desktop plan status and sign-in callbacks use hybrid boxes, not ordinary canvas messages', async () => {
+    const x = mine.all[0], sent = [], got = [], space = den.spaces.get(ana.address);
+    const off = space.on('say:plan', (d) => sent.push(d)), back = ana.on('say:planned', (d) => got.push(d));
+    try {
+      await mine.ask(x.sid, 'how');
+      await assert.rejects(mine.ask(x.sid, 'finish', { address: 'not an address' }), /not the address of a page/);
+      assert.equal(sent[0].reply.length, 1622);
+      for (const d of [sent[1], ...got]) {
+        assert.deepEqual(Object.keys(d).sort(), ['box', 'from', 'v']); assert.equal(d.v, 1); assert.equal(d.from.length, 1494);
+      }
+      assert(got.length >= 2); assert(!JSON.stringify([sent, got]).includes('ana@'));
+      assert(!JSON.stringify([...ana.history.log.values()].map((e) => e.v)).includes(sent[0].reply));
+    } finally { off(); back(); }
+  });
   await check('an agent does not use it unless its owner says so', async () => {
     const a = { name: 'Scout', brief: 'Find places', on: '_canvas:home-' + den.me.pub.slice(0, 10), for: 'all', every: null, task: '', model: null, off: false }, asked = ai.asked.length; await ana.set({ '_agent:s': a, '_job:a': waiting({ id: '_agent:s', ...a }, 'Look', ana.me.pub) }); await sleep(900); assert.equal(ai.asked.length, asked); assert.equal(ana.state.get('_job:a').state, 'waiting'); });
   await check('a plan behind a program such as Dext stays its owner’s as well: nobody can use it or ask for it, and an agent does no work of others with it', async () => {
@@ -118,7 +136,7 @@ parts.page = async () => {
     await until('it is made', () => p.run(() => app.canvas.pieces().some((y) => y.name === 'Shopping')), 20_000); assert.equal(ai.begun.length, 1); assert.equal(ai.begun[0].redirect_uri, `http://127.0.0.1:${x.home.port}/auth/callback`); assert(ai.asked.every((q) => q.by === 'user-1')); }, 60_000);
   await check('the first time it says whose plan that uses, and where one sees it', async () => { const d = await until('it is said', () => p.run(() => document.querySelector('.dialog')?.innerText)); assert.match(d, /You’re using your ChatGPT plan/); assert.match(d, /Manage usage/); await x.shot('plan-welcome'); await press(p, 'Got it', '.dialog'); await until('gone', () => p.run(() => !document.querySelector('.dialog'))); });
   await check('the panel says who is signed in and that the plan is in use', async () => { await panel(p); const t = await until('it is there', async () => { const m = await model(p); return /Using ChatGPT plan/.test(m) && m; }); assert.match(t, /ana@example\.com, on Den/); assert.match(t, /GPT-ONE/); assert.doesNotMatch(t, /Continue with ChatGPT/); assert.equal(await p.run(() => document.querySelector('.plan a').href), 'https://chatgpt.com/settings/usage'); await x.shot('plan-in'); });
-  await check('it is there after opening the page again, and says so only the first time', async () => { await p.afresh(); await back(p); await until('it answers', () => p.run(() => app.models.first?.only)); assert.equal(await p.run(() => app.models.label()), 'GPT-ONE · your ChatGPT plan'); await sleep(400); assert.equal(await p.run(() => !!document.querySelector('.dialog')), false); });
+  await check('it is there after opening the page again, and says so only the first time', async () => { await p.afresh(); await back(p); await until('it answers', () => p.run(() => app.models.first?.only)); assert.equal(await p.run(() => app.models.label()), 'GPT-ONE · your ChatGPT plan · Effort: Auto'); await sleep(400); assert.equal(await p.run(() => !!document.querySelector('.dialog')), false); });
   await refresh(x);
   await check('at the limit there is one thing to press: where the usage is', async () => { ai.does = { limit: 'first' }; await x.say('a clock'); await until('it says so', () => p.inside('Bar', () => /reached a limit/.test(document.querySelector('#says').innerText) && document.querySelector('#stop').textContent === 'Manage usage')); assert.equal(await notes(p), '', 'and not a second time beside it'); await x.shot('plan-limit'); ai.does = {};
     await p.run(() => { globalThis.opened = []; window.open = (u) => { opened.push(u); return null; }; }); await p.click(...(await p.find('Bar', '#stop'))); await until('it leads there', () => p.run(() => opened[0] === 'https://chatgpt.com/settings/usage')); });
@@ -240,7 +258,7 @@ parts.web = async () => {
 parts.connect = async () => {
   const { visit, start } = await import('./visit.mjs'), { host, flagsFor } = await import('./web-host.mjs'), web = await host({ bare: false }), ai = await fakeOpenAI({ answer: TOOL() }), port = await freePort(), beside = await freePort(), site = web.url.slice(0, -1);
   const x = await visit('connect', { url: web.url, flags: flagsFor([4747, 4748, 4749].map((p) => `MAP localhost:${p} ${p < 4749 ? `127.0.0.1:${p === 4747 ? port : beside}` : '~NOTFOUND'}`), [`--ip-address-space-overrides=127.0.0.1:${new URL(web.url).port}=public`]) }), { p, c } = x, shot = async (n) => { await p.run(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})))); await x.shot(n); };
-  const canvas = await p.run(() => app.address), there = () => until('the canvas is there again', () => p.run((at) => location.href.startsWith(at) && globalThis.app?.canvas.frames.size >= 5, web.url).catch(() => false), 20_000), asks = () => until('the program asks', () => p.run(() => location.port === '4747' && /Let pages\.example.* use this computer\?/.test(document.querySelector('#welcome h1')?.innerText)).catch(() => false), 15_000), wish = async () => { await panel(p); if (!/Connect this computer/.test(await model(p))) await press(p, 'Continue with ChatGPT'); await until('the way there', async () => /Connect this computer/.test(await model(p))); await press(p, 'Connect this computer', '#sheet [data-part=model]'); };
+  const canvas = await p.run(() => app.address), there = () => until('the canvas is there again', () => p.run((at) => location.href.startsWith(at) && globalThis.app?.canvas.frames.size >= 5, web.url).catch(() => false), 20_000), asks = () => until('the program asks', () => p.run((own) => location.origin === own && /Let pages\.example.* use this computer\?/.test(document.querySelector('#welcome h1')?.innerText), den.own).catch(() => false), 15_000), wish = async () => { await panel(p); if (!/Connect this computer/.test(await model(p))) await press(p, 'Continue with ChatGPT'); await until('the way there', async () => /Connect this computer/.test(await model(p))); await press(p, 'Connect this computer', '#sheet [data-part=model]'); };
   await c.send('Browser.setPermission', { permission: { name: 'loopback-network' }, setting: 'granted', origin: new URL(web.url).origin });
   await check('when the program is not running it says so, and where to get it', async () => { await wish(); await until('it says so', async () => /does not answer on this computer\. Open it/.test(await model(p))); assert.equal(await p.run(() => [...document.querySelectorAll('#sheet [data-part=model] a')].find((a) => a.textContent === 'Get Vici')?.href), 'https://vici.stackhaus.xyz/get'); assert.equal(await p.run(() => location.origin), site); }, 20_000);
   await check('another program at its door, which answers with a page of its own, is not taken for it: the next door is tried', async () => {
@@ -248,8 +266,28 @@ parts.connect = async () => {
     await wish(); await until('it says so in words', async () => /does not answer on this computer\. Open it/.test(await model(p))); assert.doesNotMatch(await model(p), /JSON|token/i); const next = await at(beside, (q) => (q.url === '/health' ? [200, 'application/json', JSON.stringify({ ok: true, holds: true, id: 'x' })] : [200, 'text/html', '<!doctype html><title>The next door</title>']));
     await wish(); await until('there', () => p.run(() => document.title === 'The next door' && location.port === '4748').catch(() => false), 10_000); for (const s of [other, next]) { s.closeAllConnections(); await new Promise((ok) => s.close(ok)); } await p.send('Page.navigate', { url: `${web.url}#${canvas.slice(0, 12)}` }); await there();
   }, 50_000);
-  const den = await start({ port, dir: path.join(tmp, 'connect-den'), models: false, quiet: true, name: 'Den', chatgpt: ai.at, site });
-  await check('its owner is asked at the program, and a no changes nothing', async () => { await wish(); await asks(); await shot('connect-asks'); assert.equal(await p.run(() => document.activeElement?.textContent), 'Allow'); await press(p, 'Not now', '#welcome'); await there(); assert.equal(await p.run(() => app.address), canvas); assert.equal(den.me.canvases.length, 0); }, 50_000);
+  // Discovery uses a mapped port to avoid reaching a real desktop. Serve the
+  // page at the test desktop's actual origin: /pair checks the port as well.
+  const den = await start({ port: await freePort(), dir: path.join(tmp, 'connect-den'), models: false, quiet: true, name: 'Den', chatgpt: ai.at, site });
+  let future = true;
+  const discovery = http.createServer((q, r) => {
+    if (future && q.url === '/health') {
+      r.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': site });
+      return r.end(JSON.stringify({ holds: true, id: 'newer', pairBox: 2 }));
+    }
+    if (q.url === '/health') return http.get(den.own + q.url, { headers: { origin: q.headers.origin } }, (health) => {
+      r.writeHead(health.statusCode, health.headers); health.pipe(r);
+    });
+    r.writeHead(307, { location: den.own + q.url }); r.end();
+  });
+  await new Promise((ok, no) => discovery.once('error', no).listen(port, '127.0.0.1', ok));
+  await check('an unknown desktop pairing version asks for an update, not a legacy exchange', async () => {
+    try {
+      await wish(); await until('update notice', async () => /Update this browser/.test(await model(p)));
+      assert.equal(await p.run(() => location.origin), site);
+    } finally { future = false; }
+  });
+  await check('its owner is asked at the program, and a no changes nothing', async () => { await wish(); await asks(); assert(await p.run(() => /^#give=v1\.[\w-]{1622}\./.test(location.hash))); await shot('connect-asks'); assert.equal(await p.run(() => document.activeElement?.textContent), 'Allow'); await press(p, 'Not now', '#welcome'); await there(); assert.equal(await p.run(() => app.address), canvas); assert.equal(den.me.canvases.length, 0); }, 50_000);
   await check('a yes brings them back to the same canvas, which the program then keeps too, and on to what they wanted', async () => {
     await wish(); await asks(); await press(p, 'Allow', '#welcome'); await until('OpenAI was asked', () => ai.begun.length === 1, 30_000); await there(); await until('it answers', () => p.run(() => globalThis.app?.models.first?.only).catch(() => false), 15_000); /* the page may still be leaving for the sign-in */ assert.equal(await p.run(() => app.address), canvas); await until('it holds the canvas', () => p.run(() => [...app.net.homes.values()].some((l) => l.state === 'open' && l.saved)), 15_000); await until('told', () => p.run(() => /using your ChatGPT plan/.test(document.querySelector('.dialog')?.innerText))); await press(p, 'Got it', '.dialog');
   }, 90_000);
@@ -259,7 +297,7 @@ parts.connect = async () => {
     await p.send('Page.navigate', { url: `${web.url}#given=${'A'.repeat(43)}.${'B'.repeat(60)}.${canvas.slice(0, 12)}` }); await sleep(300); await there(); assert.equal(await homes(), had);
   }, 60_000);
   await check('at the program itself one can copy the line for another computer', async () => { await p.send('Page.navigate', { url: 'http://localhost:4747/' }); await until('the way in, or the canvas', () => p.run(() => !!document.querySelector('#welcome input') || !!globalThis.app).catch(() => false), 15_000); await p.run(() => { const i = document.querySelector('#welcome input'); if (i) { i.value = 'Ana'; document.querySelector('#welcome form button').click(); } }); await until('the canvas', () => p.run(() => globalThis.app?.canvas.frames.size >= 5).catch(() => false), 20_000); await until('this computer holds it', () => p.run(() => app.net.homes.size > 0)); await p.run(() => app.canvas.panel('machines')); await press(p, 'Use this computer elsewhere'); assert.equal(await p.run(() => document.querySelector('#sheet [data-part=machines] input[readonly]').value), den.line); await shot('connect-line'); }, 60_000);
-  await x.end(); await den.close(); await web.stop(); ai.close();
+  discovery.close(); await x.end(); await den.close(); await web.stop(); ai.close();
 };
 parts.extension = async () => {
   const { visit, here, start } = await import('./visit.mjs'), { cert, flagsFor, key } = await import('./web-host.mjs'), EXT = fileURLToPath(new URL('../dist/extension', import.meta.url)), dir = path.join(tmp, 'may'); fs.cpSync(EXT, dir, { recursive: true }); // as it is once Chrome has asked the person and they said yes: no test can press that button

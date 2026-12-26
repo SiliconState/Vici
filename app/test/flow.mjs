@@ -80,7 +80,10 @@ sections.tool = async () => {
   const x = await from('tool', '#tool=whiteboard'), { p } = x, tools = () => p.run(() => app.canvas.pieces().filter((q) => !q.dock).map((q) => q.name).sort());
   await check('whoever comes for one tool finds that one, and nothing they have to clear away', async () => { await asked(p); await enter(p, 'Ana'); assert.deepEqual(await tools(), ['Whiteboard']); });
   await check('in a canvas that is there already it is offered, and only a press puts it there', async () => {
-    await again(p, '#tool=deep-zoom'); await until('offered', () => p.run(() => document.querySelector('#cards').innerText.includes('Deep zoom: put one on this canvas?'))); assert.deepEqual(await tools(), ['Whiteboard']);
+    for (const link of ['#tool=deep-zoom', '#tool=Deep%20zoom']) {
+      await again(p, link); await until('offered', () => p.run(() => document.querySelector('#cards').innerText.includes('Deep zoom: put one on this canvas?')));
+      assert.deepEqual(await tools(), ['Whiteboard']);
+    }
     await p.run(() => [...document.querySelectorAll('#cards button')].find((b) => b.textContent === 'Put it here').click()); await until('it is there', async () => (await tools()).join() === 'Deep zoom,Whiteboard');
   });
   await x.end();

@@ -18,7 +18,7 @@ body.over #all{outline:2px dashed var(--accent);outline-offset:-8px}#busy{paddin
 <div id="all"></div><div id="busy" hidden></div>
 <script>
 const all = document.getElementById('all'), find = document.getElementById('find'), pick = document.getElementById('pick'), busy = document.getElementById('busy');
-let files = [];
+let files = [], viewer = space.me.role === 'viewer';
 const size = (n) => { n = Number(n) || 0; for (const u of ['B', 'KB', 'MB']) { if (n < 1000) return (n < 10 && u !== 'B' ? n.toFixed(1) : Math.round(n)) + ' ' + u; n /= 1000; } return n.toFixed(1) + ' GB'; };
 const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const kindOf = (f) => (/^(image|video|audio)\//.exec(f.type || '') || [])[1];
@@ -26,19 +26,35 @@ function card(f) {
   const kind = kindOf(f), top = make('div', { className: 'top' }), ext = (/\.([a-z0-9]{1,5})$/i.exec(f.name || '') || [])[1] || 'file';
   if (kind === 'image' || (f.size < 30e6 && kind)) { const m = make({ image: 'img', video: 'video', audio: 'audio' }[kind], kind === 'image' ? { alt: f.name } : { controls: true }); m.dataset.file = f.id; top.append(m); } else top.append(make('span', { className: 'kind', textContent: ext.toUpperCase() }));
   const save = make('button', { textContent: 'Save' }), gone = make('button', { textContent: 'Remove', onclick: () => space.remove(f.id) }); save.dataset.file = f.id;
-  const c = make('div', { className: 'f' }, top, make('div', { className: 'cap' }, make('b', { textContent: f.name, title: f.name }), make('small', { textContent: size(f.size) + ' · ' + (f.$by || '') }), make('div', { className: 'do' }, save, gone))); c.dataset.record = f.id; return c;
+  const title = make('b'), meta = make('small', { title: f.id });
+  const c = make('div', { className: 'f' }, top, make('div', { className: 'cap' }, title, meta, make('div', { className: 'do' }, save, gone)));
+  c.dataset.record = f.id;
+  c.update = (file) => {
+    title.textContent = title.title = String(file.name ?? '');
+    const picture = top.querySelector('img'); if (picture) picture.alt = title.title;
+    if (!kind) top.firstChild.textContent = ((/\.([a-z0-9]{1,5})$/i.exec(file.name || '') || [])[1] || 'file').toUpperCase();
+    meta.textContent = `${size(file.size)} · ${file.$by || ''} · ${new Date(file.$at).toLocaleString()} · ${file.id.slice(-8)}`;
+    gone.disabled = viewer;
+  };
+  return c;
 }
 const shown = new Map();
 function draw() {
   const word = find.value.trim().toLowerCase(), list = files.filter((f) => !word || String(f.name).toLowerCase().includes(word)).sort((a, b) => b.$at - a.$at), keep = new Set(list.map((f) => f.id));
   for (const [id, c] of shown) if (!keep.has(id)) { c.remove(); shown.delete(id); }
   document.querySelector('.none')?.remove(); if (!list.length) all.append(make('div', { className: 'none', textContent: files.length ? 'No file is called that.' : 'Drop files here, or press Add files. Everyone on this canvas can open them.' }));
-  for (const f of list) { if (!shown.has(f.id)) shown.set(f.id, card(f)); all.append(shown.get(f.id)); }
+  for (const f of list) { if (!shown.has(f.id)) shown.set(f.id, card(f)); const c = shown.get(f.id); c.update(f); all.append(c); }
   document.getElementById('sum').replaceChildren(...(files.length ? [`${files.length} ${files.length === 1 ? 'file' : 'files'}`, `, ${size(files.reduce((n, f) => n + (Number(f.size) || 0), 0))}`] : []).map((textContent) => make('span', { textContent })));
 }
-async function add(list) { let n = 0; const many = [...list]; for (const f of many) { busy.hidden = false; busy.textContent = `Adding ${f.name}${many.length > 1 ? ` (${++n} of ${many.length})` : ''}…`; try { await space.addFile(f); } catch (e) { busy.textContent = e.message; await new Promise((r) => setTimeout(r, 4000)); } } busy.hidden = true; }
+async function add(list) { if (viewer) return; let n = 0; const many = [...list]; for (const f of many) { busy.hidden = false; busy.textContent = `Adding ${f.name}${many.length > 1 ? ` (${++n} of ${many.length})` : ''}…`; try { await space.addFile(f); } catch (e) { busy.textContent = e.message; await new Promise((r) => setTimeout(r, 4000)); } } busy.hidden = true; }
 document.getElementById('add').onclick = () => pick.click(); pick.onchange = () => { add(pick.files); pick.value = ''; }; find.oninput = draw;
 addEventListener('dragenter', () => document.body.classList.add('over')); addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('over'); });
 addEventListener('drop', (e) => { document.body.classList.remove('over'); if (e.dataTransfer.files.length) { e.preventDefault(); add(e.dataTransfer.files); } });
+addEventListener('sought', (e) => { if (find.value && !shown.has(e.detail)) { find.value = ''; draw(); } });
+space.people((list) => {
+  const was = viewer; viewer = (list.find((p) => p.me)?.role ?? space.me.role) === 'viewer';
+  pick.disabled = document.getElementById('add').disabled = viewer;
+  if (was !== viewer) draw();
+});
 space.watch('file', (list) => { files = list; draw(); });
 </script>

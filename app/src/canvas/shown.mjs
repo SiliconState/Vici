@@ -141,7 +141,7 @@ const DRAWS = {
   words: ({ text, about }) => [about && label(`About ${about}`), ...written(text)],
   part: ({ text, others }) => [...written(text), others.length > 0 && label('Done by others'), ...others.map((o) => { const at = o.indexOf(': '); return at > 0 ? fact(o.slice(0, at), o.slice(at + 2)) : fact('', o); })],
   canvas: ({ tools, kinds, people, look }) => [...tools.map((t) => fact(...t)), kinds.length > 0 && label('Kinds of records'), ...kinds.map(([kind, n, shape]) => fact(kind, shape ? `${n.toLocaleString()} · ${shape}` : counted(n, 'record'))), people?.length > 0 && label('People'), people?.length > 0 && fact('', people.join(', ')), look && label('Its look'), look && palette(look)],
-  records: ({ kinds }) => kinds.flatMap((k) => { const some_ = k.n < k.count ? `the newest ${k.n.toLocaleString()} of ${k.count.toLocaleString()}` : ''; return k.rows ? [label(k.kind, some_), ...some(k.rows, record)] : fact(k.kind, some_ || counted(k.n, 'record')); }),
+  records: ({ kinds }) => kinds.flatMap((k) => { const some_ = k.n < k.count ? `${k.targeted ? 'sample' : 'the newest'} ${k.n.toLocaleString()} of ${k.count.toLocaleString()}` : ''; return k.rows ? [label(k.kind, some_), ...some(k.rows, record)] : fact(k.kind, some_ || counted(k.n, 'record')); }),
   code: ({ code }) => { const c = new Code(); c.show({ code, kind: 'html' }); return [c.el]; },
   said: ({ said }) => said.map((s) => { const [, who, words, back = ''] = /^([^:\n]{1,80}): ([^\n]*)\n?([\s\S]*)$/.exec(s) ?? [null, '', s]; return fact(who, words, back); }),
   guide: ({ text }) => lesson(text),
@@ -155,9 +155,9 @@ function gone(seen) {
 const Note = () => { const e = el('p', { className: 'rest' }); return { el: e, show: (t) => says(e, t) }; };
 class Given {
   constructor() { this.el = el('div'); this.all = new Map(); }
-  show({ seen = [], text, guide }) {
+  show({ seen = [], text, guide, effort }) {
     const whole = !!text, in_ = new Set(seen.flatMap((s) => (s.what === 'records' ? s.kinds.map((k) => k.kind) : []))), left = whole ? seen : seen.filter((s) => s.what !== 'code' && s.what !== 'said').map((s) => (s.what === 'canvas' ? { ...s, kinds: s.kinds.filter(([kind]) => !in_.has(kind)) } : s)); // those of which there were records stand under those, and once is enough
-    const all = left.map((s) => [`${s.what} ${s.id ?? ''}`, GIVEN[s.what](s), () => new Fold(DRAWS[s.what])]); if (guide) all.push(['guide', { name: 'How to write a tool', few: 'the same each time', text: guide }, () => new Fold(DRAWS.guide)]);
+    const all = left.map((s) => [`${s.what} ${s.id ?? ''}`, GIVEN[s.what](s), () => new Fold(DRAWS[s.what])]); if (effort) all.push(['effort', effort, Note]); if (guide) all.push(['guide', { name: 'How to write a tool', few: 'the same each time', text: guide }, () => new Fold(DRAWS.guide)]);
     this.el.classList.toggle('framed', whole || all.length > 0); this.all = keep(this.el, this.all, [...all, !whole ? ['rest', gone(seen), Note] : ['exact', { name: 'Word for word', few: counted(text.length + (guide?.length ?? 0), 'character'), text, guide }, () => new Fold(DRAWS.exact)]]);
   }
 }

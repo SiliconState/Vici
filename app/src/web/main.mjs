@@ -13,13 +13,21 @@ else if (page === 'tour') { settle(); new Front(document.body, true, tour(({ mak
 else await open();
 
 async function open() {
-  await ready(document.body, true); const { coming = null, say = null } = await moved().catch(() => ({})); // it had other addresses before
-  /** It asks twice, because a network that changes at this moment drops what is on its way, and the page would take its own machine for some web server. */
+  // On the desktop, identify the local program while the browser opens its
+  // storage. Public addresses must finish any migration before going further.
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  // A dropped request during a network change shouldn't turn the desktop into a plain site.
   const ask = (what) => fetch(what).catch(() => new Promise((r) => setTimeout(r, 300)).then(() => fetch(what)));
-  const told = location.origin === SITE ? null : await ask('health').then((r) => r.json()).catch(() => null), home = told?.holds === true && typeof told.id === 'string'; // or some plain web server, which holds nothing. Of its own address it knows that already, and need not ask
-  const own = home && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) ? await ask('pair').then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+  const health = () => ask('health').then((r) => r.json()).catch(() => null);
+  const pending = local ? health() : null;
+  await ready(document.body, true);
+  const { coming = null, say = null } = await moved().catch(() => ({}));
+  const told = location.origin === SITE ? null : await (pending ?? health());
+  const home = told?.holds === true && typeof told.id === 'string';
+  const own = home && local ? await ask('pair').then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
   navigator.serviceWorker?.register('offline.js').catch(() => {}); // and so does the canvas itself, wherever the browser allows that (over https, and on this computer)
   if (own) { settle(); await give(new Front(document.body, false), own.line, told.site); } // the page on the web wants to use this computer: its owner is asked, and goes back there
-  await boot({ frameUrl: FRAME, boxed: true, here: home ? { id: told.id, url: location.origin } : null, guest: !home, site: home ? told.site : undefined, coming: () => soon(coming), tour: home ? null : tour(), extras: { pair: own?.line ?? null, abroad: own?.abroad ?? null } }); // a machine can be told of another web version for links to lead to, or of none
+  await boot({ frameUrl: FRAME, boxed: true, here: home ? { id: told.id, url: location.origin } : null, guest: !home, site: home ? told.site : undefined, coming: () => soon(coming), tour: home ? null : tour(), extras: { pair: own?.line ?? null, abroad: own?.abroad ?? null,
+    desktop: own?.desktop === 1 && location.hostname === 'localhost' ? (front) => import('./desktop.mjs').then((m) => m.desktop(front, told.id, el)) : null } }); // a machine can be told of another web version for links to lead to, or of none
   say?.();
 }

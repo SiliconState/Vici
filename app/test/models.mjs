@@ -1,5 +1,6 @@
 // Models from several kinds of servers: how they are found, in which order they are used, and that no part of a request is lost without a word.
 import assert from 'node:assert/strict'; import http from 'node:http'; import { billions, chat, claude, isHome, Models, ollama, servers, tokens, whose } from '../src/models/models.mjs'; import { asked as wanted, isClaude, offered, rowsOf } from '../src/models/providers.mjs'; import { joined, whole } from '../src/models/whole.mjs'; import { reach } from '../src/canvas/reach.mjs'; import { fakeModel } from './fake-model.mjs'; import { check, done } from './check.mjs';
+import { effortsFor } from '../src/models/effort.mjs';
 import { inWorker } from '../src/canvas/turn.mjs';
 import { Lending } from '../src/models/lend.mjs';
 const LIST = [{ name: 'tiny:0.6b', details: { parameter_size: '751.63M', context_length: 40960 }, capabilities: ['completion'] }, { name: 'nomic-embed-text', details: { parameter_size: '137M', context_length: 2048 }, capabilities: ['embedding'] }, { name: 'vectors:8b', details: { parameter_size: '8B', context_length: 4096 }, capabilities: ['embedding'] },
@@ -91,7 +92,7 @@ await check('a cloud model saved under a local address stays off-device even if 
   const m = await new Models({ keep: new Map([['modelPolicy', { localOnly: true }]]), sources: [source] }).open();
   assert.equal(m.all[0].near, 3); assert(!m.ready());
 });
-await check('when a tool needed no consent for a free model, its fallback must also be free', async () => {
+await check('when a tool asked to use a free model, its fallback must also be free', async () => {
   const tried = [], route = (id, free) => ({ id, name: id, near: free ? 2 : 3, free, think: async () => { tried.push(id); throw Error('busy'); } });
   const m = await new Models({ keep: new Map(), sources: [{ routes: () => [route('borrowed', true), route('provider', false)] }] }).open();
   await assert.rejects(m.think({ ...user('x'), freeOnly: true }), /busy/);
@@ -192,6 +193,12 @@ await check('a request waiting its turn cannot use a model that is no longer len
     on['say:think']({ id: 'test', model: 'm', messages: user('x').messages }, { by: 'Ana', sid: 'one' });
     assert.equal(lend.queue.length, 1); allowed = false; lend.together = 1; lend.next();
     await new Promise((ok) => setImmediate(ok)); assert.equal(sent, 0); assert(heard[0]?.error);
+    allowed = true; lend.together = 0;
+    const route = lend.routes.get('m'); route.efforts = ['high'];
+    on['say:think']({ id: 'queued', model: 'm', effort: 'high', messages: user('x').messages }, { by: 'Ana', sid: 'one' });
+    assert.equal(lend.queue.length, 1); lend.routes.set('m', { ...route, efforts: ['low'] });
+    lend.together = 1; lend.next(); await new Promise((ok) => setImmediate(ok));
+    assert.equal(sent, 0); assert.match(heard.at(-1).error, /Choose Auto/);
   } finally { close(); }
 });
 await check('a reloaded page can retire its unclaimed machine turn, but not one already being followed elsewhere', async () => {
@@ -233,6 +240,61 @@ await check('a large canvas is read as far as there is room for it already; each
   assert.deepEqual(await of('qwen'), [true, 188_000]); assert.deepEqual(await of('ollama'), [false, 60_000]); assert.deepEqual(await of('small'), [null, 20_000]); assert.deepEqual(await of('unknown'), [null, 60_000]); assert.deepEqual(await of('far'), [true, 200_000]);
   await m.choose('qwen'); await m.read(false); assert.deepEqual([m.large, m.room(), m.room(90_000), m.room(400_000)], [false, 60_000, 90_000, 188_000]); await m.policy({ schemaOnly: true }); await m.choose('ollama'); await m.read(true); assert.deepEqual([m.large, m.room()], [true, 200_000]); assert.deepEqual(await of('far'), [true, 200_000]);
   const other = await new Models({ keep, sources: [source] }).open(); await other.choose('qwen'); assert.deepEqual([other.large, other.schemaOnly, other.room()], [false, true, 60_000]); await other.read(true); await m.settings(); assert.deepEqual([m.large, m.room()], [true, 188_000]);
+});
+await check('model capabilities limit effort choices, including explicit opt-outs', () => {
+  const levels = (model, info) => effortsFor('chat', 'https://api.openai.com/v1', model, info);
+  assert.deepEqual(levels('gpt-5.1'), ['none', 'low', 'medium', 'high']);
+  assert.deepEqual(levels('gpt-5.2', { supported_reasoning_levels: [] }), []);
+  assert.deepEqual(levels('gpt-5.2', { supported_parameters: ['temperature'] }), []);
+  assert.deepEqual(effortsFor('ollama', '', 'gpt-oss:20b', { capabilities: ['completion'] }), []);
+  assert.deepEqual(levels('gpt-5.2', { supported_reasoning_levels: [{ effort: 'high' }, 'unknown', 'low'] }), ['low', 'high']);
+  assert.deepEqual(effortsFor('claude', '', 'claude-opus-4-6', { capabilities: { effort: { levels: { low: { supported: false }, high: { supported: true } } } } }), ['high']);
+  assert.deepEqual(effortsFor('chat', '', 'unknown', { supported_parameters: ['temperature'] }), []);
+});
+await check('effort follows the model, not the tab or the repair, and Auto sends no override', async () => {
+  const keep = new Map(), source = at(plain.url), a = await new Models({ keep, sources: [source] }).open();
+  const talk = {};
+  await a.setEffort('high'); await a.policy({ schemaOnly: true });
+  const b = await new Models({ keep, sources: [source] }).open(); assert.equal(b.effort(), 'high');
+  await b.think({ ...user('first'), talk }); await a.setEffort('auto');
+  await b.think({ ...user('repair'), talk }); await b.think(user('new'));
+  assert.deepEqual(plain.asked.slice(-3).map((m) => m.reasoning_effort), ['high', 'high', undefined]);
+  assert(b.schemaOnly); assert(!('reasoning_effort' in plain.asked.at(-1)));
+  const fallback = await new Models({ keep, sources: [{ routes: () => [{ id: 'first', name: 'first', near: 0, efforts: ['low'], think: async (q) => { assert.equal(q.effort, 'low'); throw Error('away'); } }] }, source] }).open();
+  await fallback.setEffort('medium', fallback.all[1]); await fallback.setEffort('low');
+  const tried = [];
+  await fallback.think({ ...user('fallback'), onRoute: (_, level) => tried.push(level) });
+  assert.deepEqual(tried, ['low', 'medium']); assert.equal(plain.asked.at(-1).reasoning_effort, 'medium');
+  b.all = [{ ...b.first, efforts: ['low'] }];
+  await assert.rejects(b.think({ ...user('repair'), talk }), /model changed/);
+});
+await check('a resumed request never silently switches to Auto when its effort is no longer supported', async () => {
+  const seen = [], route = { id: 'one', near: 0, resumable: true, efforts: ['low'], think: async () => { seen.push('sent'); return { text: 'OK' }; } };
+  const m = await new Models({ keep: new Map(), sources: [{ routes: () => [route] }] }).open();
+  const resume = { route: 'one', near: 0, effort: 'high' };
+  const turn = { resume, select: (_, level) => seen.push(level) };
+  await assert.rejects(m.think({ ...user('one'), turn }), /model changed/i);
+  assert.deepEqual(seen, []);
+  resume.effort = 'low';
+  await m.think({ ...user('one'), turn });
+  assert.deepEqual(seen, ['low', 'sent']);
+});
+await check('provider effort stays outside the prompt, with native levels and no extra field on Auto', async () => {
+  for (const [build, base, field] of [[chat, 'https://openrouter.ai/api/v1', 'reasoning'], [claude, 'https://api.anthropic.com/v1', 'output_config']]) {
+    const bodies = [], call = async (_, o) => {
+      bodies.push(JSON.parse(o.body));
+      return new Response(build === chat ? 'data: [DONE]\n' : 'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}\n');
+    };
+    const request = build({ base, call, model: 'M' }); await request(user('x')); await request({ ...user('x'), effort: 'high' });
+    assert(!(field in bodies[0])); assert.deepEqual(bodies[1][field], { effort: 'high' }); assert.deepEqual(bodies[0].messages, bodies[1].messages);
+  }
+  const server = await fakeModel([[/./, 'Fine.']], { ollama: ['gpt-oss:20b', 'other:8b'].map((name) => ({ name, capabilities: ['completion', 'thinking'], details: { context_length: 32768 } })) });
+  try {
+    const m = await new Models({ keep: new Map(), sources: [at(server.url)] }).open();
+    await m.setEffort('medium'); await m.think(user('one'));
+    await m.choose(m.all[1].id); assert.equal(m.effort(), 'auto'); await m.setEffort('off'); await m.think(user('two'));
+    assert.deepEqual(server.asked.map((x) => x.think), ['medium', false]);
+  } finally { server.close(); }
 });
 await check('what still fits is told by how much there is to read and how much to write', async () => {
   const m = new Models({ keep: {}, sources: [{ routes: async () => [{ id: 'a', name: 'a', near: 0, room: Math.round(((8192 - 4096) * 2.8 - 5000) / 1.34) }] }] }); await m.look(); const fits = (asked, letters) => m.fits({ messages: [{ content: 'x'.repeat(asked * 2.8) }], letters });

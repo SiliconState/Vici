@@ -11,12 +11,14 @@ function native(S) {
     if (!kept.has(name)) { if (kept.size > 500) kept.clear(); kept.set(name, make()); }
     return kept.get(name);
   };
-  const signer = (seed) => key('s' + b64(seed), () => S.importKey('pkcs8', concat(HEAD, seed), 'Ed25519', true, ['sign']));
+  const signingKey = (seed, extractable) => S.importKey('pkcs8', concat(HEAD, seed), 'Ed25519', extractable, ['sign']);
+  const signer = (seed) => key('s' + b64(seed), () => signingKey(seed, false));
   const checker = (pub) => key('v' + b64(pub), () => S.importKey('raw', pub, 'Ed25519', true, ['verify']));
   const sealer = (k) => key('a' + b64(k), () => S.importKey('raw', k, 'AES-GCM', false, ['encrypt', 'decrypt']));
   return {
     sha256: async (bytes) => new Uint8Array(await S.digest('SHA-256', bytes)),
-    publicKey: async (seed) => unb64((await S.exportKey('jwk', await signer(seed))).x),
+    // Only public-key derivation needs an exportable key. Don't retain it or the private JWK.
+    publicKey: async (seed) => unb64(await key('p' + b64(seed), async () => (await S.exportKey('jwk', await signingKey(seed, true))).x)),
     sign: async (seed, bytes) => new Uint8Array(await S.sign('Ed25519', await signer(seed), bytes)),
     verify: async (pub, sig, bytes) => S.verify('Ed25519', await checker(pub), sig, bytes),
     encrypt: async (k, iv, bytes) => new Uint8Array(await S.encrypt({ name: 'AES-GCM', iv }, await sealer(k), bytes)),
@@ -37,7 +39,11 @@ let chosen = null;
 const use = () => (chosen ??= (async () => {
   if (globalThis.crypto?.subtle && !globalThis.PLAIN_CRYPTO) {
     const own = native(crypto.subtle);
-    try { await own.sign(random(32), random(8)); return own; } catch { /* no Ed25519 in this browser yet */ }
+    try { await own.sign(random(32), random(8)); return own; } catch {
+      // Older secure contexts can still accelerate file encryption and hashing.
+      const { publicKey, sign, verify } = (await import('./crypto-plain.mjs')).default;
+      return { ...own, publicKey, sign, verify };
+    }
   }
   return (await import('./crypto-plain.mjs')).default;
 })());

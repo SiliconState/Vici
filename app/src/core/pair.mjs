@@ -1,5 +1,5 @@
 // Giving a canvas to a machine of yours. The machine shows one line; whoever has that line can hand it canvases. What is
-// handed over is sealed with the secret in the line, so it is safe over plain HTTP, through a tunnel, or past a nosy router.
+// handed over is sealed with the secret in the line. This cannot protect the page itself when served over plain HTTP.
 import { b64, toBytes, toText, unb64 } from './bytes.mjs';
 import { open, seal } from './crypto.mjs'; import { minded } from './socket.mjs';
 export const pairLine = (url, secret) => `${url}/#pair=${secret}`;

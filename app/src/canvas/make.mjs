@@ -3,7 +3,7 @@
 import { Frame } from './frame.mjs';
 import { guardExamples } from './examples.mjs';
 import { reconnect, session } from './session.mjs';
-import { join } from '../core/lines.mjs'; import { DECIDE_REPAIR, EITHER, NO_PIECE, ONE_PART, brief, complaint, drift, edited, isQuestion, readAnswer, speaksOf, wantsWords } from './guide.mjs';
+import { changes, join } from '../core/lines.mjs'; import { DECIDE_REPAIR, EITHER, NO_PIECE, ONE_PART, brief, complaint, drift, edited, isQuestion, readAnswer, speaksOf, wantsWords } from './guide.mjs';
 import { compared } from './diff.mjs'; import { pace } from './parts.mjs'; import { Trail } from './trail.mjs'; import { shortId } from '../core/space.mjs'; import { TOKENS, asLook } from './theme.mjs'; import { listed } from './canvas.mjs';
 const ROUNDS = 4, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), same = (a, b) => a?.trim().toLowerCase() === b?.trim().toLowerCase();
 
@@ -18,16 +18,25 @@ export function prepare(host, { text, target, recent, just, part = null }) {
   const pieces = host.pieces(state).map(basis), here = (p) => (p && pieces.find((x) => x.id === p.id)) ?? null;
   const named = pieces.filter((p) => p.id === target?.id || speaksOf(text, p.name)).map((p) => p.name);
   const more = Math.max(0, text.length + (part ? Math.min(part.of.length, 20_000) : 0) - 4000), room = host.models.room?.((here(target)?.code?.length ?? 0) + more) ?? 60_000, budget = Math.max(Math.min(room, 8000), room - more);
+  // Look up explicit IDs before taking a bounded sample, even for an old row.
+  const priority = new Map();
+  if (!schemaOnly) for (const [id, kind] of text.matchAll(/(?<![\p{L}\p{N}_-])([\p{L}\p{N}_-]+):[\p{L}\p{N}_-]+(?:[.:][\p{L}\p{N}_-]+)*/gu)) {
+    if (kind.startsWith('_') || host.hidden(kind) || priority.has(id)) continue;
+    const row = state.get(id);
+    if (row) priority.set(id, row);
+    if (priority.size === 8) break;
+  }
   const kinds = [];
   for (const [kind, count] of state.kinds()) {
     if (host.hidden(kind) || kind.startsWith('_')) continue;
-    const used = usedBy(pieces, kind);
-    if (!speaksOf(text, kind) && !speaksOf(text, kind + 's') && !used.some((name) => named.includes(name)) && !(isQuestion(text) && !named.length)) continue;
-    const rows = state.list(kind, room > 60_000 ? 2000 : 300).map((r) => {
+    const used = usedBy(pieces, kind), requested = [...priority.values()].filter((r) => r.id.startsWith(kind + ':'));
+    if (!requested.length && !speaksOf(text, kind) && !speaksOf(text, kind + 's') && !used.some((name) => named.includes(name)) && !(isQuestion(text) && !named.length)) continue;
+    const limit = room > 60_000 ? 2000 : 300, sample = state.list(kind, limit);
+    const rows = (requested.length ? [...sample.filter((r) => !priority.has(r.id)), ...requested].slice(-limit) : sample).map((r) => {
       const { key, parts, step, ...plain } = r;
       return { ...(kind === 'file' ? plain : r), $by: host.nameOf(r.$by) };
     });
-    kinds.push({ kind, count, rows, used });
+    kinds.push({ kind, count, rows, used, requested: requested.length });
   }
   const before = schemaOnly ? [] : host.chat?.before(just, part?.id) ?? [];
   const q = brief({ text, pieces, kinds, people: host.space.everyone().filter((p) => !p.machine), target: here(target), recent: here(recent), before, look: worn_(state), budget, linux: !!host.linux, schemaOnly, part, several: !part && room >= 8000 }); // a model with little room needs all of it to mend what it wrote
@@ -44,13 +53,14 @@ export function given({ pieces, shown, kinds, schemaOnly, text }) {
  * that go into the same change, so that the two come, and are erased, together. It has room for the whole answer; `says` is what the bar shows of it. trail: where all of it is written
  * down, step by step (trail.mjs). part: it is one of several that are done at the same time, and the view stays where it is for each of them.
  * A request that is several things comes back as { parts }, with nothing done yet. */
-export async function make(host, { text, words = text, target = null, recent = null, near = null, just = false, anyone = false, signal, show, tells = () => null, sessionId = null, resume = null, checkPermission = null, trail = new Trail(), part = null }) {
+export async function make(host, { text, words = text, target = null, recent = null, near = null, just = false, anyone = false, freeOnly = false, createOnly = false, signal, show, tells = () => null, sessionId = null, resume = null, checkPermission = null, trail = new Trail(), part = null }) {
   if (resume) { show({ state: 'Reconnecting' }, true); resume = await reconnect(host.models, resume, signal); }
   const mayWrite = () => { signal.throwIfAborted(); if (host.gone) throw Error('The page closed.'); return true; };
   const readyToWrite = async () => { await checkPermission?.(); return mayWrite(); };
   const context = prepare(host, { text, target, recent, just, part });
-  const active = sessionId && await session(host, sessionId, context, { just, recent, near, target }, signal, resume);
   const { basis, pieces, here, room, schemaOnly, system, shown } = context;
+  if (target && !here(target)) throw Error('The tool this was for is no longer here.');
+  const active = sessionId && await session(host, sessionId, context, { just, recent, near, target }, signal, resume);
   let { messages } = context; target = here(target); recent = here(recent);
   const box = spotFor(host, near ?? (target && !target.dock ? [target.x + target.w + 24, target.y] : null)); let live = [], asked = false, tried = false, told = '', wears = null; const drop = () => { for (const t of live.splice(0)) { t.frame?.close(); t.poke?.close(); if (t.frame && host.coming.get(t.id) === t.frame) host.coming.delete(t.id); host.due(t.id); } };
   if (resume) {
@@ -59,8 +69,13 @@ export async function make(host, { text, words = text, target = null, recent = n
     for (const id of step.shown) shown.add(id);
   }
   if (!target) show({ room: box }); // nothing else that is being made right now is put there
-  const sent = { text: context.messages[0].content, guide: system, seen: context.seen }, first = trail.steps.find((s) => s.do === 'read'); if (first) Object.assign(first, sent); else trail.add('read', given(context), sent.text, sent);
+  const sent = { text: context.messages[0].content, guide: system, seen: context.seen }, first = trail.steps.find((s) => s.do === 'read'); const readStep = first ? Object.assign(first, sent) : trail.add('read', given(context), sent.text, sent);
+  const onRoute = (r, effort) => {
+    readStep.effort = host.models.effortLabel(r, effort);
+    show({ model: host.models.label(r, effort) }, true);
+  };
   // What an answer changes is held against the last version there is: what this request has written so far, or else the tool as it is.
+  const conflicts = new Map();
   const drafts = new Map(), before = (name, code) => ((name && (same(target?.name, name) ? target : pieces.find((p) => same(p.name, name)))) || (target && (!name || code === undefined || grewFrom(target.code, code)) ? target : null))?.code ?? null; /* as plan_() finds it */ trail.was = (name) => drafts.get((name ?? '').trim().toLowerCase()) ?? before(name);
   // The view goes to where something new will stand once the model begins to write it. Until then nobody knows: it may change what is here, or only say something.
   // Whoever has gone somewhere else meanwhile is left there: the bar tells them when it is finished, and takes them to it.
@@ -72,11 +87,15 @@ export async function make(host, { text, words = text, target = null, recent = n
       trail.round = round; trail.save?.(); const turn = active?.turn({ round, asked, tried, told, wears, shown: [...shown], extra: messages.slice(1) });
       show({ state: round === 1 ? 'Thinking' : 'Mending it' }, true);
       let parsedAt = -Infinity;
-      const answer = await host.models.think({ system, messages, signal, talk, anyone, turn, checkPermission, onThought: (t) => { trail.thinks(t); show({}); }, onText: (_, all) => { trail.writes(all); const tick = performance.now(); if (tick - parsedAt < 80) return; parsedAt = tick; const r = readAnswer(all, { open: true }), at = r.pieces.at(-1); if (!target && at && (at.name ? !pieces.some((p) => same(p.name, at.name)) : at.code.length > 200)) place(); show({ state: at?.name ? `Writing ${at.name}` : r.pieces.length ? 'Writing' : 'Thinking', words: all.length }); } });
-      signal.throwIfAborted(); const read = readAnswer(answer.text); trail.writes(answer.text); const did = compared(read, before, drafts); trail.wrote(wrote(read, did), did); show({ by: answer.model, model: host.models.label(talk.route) }); if (read.look) wears = asLook(read.look);
+      const answer = await host.models.think({ system, messages, signal, talk, anyone, freeOnly, turn, checkPermission, onRoute, onThought: (t) => { trail.thinks(t); show({}); }, onText: (_, all) => { trail.writes(all); const tick = performance.now(); if (tick - parsedAt < 80) return; parsedAt = tick; const r = readAnswer(all, { open: true }), at = r.pieces.at(-1); if (!target && at && (at.name ? !pieces.some((p) => same(p.name, at.name)) : at.code.length > 200)) place(); show({ state: at?.name ? `Writing ${at.name}` : r.pieces.length ? 'Writing' : 'Thinking', words: all.length }); } });
+      signal.throwIfAborted(); const read = readAnswer(answer.text); trail.writes(answer.text); const did = compared(read, before, drafts); trail.wrote(wrote(read, did), did); show({ by: answer.model, model: host.models.label(talk.route, talk.effort) }); if (read.look) wears = asLook(read.look);
       // Another round goes on from this answer. A small model has no room for every try so far: then it gets only the last one, and if that is too much, there is none.
       const next = (why, most = ROUNDS, letters = answer.text.length * 1.3) => { const more = [{ role: 'assistant', content: answer.text }, { role: 'user', content: why }]; return round >= most ? null : [[...messages, ...more], [messages[0], ...more]].find((m) => host.models.fits?.({ system, messages: m, talk, letters }) ?? true) ?? null; }, again = (why, most, name) => { const m = next(why, most); if (m) { messages = m; trail.add('tell', name, why); } return !!m; };
       const look = (p) => { if (pieces.reduce((n, x) => n + (shown.has(x.id) ? x.code.length : 0), p.code.length) > room || !next(LOOK(p), ROUNDS, p.code.length * 1.3)) return false; shown.add(p.id); return true; };
+      if (createOnly && (read.pieces.length !== 1 || read.parts.length || read.edits.length || read.look || read.thinking !== null ||
+          !read.pieces[0].name || pieces.some((p) => same(p.name, read.pieces[0].name)))) {
+        throw Error('Combine needs one new tool with its own name. Nothing was changed.');
+      }
       let plan = read.pieces.length || read.edits.length ? plan_(host, read, { target, pieces, box, text, shown, look }) : null;
       if (wears && just) throw Error('The canvas looks the same for everyone, so it was left as it is. Ask again without “Only for me”.');
       if (read.thinking !== null) host.chat?.think(read.thinking);
@@ -98,6 +117,12 @@ export async function make(host, { text, words = text, target = null, recent = n
       }
       tried = true; told ||= read.says; // what it is for is said with the first version; later ones speak of what was mended
       if (plan.why) { if (!again(plan.why, ROUNDS, plan.name ?? 'what does not fit')) throw weak(plan.tell); continue; }
+      // The scheduler assigns each existing tool to one child by ID. A reply
+      // may still contain several cooperating new tools, but not a sibling's.
+      if (part) for (const p of plan) {
+        if (p.was ? p.id !== target?.id : part.others.some((line) => same(line.split(':', 1)[0], p.name)))
+          throw Error(`This part cannot change ${p.name}. Ask for that change separately.`);
+      }
       if (just && plan.some((p) => !p.was)) { // a new tool would be everyone's
         if (target && again(ALONE(target), 2, 'that this is for you alone')) continue; throw Error(host.shapes ? 'That would be a new tool, and a new tool is there for everyone, so it was not made. Ask again without “Only for me”.' : 'You are a guest here: you can change the tools for yourself, but not add new ones.');
       }
@@ -136,10 +161,20 @@ export async function make(host, { text, words = text, target = null, recent = n
         const alone = `Made ${now.map((t) => t.name).join(' and ')}.`, more = [...now.filter((t) => t.beside).map((t) => `“${t.beside}” is as it was: this model could not see all of it.`), ...(left.length ? [`One thing still goes wrong: ${ended(left[0].text)}`] : [])].join(' '), own = now.filter((t) => t.was?.mine && !just).map((t) => t.name).join(' and '), says = [brief_(told) || alone, more, own && `You still see your own version of ${own}.`].filter(Boolean).join(' '), whole = [told.trim() || alone, more].filter(Boolean).join('\n\n');
         const late = () => now.filter((t) => t.was && (!host.space.state.get(t.id) || (!just && madeIn(host, t.id) !== t.was.from))); let moved = late();
         if (!moved.length) {
+          for (const t of now) {
+            const conflict = conflicts.get(t.id);
+            if (conflict && reverses(conflict, t)) throw Error(`The retry would undo a recent edit to ${t.name}. Nothing was changed. Check both versions before trying again.`);
+          }
           live = []; for (const t of now) { t.poke?.close(); if (host.coming.get(t.id) !== t.frame) { t.frame.whole(); t.frame.behind = true; } /* something else was tried in its place meanwhile, and it was told of nothing */ host.coming.set(t.id, t.frame); }
           // The queue can still be busy when Stop is pressed. Check again at the head of it.
           const ready = (notes) => {
+            if (notes) checkPermission?.inNotes?.(notes);
             sameExamples(notes); mayWrite();
+            if (createOnly || part) {
+              const added = now.filter((t) => !t.was);
+              if ((createOnly && !added.length) || (added.length && host.pieces(host.space.state).some((p) => added.some((t) => same(p.name, t.name)))))
+                throw Error('That tool name is already in use. Nothing was changed.');
+            }
             if (just) for (const { id, name, was } of worn) {
               const p = host.piece(id);
               if (p?.code !== was.code || p.saved !== was.saved || p.mine !== was.mine) throw Error(`${name} changed meanwhile. Check your version before asking again.`);
@@ -166,8 +201,10 @@ export async function make(host, { text, words = text, target = null, recent = n
         if (moved.length) { // nobody's work is written over by an answer that did not know of it
           const gone_ = moved.find((t) => !host.space.state.get(t.id)), by = (t, f) => host.space.state.records.get(t.id)?.fields.get(f)?.[0]?.e.by, who = (pub) => (host.space.isMe(pub) ? ['You have', 'you'] : [`${host.nameOf(pub)} has`, 'they']); if (gone_) throw Error(`${who(by(gone_, '$gone'))[0]} removed ${gone_.name} meanwhile, so nothing was changed.`);
           for (const { id } of moved) { const i = pieces.findIndex((p) => p.id === id); drafts.clear(); /* what comes next is held against what they have made of it */ pieces[i] = basis(host.pieces(host.space.state).find((p) => p.id === id)); if (target?.id === id) target = pieces[i]; } drop();
-          const both = plan.map((p) => { const is = here(p); if (!is || is.from === p.was.from) return p; const code = join(p.was.code, p.code, is.code), kept = (k) => (p[k] === p.was[k] ? is[k] : p[k]); return code === null ? null : { ...p, was: is, code, dock: kept('dock'), align: kept('align') }; }); // where they touched other lines it gets both, and is tried out again
-          if (times < 5 && both.every(Boolean)) { plan = both; continue; } if (again(moved.map((t) => MOVED(here(t), schemaOnly ? 'Another person' : host.nameOf(by(t, 'code')))).join('\n\n'), ROUNDS + 1, 'that somebody has changed it meanwhile')) continue rounds;
+          const both = plan.map((p) => { const is = here(p); if (!is || is.from === p.was.from) return p; const code = mergeReply(p.was.code, p.code, is.code), kept = (k) => (p[k] === p.was[k] ? is[k] : p[k]); return code === null ? null : { ...p, was: is, code, dock: kept('dock'), align: kept('align') }; }); // where they touched other lines it gets both, and is tried out again
+          if (times < 5 && both.every(Boolean)) { plan = both; continue; }
+          for (const t of moved) conflicts.set(t.id, { base: t.was.code, rejected: t.code });
+          if (again(moved.map((t) => MOVED(here(t), schemaOnly ? 'Another person' : host.nameOf(by(t, 'code')))).join('\n\n'), ROUNDS + 1, 'that somebody has changed it meanwhile')) continue rounds;
           const [has, they] = who(by(moved[0], 'code')); throw Error(`${has} changed ${moved[0].name} meanwhile. It is as ${they} left it: ask again.`);
         }
         await Promise.all(now.map(async (t) => { // each as soon as nobody is busy in the one before it
@@ -178,7 +215,7 @@ export async function make(host, { text, words = text, target = null, recent = n
         }));
         host.refresh(); const born = now.filter((t) => !t.was && !t.dock).at(-1), other = now.find((t) => !t.dock); let away = null;
         if (part) { if (born) away = host.inView(born.id) ? null : born.id; } else if (born ?? (!target && other)) { const { id } = born ?? other; if (!born) back(); stay = true; if (gone()) away = host.inView(id) ? null : id; else host.lookAt(id, !!born); if (born && !gone()) host.focus(id, target?.id ?? null); }
-        return { ok: true, outcome: left.length ? 'Needs attention' : checked ? 'Done, and your examples work' : 'Done', says, whole, pieces: now.map((t) => t.id), made, away };
+        return { ok: true, outcome: left.length ? 'Needs attention' : now.length > 1 ? 'Tools tried separately' : checked ? 'Done, and your examples work' : 'Done', says, whole, pieces: now.map((t) => t.id), made, away };
       }
     }
   } finally { trail.rest(); if (!stay && !part) back(); active?.close(); if (!host.gone) talk.end?.(); drop(); signal.removeEventListener('abort', drop); }
@@ -210,6 +247,28 @@ export function nameFor(code, text, taken) {
 /** A model that reaches for a piece whose code it was not given can only invent it anew. So it gets to see it first. */
 const LOOK = (p) => `You have not seen the code of ${p.name} yet. This is it:\n\`\`\`html\n${p.code}\n\`\`\`\nNow answer the request again. Change this piece where it has to change and keep everything else in it. If you meant a new piece, give that a name of its own.`;
 
+// A Markdown closing fence must start on a fresh line. Don't count that
+// separator as an edit touching a peer's change on the last line.
+function mergeReply(base, reply, current) {
+  const mine = !base.endsWith('\n') && reply.endsWith('\n') ? reply.slice(0, -1) : reply;
+  return join(base, mine, current);
+}
+
+// A fresh model turn after a conflict is not proof it incorporated the new
+// version. Reject an unchanged retry or an exact reversal of a changed hunk.
+// Do not second-guess the meaning of newly written lines.
+function reverses({ base, rejected }, { was, code }) {
+  const clean = (s) => s.replace(/\n$/, '');
+  if (clean(was.code) === clean(base) || clean(code) === clean(was.code)) return false;
+  if (clean(code) === clean(rejected)) return true;
+  const [old, current, retry] = [base, was.code, code].map((s) => clean(s).split('\n'));
+  const edits = new Map(changes(current, retry).map(([i, j, a, b]) => [i, { j, a, b }]));
+  return changes(old, current).some(([a, b, i, j]) => {
+    const e = edits.get(i);
+    return e?.j === j && old.slice(a, b).join('\n') === retry.slice(e.a, e.b).join('\n');
+  });
+}
+
 /** The change that brought the code which everyone has now. */
 const madeIn = (host, id) => host.space.state.records.get(id)?.fields.get('code')?.[0]?.e.id ?? null;
 /** Somebody else was quicker. */
@@ -223,7 +282,12 @@ export const grewFrom = (old, now) => { const lines = (s) => s.split('\n').map((
 
 /** Which pieces the answer makes and which it changes; or { why, tell }, why it cannot be used: in words for the model, and for the person, should this be the last try. */
 function plan_(host, read, { target, pieces, box, text, shown, look }) {
-  const out = [], unseen = (p) => p.id !== target?.id && !shown.has(p.id), taken = () => [...pieces, ...out].map((p) => p.name), find = (name) => (target && same(target.name, name) ? target : pieces.find((p) => same(p.name, name)) ?? null); let shift = 0; // two may bear one name: then the one that was clicked is meant
+  const out = [], unseen = (p) => p.id !== target?.id && !shown.has(p.id), taken = () => [...pieces, ...out].map((p) => p.name), find = (name) => {
+    if (target && same(target.name, name)) return target;
+    const matches = pieces.filter((p) => same(p.name, name));
+    if (matches.length > 1) throw Error(`More than one tool is called ${name}. Choose one or rename it first.`);
+    return matches[0] ?? null;
+  }; let shift = 0;
   // What this answer has made so far goes by the name that the answer gave it, though it may have got another one here.
   const draft = (name) => out.findLast((x) => (name ? same(x.said, name) || same(x.name, name) : !target));
   for (const r of [...read.edits, ...read.pieces].sort((a, b) => a.at - b.at)) { // in the order it was said: an edit after a whole piece is an edit to that
@@ -280,7 +344,7 @@ export function compare(host, old, before, after) {
   const marks = new Set(before.records), now = new Set(after.records), lost = []; let had = 0;
   for (const kind of old.kinds) for (const r of host.rows(kind)) {
     const words = Object.entries(r).filter(([k, v]) => k !== 'id' && k[0] !== '$' && typeof v === 'string' && v.trim().length > 2).map(([, v]) => v.trim().split('\n')[0].slice(0, 60)), main = words.find((w) => before.text.includes(w)), was = marks.has(r.id) || (main && !marks.size); if (!was) continue; had++;
-    if (!(now.has(r.id) || (main && after.text.includes(main)))) lost.push({ id: r.id, name: main ?? words[0] ?? r.id });
+    if (!(now.has(r.id) || (!marks.has(r.id) && main && after.text.includes(main)))) lost.push({ id: r.id, name: main ?? words[0] ?? r.id });
   }
   return { lost, had };
 }

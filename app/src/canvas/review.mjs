@@ -2,7 +2,7 @@
 import { el } from './canvas.mjs';
 import { decide, review, verifiedCSV } from './decisions.mjs';
 
-export function reviewRecords(sheet) {
+export function reviewRecords(sheet, selected = null) {
   const { space, canvas } = sheet;
   const kinds = () => [...space.state.kinds()].filter(([k]) => k && !k.startsWith('_') && k !== 'file');
   if (!kinds().length) return canvas.note('There are no records to review yet.');
@@ -21,7 +21,11 @@ export function reviewRecords(sheet) {
     body.replaceChildren(...kids); dialog.scrollTop = 0;
     if (inside) canvas.goTo(dialog);
   };
+  let update;
+  const off = space.on('change', (ids) => update?.(ids)), close = dialog.remove;
+  dialog.remove = () => { off(); close(); };
   function browse() {
+    update = null;
     const all = kinds();
     if (all.length === 1) return records(all[0][0]);
     show(sheet.row(small(all.length ? 'Choose a kind of record.' : 'No records to review.'), sheet.button('Refresh', browse, 'plain')),
@@ -30,10 +34,28 @@ export function reviewRecords(sheet) {
   function records(kind, selected) {
     const rows = space.state.list(kind);
     if (!rows.length) return browse();
-    const status = el('small', { role: 'status', textContent: 'The file has only what is verified, and has not changed since.' });
+    const status = el('small', { role: 'status' }), badges = new Map();
+    let eligible = 0, changed = false;
+    const explain = () => { status.textContent = changed ? 'The list changed. Refresh before exporting.' : `${eligible} of ${rows.length} eligible. Only verified, unchanged records count, not status fields in a tool.`; };
+    update = (ids) => {
+      for (const key of ids) {
+        const id = key.startsWith('_review:') ? key.slice(8) : key;
+        if (id.split(':')[0] !== kind) continue;
+        const { badge, label } = badges.get(id) ?? {}, row = space.state.get(id);
+        if (!badge || !row) { changed = true; if (badge) badge.textContent = 'Removed'; continue; }
+        // A new label can collide with another row. Do not present the old
+        // name beside a fresh decision or export from a misleading list.
+        if (labelFor(row) !== label) changed = true;
+        const next = review(space.state, id).status;
+        eligible += Number(next === 'Verified') - Number(badge.textContent === 'Verified');
+        badge.textContent = next;
+      }
+      explain();
+    };
     const download = () => {
+      if (changed) return records(kind);
       const { included, excluded, text } = verifiedCSV(space.state, kind, (by) => canvas.nameOf(by));
-      status.textContent = `${included} in the file, ${excluded} left out.`;
+      status.textContent = included ? `${included} in the file, ${excluded} left out.` : `No file created. None of ${excluded} records are eligible.`;
       if (!included) return;
       const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
       el('a', { download: 'verified.csv', href: url }).click(); setTimeout(() => URL.revokeObjectURL(url), 60_000);
@@ -41,21 +63,24 @@ export function reviewRecords(sheet) {
     const list = el('div', { className: 'list records' });
     // Two rows can have the same name. The identifying text must also be visible on touch screens.
     const counts = new Map();
-    const labels = rows.map(({ id, title, name, text }) => {
+    const labelFor = ({ id, title, name, text }) => {
       const value = [title, name, text].find((v) => typeof v === 'string' && v.trim() && !v.startsWith('data:'));
       const label = value ? value.trim().replace(/\s+/g, ' ') : id;
-      const short = label.length > 120 ? `${label.slice(0, 120)}…` : label;
-      counts.set(short, (counts.get(short) ?? 0) + 1);
-      return short;
-    });
+      return label.length > 120 ? `${label.slice(0, 120)}…` : label;
+    };
+    const labels = rows.map(labelFor);
+    for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
     let current;
     for (const [i, { id }] of rows.entries()) {
       const label = labels[i], extra = counts.get(label) > 1 && label !== id ? id : null;
       const button = entry(label, review(space.state, id).status, () => inspect(kind, id), extra);
+      badges.set(id, { badge: button.lastChild, label });
+      if (button.lastChild.textContent === 'Verified') eligible++;
       button.title = id;
       if (id === selected) current = button;
       list.append(button);
     }
+    explain();
     show(sheet.row(kinds().length > 1 && back('All kinds', browse), small(`${kind} · ${count(rows.length)}`), sheet.button('Refresh', () => records(kind), 'plain')),
       list, el('footer', { className: 'row' }, status, sheet.button('Save as a table', download)));
     if (current) { canvas.goTo(current); current.scrollIntoView({ block: 'nearest' }); }
@@ -69,6 +94,12 @@ export function reviewRecords(sheet) {
       fields.append(el('dt', { textContent: key }), el('dd', { textContent: typeof v === 'string' && v.trim() ? v : JSON.stringify(v) }));
     }
     const status = el('small', { role: 'status', textContent: message });
+    const badge = small(seen.status);
+    update = (ids) => {
+      if (ids.has(id) || ids.has(`_review:${id}`)) {
+        badge.textContent = 'Changed'; status.textContent = 'This changed meanwhile. Read it again before deciding.';
+      }
+    };
     const details = el('div', { className: 'decision' }, status, fields);
     const note = may && !seen.conflicts.length ? el('textarea', { placeholder: 'A note that everyone can read', ariaLabel: 'A note that everyone can read', maxLength: 4000, value: drafts.get(id) ?? '' }) : null;
     const remember = () => {
@@ -109,7 +140,9 @@ export function reviewRecords(sheet) {
       const choose = (v) => sheet.button(v, () => write(() => decide(space, seen, v, note.value)));
       details.append(small('This takes the place of what was decided before. Once a field changes, it has to be looked at again.'), note, sheet.row(choose('Verified'), choose('Flagged')));
     }
-    show(sheet.row(back('Records', () => { remember(); records(kind, id); }), small(seen.status)), details);
+    show(sheet.row(back('Records', () => { remember(); records(kind, id); }), badge), details);
   }
-  browse();
+  const kind = selected?.split(':')[0];
+  if (kind && kinds().some(([k]) => k === kind)) inspect(kind, selected);
+  else browse();
 }

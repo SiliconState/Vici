@@ -1,5 +1,5 @@
 // The web version on an ordinary web address, with nothing behind it that knows what a canvas is: people who have a browser and nothing else.
-import assert from 'node:assert/strict'; import { execFile } from 'node:child_process'; import fs from 'node:fs'; import http from 'node:http'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict'; import { createHash } from 'node:crypto'; import { execFile } from 'node:child_process'; import fs from 'node:fs'; import http from 'node:http'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 import { sleep, until } from './chrome.mjs'; import { check, done, freePort } from './check.mjs'; import { flagsFor, host, WEB } from './web-host.mjs'; import { invite, local, start, tmp, visit, watched } from './visit.mjs'; import { tracker } from './tracker.mjs'; import { FORMER, SITE, SOURCE } from '../src/name.mjs'; import { DOWNLOADS, which } from '../src/web/downloads.mjs';
 const only = process.argv.slice(2), jobs = [], test = (what, run) => jobs.push([what, run]), flags = flagsFor();
 const titles = (x) => x.p.run(() => app.space.state.list('task').map((r) => r.title).sort().join()), write = (x, t) => x.p.run((t) => app.space.set({ ['task:' + t.replace(/\W/g, '')]: { title: t } }), t), reads = (x, t) => until(`“${t}” arrives`, async () => (await titles(x)).includes(t));
@@ -57,12 +57,28 @@ test('publishing goes to the one project, whatever the product is called, and no
   // A copy of the script with another product name, a stand-in for Vercel's command, and one for the address. Nothing leaves this computer.
   const at = fs.mkdtempSync(path.join(tmp, 'publish-')), online = path.join(at, 'online'), put = (f, text, mode) => { fs.mkdirSync(path.dirname(path.join(at, f)), { recursive: true }); fs.writeFileSync(path.join(at, f), text, { mode }); };
   let hides = true; const s = http.createServer((q, r) => { if (hides && q.headers.host.startsWith('localhost')) { r.writeHead(404); return r.end(); } const f = path.join(online, q.url === '/' ? 'index.html' : q.url === '/get' && !hides ? 'get/index.html' : q.url); if (!fs.statSync(f, { throwIfNoEntry: false })?.isFile()) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'x-wish': 'yes' }); r.end(fs.readFileSync(f)); }); await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
-  put('src/name.mjs', `export const NAME = 'Stackhaus', SITE = 'http://127.0.0.1:${s.address().port}', SOURCE = 'https://example.com/${os.userInfo().username}/it', FORMER = ['http://localhost:${s.address().port}'];`); put('dist/web/carry.html', '<p>hands over</p>'); fs.mkdirSync(path.join(at, 'desktop')); for (const f of ['publish.mjs', 'desktop/personal.mjs']) fs.copyFileSync(fileURLToPath(new URL(`../${f}`, import.meta.url)), path.join(at, f)); put('dist/web/index.html', '<p>a page</p>'); put('dist/web/_headers', 'for others'); put('dist/web/vercel.json', JSON.stringify({ headers: [{ source: '/', headers: [{ key: 'X-Wish', value: 'yes' }] }] }));
+  put('src/name.mjs', `export const NAME = 'Stackhaus', SITE = 'http://127.0.0.1:${s.address().port}', SOURCE = 'https://example.com/${os.userInfo().username}/it', FORMER = ['http://localhost:${s.address().port}'];`); put('dist/web/carry.html', '<p>hands over</p>'); fs.mkdirSync(path.join(at, 'desktop')); for (const f of ['publish.mjs', 'inventory.mjs', 'desktop/personal.mjs']) fs.copyFileSync(fileURLToPath(new URL(`../${f}`, import.meta.url)), path.join(at, f)); put('dist/web/index.html', '<p>a page</p>'); put('dist/web/_headers', 'for others'); put('dist/web/vercel.json', JSON.stringify({ headers: [{ source: '/', headers: [{ key: 'X-Wish', value: 'yes' }] }] }));
   put('bin/vercel', `#!/usr/bin/env node\nconst fs = require('node:fs'), a = process.argv.slice(2); fs.appendFileSync(${JSON.stringify(path.join(at, 'asked'))}, JSON.stringify(a) + '\\n'); if (a[0] === 'deploy') { fs.cpSync(a[1], ${JSON.stringify(online)}, { recursive: true }); console.log(JSON.stringify({ url: 'there' })); }\n`, 0o755);
   const run = () => new Promise((ok) => execFile(process.execPath, ['publish.mjs', '--go'], { cwd: at, env: { ...process.env, PATH: `${path.join(at, 'bin')}:${process.env.PATH}` } }, (e, out, err) => ok({ code: e?.code ?? 0, says: out + err }))), asked = () => (fs.existsSync(path.join(at, 'asked')) ? fs.readFileSync(path.join(at, 'asked'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
   try {
     put('dist/web/notes.txt', `kept in ${os.homedir()} for now`); const bad = await run(); assert.equal(bad.code, 1); assert.match(bad.says, /Not published[\s\S]*notes\.txt/); assert.deepEqual(asked(), [], 'nothing was sent'); fs.rmSync(path.join(at, 'dist/web/notes.txt'));
+    for (const file of ['.env', 'session.jsonl', 'backup.vici', 'source.js.map', 'server.pem']) {
+      put('dist/web/' + file, 'test');
+      const blocked = await run();
+      assert.equal(blocked.code, 1); assert.match(blocked.says, /Unexpected file/);
+      assert.deepEqual(asked(), []); fs.rmSync(path.join(at, 'dist/web', file));
+    }
     put('dist/web/get/index.html', `<a href="https://example.com/${os.userInfo().username}/it/releases">the address of the source is meant to be seen</a>`); hides = false;
+    const built = ['index.html', 'carry.html', 'get/index.html', 'vercel.json'];
+    const digest = (f) => createHash('sha256').update(fs.readFileSync(path.join(at, 'dist/web', f))).digest('hex');
+    put('dist/web-files.json', JSON.stringify(Object.fromEntries(built.map((f) => [f, digest(f)]))));
+    for (const file of ['notes.txt', 'carry.html']) {
+      put('dist/web/' + file, 'not in the build');
+      const blocked = await run(); assert.equal(blocked.code, 1); assert.match(blocked.says, /changed since the build/);
+      fs.rmSync(path.join(at, 'dist/web', file));
+    }
+    assert.match((await run()).says, /missing since the build/); assert.deepEqual(asked(), []);
+    put('dist/web/carry.html', '<p>hands over</p>');
     const good = await run(); assert.equal(good.code, 0, good.says); assert.match(good.says, /is this build: 3 files and every header compared/); assert.equal(asked().length, 1);
     fs.rmSync(path.join(at, 'bin/vercel')); hides = true; put('bin/vercel', '#!/bin/sh\nexit 1\n', 0o755); const look = await new Promise((ok) => execFile(process.execPath, ['publish.mjs'], { cwd: at }, (e, out) => ok(out))); assert.match(look, /is not this build yet:\n {2}\/get answers 404/, 'a page that only answers with its last name is noticed'); assert.match(look, /http:\/\/localhost:\d+\/carry\.html answers 404/, 'and so is an address of before that hands over nothing any more'); assert.equal(asked().length, 1); const [a] = asked(); assert.equal(a[0], 'deploy'); assert.equal(a[a.indexOf('--project') + 1], 'burgus', 'not a project named after the product'); assert(!fs.existsSync(path.join(online, '_headers')));
   } finally { s.closeAllConnections(); s.close(); }

@@ -52,6 +52,14 @@ More than 1,000 checks run the real thing: several people in real browsers, mach
 - Checks for the sealed machine and the downloads are left out if those have not been built.
 - On Windows, run one suite at a time. `nat`, `site` and `public` need Linux.
 
+### Compare two builds
+
+From `app/`, run `node test/measure.mjs /path/to/other/app --browser` with both revisions already built from their own lockfiles. Omit `--browser` to skip Chrome. Use only a trusted comparison tree: the test runs its code. It does not need real accounts.
+
+The warmup restores a file and checks desktop plan status across revisions in both directions. The test then alternates seven runs per build, reporting medians. Both revisions open the same saved history, type 100 edits and transfer the **same** file (the other build’s `dist/home.mjs`) over local WebSockets. The holder restarts before a fresh member joins and verifies every byte. `disk` counts the history and stored file parts, `bytes` counts WebSocket payloads, not headers or framing.
+
+Each Chrome visit uses a fresh profile. `first` and `reload` time the page through the starter tools settling, from navigation. `firstHTTP` and `reloadHTTP` count HTTP response bytes at the desktop, including headers and the initial offline install. `scriptsGzip` estimates the compressed size of unique scripts loaded by the page through desktop status, not the entire offline cache. Do not treat small differences in local timings as guarantees for other devices or networks.
+
 ## Find your way
 
 Everything is in `app/`.
@@ -98,7 +106,16 @@ node publish.mjs --go    # puts it there, then compares every file and every hea
 node test/live.mjs       # tries it there as strangers would
 ```
 
+`publish.mjs` checks the staged site against `dist/web-files.json` before contacting the host. Rebuild and retest if a file changed. The inventory guards against accidental edits and extra files; it is not signed and does not protect against a compromised builder.
+
 The page at `/get` leads to the newest release on GitHub. It expects the files in `dist/desktop/`, the three `dist/holder-linux-*`, `vici-extension.zip`, `licenses.txt` and `SHA256SUMS.txt`, under exactly these names. `node release.mjs` gathers them, and refuses any that says on whose computer it was built.
+
+### Release checks for maintainers
+
+- Review the exact release commit, including the dependency locks and static headers. Run `node build.mjs --desktop` and `node test/desktop.mjs`. The latter checks the actual Windows executable and runs the Linux installer in a temporary home on Linux. On Windows also test install, startup, upgrade and uninstall as a standard user. Test the optional relay with `node test/relay.mjs` and coturn on PATH, or set `TURNSERVER` to its full path to include it in `node test/all.mjs`.
+- Publish the matching source and build instructions at the release tag `vX.Y.Z` **before** distributing the app. For modified hosted builds, update `SOURCE` and `VERSION` to point to your corresponding source. Preserve all third-party notices. A static host is trusted to deliver the code: restrict deploy access, require review and MFA, and check the deployed files and headers. The comparison is not a signature or proof that every visitor receives the same code.
+- **Windows:** the release owner must verify publisher identity and obtain a trusted code-signing service or certificate. Sign and timestamp the final executable after packaging and testing, verify with `signtool verify /pa /v`, then generate the release checksums. Keep signing keys out of the build tree. Signing does not guarantee SmartScreen reputation. WinGet or Store listing is a separate publisher submission.
+- **Linux:** sign the final checksum list with the release owner's signing key, publish the detached signature and distribute its fingerprint independently. If packaging for a distro, follow its maintainer and signing process. Neither local menu registration nor a SHA-256 checksum registers the publisher.
 
 **The front page** stands under the first screen for whoever has no canvas yet, and at `/tour` for everybody. A link such as `/tour#race` leads to one of its canvases. To add one, write it down like the others in `src/web/tour/plays/` and name it in `plays.mjs`. `test/tour.mjs` then plays it through as well, and compares it with the same one opened at its end.
 

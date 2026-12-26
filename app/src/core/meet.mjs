@@ -1,7 +1,7 @@
 // Public meeting places. Two people in two homes have no address to give each other, and often no machine that both can reach. BitTorrent
 // has the same problem, and trackers for it: small public servers where everyone who says the same number hears of the others. We go there
 // for that only. Two copies of a canvas hear of each other, draw a line of their own, and from then on do without the place. What is said
-// there is sealed like everything else: the place sees a number that means nothing to it, and the network addresses of those who come.
+// there is sealed like everything else: the place sees a shared identifier and network addresses, so it can correlate visits.
 import { toBytes } from './bytes.mjs'; import { random, sha256 } from './crypto.mjs'; import { parse } from './near.mjs'; import { minded } from './socket.mjs';
 
 export const PLACES = ['wss://tracker.openwebtorrent.com', 'wss://tracker.webtorrent.dev', 'wss://tracker.novage.com.ua:443/announce'];

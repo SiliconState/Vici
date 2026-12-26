@@ -88,8 +88,15 @@ function paint(){
 }
 const togH=(s,on)=>{hs[s].classList.toggle('now',on);TR.forEach(([id])=>cs.get(`${id}-${s}`).classList.toggle('now',on))};
 const head=s=>s!==vis&&(vis>=0&&togH(vis,0),vis=s,s>=0&&togH(s,1));
-const updSt=()=>{const on=ac?.state==='running',pb=$('#play');pb.textContent=cfg.playing?on?'Stop':'Listen':'Play';pb.classList.toggle('primary',!cfg.playing||!on);$('#st').textContent=cfg.playing?on?`Playing · ${cfg.bpm} BPM · synced`:`Playing (muted) · click Listen`:`Stopped · ${cfg.bpm} BPM · Space plays · ↑/↓ tunes`};
-const ldr=()=>{const h=ppl.filter(p=>p.here!==false&&!p.machine).map(p=>p.name).sort();return!h.length||h[0]===S.me.name||N()-lastR>sMs()*12};
+let viewer=S.me.role==='viewer';
+const updSt=()=>{
+  const on=ac?.state==='running',pb=$('#play');
+  pb.disabled=viewer&&!cfg.playing;
+  pb.textContent=viewer?(on?'Mute':'Listen'):cfg.playing?on?'Stop':'Listen':'Play';
+  pb.classList.toggle('primary',!cfg.playing||!on);
+  $('#st').textContent=cfg.playing?on?`Playing · ${cfg.bpm} BPM · synced`:`Playing (muted) · click Listen`:viewer?'Stopped · Read only':`Stopped · ${cfg.bpm} BPM · Space plays · ↑/↓ tunes`;
+};
+const ldr=()=>{if(viewer)return false;const h=ppl.filter(p=>p.here!==false&&!p.machine&&p.role!=='viewer').map(p=>p.name).sort();return!h.length||h[0]===S.me.name||N()-lastR>sMs()*12};
 const sayC=(pl,s=0,at=N())=>{lastC=N();S.say('jc',{cid,pl,bpm:cfg.bpm,s,at})};
 function start(s0=0,at=N()){
   if(run)return;run=1;ns=(s0%16+16)%16;nat=at;clearInterval(tmr);
@@ -97,7 +104,7 @@ function start(s0=0,at=N()){
   (function lp(){run&&(head(((ns-1+M.floor((N()-nat+sMs())/sMs()))%16+16)%16),raf=requestAnimationFrame(lp))})();updSt();
 }
 const stop=()=>{run=0;clearInterval(tmr);cancelAnimationFrame(raf);head(-1);updSt()};
-$('#play').onclick=()=>{const lk=ac?.state!=='running';unlock();if((cfg.playing&&lk)||N()-turned<400)return updSt();const np=!cfg.playing;acted=N();S.set('jam:cfg',{bpm:cfg.bpm,playing:np});np?(start(0,N()),sayC(1,0,N())):(stop(),sayC(0))};
+$('#play').onclick=()=>{const lk=ac?.state!=='running';if(viewer&&!lk)return ac.suspend();unlock();if(viewer||(cfg.playing&&lk)||N()-turned<400)return updSt();const np=!cfg.playing;acted=N();S.set('jam:cfg',{bpm:cfg.bpm,playing:np});np?(start(0,N()),sayC(1,0,N())):(stop(),sayC(0))};
 const setB=v=>{S.set('jam:cfg',{bpm:clmp(R(v),72,156)});run&&sayC(1,ns,nat)};
 $('#dn').onclick=()=>setB(cfg.bpm-4);$('#up').onclick=()=>setB(cfg.bpm+4);
 $('#sd').onclick=()=>{unlock();'kck:0,3,8,10 snr:4,12 hat:0,2,4,6,8,10,12,14,15 bas:0-0,3-0,6-2,8-1,11-2,14-3 mel:0-3,2-4,5-2,8-3,10-5,12-4,14-2'.split(' ').forEach(s=>{const[t,l]=s.split(':');l.split(',').forEach(x=>{const[i,n=1]=x.split('-').map(Number);S.set(`step:${t}-${i}`,{t,i,n})})})};
@@ -105,7 +112,10 @@ const sc=b=>{cl.textContent=b?'Sure?':'Clear';cl.className=b?'sm bad':'sm'};
 cl.onclick=()=>arm?(clearTimeout(arm),arm=0,sc(0),S.list('step').forEach(r=>S.remove(r.id))):(arm=setTimeout(()=>{arm=0;sc(0)},2500),sc(1));
 onkeydown=e=>e.code==='Space'&&!/INPUT|BUTTON/.test(D.activeElement?.tagName)&&(e.preventDefault(),$('#play').click());
 S.hear('jc',d=>{if(!d||d.cid===cid)return;lastR=N();if(!d.pl)return run&&stop();const ms=sMs(d.bpm||cfg.bpm),now=N(),rp=((d.s+(now-d.at)/ms)%16+16)%16,ni=M.ceil(rp);if(!run)return start(ni%16,now+(ni-rp)*ms);let df=rp-(((ns-(nat-now)/ms)%16+16)%16);df>8&&(df-=16);df<-8&&(df+=16);M.abs(df)>.16&&(ns=(ni%16+16)%16,nat=now+(ni-rp)*ms)});
-S.people(l=>{ppl=l;$('#who').replaceChildren(...l.filter(p=>!p.machine).map(p=>{const i=el('i');i.style.background=p.color||'var(--accent)';return el('span',{},i,p.name)}));paint()});
+S.people(l=>{
+  ppl=l;viewer=(l.find(p=>p.me)?.role??S.me.role)==='viewer';
+  for(const b of D.querySelectorAll('#dn,#up,#sd,#cl,#np button,.c'))b.disabled=viewer;
+  updSt();$('#who').replaceChildren(...l.filter(p=>!p.machine).map(p=>{const i=el('i');i.style.background=p.color||'var(--accent)';return el('span',{},i,p.name)}));paint()});
 S.watch('jam:cfg',r=>{if(!!r?.playing!==!!cfg.playing&&N()-acted>1000)turned=N();cfg={bpm:clmp(+(r?.bpm)||106,72,156),playing:!!r?.playing};$('#bt').textContent=cfg.bpm;cfg.playing&&!run?start(0,N()):!cfg.playing&&run&&stop();updSt()});
 S.watch('step',l=>{steps=new Map(l.filter(r=>r.t!=null&&r.i!=null).map(r=>[`${r.t}-${r.i}`,r]));paint()});
 </script>

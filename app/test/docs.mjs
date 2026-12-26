@@ -29,8 +29,13 @@ await check('the colours, the options and the files that the guides name are rea
   const listed = PROVIDERS.map((p) => p.name).filter((n) => !read('docs/models.md').includes(n)); assert.deepEqual(listed, [], 'providers that the guide does not name');
   assert(read('CHANGELOG.md').includes(`## ${VERSION} `), 'this version is not in the changelog'); for (const f of ['README.md', 'docs/start.md']) assert(read(f).includes(SITE), `${f} does not say where it is`);
 });
+await check('downloads link to release source and notices, not the web build’s notices', () => {
+  const page = read('app/dist/web/get/index.html');
+  assert(page.includes(`href="${SOURCE}/tree/v${VERSION}"`));
+  assert(page.includes(`href="${SOURCE}/releases/latest/download/licenses.txt"`));
+});
 await check('every copy names the work of others in it', () => {
-  const need = Object.keys(JSON.parse(read('app/package.json')).dependencies); for (const at of ['web', 'extension']) { const t = read(`app/dist/${at}/licenses.txt`); for (const n of [...need, 'Geist', 'SIL Open Font License']) assert(t.includes(n), `${at}: ${n}`); }
-  if (fs.existsSync(path.join(root, 'app/dist/licenses.txt'))) { const t = read('app/dist/licenses.txt'); for (const n of [...need, 'Geist', 'Node.js v22', 'curve25519-dalek', 'mio ', 'musl', 'Rust standard library']) assert(t.includes(n), n); assert.doesNotMatch(t, /\nundefined\n/); }
+  const need = Object.keys(JSON.parse(read('app/package.json')).dependencies); for (const at of ['web', 'extension']) { const t = read(`app/dist/${at}/licenses.txt`); assert(t.includes(SOURCE)); for (const n of [...need, 'Geist', 'SIL Open Font License']) assert(t.includes(n), `${at}: ${n}`); }
+  if (fs.existsSync(path.join(root, 'app/dist/licenses.txt'))) { const t = read('app/dist/licenses.txt'); assert(t.includes(SOURCE)); for (const n of [...need, 'Geist', 'Node.js v22', 'curve25519-dalek', 'mio ', 'musl', 'Rust standard library']) assert(t.includes(n), n); assert.doesNotMatch(t, /\nundefined\n/); }
 });
 done();

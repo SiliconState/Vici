@@ -75,6 +75,23 @@ test('a line that fails with an error and never says that it is closed, as Node 
 });
 test('a canvas that was never shown to anybody goes nowhere', async () => { const net = lines(), me = await person('Ana'), a = await at(net, await newSpace(me, { name: 'x' }), 'Ana', { me }); await a.join(); await a.set({ 'task:1': { title: 'mine' } }); await sleep(100); assert.equal(a.far.places.size, 0); await a.end(); });
 test('the line breaks, and the place is gone: a third introduces them again', async () => { const place = await tracker(), net = lines(), { a, link } = await begin(net, place), b = await at(net, link, 'Bo'), c = await at(net, link, 'Cy'); await inside(b); await inside(c); await until('all lines', () => [a, b, c].every((s) => alone(s).length === 2)); await place.stop(); const line = [...b.links].find((l) => l.peer === c.sid); line.close(); await until('noticed', () => !alone(c).includes(b.sid)); await all(a, b, c); const [first] = [b, c].sort((x, y) => (x.sid < y.sid ? -1 : 1)); first.far.lines.again(); await until('a line again', () => alone(b).includes(c.sid) && alone(c).includes(b.sid), 5000); await Promise.all([a, b, c].map((s) => s.end())); });
+test('a direct line that closes before its first hello does not lose a peer reachable through a third', async () => {
+  const place = await tracker(), net = lines((x, y) => [x, y].includes('Ana'));
+  const { a, link } = await begin(net, place), b = await at(net, link, 'Bo'), c = await at(net, link, 'Cy');
+  try {
+    try { await inside(b); await inside(c); await all(a, b, c); } finally { await place.stop(); }
+    const throughAna = () => b.way(c.sid)?.peer === a.sid && c.way(b.sid)?.peer === a.sid;
+    await until('both have a route through Ana', throughAna);
+    // A channel opens and closes in the same tick. Neither end ever advertised
+    // a change to its neighbours, so there is no new introduction coming.
+    for (const [x, y] of [[b, c], [c, b]]) x.detach(x.attach({ kind: 'direct', peer: y.sid }));
+    assert(throughAna(), 'losing the new channel must not discard the old route');
+    let got;
+    c.on('say:note', (d) => { got = d; });
+    await b.say('note', 'by way of Ana', c.sid);
+    await until('the note arrived', () => got === 'by way of Ana');
+  } finally { await Promise.all([a, b, c].map((s) => s.end())); }
+});
 test('somebody was taken out while you were away: with the key you had you find back to the others, and whoever was taken out does not', async () => {
   for (const [x, y] of ways) {
     const place = await tracker(), net = lines(), { a, link, own, me: she } = await begin(net, place), store = a.store, me = await person('Bo'), his = memory(), eve = await person('Eve'), hers = memory(), b = await at(net, link, 'Bo', { me, store: his }), e = await at(net, link, 'Eve', { me: eve, store: hers }); await inside(b); await inside(e); await same(a, b, e);

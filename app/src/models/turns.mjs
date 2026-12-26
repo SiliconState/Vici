@@ -10,7 +10,7 @@ export function followTurns(path) {
     if (!port || source?.type !== 'window' || source.frameType !== 'top-level') return;
     const u = new URL(source.url);
     if (u.origin !== location.origin || !(u.pathname === path || (path.endsWith('/') && u.pathname === path + 'index.html'))) return;
-    if (data?.op === 'canvas-turns?') return port.postMessage('canvas-turns:2');
+    if (data?.op === 'canvas-turns?') return port.postMessage('canvas-turns:3');
     if (data?.op !== 'canvas-turn') return;
     const { id, start } = data;
     if (!/^[a-f0-9-]{36}$/.test(id)) return;
@@ -19,7 +19,7 @@ export function followTurns(path) {
     const fail = (error) => port.postMessage({ error });
     if (start) {
       if (job || calls.size >= MAX) return fail('Too many model requests at once.');
-      const { type, options, system, messages } = start, build = { chat, claude, ollama }[type];
+      const { type, options, system, messages, effort } = start, build = { chat, claude, ollama }[type];
       if (!['chat', 'claude', 'ollama'].includes(type) || !/^https?:\/\//.test(options?.base ?? options?.root)) return fail('Not a model server.');
       const stop = new AbortController();
       job = { stop, text: '', thoughts: '', seen: Date.now(), port };
@@ -44,7 +44,7 @@ export function followTurns(path) {
       };
       const run = async () => {
         try {
-          const { text } = await build(options)({ system, messages, signal: stop.signal, onText, onThought, beforeSend });
+          const { text } = await build(options)({ system, messages, effort, signal: stop.signal, onText, onThought, beforeSend });
           job.result = { text, done: true };
         } catch (e) { job.result = { error: e.message || 'The model stopped.', why: e.why }; }
         send(job.result);

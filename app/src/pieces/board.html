@@ -54,7 +54,9 @@
     col.dataset.state = state; cols.append(col);
   }
 
+  let viewer = space.me.role === 'viewer';
   function rename(el) {
+    if (viewer) return;
     const id = el.dataset.record, t = space.get(id); if (!t || el.querySelector('input')) return;
     const words = el.firstChild, input = make('input', { value: t.title, ariaLabel: 'Card title' });
     const end = (save, back) => {
@@ -72,13 +74,14 @@
     who.onclick = () => {
       const t = space.get(id); if (!t) return;
       const all = [people.find((p) => p.me && !p.machine) ?? space.me, ...people.filter((p) => !p.me && !p.machine), null], next = all[(all.indexOf(holder(t)) + 1) % all.length];
-      space.set(id, { who: next?.name ?? '', person: next ? `${next.id} ${next.name}` : null });
+      space.set(id, { who: next?.name ?? '', person: next ? `${next.id} ${next.name}` : null, ...(t.guide && { guide: false }) });
     };
     more.onclick = () => opener === more ? closeMenu() : openMenu(more, id);
     el.ondblclick = (e) => { if (!e.target.closest('button,input')) rename(el); };
-    el.onpointerdown = (e) => { if (e.isPrimary && !e.button && !e.target.closest('button,input')) lift(e, id, el); };
+    el.onpointerdown = (e) => { if (!viewer && e.isPrimary && !e.button && !e.target.closest('button,input')) lift(e, id, el); };
     cards.set(id, el);
     el.update = (t) => {
+      who.disabled = more.disabled = viewer;
       text(title, t.title ?? ''); text(note, t.note ?? ''); el.toggleAttribute('data-done', t.state === 'done');
       const name = nameOf(t), c = name && (holder(t)?.color || 'var(--accent)'), label = name ? `${name} has it. Pass it on` : 'Take it';
       if (who.title !== label) { who.title = who.ariaLabel = label; who.classList.toggle('no', !name); text(who, (name || '+').slice(0, 1).toUpperCase()); }
@@ -166,7 +169,8 @@
     const before = boxes(); placing = true;
     for (const animation of cols.getAnimations({ subtree: true })) if (animation.effect.target.matches('.task')) animation.cancel();
     mine.classList.toggle('primary', only); if (mine.ariaPressed !== String(only)) mine.ariaPressed = String(only);
-    const clear = $('#clear'); if (clear.hidden !== (real.length === tasks.length)) clear.hidden = real.length === tasks.length;
+    for (const input of cols.querySelectorAll('.add')) input.disabled = viewer;
+    const clear = $('#clear'); clear.disabled = viewer; if (clear.hidden !== (real.length === tasks.length)) clear.hidden = real.length === tasks.length;
     text($('header small'), real.length ? `${real.filter((t) => t.state === 'done').length} of ${real.length} done` : '');
     for (const [id, el] of cards) if (!ids.has(id)) { cards.delete(id); el.remove(); }
     for (const col of cols.children) {
@@ -224,5 +228,5 @@
 
   mine.onclick = () => { piece.keep({ mine: !piece.kept.mine }); schedule(); };
   addEventListener('sought', (e) => { if (piece.kept.mine && !cards.has(e.detail) && space.get(e.detail)) { piece.keep({ mine: false }); schedule(); } }); // somebody looks for a card that is not theirs
-  space.people((list) => { people = list; schedule(); }); space.watch('task', schedule);
+  space.people((list) => { people = list; viewer = (list.find((p) => p.me)?.role ?? space.me.role) === 'viewer'; if (viewer) closeMenu(); schedule(); }); space.watch('task', schedule);
 </script>

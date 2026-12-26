@@ -65,6 +65,18 @@ await check('timer: they share the countdown', async () => {
   await sleep(1100); assert.match(await b.seen('Timer'), /04:5\d/); await click(b, 'Timer', '#start'); await until('paused for Ana', () => a.p.inside('Timer', () => document.querySelector('#status').textContent === 'Paused'));
 });
 await looks('Timer');
+await check('a running Timer sees role changes before its people callback, without a reload', async () => {
+  const pub = await b.p.run(() => app.space.me.pub);
+  const change = async (role) => {
+    await a.p.run((pub, role) => app.space.turn({ role: { [pub]: role } }), pub, role);
+    await until(`Bo is a ${role}`, () => b.p.run((role) => app.space.role === role, role));
+    await until(`Timer updates for ${role}`, () => b.p.inside('Timer', (role) =>
+      space.me.role === role && document.querySelector('#start').disabled === (role === 'viewer'), role), 2000);
+    await until(`Bar updates for ${role}`, () => b.p.inside('Bar', (role) =>
+      document.querySelector('#who input').disabled === (role === 'viewer'), role), 2000);
+  };
+  try { await change('viewer'); } finally { await change('member'); }
+});
 await check('jam: a beat one taps in plays for both', async () => {
   await view('Jam'); await click(a, 'Jam', '#sd');
   await until('the pattern at Bo’s', () => b.p.inside('Jam', () => document.querySelector('[aria-label="Kick, step 1"]').ariaPressed === 'true'));
@@ -98,6 +110,12 @@ await check('deep zoom: other colours in the middle of the work, or on the way, 
 }, 60_000);
 await check('deep zoom: who may only look comes along, and goes on their own when they move', async () => {
   const c = await visit('ready-vi', { url: here(await a.p.run(() => app.space.invite({ role: 'viewer' })), a.home), who: 'Vi', size: [1000, 800] }); await until('there', () => c.piece(Z)); await a.p.run(() => app.space.set({ 'zoom:view': { x: '-1.25', y: '0.1', w: 0.5, colours: 2 } })); await until('Vi comes along', () => c.p.inside(Z, () => view.w === 0.5 && view.colours === 2)); await rest(c);
+  await a.p.run(() => app.space.set({ 'zoomplace:kept': { name: 'Keep', x: '0', y: '0', w: 1 } }));
+  await until('saved place appears for viewer', () => c.p.inside(Z, () => !!document.querySelector('[data-record="zoomplace:kept"]')));
+  assert(await c.p.inside(Z, () => !document.querySelector('[data-record="zoomplace:kept"] .drop:enabled')));
+  for (const [name, selector] of [['Decide', '#addI'], ['Notes', '#newPg'], ['Whiteboard', '#an'], ['Duel', '#bJ'], ['Jam', '#sd'], ['Jam', '.c']]) {
+    await until(`viewer cannot edit ${name}`, () => c.p.inside(name, (s) => document.querySelector(s).disabled, selector));
+  }
   await c.p.run(() => { app.sheet.toggle(false); app.canvas.show(app.canvas.pieces().find((p) => p.name === 'Deep zoom').id); }); await sleep(500); await click(c, Z, '#in'); await until('Vi is on their own', () => c.p.inside(Z, () => own && Math.abs(view.w - 0.2) < 1e-9)); await rest(c); assert.equal(await a.p.inside(Z, () => view.w), 0.5); assert.equal(await c.p.inside(Z, () => document.querySelector('#places form').hidden), true); assert.deepEqual(await c.p.run(() => app.canvas.frames.get(app.canvas.pieces().find((p) => p.name === 'Deep zoom').id).problems.map((p) => p.text)), []); await c.end();
 });
 const wrong = await Promise.all(both.map((x) => x.p.run(() => [...app.canvas.frames.values()].flatMap((f) => f.problems.map((p) => f.name + ': ' + p.text))))); await check('nothing went wrong in any of them', () => assert.deepEqual(wrong, [[], []]));

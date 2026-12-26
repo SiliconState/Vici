@@ -1,6 +1,7 @@
 // Choosing a model: the ones that were found, a provider with a sign-in or a key, a server by its address, or what runs on this computer.
 import { NAME } from '../name.mjs'; import { el } from './canvas.mjs'; import { ChatGPT } from './chatgpt.mjs'; import { quoted } from './lend.mjs'; import { mute } from './reach.mjs';
 import { PROVIDERS, nameOf, offered } from '../models/providers.mjs'; import { canSignIn, signIn } from '../models/signin.mjs'; import { HERE, isHere } from '../models/models.mjs';
+import { title } from '../models/effort.mjs';
 const OPEN = 'https://openrouter.ai/api/v1';
 /** What to do about a program that is there and does not answer this page. All kinds of programs use llama.cpp's port, so it may be another one; about the ports that are left out nothing is known. */
 const none = (who) => `${who}, but answers no page from the web that it was not told about.`, SHY = [[11434, () => `${none('Ollama runs on this computer')} Start it with OLLAMA_ORIGINS=${location.origin} set, then look again.`], [1234, () => `${none('LM Studio runs on this computer')} Switch on “Enable CORS” in its server settings, then look again.`], [8080, () => `${none('Something is at port 8080 on this computer')} If it is llama.cpp, start it with --cors-origins ${location.origin}, then look again.`]];
@@ -27,6 +28,7 @@ export class Choice {
     });
     return sheet.part('model', 'Model', ...[
       all.length ? this.route(null, 'Nearest that is ready', nearest ? `now ${nearest.name}` : 'none on this device') : sheet.canvas.planEnded() ? null : el('p', { className: 'small', textContent: `A model turns what you say into tools. There is none yet.${plans.all.length ? ` Use the ChatGPT plan you have${own && canSignIn() ? ', or OpenRouter, which has free ones' : ', a key, or a model on this computer'}.` : own && canSignIn() ? ' OpenRouter has free ones: sign in there, and you come back here with one.' : ''}` }), ...routes, others, this.gpt.view(),
+      this.effort(models.first),
       sheet.tick('Only models on this device', models.localOnly, (localOnly) => models.policy({ localOnly })),
       sheet.tick('Leave out what is in the records, the chat and who is here', models.schemaOnly, (schemaOnly) => models.policy({ schemaOnly })),
       models.large === null ? null : sheet.tick('Read more of a large canvas, even if it takes longer', models.large, (on) => models.read(on)),
@@ -34,6 +36,14 @@ export class Choice {
       ...loans.lenders.map((l) => sheet.row(el('span', { className: 'grow', textContent: `${l.name} has ${quoted(l.models)}` }), l.sids.length ? sheet.button('Ask to use it', () => loans.borrow(l)) : el('small', { textContent: 'away now' }))), ...(company ? loans.mine().filter((x) => !x.pub).flatMap((x) => loans.switches(x)) : []),
       this.says ? el('p', { className: 'small', textContent: this.says }) : null,
       this.adding ?? sheet.row(...gpt, ...(own ? [canSignIn() ? sheet.button('Sign in with OpenRouter', () => sheet.canvas.saveNow().then(() => signIn(sheet.kv, `${NAME} in this browser`)).catch((e) => this.say(e.message)), all.length || plans.all.length ? '' : 'primary') : null, sheet.button('Use a key', () => this.show(this.withKey()))] : []), doors.far ? sheet.button('Look on this computer', (b) => this.here(b)) : null, sheet.button('Add one by address', () => this.show(sheet.field('http://127.0.0.1:8080/v1', 'Add', (v) => this.byAddress(v)))), ...(extras.models ?? []).map((x) => sheet.button(x.text, x.run)))].filter(Boolean));
+  }
+  effort(route) {
+    if (!route?.efforts?.length) return null;
+    const { models } = this.sheet, current = models.effort(route);
+    const pick = el('select', { ariaLabel: 'Reasoning effort', title: 'Auto uses the model’s default. More effort can take longer and cost more.',
+      onchange: () => models.setEffort(pick.value, route).then(() => this.sheet.draw(), (e) => this.say(e.message)) },
+      ['auto', ...route.efforts].map((value) => el('option', { value, selected: value === current, textContent: value === 'auto' && route.defaultEffort ? `Auto (${title(route.defaultEffort)})` : title(value) })));
+    return el('label', { className: 'row' }, el('span', { textContent: 'Reasoning effort' }), pick);
   }
   route(id, name, where) {
     const { models } = this.sheet, on = id === null ? !models.chosen : models.picked?.id === id, box = el('label', { className: 'pick' + (on ? ' on' : '') }, el('input', { type: 'radio', name: 'model', checked: on, disabled: !!id && models.localOnly && models.all.find((r) => r.id === id)?.near !== 0, onchange: () => models.choose(id).then(() => this.sheet.draw()) }), el('span', { textContent: name }), el('small', { textContent: where }));

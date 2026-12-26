@@ -211,7 +211,7 @@ html:not(.entering) body:not(.ready) #home { visibility: hidden; }
 #sheet header .plain { font-size: 17px; line-height: 1; padding: 5px 9px; }
 #sheet summary { cursor: pointer; margin-top: 8px; }
 #sheet footer { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 10px; margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--line); }
-#sheet footer small { flex: 1 1 200px; } #sheet footer .ways { display: flex; flex: none; gap: 14px; } #sheet footer a { font-size: 12.5px; color: var(--muted); text-underline-offset: 3px; } #sheet footer a:hover { color: var(--ink); }
+#sheet footer small { flex: 1 1 200px; } #sheet footer .ways { display: flex; flex-wrap: wrap; gap: 5px 14px; } #sheet footer a { font-size: 12.5px; color: var(--muted); text-underline-offset: 3px; } #sheet footer a:hover { color: var(--ink); }
 
 /* --- cards, menus and questions */
 #cards { position: fixed; right: 14px; bottom: var(--low, 56px); width: min(340px, calc(100vw - 28px)); display: flex; flex-direction: column; gap: 8px; z-index: 1000003; pointer-events: none; }
@@ -222,7 +222,7 @@ html:not(.entering) body:not(.ready) #home { visibility: hidden; }
 #cards .capture { order: 1; flex: none; } .capture span { overflow-wrap: anywhere; } .capture button { min-height: 40px; }
 .card.ask { width: min(340px, calc(100vw - 16px)); padding: 10px; } .card.ask textarea { width: 100%; border: 0; resize: vertical; background: none; padding: 4px 6px; min-height: 52px; }
 .card.ask .draft { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 8px; } .card.ask .preview { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; }
-.dialog .examples :is(input, textarea) { display: block; width: 100%; margin-block: 6px; }
+.dialog .examples :is(input:not([type=checkbox]), textarea, select) { display: block; width: 100%; margin-block: 6px; }
 .dialog .examples textarea { min-height: 64px; resize: vertical; }
 .dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 35vh; overflow: auto; }
 .dialog select { min-width: 0; max-width: 100%; }
@@ -231,11 +231,12 @@ html:not(.entering) body:not(.ready) #home { visibility: hidden; }
 .dialog header { display: flex; align-items: center; margin: -4px -6px 8px 0; } .dialog header b { flex: 1; font-size: 16px; font-weight: 600; letter-spacing: -.02em; } .dialog header .plain { font-size: 17px; line-height: 1; padding: 5px 9px; }
 .voice { position: fixed; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 :is(#sheet, .dialog, .asks):focus { outline: none; } .asks:focus { border-color: var(--ink); }
-.menu { position: fixed; min-width: 188px; display: flex; flex-direction: column; padding: 5px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 14px 40px -12px var(--shade); }
+.menu { position: fixed; min-width: 188px; max-height: calc(100vh - 16px); overflow: auto; display: flex; flex-direction: column; padding: 5px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 14px 40px -12px var(--shade); }
 .menu button { text-align: left; border: 0; background: none; padding: 6px 10px; border-radius: 4px; font-weight: 450; } .menu button:hover { background: var(--wash); }
 .row { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; } .row > small { flex: 1; } .grow { flex: 1; min-width: 0; } .dialog .row > input:not([type]) { flex: 1; min-width: 0; }
 .small, small { font-size: 12.5px; color: var(--muted); } .bad { color: var(--bad) !important; } p.small { margin: 5px 0 8px; line-height: 1.45; } p.bad:empty { display: none; }
 .list { display: flex; flex-direction: column; }
+.held .item .grow { overflow-wrap: anywhere; }
 .item { display: flex; align-items: center; gap: 12px; padding: 10px 4px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; text-align: left; color: inherit; font: inherit; } .item:first-child { border-top: 0; }
 .item b { display: block; font-weight: 500; overflow-wrap: anywhere; } button.item { cursor: pointer; } button.item:hover { background: var(--wash); } button.item b { flex: 1; }
 
@@ -301,7 +302,8 @@ html[data-look=dark] #welcome { background-color: var(--desk); }
 #welcome form .row { justify-content: flex-start; flex-wrap: nowrap; gap: 10px; max-width: 460px; }
 #welcome input { flex: 1; height: 50px; padding: 0 16px; font-size: 16px; }
 #welcome :is(form, .choice) button { height: 50px; padding: 0 27px; font-size: 14.5px; }
-#welcome .choice { display: flex; gap: 10px; }
+#welcome .choice { display: flex; flex-wrap: wrap; gap: 10px; }
+#welcome select { max-width: 100%; margin-bottom: 16px; }
 #welcome .facts { display: flex; flex-wrap: wrap; gap: 6px 26px; margin: 44px 0 0; padding: 18px 0 0; list-style: none; border-top: 1px solid var(--line); font: 400 10.6px/1.6 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 #welcome .plainly { max-width: 34em; margin: 0 0 24px; font-size: 18px; line-height: 1.6; }
 @media (min-width: 1400px) { :root { --edge: calc(72px + clamp(32px, 4vw, 72px)); } #welcome::before, #welcome::after { content: ''; position: fixed; top: 0; bottom: 0; width: 72px; z-index: 2; background: var(--desk); border: 0 solid var(--line); } #welcome::before { left: 0; border-right-width: 1px; } #welcome::after { right: 0; border-left-width: 1px; } }

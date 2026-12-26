@@ -36,8 +36,8 @@ Whatever is nearest is tried first:
 1. **Two tabs, or a program on the same computer.** They talk directly.
 2. **The same house or office.** Browsers draw a direct line to each other (WebRTC).
 3. **A machine that both can reach,** if one of you has added one.
-4. **Different places.** The copies meet at public servers that BitTorrent uses for the same purpose. They exchange a few sealed words there, draw a line of their own, and carry on without the server.
-5. **Two networks that allow no direct line.** Then anybody who reaches both sides passes the changes on: a third person, or a machine, also one that cannot read them.
+4. **Different places.** If discovery is enabled, the copies exchange sealed messages through meeting servers, usually public WebTorrent trackers. The meeting servers see addresses and a shared identifier. Browsers try to establish a WebRTC connection.
+5. **Two networks that allow no direct line.** A third person or a machine that reaches both sides can pass changes along. A sealed machine can do this without reading them. For live WebRTC connections you can also [configure your own TURN relay](machines.md#reaching-it-from-elsewhere).
 
 ## Keys and doors
 

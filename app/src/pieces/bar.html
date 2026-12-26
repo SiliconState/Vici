@@ -83,7 +83,14 @@
   const IDEAS = ['A list for tonight’s dinner', 'A timer we all see', 'A whiteboard to draw on together', 'A tiny game for two'].map((idea) => ({ idea })); let offers = [];
   function offer() {
     const words = text.value.trim().toLowerCase(), tools = target || work.ready !== false || work.list.some((x) => x.on) ? [] : work.tools ?? [], was = JSON.stringify(offers);
-    offers = words ? tools.filter((t) => new RegExp(`(?:^|[^\\p{L}\\p{N}])(?:${t.asked.join('|')})`, 'u').test(words)).slice(0, 2) : !(bare || near) ? [] : tools.length ? tools.filter((t) => !t.here).slice(0, 4) : bare && work.ready ? IDEAS : [];
+    const duration = /\b\d+\s*(?:minutes?|mins?|seconds?|secs?|hours?|hrs?)\b/.test(words);
+    const matches = (t) => {
+      if (duration && t.name === 'Timer') return true;
+      if (t.name === 'Decide' && words.includes('投票')) return true;
+      const terms = t.asked.filter((a) => !(duration && a === 'minutes')).map((a) => a === 'play' ? 'play(?:ing)?(?![\\p{L}\\p{N}])' : a);
+      return new RegExp(`(?:^|[^\\p{L}\\p{N}])(?:${terms.join('|')})`, 'u').test(words);
+    };
+    offers = words ? tools.filter(matches).slice(0, 2) : !(bare || near) ? [] : tools.length ? tools.filter((t) => !t.here).slice(0, 4) : bare && work.ready ? IDEAS : [];
     ideas.hidden = !offers.length; if (JSON.stringify(offers) === was) return; ideas.style.setProperty('--n', offers.length);
     ideas.replaceChildren(...offers.map((x) => { const b = Object.assign(document.createElement('button'), { type: 'button' }); if (x.idea) b.textContent = x.idea; else b.append(Object.assign(document.createElement('b'), { textContent: words ? `Use ${x.name}` : x.name }), x.does); b.onclick = () => (x.idea ? ((text.value = x.idea), go()) : use(x)); return b; }));
   }

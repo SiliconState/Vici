@@ -600,7 +600,22 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     place: (id, where) => call('place', [String(id), clone(where)]), close: (id) => call('close', [String(id)]), show: (id) => call('show', [String(id)]), aim: (id = null) => call('aim', [id === null ? null : String(id)]), use: (name) => call('use', [String(name)]),
     style: (tokens) => call('style', [clone(tokens)]),
   };
-  function feed(what, run) { if (!told.has(what)) { told.set(what, { now: undefined, runs: new Set() }); send({ do: 'feed', args: [what] }); } const f = told.get(what); f.runs.add(run); if (f.now !== undefined) safely(() => run(clone(f.now))); return () => f.runs.delete(run); }
+  function feed(what, run) {
+    let f = told.get(what);
+    if (!f) {
+      f = { runs: new Set(), id: what === 'thinking' ? ++seq : undefined };
+      told.set(what, f); send({ do: 'feed', args: [what, f.id] });
+    }
+    f.runs.add(run);
+    if (f.now !== undefined) safely(() => run(clone(f.now)));
+    return () => {
+      const removed = f.runs.delete(run);
+      if (removed && f.id && !f.runs.size) {
+        told.delete(what); send({ do: 'unthink', args: [f.id] });
+      }
+      return removed;
+    };
+  }
   /** The canvas is told only what is different. All the rest may be newer there: this may be a version that has begun while somebody was still busy in the one before. */
   const hold = (all, more) => { if (JSON.stringify(all).length >= 500_000) throw hush(new DOMException('This is too much to keep for one person (500 KB at most). What is for everyone goes into space.set, and files into space.addFile.', 'QuotaExceededError')); info.kept = all; send({ do: 'keep', args: [more] }); };
   const piece = {
@@ -768,9 +783,11 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     restore(); const store = (more) => { const all = { ...info.kept?.$box, ...more }; for (const k of Object.keys(more)) if (more[k] === null) delete all[k]; hold({ ...info.kept, $box: all }, { $box: more }); restore(); };
     put('localStorage', { getItem: (k) => stored.get(String(k)) ?? null, setItem: (k, v) => { if (stored.get(String(k)) !== String(v)) store({ [k]: String(v) }); }, removeItem: (k) => { if (stored.has(String(k))) store({ [k]: null }); }, clear: () => { if (stored.size) store(Object.fromEntries([...stored.keys()].map((k) => [k, null]))); }, key: (i) => [...stored.keys()][i] ?? null, get length() { return stored.size; } });
     const session = new Map(); put('sessionStorage', { getItem: (k) => session.get(String(k)) ?? null, setItem: (k, v) => void session.set(String(k), String(v)), removeItem: (k) => void session.delete(String(k)), clear: () => session.clear(), key: (i) => [...session.keys()][i] ?? null, get length() { return session.size; } });
-    liveInputs((display, options) => {
+    liveInputs((display, options, signal) => {
       if (info.trial || !active()) throw new DOMException('Press a button in the open tool to start live input.', 'NotAllowedError');
-      return call('input', [display, options]);
+      const opening = call('input', [display, options]), id = seq;
+      signal?.addEventListener('abort', () => send({ do: 'cancelInput', args: [id] }), { once: true });
+      return opening;
     });
     const own = W.fetch.bind(W); put('fetch', (url, o) => (/^(blob|data):/.test(String(url?.url ?? url)) ? own(url, o) : space.fetch(url, o)));
     put('open', (url) => { if (url) space.open(url); return null; });
@@ -832,11 +849,11 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   async function sized(at) { if (!at) return; const [w, h] = at, end = clock() + 180; do await drawnOnce(); while ((Math.abs(W.innerWidth - w) > 1.5 || Math.abs(W.innerHeight - h) > 1.5) && clock() < end); await drawnOnce(); }
 
   // A saved example performs exactly one named action, not the generic poke.
-  async function example({ input, button }) {
+  async function example({ input, button, clear }) {
     const field = [...D.querySelectorAll('textarea,input:not([type]),input[type=text],input[type=number],input[type=search]')].find((e) => visible(e) && !e.readOnly);
-    if (input && !field) throw Error('No editable field.');
-    if (field) {
-      put_(field, input);
+    if (input || clear) {
+      if (!field) throw Error('No editable field.');
+      put_(field, input || '');
       for (const type of ['input', 'change']) field.dispatchEvent(new Event(type, { bubbles: true }));
       await drawnOnce();
     }
@@ -900,18 +917,24 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     if (m.over) { let value = null; try { value = begun(m.quiet === true); } catch { /* the tool has broken what this relies on */ } send({ answer: m.over, value }); } if (m.kept) { info.kept = m.kept; restore(); } if (m.takes) try { goOn(m.takes); } catch { /* one of the two versions has broken what this relies on */ } if (m.at) struck(m.at, m.up); else if (m.back) resume(); // Firefox forgets where in here the keyboard was, and a new version never knew
     if (m.said?.[0] === 'focus' && m.said[2] === null) asked = clock(); // the canvas itself, for the person
     if (m.said) for (const run of ears.get(m.said[0]) ?? []) safely(() => run(m.said[1], m.said[2]));
-    if (m.seek) seek(m.seek);
-    if (m.feed) { const f = told.get(m.feed[0]); if (f) { theirs = outside = clock(); f.now = m.feed[1]; tellFeed(f); } }
+    if (m.tagged) send({ answer: m.tagged, value: !!tagged(m.record) });
+    if (m.seek) seek(m.record, m.seek);
+    if (m.feed) { const f = told.get(m.feed[0]); if (f && f.id === m.feed[2]) { theirs = outside = clock(); f.now = m.feed[1]; tellFeed(f); } }
     if (m.theme) { info.theme = m.theme; dress(m.theme); } if ('column' in m) { info.column = m.column; dress(info.theme); } // one tool under another, as on a phone
     if ('large' in m && m.large !== large) { large = m.large; D.documentElement.toggleAttribute('data-expanded', large); D.dispatchEvent(new Event('fullscreenchange')); }
-    if (m.me) info.me = m.me; if (m.real) info.trial = false; // it was tried out, and is the tool itself now
+    if (m.me && info) info.me = m.me; // before become, the initial snapshot will include it
+    if (m.real) info.trial = false; // it was tried out, and is the tool itself now
     if (m.look) send({ answer: m.look, value: seen() }); if (m.thing) sized(m.size).then(() => thing(m.at)).catch(() => null).then((value) => send({ answer: m.thing, value: value ?? false })); // no answer at all is something else than that there is nothing of the kind
     if (m.example && info.trial) example(m).catch((e) => ({ output: '', problem: String(e.message) })).then((value) => send({ answer: m.example, value }));
     if (m.poke) poke().then((did) => send({ answer: m.poke, value: did }));
   }
   /** Somebody looks for one of the records that this tool shows. It hears of it first, so that it can turn to the page that it is on. */
-  function seek(id, n = 0) {
-    if (!n) W.dispatchEvent(new CustomEvent('sought', { detail: id })); const e = [...D.querySelectorAll('[data-record]')].find((x) => x.dataset.record === id && x.getClientRects().length); if (!e) return void (n < 12 && late(() => seek(id, n + 1), 60));
+  const tagged = (id) => [...D.querySelectorAll('[data-record]')].find((x) => x.dataset.record === id && x.getClientRects().length);
+  function seek(id, answer, n = 0) {
+    if (!n) W.dispatchEvent(new CustomEvent('sought', { detail: id }));
+    const e = tagged(id);
+    if (!e) return n < 12 ? late(() => seek(id, answer, n + 1), 60) : send({ answer, value: false });
+    send({ answer, value: true });
     e.scrollIntoView({ block: 'center', inline: 'nearest' }); const line = (c) => ({ outline: `2px solid ${c}`, outlineOffset: '2px' }), ink = getComputedStyle(D.documentElement).getPropertyValue('--ink') || 'CanvasText'; e.animate([line(ink), { ...line(ink), offset: 0.6 }, line('transparent')], 2000);
   }
   /** Records have come as a whole. What the canvas has of a text is in them, and not in the records here: those also have what is typed and not sent yet. */

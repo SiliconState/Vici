@@ -1,6 +1,6 @@
 /** An older worker may control a newly loaded page. Probe without a prompt or
  * key. Only before handing off a new request may we fall back to a direct call. */
-async function owner() {
+async function owner(needsEffort = false) {
   try {
     const sw = navigator.serviceWorker;
     const worker = sw?.controller ?? (await sw?.getRegistration())?.active;
@@ -9,7 +9,7 @@ async function owner() {
       const { port1, port2 } = new MessageChannel();
       const end = (v) => { clearTimeout(timer); port1.close(); resolve(v); };
       const timer = setTimeout(() => end(null), 2000);
-      port1.onmessage = ({ data }) => end(data === 'canvas-turns:2' ? worker : null);
+      port1.onmessage = ({ data }) => end(data === 'canvas-turns:3' || (!needsEffort && data === 'canvas-turns:2') ? worker : null);
       worker.postMessage({ op: 'canvas-turns?' }, [port2]);
     });
   } catch { return null; } // blocked storage, or a worker that is being replaced
@@ -25,7 +25,7 @@ export async function endWorkerTurn(id) {
 /** Send a model turn once, and on reload send only its random id. */
 export async function inWorker(route, q) {
   const { turn, system, messages, signal, onText, onThought } = q;
-  const worker = await owner();
+  const worker = await owner(!!q.effort && !turn.resume);
   await q.beforeSend?.(); signal.throwIfAborted();
   if (!worker && !turn.resume) return route.think(q);
   const old = turn.resume?.handle;
@@ -59,6 +59,6 @@ export async function inWorker(route, q) {
     };
     signal.addEventListener('abort', stop, { once: true });
     turn.keep({ call: id }, release);
-    worker.postMessage({ op: 'canvas-turn', id, ...(!old && { start: { ...route.stream(), system, messages } }) }, [port2]);
+    worker.postMessage({ op: 'canvas-turn', id, ...(!old && { start: { ...route.stream(), system, messages, effort: q.effort } }) }, [port2]);
   });
 }

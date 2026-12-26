@@ -4,10 +4,12 @@
 //   node build.mjs --tiny   also build the small machine (tiny/), which needs Rust
 //   node build.mjs --tiny=all   and for every kind of Linux device, each as one file that needs nothing else
 //   node build.mjs --pin    take a new Wasm Spindle from its own repository (SPINDLE=path) and write down exactly what it is
+import { gzipSync } from 'node:zlib';
+import { files } from './inventory.mjs';
 import esbuild from 'esbuild'; import { parser } from '@lezer/javascript'; import { execFileSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { createHash } from 'node:crypto'; import { fileURLToPath } from 'node:url';
 import { CARRY_CSP, FRAME_CSP, FRAME_HEADERS, HOST_FILE, PAGE_CSP, WEB_CSP, vercelFile } from './src/extension/sealed.mjs'; import { manifestFrom } from './src/extension/manifest.mjs'; import { GET, HOUSE, NAME, SITE, SOURCE, VERSION } from './src/name.mjs'; import { DOWNLOADS, RELEASE, SEALED, at as fileAt } from './src/web/downloads.mjs'; import { FONTS, facesOf } from './src/canvas/fonts.mjs'; import { inNode, inPage, inTiny, licenses } from './licenses.mjs'; import { nodeLicense, version as nodeVersion } from './desktop/node.mjs'; import { dressOf, varsOf } from './src/canvas/theme.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), at = (...p) => path.join(here, ...p), out = at(process.env.OUT ?? 'dist'), vendor = at('vendor/wasm-spindle'), lock = at('vendor/wasm-spindle.lock.json');
-const files = (dir, under = '') => fs.readdirSync(path.join(dir, under), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(dir, path.join(under, e.name)) : [path.join(under, e.name)])).sort(), hash = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+const hash = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 
 if (process.argv.includes('--pin')) {
   const from = process.env.SPINDLE ?? path.join(os.homedir(), 'Projects/SiliconState/Wasm/wasm-linux/out/browser-install'); fs.rmSync(vendor, { recursive: true, force: true }); fs.cpSync(from, vendor, { recursive: true });
@@ -46,16 +48,25 @@ const aboutOf = (title, text, url, up = '') => [`<meta name="description" conten
 const DESK = dressOf(null, false).desk;
 /** What stands in every page on the web, before all else. */
 const again = `<script>${esbuild.transformSync(fs.readFileSync(at('src/web/again.js'), 'utf8'), { minify: true }).code.trim()}</script>`, mark = `'sha256-${createHash('sha256').update(again.slice(8, -9)).digest('base64')}'`; if (!PAGE_CSP.includes(mark)) throw Error(`src/web/again.js has changed. Its mark in src/extension/sealed.mjs and in tiny/src/http.rs has to be ${mark}`);
+// Compress static text once, not each time the desktop serves a page. The
+// browser still sees the same files as dist/web, including the frame and CSP.
+function embedded(name, type, bytes) {
+  const gzip = type.startsWith('text/') && bytes.length >= 512;
+  return [name, type, (gzip ? gzipSync(bytes) : bytes).toString('base64'), gzip];
+}
 async function web() {
   const dir = fresh(path.join(out, 'web')); await bundle({ ...small, entryPoints: { canvas: at('src/web/main.mjs') }, outdir: dir, format: 'esm', splitting: true, chunkNames: 'part-[hash]', plugins: [given()] }); await common(dir); put(dir, 'index.html', page.replace('<title>', `${about}\n<title>`).replace('</title>', () => `</title>\n${again}`).replace('<meta name="viewport"', `<meta http-equiv="Content-Security-Policy" content="${WEB_CSP.replace(" frame-ancestors 'none';", '')}">\n<meta name="viewport"`).replace('<link rel="icon"', '<link rel="manifest" href="app.webmanifest">\n<link rel="icon"')); for (const f of ['icon.svg', 'touch.png']) fs.copyFileSync(at('src/web', f), path.join(dir, 'icons', f)); // so a browser can install it as an app
   put(dir, 'app.webmanifest', JSON.stringify({ name: NAME, short_name: NAME, start_url: './', display: 'standalone', background_color: DESK, theme_color: DESK, icons: [{ src: 'icons/icon.svg', sizes: 'any', type: 'image/svg+xml' }, { src: 'icons/icon-128.png', sizes: '128x128', type: 'image/png' }] }));
-  put(dir, 'licenses.txt', licenses([['In the page', inPage()]])); put(dir, 'frame.html', frame); const keep = files(dir).filter((f) => !f.endsWith('.txt')).map((f) => f.replaceAll(path.sep, '/')).map((f) => (f === 'index.html' ? './' : f === 'frame.html' ? frameUrl : f));
+  put(dir, 'licenses.txt', licenses([['In the page', inPage()]])); put(dir, 'frame.html', frame); const keep = files(dir).filter((f) => !f.endsWith('.txt')).map((f) => (f === 'index.html' ? './' : f === 'frame.html' ? frameUrl : f));
   await bundle({ ...small, entryPoints: { offline: at('src/web/offline.mjs') }, outdir: dir, format: 'iife', define: { STAMP: JSON.stringify(createHash('sha256').update(files(dir).map((f) => hash(path.join(dir, f))).join()).digest('hex').slice(0, 12)) }, plugins: [given(keep)] });
-  const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' }, list = files(dir).map((f) => [f.replaceAll(path.sep, '/'), type[path.extname(f)], fs.readFileSync(path.join(dir, f)).toString('base64')]);
+  const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' }, list = files(dir).map((f) => embedded(f, type[path.extname(f)], fs.readFileSync(path.join(dir, f))));
   await bundle({ ...small, target: 'node22', platform: 'node', entryPoints: [at('src/home/home.mjs')], outfile: path.join(out, 'home.mjs'), format: 'esm', plugins: [given(list)] }); fs.chmodSync(path.join(out, 'home.mjs'), 0o755);
   put(dir, 'carry.html', fs.readFileSync(at('src/web/carry.html'), 'utf8').replace('%CSP%', CARRY_CSP).replace('%NAME%', NAME).replace(/%(DAY|NIGHT)(INK)?%/g, (_, when, ink) => dressOf(null, when === 'NIGHT')[ink ? 'soft' : 'desk'])); await bundle({ ...small, entryPoints: { carry: at('src/web/carry.mjs') }, outdir: dir, format: 'esm' });
   await tour(dir); put(dir, '_headers', HOST_FILE); put(dir, 'vercel.json', vercelFile(SITE)); fs.copyFileSync(at('src/web/card.jpg'), path.join(dir, 'card.jpg')); await downloads(path.join(dir, 'get')); // for whoever puts this folder on the web
-  if (process.argv.includes('--desktop')) { const whole = licenses([['In the page', inPage()], ['In the program', await node()]]); await (await import('./desktop/build.mjs')).desktop(out, { ...small, plugins: [given(list.map(([f, t, b]) => [f, t, f === 'licenses.txt' ? Buffer.from(whole).toString('base64') : b]))] }); }
+  // Keep the inventory outside the web root. Publication checks the staged copy
+  // against these exact bytes, including the host configuration.
+  put(out, 'web-files.json', JSON.stringify(Object.fromEntries(files(dir).filter((f) => f !== '_headers').map((f) => [f, hash(path.join(dir, f))])), null, 2));
+  if (process.argv.includes('--desktop')) { const whole = licenses([['In the page', inPage()], ['In the program', await node()]]); await (await import('./desktop/build.mjs')).desktop(out, { ...small, plugins: [given(list.map((file) => file[0] === 'licenses.txt' ? embedded(file[0], file[1], Buffer.from(whole)) : file))] }); }
 }
 /** What only somebody new to it on the web needs: the page under the first screen, and the frame its demos run in. No canvas waits for it, no machine at home serves it, and nothing of it is kept for later. */
 async function tour(dir) {

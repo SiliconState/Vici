@@ -1,6 +1,6 @@
 // The history and everything it promises, in Node, with nothing around it.
 import assert from 'node:assert/strict'; import fs from 'node:fs';
-import { b64, toBytes } from '../src/core/bytes.mjs'; import * as C from '../src/core/crypto.mjs'; import plain, { agree } from '../src/core/crypto-plain.mjs'; import { sha256 } from '../src/core/crypto.mjs';
+import { b64, toBytes, unb64 } from '../src/core/bytes.mjs'; import * as C from '../src/core/crypto.mjs'; import plain, { agree } from '../src/core/crypto-plain.mjs'; import { sha256 } from '../src/core/crypto.mjs';
 import { History } from '../src/core/history.mjs'; import { findLink, linkOf, newInvite, newSpace, proveInvite, readLink } from '../src/core/invite.mjs'; import { check, done } from './check.mjs'; import { Copy, person, same, show, sync, trio } from './copies.mjs'; import { begin, give, welcome } from './crowd.mjs'; import { Space } from '../src/core/space.mjs'; import { both, follow, news, noted } from '../src/core/notes.mjs';
 
 /** A change made by hand, as somebody might who does not use this program: the signed part as it is given, and any content. */
@@ -18,6 +18,18 @@ await check('a signature holds in every copy or in none, however oddly it was ma
   for (const { name, pub, sig, msg, ok } of all) { const [p, s, m] = [pub, sig, msg].map(hex); assert.equal(await C.verify(p, s, m), ok, name); assert.equal(C.regular(p, s) && (await plain.verify(p, s, m)), ok, `${name}, in plain JavaScript`); if (!ok) odd++; } assert(odd > 12);
   for (let i = 0; i < 40; i++) { const seed = C.random(32), pub = await C.publicKey(seed), m = C.random(i * 9), sig = await C.sign(seed, m), wrong = sig.slice(); wrong[i] ^= 1; for (const f of [C.verify, plain.verify]) { assert.equal(await f(pub, sig, m), true); assert.equal(await f(pub, wrong, m).catch(() => false), false); } }
 });
+await check('base64url keeps byte ranges and rejects malformed encodings on desktop too', () => {
+  const file = fs.readFileSync(new URL('../dist/web/canvas.js', import.meta.url));
+  for (const size of [0, 1, 2, 3, 32, 64, 262144]) {
+    const view = file.subarray(7, 7 + size), text = b64(view);
+    assert.equal(text, view.toString('base64url'));
+    const bytes = unb64(text);
+    assert.deepEqual(bytes, new Uint8Array(view));
+    assert.equal(bytes.buffer.byteLength, size);
+  }
+  assert.deepEqual(unb64('+/8='), unb64('-_8'));
+  for (const bad of ['A', 'a=b', '+?', 'a.0', 'ab\u0000c', 'a\u00e9', '01234']) assert.throws(() => unb64(bad));
+});
 await check('browser and plain-JavaScript cryptography agree', async () => {
   const seed = C.random(32), msg = toBytes('hello'), pub = await C.publicKey(seed);
   assert.equal(b64(pub), b64(await plain.publicKey(seed)));
@@ -26,6 +38,31 @@ await check('browser and plain-JavaScript cryptography agree', async () => {
   const key = C.random(32), iv = C.random(12), sealed = await plain.encrypt(key, iv, msg);
   assert.equal(b64(await C.open(key, new Uint8Array([...iv, ...sealed]))), b64(msg));
   assert.equal(b64(await C.sha256(msg)), b64(await plain.sha256(msg)));
+});
+await check('the shipped web app verifies and decrypts across native and portable implementations', async () => {
+  const bytes = new Uint8Array(fs.readFileSync(new URL('../dist/web/canvas.js', import.meta.url)));
+  const seed = C.random(32), pub = await C.publicKey(seed), key = C.random(32);
+  const signature = await C.sign(seed, bytes), sealed = await C.seal(key, bytes);
+  const recovered = await plain.decrypt(key, sealed.subarray(0, 12), sealed.subarray(12));
+  assert.deepEqual(recovered, bytes); assert(await plain.verify(pub, signature, recovered));
+  assert(await C.verify(pub, await plain.sign(seed, recovered), bytes));
+  pub.fill(0); assert.deepEqual(await C.publicKey(seed), await plain.publicKey(seed));
+  const iv = C.random(12), encrypted = await plain.encrypt(key, iv, recovered);
+  assert.deepEqual(await C.open(key, Buffer.concat([iv, encrypted])), bytes);
+  return `${bytes.length} bytes`;
+});
+await check('the desktop hybrid box requires the recipient, message context and intact bytes', async () => {
+  const { keys, wrap, unwrap } = await import('../src/core/hybrid.mjs');
+  const a = keys(), b = keys(), what = C.random(64), context = 'pair:canvas', packet = wrap(a.key, what, context);
+  assert.deepEqual(unwrap(a.secret, packet, context), what);
+  assert.notEqual(wrap(a.key, what, context).from, packet.from);
+  assert.throws(() => unwrap(b.secret, packet, context));
+  assert.throws(() => unwrap(a.secret, packet, 'pair:other'));
+  assert.throws(() => wrap(a.key.slice(1), what, context));
+  for (const field of ['from', 'box']) {
+    const bytes = unb64(packet[field]); bytes[0] ^= 1;
+    assert.throws(() => unwrap(a.secret, { ...packet, [field]: b64(bytes) }, context));
+  }
 });
 await check('a box opens for the one it is for, and for nobody else', async () => {
   const [a, b] = [await person('a'), await person('b')], what = C.random(32), { from, boxes } = await C.box(what, { a: await C.boxKey(a.seed), b: await C.boxKey(b.seed), bad: 'nonsense', zero: b64(new Uint8Array(32)), one: b64(Uint8Array.from([1, ...Array(31).fill(0)])) }); assert.deepEqual(Object.keys(boxes), ['a', 'b']); // made-up keys get no box

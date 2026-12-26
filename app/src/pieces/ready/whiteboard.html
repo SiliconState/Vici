@@ -40,13 +40,14 @@ h1{font-size:14px;margin:0 4px 0 2px}.sp{flex:1}
 const D=document,M=Math,S=space,P=piece,hy=M.hypot,R=M.round,rd=v=>R(v*2)/2,$=s=>D.querySelector(s),st=$('#st'),cvs=$('#cvs'),ctx=cvs.getContext('2d'),ns=$('#ns'),hm=$('#hm'),cl=$('#cl'),cc=D.createElement('canvas'),cx=cc.getContext('2d');
 const colour={ink:'Ink',accent:'Blue',bad:'Red',warn:'Amber',good:'Green',muted:'Grey'};
 const CS=['ink','accent','bad','warn','good','muted'],NC=CS.slice(1),WS=[[2,'· Fine'],[4,'• Med'],[9,'● Bold']],cid=M.random().toString(36).slice(2,9);
+let viewer=S.me.role==='viewer';
 let tl='pen',col='ink',wi=1,sp=0,W=1,H=1,dpr=1,vx=P.kept.vx||0,vy=P.kept.vy||0,stks=[],nts=[],ppl=[],cur=0,er=0,pan=0,raf=0,dr=1,ls=0,arm=0,pal={};
 const pc=new Map(),live=new Map(),ne=new Map(),pt=new Map();
 if(P.name)$('h1').textContent=P.name;
 const go=()=>raf||(raf=requestAnimationFrame(draw)),mv=(e,x,y)=>e.style.transform=`translate(${R(x)}px,${R(y)}px)`,put=(id,f)=>S.get(id)&&S.set(id,f);
 const tf=(g,d=dpr,w=W,h=H)=>{g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h)};
 const cls=()=>st.className=sp||tl==='pan'?pan?'panning':'pan':tl==='erase'?'er':'';
-const setT=t=>{tl=t;[...$('#ts').children].forEach(b=>b.ariaPressed=String(b.classList.toggle('on',b.dataset.t===t)));cls()};
+const setT=t=>{tl=viewer?'pan':t;t=tl;[...$('#ts').children].forEach(b=>b.ariaPressed=String(b.classList.toggle('on',b.dataset.t===t)));cls()};
 const rPal=()=>{const s=getComputedStyle(D.documentElement);[...CS,'line'].forEach(k=>pal[k]=s.getPropertyValue('--'+k).trim());dr=1;go()};
 $('#ts').onclick=e=>{const b=e.target.closest('[data-t]');b&&setT(b.dataset.t)};
 const penWidth=()=>$('#sz').ariaLabel='Pen width: '+['fine','medium','bold'][wi];penWidth();setT(tl);
@@ -107,13 +108,18 @@ function syncN(){
       el=D.createElement('div');el.className='nt';el.dataset.record=n.id;
       el.innerHTML='<div class=nh tabindex=0 role=group aria-label="Move note with arrow keys"><button class=nd></button><span class=nb></span><button class=nx aria-label="Delete note">×</button></div><textarea aria-label="Note" placeholder="Note…"></textarea>';
       const[hd,ta]=el.children,[dot,,x]=hd.children;let tm=0;
-      hd.onkeydown=e=>{const d=delta(e),c=S.get(n.id);if(d&&c&&e.target===hd){e.preventDefault();put(n.id,{x:(c.x??40)+d[0],y:(c.y??40)+d[1]})}};
+      hd.onkeydown=e=>{if(viewer)return;const d=delta(e),c=S.get(n.id);if(d&&c&&e.target===hd){e.preventDefault();put(n.id,{x:(c.x??40)+d[0],y:(c.y??40)+d[1]})}};
       dot.onclick=()=>{const c=S.get(n.id);c&&S.set(n.id,{c:NC[(NC.indexOf(c.c||'warn')+1)%NC.length]})};
       x.onclick=()=>S.remove(n.id);
-      const sv=()=>{clearTimeout(tm);tm=0;put(n.id,{text:ta.value})};
+      const sv=()=>{
+        const pending=tm;clearTimeout(tm);tm=0;
+        const current=S.get(n.id);if(!current)return;
+        if(!pending||viewer)ta.value=current.text||'';
+        else if(ta.value!==current.text)S.set(n.id,{text:ta.value});
+      };
       ta.oninput=()=>{clearTimeout(tm);tm=setTimeout(sv,180)};ta.onblur=sv;
       hd.onpointerdown=e=>{
-        if(e.target.closest('button'))return;hd.setPointerCapture(e.pointerId);
+        if(viewer||e.target.closest('button'))return;hd.setPointerCapture(e.pointerId);
         const c=S.get(n.id);if(!c)return;let bx=(c.x??40)-e.clientX,by=(c.y??40)-e.clientY,nx=c.x??40,ny=c.y??40;
         hd.onpointermove=v=>mv(el,nx=R(bx+v.clientX),ny=R(by+v.clientY));
         hd.onpointerup=hd.onpointercancel=()=>{hd.onpointermove=hd.onpointerup=hd.onpointercancel=null;put(n.id,{x:nx,y:ny})};
@@ -123,7 +129,7 @@ function syncN(){
     el.style.cssText=`--nc:var(--${NC.includes(n.c)?n.c:'warn'});transform:translate(${R(n.x??40)}px,${R(n.y??40)}px)`;
     el.firstChild.firstChild.ariaLabel='Change note colour: '+(colour[n.c]||'Amber');
     el.firstChild.children[1].textContent=n.$by||'';
-    const ta=el.children[1];D.activeElement!==ta&&ta.value!==(n.text||'')&&(ta.value=n.text||'');
+    const ta=el.children[1];ta.readOnly=viewer;el.querySelector('.nd').disabled=el.querySelector('.nx').disabled=viewer;D.activeElement!==ta&&ta.value!==(n.text||'')&&(ta.value=n.text||'');
   }
 }
 const addN=()=>{const id=S.add('note',{x:R(-vx+W/2-82+(M.random()-.5)*36),y:R(-vy+H/2-50+(M.random()-.5)*36),text:'',c:'warn'});setTimeout(()=>ne.get(id)?.children[1]?.focus(),20)};
@@ -135,7 +141,12 @@ onkeydown=e=>{if(!/INPUT|TEXTAREA|BUTTON/.test(D.activeElement?.tagName)&&e.code
 onkeyup=e=>e.code==='Space'&&(sp=0,tl!=='pan'&&(pan=0),cls());
 const emp=()=>$('#emp').classList.toggle('off',!!(stks.length||nts.length||live.size));
 S.hear('wl',d=>{if(!d||d.cid===cid)return;d.done?live.delete(d.cid):live.set(d.cid,{...d,at:Date.now()});emp();go()});
-S.people(l=>{ppl=l;go()});
+S.people(l=>{
+  ppl=l;viewer=(l.find(p=>p.me)?.role??S.me.role)==='viewer';
+  for(const b of D.querySelectorAll('header button:not([data-t=pan])'))b.disabled=viewer;
+  if(viewer){cur=er=0;setT('pan')}
+  syncN();go();
+});
 S.watch('stroke',l=>{stks=l;const s=new Set(l.map(x=>x.id));for(const id of pc.keys())s.has(id)||pc.delete(id);dr=1;emp();go()});
 S.watch('note',l=>{nts=l;syncN();emp()});
 addEventListener('sought',e=>{const r=S.get(e.detail);if(r?.x!==undefined){vx=R(W/2-r.x-82);vy=R(H/2-r.y-50);dr=1;go()}});

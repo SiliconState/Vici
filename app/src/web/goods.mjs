@@ -3,7 +3,7 @@ import { kv, shelves } from '../core/store-web.mjs';
 /** Files come first and the list of canvases last, so that one that stands in the list is whole. */
 export const STORES = ['parts', 'changes', 'kv', 'spaces'];
 /** Notes about the move itself stay where they are, and so do the pieces that only make a long history open faster (core/packs.mjs). */
-const OURS = new Set(['moved', 'gave', 'giving', 'left', 'carrying', 'carried', 'dropped']), name = ([store, key]) => `${store} ${key}`;
+const OURS = new Set(['moved', 'gave', 'giving', 'left', 'carrying', 'carried', 'dropped', 'desktop', 'turnRelay', 'asking']), name = ([store, key]) => `${store} ${key}`;
 /** Which canvas it belongs to, if to any. */
 export const about = ([store, key]) => (store === 'spaces' ? key : Array.isArray(key) ? key[0] : /^(notes|links|trail):/.test(key) ? key.slice(6).split(':')[0] : null);
 /** All that is here, as [store, key]; or only what has not been handed over yet. Of what is only a setting, everything counts as handed over. With something new in a canvas goes once more what it takes
@@ -19,5 +19,21 @@ export const worth = (all) => all.some(([store]) => store !== 'kv');
 export const gave = (all) => kv.change('gave', (was) => [...new Set([...(was ?? []), ...all.map(name)])]);
 /** Which of these are not here yet. */
 export async function lacks(store, keys) { const have = new Set((await shelves.keys(store)).map(String)); return keys.filter((k) => !have.has(String(k))); }
+// A new site needs its own confirmation, even for the same signing key.
+// Check both ends of the move: either page could still be an older version.
+function portable(store, key, value) {
+  if (store === 'kv' && /^notes:/.test(key) && value?.approvals) {
+    const { approvals, ...notes } = value; return notes;
+  }
+  return value;
+}
+export async function values(store, keys) {
+  if (!STORES.includes(store) || (store === 'kv' && keys.some((key) => typeof key !== 'string' || OURS.has(key)))) throw Error('That setting stays at this address.');
+  const all = await shelves.values(store, keys);
+  return all.map((v, i) => portable(store, keys[i], v));
+}
 /** Adds what is not here yet, and leaves alone what is. */
-export async function add(store, keys, values) { const some = new Set(await lacks(store, keys)), at = [...keys.keys()].filter((i) => some.has(keys[i])); if (at.length) await shelves.put(store, at.map((i) => keys[i]), at.map((i) => values[i])); }
+export async function add(store, keys, values) {
+  const some = new Set(await lacks(store, keys)), at = [...keys.keys()].filter((i) => some.has(keys[i]) && !(store === 'kv' && OURS.has(keys[i])));
+  if (at.length) await shelves.put(store, at.map((i) => keys[i]), at.map((i) => portable(store, keys[i], values[i])));
+}

@@ -53,6 +53,7 @@ if (built('windows-x64.exe')) await check('Windows starts a 64-bit windowed prog
   const b = fs.readFileSync(file('windows-x64.exe')), u = (i) => b.readUInt32LE(i), h = (i) => b.readUInt16LE(i), p = u(60), opt = p + 24;
   assert.equal(h(0), 0x5a4d); assert.equal(u(p), 0x4550); assert.equal(h(p + 4), 0x8664); assert.equal(h(opt), 0x20b); assert.equal(h(opt + 68), 2);
   assert.equal(u64(b, opt + 144), 0); // no stale certificate
+  assert(b.includes(Buffer.from('<requestedExecutionLevel level="asInvoker" uiAccess="false"')), 'the app never requests elevation');
   const offset = (address) => {
     for (let i = 0; i < h(p + 6); i++) {
       const s = opt + h(p + 20) + i * 40, delta = address - u(s + 12);
@@ -211,7 +212,7 @@ async function linuxTests(download) {
       const a = launch(old), other = launch(old), live = await started();
       assert([a.pid, other.pid].includes(live.pid)); assert.equal(live.url, url);
       await until('both windows', () => called('windows').length === 2, 3000);
-      assert.deepEqual(called('windows'), Array(2).fill(`--app=${url} --window-size=1280,860`));
+      assert.deepEqual(called('windows'), Array(2).fill(`--app=${url} --window-size=1280,860 --user-data-dir=${path.join(data, 'window', 'chromium')} --no-first-run --no-default-browser-check`));
       assert.equal((await json('health')).version, previous);
       assert.match(await run(download, 'status'), /is running at/);
       const first = live.pid === a.pid ? a : other, exit = once(first, 'exit'); first.kill('SIGKILL'); await exit;
@@ -224,7 +225,7 @@ async function linuxTests(download) {
       const before = await json('health'); assert.equal(before.name, '--window');
       assert((await (await fetch(web)).text()).includes(NAME));
       await run(old); await until('second start', () => called('windows').length === 4);
-      assert.equal(active().pid, p.pid); assert.equal(called('windows').at(-1), `--app=${url} --window-size=1280,860`);
+      assert.equal(active().pid, p.pid); assert.equal(called('windows').at(-1), `--app=${url} --window-size=1280,860 --user-data-dir=${path.join(data, 'window', 'chromium')} --no-first-run --no-default-browser-check`);
       // Ana has this canvas open all the while, and goes on working in it.
       const { a: ana } = await begin(); await handOver((await json('pair')).line, await ana.invite({ kind: 'machine', hints: { name: 'Test' } }), { limit: 2500 }); ana.home = holder(ana, `ws://127.0.0.1:${port}`, { wait: 60 });
       await ana.set({ 'task:1': { title: 'before' } }); await until('canvas kept', () => ana.home.saved && ana.everyone().some((x) => x.machine), 3000);

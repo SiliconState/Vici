@@ -4,11 +4,11 @@ const short = NAME.toLowerCase();
 export const RELEASE = `${SOURCE}/releases/latest`;
 /** [which, the system, what else to know, the file, MB] */
 export const DOWNLOADS = [
-  ['windows', 'Windows', '10 or 11', `${short}-windows-x64.exe`, 90],
+  ['windows', 'Windows', '10 or 11', `${short}-windows-x64.exe`, 89],
   ['mac-arm', 'Mac with an Apple chip', 'M1 and later', `${short}-macos-arm64.zip`, 38],
   ['mac-intel', 'Mac with an Intel chip', 'before M1', `${short}-macos-x64.zip`, 39],
-  ['linux', 'Linux', 'most computers, also inside Windows (WSL)', `${short}-linux-x64`, 127],
-  ['linux-arm', 'Linux on ARM', '64-bit, such as a Raspberry Pi 4 or 5', `${short}-linux-arm64`, 125],
+  ['linux', 'Linux', 'most computers, also inside Windows (WSL)', `${short}-linux-x64`, 126],
+  ['linux-arm', 'Linux on ARM', '64-bit, such as a Raspberry Pi 4 or 5', `${short}-linux-arm64`, 124],
   ['chrome', 'Chrome extension', 'with a small Linux inside', `${short}-extension.zip`, 20],
 ];
 /** The small machine: it keeps sealed copies and cannot read them. */
@@ -16,7 +16,7 @@ export const SEALED = [['x64', `holder-linux-x64`], ['64-bit ARM', `holder-linux
 export const at = (file) => `${RELEASE}/download/${file}`;
 /** How one opens it there, in as few steps as it takes. Every second part of a step is something to type. The programs have no certificate yet, so two systems warn first. */
 export function steps(id, file) {
-  const opens = `${NAME} opens in a window of its own.`; if (id === 'windows') return ['Open the file.', 'Windows does not know it yet: choose “More info”, then “Run anyway”. If there is no such button, yours runs signed programs only: use the browser or the extension.', opens];
+  const opens = `${NAME} opens in a window of its own.`; if (id === 'windows') return ['Check the download before opening it. No administrator rights are needed.', 'This build is unsigned. “More info” shows the publisher. If Windows blocks it or you cannot verify it, use the browser instead.', opens];
   if (id.startsWith('mac')) return ['Unpack it, and open the app in it.', 'macOS does not know it yet: in System Settings, under Privacy & Security, press “Open Anyway”.', opens];
   if (id === 'chrome') return ['Unpack it into a folder that can stay. A newer version goes into the same folder, because your canvases belong to it.', ['Open ', 'chrome://extensions', ' and switch on Developer mode.'], 'Choose “Load unpacked” and pick that folder. If you have it already, press the round arrow on its card.']; // Chrome makes out who an unpacked extension is by where it lies
   return [['Let it run: ', `chmod +x ${file}`], ['Start it: ', `./${file}`], `${opens} From WSL, that is one of Windows.`];

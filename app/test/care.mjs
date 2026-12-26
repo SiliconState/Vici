@@ -121,7 +121,8 @@ sections.born = async () => {
   const model = await fakeModel([[/Sum it up/, 'It is summed up.'], [/asks at once/i, html('Eager', EAGER)], [/counts its calls/i, html('Counts', COUNTS)]]), a = await visit('born', { ...size, model }), { p } = a;
   const asks = () => p.run(() => [...document.querySelectorAll('#cards .asks b')].map((b) => b.textContent)), says = (name) => p.inside(name, () => document.querySelector('p').textContent);
   await check('what it asks for at its very start is asked once, also when somebody presses its button before they answer', async () => {
-    await p.run(() => { app.models.free = () => false; }); /* nobody is asked about a model that costs nothing */ assert((await a.build('something that asks at once')).ok); await until('it asks', async () => (await asks()).length > 0); await a.fit(); await a.still(); await p.click(...(await p.find('Eager', 'button'))); await sleep(500); assert.deepEqual(await asks(), ['Let “Eager” use your model?']); await press(p, 'Allow', '#cards'); await until('the answer', async () => (await says('Eager')) === 'It is summed up.'); await sleep(200); assert.deepEqual(await asks(), []);
+    assert(await p.run(() => app.models.free()), 'even a free model requires approval');
+    assert((await a.build('something that asks at once')).ok); await until('it asks', async () => (await asks()).length > 0); await a.fit(); await a.still(); await p.click(...(await p.find('Eager', 'button'))); await sleep(500); assert.deepEqual(await asks(), ['Let “Eager” use your model?']); await press(p, 'Allow', '#cards'); await until('the answer', async () => (await says('Eager')) === 'It is summed up.'); await sleep(200); assert.deepEqual(await asks(), []);
   }, 30_000);
   await check('it is told once of what there is, and again only when that is different: also when somebody looks back', async () => {
     await set(p, { 'plum:a': { n: 1 } }); assert((await a.build('something that counts its calls')).ok); await sleep(600); assert.equal(await says('Counts'), '1'); await set(p, { 'pear:a': { n: 1 } }); await set(p, { 'pear:a': { n: 2 } }); const n = await p.run(() => app.space.history.order().length);
@@ -207,7 +208,11 @@ sections.alone = async () => {
   }, 40_000);
   await check('a bar that somebody has made of it may not know whom words are for: such words it does not get back, and they are offered in the small box, as they were', async () => {
     await p.run(async () => { const { code } = app.canvas.piece('_piece:bar'); await app.space.set({ '_piece:bar': { code: `${code}\n<!-- with something of their own -->` } }); }); await until('their bar', () => p.run(() => { const f = app.canvas.bar; return !!f?.seen && f.code.includes('something of their own') && !app.canvas.ours(f.code); }), 15_000); await sleep(300);
-    const n = model.asked.length; go = null; await p.run((id) => { app.canvas.focus(id); }, score); await until('aimed', async () => (await bar()).for === 'Score'); await type('in blue again'); assert.equal((await bar()).mine, true); await p.key('Enter'); await asks(n); await loseTurn(); go(); const show = () => p.run(() => [...document.querySelectorAll('#cards .note')].find((x) => /What you wrote is still there/.test(x.innerText))?.innerText ?? null);
+    const n = model.asked.length; go = null; await p.run((id) => { app.canvas.focus(id); }, score); await until('aimed', async () => (await bar()).for === 'Score'); await type('in blue again'); assert.equal((await bar()).mine, true); await p.key('Enter');
+    await until('the edited bar asks to use a model to change tools', () => p.run(() => /change the canvas\?/.test(document.querySelector('#cards .asks')?.innerText)));
+    assert.equal(model.asked.length, n);
+    await press(p, 'Allow once', '#cards .asks');
+    await asks(n); await loseTurn(); go(); const show = () => p.run(() => [...document.querySelectorAll('#cards .note')].find((x) => /What you wrote is still there/.test(x.innerText))?.innerText ?? null);
     await until('it is offered', show); assert.equal((await bar()).text, ''); await p.run(() => [...document.querySelectorAll('#cards .note button')].find((x) => x.textContent === 'Show it').click()); assert.deepEqual(await p.run(() => { const c = document.querySelector('.card.ask'); return [c.querySelector('textarea').value, c.querySelector('textarea').placeholder, c.querySelector('input').checked]; }), ['in blue again', 'What should Score do differently, only for you?', true]); await a.shot('alone-theirs'); await press(p, 'Cancel', '.card.ask');
   }, 60_000);
   await a.end(); model.close();
@@ -294,13 +299,13 @@ sections.cut = async () => {
     const n = model.asked.length; go = null;
     await p.run(async () => {
       const c = app.canvas, f = { id: c.bar.id, name: 'Edited bar', code: c.bar.code + '<!-- edited -->', from: { by: 'someone else', change: 'one' }, lastInput: Date.now() };
-      await c.changeGrant(f.id, 'canvas', undefined, { ok: true, ...f.from });
+      await c.changeGrant(f.id, 'build', undefined, { ok: true, ...f.from });
       c.buildFor(f, 'a tide table for the bar', null);
     });
     await asks(n + 1);
     const id = await p.run(async () => {
       const c = app.canvas, id = c.bar.id;
-      await c.changeGrant(id, 'canvas', c.mine.grants[id].canvas, null);
+      await c.changeGrant(id, 'build', c.mine.grants[id].build, null);
       return c.works[0].id;
     });
     await p.afresh(); await back(); go();

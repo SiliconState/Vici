@@ -56,6 +56,7 @@ export class Frame {
   trouble(text, line = null) { const p = { text: String(text).slice(0, 500), line: line ? this.back(line) : null, doing: this.doing }; if (this.problems.length < 30) this.problems.push(p); this.host.trouble(this, p); }
   /** `linger`: what it shows stays that long under what takes its place, so that nothing blinks. */
   close(linger = 0) { if (this.host.capture?.frame === this) this.host.capture.stop(); this.host.starting?.(this, false); clearTimeout(this.timer); this.timer = -1; if (!this.trial && !this.dead) this.flush(); this.dead = true; // what it wrote last is still saved
+    this.modelCalls?.abort(); this.activity?.cancel.abort();
     clearTimeout(this.watch); for (const card of this.questions ?? []) card.no(); removeEventListener('message', this.start); for (const job of this.spreads ?? []) job.stop(); this.port?.close(); if (linger) { this.el.style.pointerEvents = 'none'; /* a press is meant for the one that takes its place */ setTimeout(() => this.el.remove(), linger); } else this.el.remove(); this.show(null); }
 
   async become() {
@@ -97,7 +98,7 @@ export class Frame {
   /** In a copy that is only being tried out, everything a person would be asked for is answered with something harmless. */
   pretend(m) {
     if (m.do === 'need') return this.need(m.args[0]);
-    if (m.do === 'feed') return this.feed(m.args[0]);
+    if (m.do === 'feed') return this.feed(...m.args);
     if (m.do === 'ask') return this.post({ answer: m.id, value: m.args[1]?.json ? '{}' : 'Words from the model.' });
     if (m.do === 'run' && !this.host.linux) {
       const error = 'No Linux here. Use JavaScript instead of space.run.';
@@ -121,7 +122,12 @@ export class Frame {
       case 'caret': return this.trial ? null : host.caretFor(this, ...a);
       case 'untype': return this.trial ? null : host.untypeFor(this, String(a[0]), String(a[1]), a[2] === true);
       case 'need': return this.need(a[0]);
-      case 'feed': return this.feed(a[0]);
+      case 'feed': return this.feed(a[0], a[1]);
+      case 'unthink':
+        if (this.activity?.id === a[0]) {
+          this.activity?.cancel.abort(); this.activity = null; this.thinking = null;
+        }
+        return;
       case 'keep': return void (this.trial ? (this.keptHere = addKept(this.keptHere, a[0])) : this.past && this.id !== BAR ? null : host.keepFor(this.id, a[0], this));
       case 'say': return host.sayFor(this, a[0], a[1]);
       case 'ask': return answer(() => host.askFor(this, String(a[0]), a[1] ?? {}, (part) => this.post({ answer: m.id, part })));
@@ -134,9 +140,10 @@ export class Frame {
         return job.finally(() => { clearTimeout(timer); this.spreading.delete(m.id); });
       });
       case 'unspread': return this.spreading?.get(a[0])?.stop();
-      case 'input': return inputFor(this, a[0] === true, a[1]).then((value) => {
+      case 'cancelInput': if (host.capture?.frame === this && host.capture.request === a[0]) host.capture.stop(); return;
+      case 'input': return inputFor(this, a[0] === true, a[1], m.id).then((value) => {
         try { this.port.postMessage({ answer: m.id, value }, [value.pipe]); }
-        catch { value.pipe.close(); if (host.capture?.frame === this) host.capture.stop(); }
+        catch { value.pipe.close(); if (host.capture?.frame === this && host.capture.request === m.id) host.capture.stop(); }
       }, (e) => this.post({ answer: m.id, error: e.message, name: e.name }));
       case 'fetch': return answer(() => host.fetchFor(this, String(a[0]), a[1] ?? {}));
       case 'open': return host.openFor(this, String(a[0]));
@@ -158,7 +165,16 @@ export class Frame {
     }
   }
   need(kind) { if (typeof kind !== 'string' || this.kinds.has(kind)) return; this.kinds.add(kind); this.post({ kind: [kind, this.host.hidden(kind) ? [] : this.host.rows(kind)] }); }
-  feed(what) { if (typeof what !== 'string') return; if (what === 'thinking') return void this.host.thinkingFor(this).catch(() => this.post({ feed: ['thinking', []] })); this.feeds.add(what); this.post({ feed: [what, this.host.feedOf(what)] }); }
+  feed(what, id) {
+    if (typeof what !== 'string') return;
+    if (what === 'thinking') {
+      const activity = this.activity = { id, cancel: new AbortController() };
+      return void this.host.thinkingFor(this, activity).catch(() => {
+        if (this.activity === activity) this.post({ feed: ['thinking', [], id] });
+      });
+    }
+    this.feeds.add(what); this.post({ feed: [what, this.host.feedOf(what)] });
+  }
 
   /** The first write goes at once; a run of them goes together a few times a second, as one change. `was`: what the texts in it were made from. */
   write(n, v, was) {
@@ -204,9 +220,16 @@ export class Frame {
   whole() { const out = {}; for (const kind of this.kinds) out[kind] = this.host.hidden(kind) ? [] : this.host.rows(kind); this.post({ whole: out }); }
   request(what, most = 3000, more = {}) { const n = 'q' + ++this.n; return new Promise((ok) => { this.looks.set(n, ok); this.post({ [what]: n, ...more }); setTimeout(() => { if (this.looks.delete(n)) ok(null); }, most); }); }
   look() { return this.request('look'); }
+  /** A subscription to trial examples is not permission for the real feed. */
+  real() {
+    this.trial = false;
+    this.from = this.host.author?.(this.id) ?? this.from;
+    this.post({ real: true });
+    if (this.activity) this.feed('thinking', this.activity.id);
+  }
   /** The trial went well, and it takes the tool's place, but it is not saved yet. */
-  stand() { this.trial = false; this.quiet = true; this.post({ real: true }); for (const m of this.waits.splice(0)) this.does(m); if (this.keptHere) this.host.keepFor(this.id, this.keptHere, this); }
+  stand() { this.quiet = true; this.real(); for (const m of this.waits.splice(0)) this.does(m); if (this.keptHere) this.host.keepFor(this.id, this.keptHere, this); }
   free() { this.quiet = false; const w = this.waits ?? []; this.waits = null; for (const m of w) this.does(m); for (const [v, was] of this.held.splice(0)) this.write(++this.n + 1e9, v, was); }
   /** The trial went well: it is the real piece now, and what it wrote while being tried is written. */
-  accept() { this.trial = false; this.from = this.host.author?.(this.id) ?? this.from; /* what it may do hangs on the change it came with, and it may ask for something this very moment */ this.post({ real: true }); this.free(); if (this.keptHere) this.host.keepFor(this.id, this.keptHere, this); }
+  accept() { this.real(); this.free(); if (this.keptHere) this.host.keepFor(this.id, this.keptHere, this); }
 }

@@ -4,11 +4,11 @@ const read = (text) => { const [all, name, w, h] = /^<!-- piece: ([^|]+) \| (\d+
 /** `does`: what it is for, in a few words. `asked`: how the words begin by which somebody may ask for such a thing. `keeps`: the kinds of its records, the one that counts first; one with
  * a colon only counts as the beginning of a longer name. `of`: what one of the first kind is called. */
 const ABOUT = {
-  Board: { does: 'Cards, from idea to done', asked: ['board', 'kanban', 'task', 'todo', 'to-do', 'to do', 'chore'], keeps: ['task'], of: 'card' },
+  Board: { does: 'Cards, from idea to done', asked: ['board', 'kanban', 'task', 'todo', 'to-do', 'to do', 'chore', 'grocery list', 'shopping list', 'plan a trip', 'tâche'], keeps: ['task'], of: 'card' },
   Whiteboard: { does: 'Draw together', asked: ['whiteboard', 'draw', 'sketch', 'paint', 'doodle'], keeps: ['stroke', 'note'], of: 'line' },
   Notes: { does: 'Write together', asked: ['note', 'write', 'minutes', 'diary', 'journal', 'wiki'], keeps: ['page', 'para'], of: 'page' },
   Files: { does: 'Share files and photos', asked: ['file', 'photo', 'upload'] },
-  Decide: { does: 'Vote together', asked: ['vot', 'poll', 'decide', 'decision', 'survey'], keeps: ['opt', 'vote', 'poll:', 'decision'], of: 'option' },
+  Decide: { does: 'Vote together', asked: ['vot', 'poll', 'decide', 'decision', 'survey', '投票'], keeps: ['opt', 'vote', 'poll:', 'decision'], of: 'option' },
   Timer: { does: 'One clock for everyone', asked: ['timer', 'countdown', 'count down', 'pomodoro', 'stopwatch'], keeps: ['timer:'] },
   Jam: { does: 'Make music together', asked: ['music', 'beat', 'drum', 'song', 'melod'], keeps: ['step', 'jam:'], of: 'note' },
   Duel: { does: 'A quick game for two', asked: ['game', 'play'], keeps: ['duel:'] },
@@ -34,6 +34,11 @@ export function alike(r, pieces, count, gone = []) {
   for (const k of count.keys()) { const [, m] = new RegExp(`^${r.keeps[0].replace(':', '')}(\\d*)$`).exec(k) ?? []; if (m !== undefined) of(+m || 1); } for (const x of all.values()) x.count = here(x.n, r.keeps[0]);
   return [...all.values()].sort((a, b) => a.n - b.n);
 }
-/** The first number that none of its names has yet, neither in the records nor in the code of any tool. */
-export function free(r, pieces, count) { for (let n = 1; ; n++) if (!r.keeps?.some((k) => { const is = k.replace(':', '') + (n > 1 ? n : ''); return count.has(is) || pieces.some((p) => ['\'', '"', '`'].some((q) => p.code.includes(q + is + q) || p.code.includes(`${q}${is}:`))); })) return n; }
+// Keep the unnumbered first tool and all existing numbered lists. An explicit
+// independent list needs its own suffix even when two authors are offline.
+function independent() {
+  const [hi, lo] = crypto.getRandomValues(new Uint32Array(2));
+  return (hi & 0xfffff) * 2 ** 32 + lo + 2; // exact integers, including on older clients
+}
+export function free(r, pieces, count, separate = false) { for (let n = separate ? independent() : 1; ; n = independent()) if (!r.keeps?.some((k) => { const is = k.replace(':', '') + (n > 1 ? n : ''); return count.has(is) || pieces.some((p) => ['\'', '"', '`'].some((q) => p.code.includes(q + is + q) || p.code.includes(`${q}${is}:`))); })) return n; }
 export const FILES = read(files);

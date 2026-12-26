@@ -15,12 +15,21 @@ await check('the tool keeps the same live input methods even when the browser re
     for (const method of ['getUserMedia', 'getDisplayMedia']) await assert.rejects(navigator.mediaDevices[method]({ video: true }), /Canvas declined/);
   } finally { delete navigator.mediaDevices; }
 });
-const code = `<button id=mic>Microphone</button><button id=both>Both</button><button id=screen>Screen</button><button id=video>Camera</button>
+const code = `<button id=mic>Microphone</button><button id=both>Both</button><button id=screen>Screen</button><button id=video>Camera</button><button id=dictate>Dictate</button>
 <script>
 const devices = navigator.mediaDevices;
 async function take(kind) {
   window.problem = null; window.ended = [];
   try {
+    if (kind === 'dictate') {
+      if ((await navigator.permissions.query({name:'microphone'})).state === 'denied') throw Error('Microphone switched off');
+      const recognition = window.recognition = new webkitSpeechRecognition();
+      recognition.addEventListener('audiostart', () => { window.listening = true; });
+      window.listening = false;
+      recognition.addEventListener('error', e => { window.problem = [e.error, e.message]; });
+      recognition.addEventListener('end', () => ended.push('speech'));
+      recognition.start(); return;
+    }
     window.input = await (kind === 'screen' ? devices.getDisplayMedia({video:true}) : devices.getUserMedia({
       audio: kind !== 'video' && {echoCancellation:false}, video: kind !== 'mic' && {width:320,height:240}
     }));
@@ -76,6 +85,7 @@ async function exercise(a, where) {
   await check(where + ': a sealed tool cannot start capture on load and declining never opens a device', async () => {
     assert.deepEqual(await inside(() => [origin, ...['microphone', 'camera', 'display-capture'].map((n) => document.featurePolicy.allowsFeature(n))]), ['null', false, false, false]);
     assert.deepEqual(await p.run(() => ['microphone', 'camera', 'display-capture'].map((n) => document.featurePolicy.allowsFeature(n))), [true, true, true]);
+    assert.deepEqual(await inside(() => Promise.all(['microphone', 'camera', 'geolocation'].map(async (name) => (await navigator.permissions.query({ name })).state))), ['prompt', 'prompt', 'denied']);
     await inside(() => take('mic')); assert.equal(await inside(() => problem[0]), 'NotAllowedError');
     assert(!await question()); assert.equal(await p.run(() => requests.length), 0);
     const text = await press('mic'); assert.match(text, /microphone.*Monitor/); assert.doesNotMatch(text, /camera|Remember/);
@@ -99,6 +109,45 @@ async function exercise(a, where) {
   if (where === 'extension') return check('leaving the canvas releases the source', async () => {
     await press('mic'); await allowed(); await p.run(() => app.canvas.leave()); await released();
   });
+  if (where === 'localhost') await check('dictation waits for Allow once, stops on both sides and never opens a second microphone', async () => {
+    // Chrome uses its own recognizer. Its external service is unreachable
+    // in this profile: require actual audio startup, not a transcription.
+    const before = await p.run(() => requests.length);
+    assert.match(await press('dictate'), /microphone.*speech service/s);
+    await inside(() => recognition.abort()); await released();
+    await until('aborted', () => inside(() => problem?.[0] === 'aborted' && ended.includes('speech')));
+    await press('dictate'); await answer(false);
+    await until('declined', () => inside(() => problem?.[0] === 'not-allowed' && ended.includes('speech')));
+    assert.equal(await p.run(() => requests.length), before);
+    await press('dictate'); await answer(true);
+    await until('native audio start', () => inside(() => listening));
+    await inside(() => recognition.stop()); await released();
+    await until('native end', () => inside(() => ended.includes('speech')));
+    assert.equal(await p.run(() => requests.length), before + 1);
+    await press('mic'); await allowed();
+    await p.click(...await p.find('Monitor', '#dictate'));
+    await until('native audio from the live recorder', () => inside(() => listening));
+    assert(!await question());
+    await inside(() => recognition.abort());
+    await until('recognizer ended', () => inside(() => ended.includes('speech')));
+    assert(await inside(() => input.active)); assert.equal(await p.run(() => requests.length), before + 2);
+    await inside(() => { window.ended = []; window.listening = false; recognition.start(input.getAudioTracks()[0]); });
+    await until('native audio from an explicit track', () => inside(() => listening));
+    await stop(); await released();
+    await until('both ended', () => inside(() => ended.includes('audio') && ended.includes('speech')));
+  }, 25_000);
+  if (where === 'localhost') await check('a denial by the browser is not retried and can be corrected without a reload', async () => {
+    const before = await p.run(() => requests.length), origin = new URL(a.url).origin;
+    const permission = (setting) => a.c.send('Browser.setPermission', { permission: { name: 'microphone' }, setting, origin });
+    await permission('denied');
+    try {
+      await press('mic'); await answer(true);
+      await until('browser denial', () => inside(() => window.problem?.[0] === 'NotAllowedError'));
+      assert.match(await inside(() => problem[1]), /site permissions/);
+      await released(); assert.equal(await p.run(() => requests.length), before + 1);
+    } finally { await permission('granted'); }
+    await press('mic'); await allowed(); await stop(); await released();
+  }, 25_000);
   if (where === 'localhost') return check('the desktop server supports recording; refresh releases the microphone and never resumes it', async () => {
     await press('mic'); await allowed();
     await inside(() => {
@@ -142,6 +191,23 @@ async function exercise(a, where) {
     assert.deepEqual(await p.run(() => opened.at(-1).getTracks().map((t) => [t.kind, t.readyState]).sort()), [['audio', 'ended'], ['video', 'live']]);
     await stop(); await released(); await until('ended in the tool', () => inside(() => !input.active && ended.includes('video')));
   }, 25_000);
+  await check('a late camera frame failure after stopping video leaves the approved microphone live', async () => {
+    await p.run(() => {
+      window.bitmap = createImageBitmap;
+      window.createImageBitmap = () => new Promise((_, reject) => { window.frameFailed = () => reject(Error('Camera stopped')); });
+    });
+    try {
+      await press('both'); await allowed();
+      await until('in-flight camera frame', () => p.run(() => !!window.frameFailed));
+      await inside(() => input.getVideoTracks()[0].stop());
+      await until('only microphone', async () => /Live: microphone/.test(await live()));
+      await p.run(() => frameFailed());
+      assert.match(await live() ?? '', /Live: microphone/);
+      assert(await inside(() => input.getAudioTracks()[0].readyState === 'live'));
+    } finally {
+      await p.run(() => { window.createImageBitmap = bitmap; app.canvas.capture?.stop(); }); await released();
+    }
+  });
   await check('only the display picker handles a screen request; browser Stop reaches the tool', async () => {
     const text = await press('screen'); assert.match(text, /screen/); assert.doesNotMatch(text, /microphone|camera/);
     await allowed(); assert.deepEqual(await p.run(() => requests.at(-1)), ['getDisplayMedia', { audio: false, video: true }]);
@@ -154,6 +220,18 @@ async function exercise(a, where) {
     await until('withdrawn', async () => !await question());
     assert.equal(await p.run(() => requests.length), n);
     await p.run(() => app.space.set({ '_piece:monitor': { name: 'Monitor' } }));
+  });
+  await check('a busy microphone retries once, then explains the failure and releases the capture slot', async () => {
+    await p.run(() => {
+      const d = navigator.mediaDevices; window.openMic = d.getUserMedia; window.tries = 0;
+      d.getUserMedia = async () => { window.tries++; throw new DOMException('Busy', 'NotReadableError'); };
+    });
+    try {
+      await press('mic'); await answer(true);
+      await until('busy input', () => inside(() => !!window.problem)); await released();
+      assert.equal(await p.run(() => window.tries), 2);
+      assert.match(await inside(() => problem.join(' ')), /NotReadableError.*microphone.*sound settings/);
+    } finally { await p.run(() => { navigator.mediaDevices.getUserMedia = openMic; }); }
   });
   await check('the browser can still decline, and there is a useful next step', async () => {
     await p.run(() => { const d = navigator.mediaDevices; window.openMic = d.getUserMedia; d.getUserMedia = () => Promise.reject(new DOMException('Denied', 'NotAllowedError')); });
@@ -226,8 +304,10 @@ try {
       } finally { await a.end(); }
     } finally { await bare.stop(); }
   }, 30_000);
-  const desktop = await visit('inputs-localhost', { flags });
+  // Do not auto-approve Chrome's UI here: exercise real per-origin grants and denials.
+  const desktop = await visit('inputs-localhost', { flags: ['--use-fake-device-for-media-stream'] });
   try {
+    await desktop.c.send('Browser.setPermission', { permission: { name: 'microphone' }, setting: 'granted', origin: new URL(desktop.url).origin });
     await exercise(desktop, 'localhost');
     // Plain HTTP over a network, not a localhost exception. Resolve only to the test server.
     const plain = await visit('inputs-http', { url: `http://machine.example:${desktop.home.port}/`, flags: flagsFor(['MAP machine.example 127.0.0.1'], flags) });

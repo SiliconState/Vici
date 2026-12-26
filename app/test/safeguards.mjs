@@ -64,8 +64,8 @@ document.querySelector('button').onclick = () => {
   space.set('test:1', { value: v }); document.querySelector('p').textContent = '${word} ' + v;
 };</script>`;
 const shell = html('Unavailable | 320x200', `<button onclick="space.run('date').catch(()=>{})">Count</button>`);
-let finishFirst;
-const model = await fakeModel([[/make a globe/i, () => new Promise((ok) => { finishFirst = ok; })], [/use a shell|no linux/i, shell], [/change Tester/i, html('Tester', code('New'))], [/make a chart/i, 'Which column should I plot?'], [/./, 'Prose only.']]);
+let finishFirst, finishTool;
+const model = await fakeModel([[/^Wait for this tool$/, () => new Promise((ok) => { finishTool = ok; })], [/make a globe/i, () => new Promise((ok) => { finishFirst = ok; })], [/use a shell|no linux/i, shell], [/change Tester/i, html('Tester', code('New'))], [/make a chart/i, 'Which column should I plot?'], [/./, 'Prose only.']]);
 const x = await visit('safeguards', { model }), { p } = x, id = '_piece:tester';
 const click = (word) => p.run((w) => [...document.querySelectorAll('#cards button')].find((b) => b.textContent === w).click(), word);
 const shows = (word) => until(word, () => p.run((w) => document.querySelector('#cards').innerText.includes(w), word));
@@ -172,17 +172,77 @@ try {
   });
   await p.run((id, code) => app.space.set({ [id]: { code, name: 'Tester', x: 0, y: 0, w: 360, h: 250 }, 'unrelated:x': { secret: 'unrelated-sample' } }), id, code('Old'));
   await until('Tester is ready', async () => (await x.seen('Tester')).includes('Old'));
-  await check('a tool asking a free model without a card never tries a paid fallback', async () => {
-    const result = await p.run(async (id) => {
-      const { canvas: c, models: m } = app, before = m.all, choice = m.chosen, tried = [];
+  await check('a tool waits for approval even for a free model and never tries a paid fallback', async () => {
+    await p.run((id) => { globalThis.toolAnswer = (async () => {
+      const { canvas: c, models: m } = app, before = m.all, choice = m.chosen, tried = globalThis.attempts = [];
       const route = (id, free) => ({ id, free, near: free ? 2 : 3, name: id, also: [], think: async () => { tried.push(id); throw Error('busy'); } });
       try {
         m.all = [route('free', true), route('paid', false)]; await m.choose(null);
         await c.askFor(c.frames.get(id), 'Count', {}, () => {}).catch(() => {});
         return tried;
       } finally { m.all = before; await m.choose(choice); }
+    })(); }, id);
+    await shows('use your model?');
+    assert.deepEqual(await p.run(() => attempts), []);
+    await click('Allow once');
+    assert.deepEqual(await p.run(() => toolAnswer), ['free']);
+  });
+  await check('removing a tool cancels its pending model call', async () => {
+    const tool = '_piece:temporary', remove = () => p.run((id) => app.space.set({ [id]: { $gone: true } }), tool);
+    await p.run((id) => app.space.set({ [id]: { name: 'Temporary', code: '<p>Waiting</p>', x: 0, y: 0 } }), tool);
+    try {
+      await until('Temporary is ready', () => p.run((id) => !!app.canvas.frames.get(id)?.seen, tool));
+      await p.inside('Temporary', () => { space.ask('Wait for this tool').catch(() => {}); });
+      await shows('use your model?'); await click('Allow once');
+      await until('question reached the model', () => !!finishTool);
+      const request = model.asked.at(-1);
+      await remove();
+      await until('the tool request closed', () => model.cancelled.includes(request), 3000);
+    } finally { finishTool?.('Finished'); }
+  });
+  await check('auto-approval is local, excludes other authors and the LAN, respects blocks and revokes queued work', async () => {
+    const toggle = () => p.run(() => { app.sheet.toggle(true); document.querySelector('[data-part=permissions] input').click(); });
+    await toggle(); await shows('Enable auto-approval');
+    assert(!await p.run(() => !!app.canvas.mine.approvals));
+    await click('Enable auto-approval');
+    await until('on', () => p.run(() => !!app.canvas.mine.approvals));
+    await p.afresh();
+    await until('local tool returns', () => p.run((id) => !!globalThis.app?.canvas.frames.get(id)?.seen, id).catch(() => false));
+    const result = await p.run(async (id) => {
+      const c = app.canvas, f = c.frames.get(id);
+      globalThis.queued = await c.allow(f, 'model', { title: 'Ask?' });
+      await c.changeGrant(id, 'run', undefined, { ok: false, ...f.from });
+      return [await queued.check(), await c.allow(f, 'run', {}).then(() => false, () => true), Object.keys((await c.keep.get()).grants[id])];
     }, id);
-    assert.deepEqual(result, ['free']);
+    assert.deepEqual(result, [true, true, ['run']]);
+    assert.equal(await p.run(async (id) => {
+      const c = app.canvas; let redirect;
+      c.web = async (_, options) => { redirect = options.redirect; return new Response('ok'); };
+      await c.fetchFor(c.frames.get(id), 'https://read.example/items', {});
+      return redirect;
+    }, id), 'manual');
+    for (const [power, title] of [['site:http://127.0.0.1', 'LAN?'], ['model', 'Other author?'], ['model', 'Previous version?'], ['model', 'Unpinned library?']]) {
+      await p.run((id, power, title) => {
+        const c = app.canvas, f = c.frames.get(id);
+        const frame = { ...f, declined: new Map() };
+        if (title === 'Other author?') frame.from = { by: 'someone', change: 'else' };
+        if (title === 'Previous version?') frame.from = { ...f.from, change: 'old' };
+        if (title === 'Unpinned library?') frame.pins = { 'https://unpkg.com/lib': 'hash' };
+        globalThis.asking = c.allow(frame, power, { title }).then(() => false, () => true);
+      }, id, power, title);
+      await shows(title); await click('Not now'); assert(await p.run(() => asking));
+    }
+    const other = await x.c.open(await p.run(() => location.href));
+    try {
+      await until('on in the second tab', () => other.run(() => !!globalThis.app?.canvas.mine.approvals));
+      await other.run(() => app.canvas.autoApprove(false));
+      await until('off in the first tab', () => p.run(() => !app.canvas.mine.approvals));
+      await other.run(() => app.canvas.autoApprove(true));
+      await until('on again', () => p.run(() => !!app.canvas.mine.approvals));
+      assert(await p.run(() => queued.check().then(() => false, (e) => e.interrupted)));
+    } finally { await other.close(); }
+    await toggle(); await until('off', () => p.run(() => !app.canvas.mine.approvals));
+    await p.run(async (id) => { const c = app.canvas; await c.changeGrant(id, 'run', c.mine.grants[id].run, null); app.sheet.toggle(false); }, id);
   });
   await check('only consent allows a request; dismissal is temporary, Block and Revoke are reversible', async () => {
     const ask = () => p.run((id) => {
@@ -234,6 +294,48 @@ try {
       assert.equal(await p.run(() => called), 1); await click('Not now'); assert.equal(await p.run(() => read), false);
     } finally { await tab.close(); }
   }, 25_000);
+  await check('re-allowing the same version does not reactivate a revoked grant', async () => {
+    const ask = async () => {
+      await p.run((id) => { globalThis.pendingGrant = app.canvas.allow(app.canvas.frames.get(id), 'run', { title: 'Commands?' }); }, id);
+      await shows('Commands?'); await click('Allow');
+      assert(await p.run(async () => (await pendingGrant).check()));
+    };
+    const revoke = () => p.run((id) => app.canvas.changeGrant(id, 'run', app.canvas.mine.grants[id].run, null), id);
+    await ask(); await p.run(() => { globalThis.previousGrant = pendingGrant; }); await revoke();
+    await ask();
+    assert(await p.run(async () => (await previousGrant).check().then(() => false, (e) => e.interrupted)));
+    await revoke();
+  });
+  await check('an approved move by my own tool is not permission to remove another tool', async () => {
+    const target = '_piece:other';
+    await p.run((target) => app.space.set({ [target]: { name: 'Other', code: '<p>Keep me</p>', x: 500, y: 200, w: 260, h: 200 } }), target);
+    const position = () => p.run((target) => app.canvas.piece(target)?.x, target);
+    try {
+      await p.inside('Tester', (target) => { globalThis.moved = space.place(target, { x: 600 }); }, target);
+      await shows('move other pieces?'); assert.equal(await position(), 500);
+      await click('Allow'); await p.inside('Tester', () => moved);
+      assert.equal(await position(), 600);
+      await p.inside('Tester', (target) => { globalThis.removed = space.close(target).then(() => true, () => false); }, target);
+      await shows('remove other pieces?'); await click('Not now');
+      assert.equal(await p.inside('Tester', () => removed), false);
+      assert.equal(await position(), 600);
+    } finally {
+      await p.run(async (id, target) => {
+        const c = app.canvas;
+        await c.changeGrant(id, 'layout', c.mine.grants[id]?.layout, null);
+        await app.space.set({ [target]: { $gone: true } });
+      }, id, target);
+    }
+  });
+  await check('approving a pending move cannot bring back a tool removed in the meantime', async () => {
+    const target = '_piece:pending';
+    await p.run((id) => app.space.set({ [id]: { name: 'Pending', code: '<p>Pending</p>', x: 100, y: 0 } }), target);
+    await p.inside('Tester', (id) => { globalThis.movePending = space.place(id, { x: 200 }).catch(() => {}); }, target);
+    await shows('move other pieces?');
+    await p.run((id) => app.space.set({ [id]: { $gone: true } }), target);
+    await click('Allow once'); await p.inside('Tester', () => movePending);
+    assert.equal(await p.run((id) => app.space.state.get(id), target), null);
+  });
   await check('a permission dialog changes just the decision shown, even after a different tab saves', async () => {
     await p.run(async (id) => {
       const c = app.canvas;
@@ -261,7 +363,7 @@ try {
       assert.deepEqual(await p.run(async (id) => { const c = app.canvas; await c.saveNow(); return Object.keys((await c.keep.get()).grants[id]); }, id), ['run']);
     } finally { await p.run((id) => app.canvas.saveNow((n) => { delete n.grants[id]; }), id); }
   });
-  for (const [what, power, words] of [['message', 'say', '@everyone Queued message'], ['model answer', 'canvas', 'What is in this list?'], ['theme', 'canvas', null], ['file', 'files', null]]) {
+  for (const [what, power, words] of [['message', 'say', '@everyone Queued message'], ['model answer', 'build', 'What is in this list?'], ['theme', 'style', null], ['file', 'files', null]]) {
     await check(`withdrawing permission prevents a queued ${what} from being shared`, async () => {
       const result = await p.run(async (id, power, words) => {
         const { canvas: c, space } = app, set = space.set, from = { by: 'someone else', change: 'test' };
@@ -284,6 +386,23 @@ try {
       assert.match(result[0], /permissions changed/i); assert.deepEqual(result[2], result[1]); assert.deepEqual(result[3], []);
     });
   }
+  await check('a personal model edit checks approval inside the local save, not before the queue', async () => {
+    const result = await p.run(async (id) => {
+      const c = app.canvas, f = c.frames.get(id), save = c.savePersonal;
+      await c.changeGrant(id, 'build', undefined, { ok: true, ...f.from });
+      let reached = false;
+      c.savePersonal = async function (...args) {
+        reached = true;
+        await this.keep.change((n) => { delete n.grants[id].build; return n; });
+        return save.apply(this, args);
+      };
+      try {
+        const answer = await c.buildFor(f, 'Change Tester', id, true);
+        return [reached, answer.says, !!(await c.keep.get()).lens[id]];
+      } finally { c.savePersonal = save; }
+    }, id);
+    assert(result[0]); assert.match(result[1], /permissions changed/i); assert(!result[2]);
+  });
   await check('a source pinned while permission is being considered counts before the read', async () => {
     await p.run((id) => {
       const c = app.canvas; globalThis.reads = 0;
@@ -506,6 +625,14 @@ try {
     assert.equal(await p.run(() => app.canvas.row('_review:unrelated:x')), null);
     await click('‹ Records');
     assert.equal(await p.run(() => document.activeElement.querySelector('small').textContent), 'Verified');
+    await shows('1 of 1 eligible');
+    await p.run(() => app.space.set({ 'unrelated:x': { secret: 'changed after verification' } }));
+    await shows('0 of 1 eligible');
+    assert.equal(await p.run(() => document.activeElement.querySelector('small').textContent), 'Source changed');
+    await p.run(() => app.space.set({ 'unrelated:x': { title: 'New label' } }));
+    await shows('Refresh before exporting');
+    await click('Save as a table'); await shows('New label');
+    await click('Save as a table'); await shows('No file created');
     await p.run(() => document.querySelector('.dialog').remove());
   });
   await check('same-name rows are distinct, notes survive browsing, and a queued review only accepts one choice', async () => {
@@ -530,7 +657,7 @@ try {
         const d = app.space.state.get('_review:pair:a').decision;
         return [d.choice, d.note, document.querySelector('.decision textarea').value];
       }), ['Flagged', 'For A', '']);
-      await click('‹ Records'); await click('Save as a table'); await shows('0 in the file, 2 left out.');
+      await click('‹ Records'); await click('Save as a table'); await shows('No file created. None of 2 records are eligible.');
       assert.equal(await open(0), '');
     } finally { await p.run(() => { globalThis.finishReview?.(); delete globalThis.finishReview; document.querySelector('.dialog')?.remove(); }); }
   });

@@ -29,7 +29,7 @@ async function pictures(track, port, signal, stop) {
       const image = await createImageBitmap(video);
       if (signal.aborted) image.close();
       else { pending = false; port.postMessage({ image }, [image]); }
-    } catch { stop(); }
+    } catch { if (!signal.aborted) stop(); } // a stopped camera may still have a frame in flight
   };
   return { settings: { width: video.videoWidth, height: video.videoHeight }, next() {
     if (pending || signal.aborted) return;
@@ -64,7 +64,7 @@ async function sounds(track, port, signal, stop) {
   await context.resume();
   const local = await installedHere();
   signal.throwIfAborted();
-  const installed = local && context.audioWorklet && await context.audioWorklet.addModule('samples.js').then(() => true, () => false);
+  const installed = local && window.AudioWorkletNode && context.audioWorklet && await context.audioWorklet.addModule('samples.js').then(() => true, () => false);
   signal.throwIfAborted();
   let pending = 0, node;
   const send = (data) => {
@@ -94,7 +94,7 @@ async function sounds(track, port, signal, stop) {
 /** A new choice for each stream, even for our own tools. Nothing in grants,
  * history or a restored session counts as a yes. The person can stop the
  * source on this side even if the tool no longer answers. */
-export async function inputFor(frame, display, options) {
+export async function inputFor(frame, display, options, request) {
   const { host, name } = frame, devices = navigator.mediaDevices;
   const current = () => !frame.dead && !host.gone && !host.looking && !frame.past && !frame.quiet && !frame.trial && !frame.poke &&
     host.frames.get(frame.id) === frame && frame.el.isConnected && frame.name === name && host.piece(frame.id)?.code === frame.code;
@@ -110,7 +110,7 @@ export async function inputFor(frame, display, options) {
   const blocked = (text, name) => { host.note(text); throw fail(text, name); };
   if (window !== top) blocked('Open the canvas in its own tab to use live input.');
   if (!isSecureContext) blocked('Open the canvas over HTTPS or on localhost for live input.', 'SecurityError');
-  if (!devices?.[method] || (audio && !window.AudioWorkletNode) || (video && !window.createImageBitmap)) blocked(`This browser cannot share your ${input} here.`, 'NotSupportedError');
+  if (!devices?.[method] || (audio && !window.AudioContext) || (video && !window.createImageBitmap)) blocked(`This browser cannot share your ${input} here.`, 'NotSupportedError');
   const policy = document.permissionsPolicy ?? document.featurePolicy;
   for (const key of display ? ['display-capture'] : [audio && 'microphone', video && 'camera']) {
     if (key && policy?.allowsFeature && (!policy.features || policy.features().includes(key)) && !policy.allowsFeature(key))
@@ -126,11 +126,13 @@ export async function inputFor(frame, display, options) {
     port?.postMessage('end'); port?.close(); host.capture = null;
   };
   const check = () => { if (!current() || host.whose(frame).change !== change) stop(); };
-  host.capture = { frame, check, stop };
+  host.capture = { frame, request, check, stop };
   try {
     const yes = await host.ask({ frame, signal, title: `Share your ${input} with “${label}”?`, yes: 'Allow once',
       who: host.space.isMe(by) ? null : host.nameOf(by),
-      text: 'Only allow a tool you trust. It can record or share what it receives with others on this canvas. Stop ends live access, not earlier recordings.' });
+      text: 'Only allow a tool you trust. It can record or share what it receives with others on this canvas. ' +
+        (audio && !display ? 'For dictation, your browser may send audio to its speech service. ' : '') + 'Stop ends live access, not earlier recordings.' });
+    signal.throwIfAborted();
     if (!yes) throw fail('Live input was not allowed.');
     check(); signal.throwIfAborted();
     if (document.hidden) throw stopped();
@@ -140,8 +142,20 @@ export async function inputFor(frame, display, options) {
     button.textContent = 'Stop'; button.onclick = stop;
     card.append(status, button); host.cards.append(card);
     const cancelled = new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason), { once: true }));
+    // The OS can still be releasing the last recording. Retry the same mic
+    // once, never a denial, a different device or a screen picker.
+    const open = () => devices[method]({ audio, video });
+    const opening = (async () => {
+      try { return await open(); } catch (e) {
+        if (display || video || e.name !== 'NotReadableError' || signal.aborted) throw e;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      check(); signal.throwIfAborted();
+      if (document.hidden) throw stopped();
+      return open();
+    })();
     // A browser prompt cannot be withdrawn. A late yes must still close every track.
-    const opened = devices[method]({ audio, video }).then((s) => { if (signal.aborted) release(s); else stream = s; });
+    const opened = opening.then((s) => { if (signal.aborted) release(s); else stream = s; });
     await Promise.race([opened, cancelled]); check(); signal.throwIfAborted();
     timer = setTimeout(stop, 15_000); // a device or tool that never starts must not stay on
     const channel = new MessageChannel(), result = { pipe: channel.port2 };
@@ -156,7 +170,7 @@ export async function inputFor(frame, display, options) {
       const kind = track.kind;
       if (!(kind === 'audio' ? audio : video) || track.readyState !== 'live') throw stopped();
       const x = { track, abort: new AbortController() }; sources.set(kind, x);
-      track.onended = stop;
+      track.onended = () => end(kind);
       const source = await (kind === 'video' ? pictures : sounds)(track, port, x.abort.signal, stop);
       x.next = source.next; result[kind] = source.settings;
     });
@@ -173,7 +187,12 @@ export async function inputFor(frame, display, options) {
     return result;
   } catch (e) {
     stop();
-    if (card && e.name === 'NotAllowedError') blocked(`The browser did not share your ${input}. Check site permissions and system privacy settings, or try again.`);
+    if (card && e.name === 'NotAllowedError') blocked(display ? 'The browser did not share your screen. Choose a source in the browser picker to share it.' :
+      `The browser did not share your ${input}. Check site permissions and allow the browser in system privacy settings.`);
+    if (card && audio && !display && !video) {
+      if (e.name === 'NotReadableError') blocked('The browser could not start the microphone. Check the selected input in your browser and system sound settings, then try again.', e.name);
+      if (e.name === 'NotFoundError') blocked('The browser found no microphone. Connect or enable an input in system sound settings, then try again.', e.name);
+    }
     throw e;
   }
 }

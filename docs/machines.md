@@ -34,18 +34,46 @@ It opens the canvas in a window of its own, made by the Chrome, Edge, Brave or C
 
 Up to version 0.0.2 it was called Vicus. If you have used that, the new program goes on with the folder `.vicus` and everything in it, also with its log, and `vici install` takes the place of an installed Vicus.
 
+### Recover a desktop window
+
+The desktop app uses a separate, persistent profile under `window/` for each supported browser family. When a Windows browser opens a Linux folder in WSL, its profile lives on the Windows drive under `%LOCALAPPDATA%\Vici\window` instead. A fallback tab uses the browser's usual profile. You may need to sign in again when you choose **Continue with ChatGPT**. Browser permissions, drafts, personal versions, tool approvals, model settings and relay credentials do not follow you between profiles or ports.
+
+The local owner page at `localhost` also saves your signing identity and canvas directory in `session.json`, separately from the machine's `home.json`. This is not another backup of your work. A fresh profile must retrieve the history and files from a machine or another copy. Wait for the canvas to be kept and [save a copy](using.md#people) before clearing a profile. Protect the directory [like a password](security.md#who-can-read-what).
+
+- **Upgrading?** To keep your original membership, open the desktop address (normally `http://localhost:4747`) in the browser profile you used before, at the same address and port. Let the canvas open, then reload the new desktop window. Do this before joining as a new person.
+- **Different identities?** Neither one is replaced. From the old profile choose **Switch → Add missing canvases to desktop**. Confirm only if you want those memberships and keys saved on disk. Reload the desktop window. Existing directory entries are left alone.
+- **Lost the old profile?** Look under **Switch** or on the recovery screen. Compare the dates and change counts if names repeat. **Reopen** keeps your existing membership. A sealed copy alone cannot grant access. If a machine is still loading, the list checks again automatically for a short time.
+- **Join as a member** lets you work on that canvas as a new person. It does **not** restore admin rights or ownership of the machine in that canvas. You can use models shared with everyone, but not the previous owner’s private models or ChatGPT plan. Only the owner can change lending; only the owner or an admin can remove the machine. If you still have the original profile, use it first. Otherwise you can start a new canvas on this desktop as its owner; that does not transfer the old canvas or its history.
+- **Delete it here** removes the browser copy and, in a connected owner window, its desktop directory entry. It does not erase a machine's copy, another profile or other people's work.
+
+### Install just for your account
+
+Running the download is enough to try it. To register a menu entry without starting Vici on login, run one of these in your downloads folder, **without administrator rights or sudo**:
+
+```powershell
+.\vici-windows-x64.exe install --no-login | more
+```
+
+```sh
+./vici-linux-x64 install --no-login
+```
+
+On Windows this uses `%LOCALAPPDATA%\Programs\Vici` and your Start menu. On Linux it uses `~/.local/bin/vici` and your desktop applications menu. Omit `--no-login` for automatic startup (the current user's Run entry on Windows, a systemd user service or desktop autostart on Linux). Use `uninstall` instead of `install --no-login` to undo registration. This keeps your canvases.
+
 ### A newer version
 
-Get the new file and open it. It takes the place of the one that is still running, with the same options, and your canvases stay where they are. If you have used `install`, do so again with the new file: that replaces the copy in the menu.
+Get the new file and open it. A higher version number replaces the one that is still running, with the same options, and your canvases stay where they are. If you have used `install`, do so again with the new file: that replaces the copy in the menu.
+
+**Testing a local build with the same version number?** Opening it while the old program is running just opens another window of the old program. Wait for changes to be saved, close the windows and run `vici stop` before starting the build, or use a separate test data folder and port. Closing the window alone does not stop the program.
 
 ### Windows or macOS warns about it
 
 The programs have no certificate yet, so both systems warn before they run one.
 
-- **Windows:** choose **More info**, then **Run anyway**. If Smart App Control is on, or a company has rules of its own, there is no such button. Use the web page, the extension, or the Linux file in WSL instead.
+- **Windows:** **More info** shows the publisher. Check the download source before opening it. If it is blocked or you cannot verify it, use the web page. Do not disable security settings or run the program as administrator.
 - **macOS:** try to open it once, then go to **System Settings → Privacy & Security** and press **Open Anyway**.
 
-You can check that a file is the one published here: compare it with `SHA256SUMS.txt` in the same release.
+Compare the file with `SHA256SUMS.txt` from the same release before opening it. A matching hash checks for damaged or different bytes; it does not authenticate a publisher if both files came from the same compromised source.
 
 ```sh
 sha256sum -c SHA256SUMS.txt --ignore-missing        # Linux
@@ -96,6 +124,10 @@ In the same house nothing is needed. From other places, there are three ways:
 1. **Let them find each other.** A link with **It works in other places too** ticked is usually enough.
 2. **A cloud server.** Start it with the address people reach it at: `--url https://canvas.example.com`. Give it a certificate with `--cert` and `--key`, or put [a web server in front](#a-web-server-in-front) that has one.
 3. **A tunnel** to a machine at home, such as Cloudflare Tunnel or Tailscale. Again, name its address with `--url`.
+
+**If direct connections fail:** a [sealed machine](#a-sealed-machine) that both people can reach will pass on changes, even when they are online at different times. For live connections you can also use an authenticated TURN server. Vici does not provide one. In a secure browser context, open **Machines → Connection options**. Enter the provider’s address (for example `turns:relay.example.com:5349?transport=tcp`), username and a short-lived password. Do this before inviting or joining. The relay does not replace the meeting server or keep an offline copy.
+
+By default the browser tries direct paths too. **Use only the relay** limits new WebRTC connections to relay candidates. If the credentials expire, renew them or choose **Forget relay**. This setting is for all canvases at this browser address; credentials are stored locally, not encrypted separately, and are not put into invites. Existing connections stay open. It does not route web, model or storage requests through the relay.
 
 ## A web server in front
 

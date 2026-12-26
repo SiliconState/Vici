@@ -3,18 +3,35 @@
 //   node publish.mjs --go    puts it there, and then compares again
 // Only this one project and this one address are touched. The addresses it had before belong to the same project and have to stay with it: the page there hands over what people made at them.
 import { execFileSync } from 'node:child_process'; import { createHash } from 'node:crypto'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
-import { personal } from './desktop/personal.mjs'; import { FORMER, SITE } from './src/name.mjs';
+import { builder, personal } from './desktop/personal.mjs'; import { FORMER, SITE } from './src/name.mjs';
+import { files as inventoryOf } from './inventory.mjs';
 // The project at Vercel keeps this name whatever the product is called one day: a new name could be that of another project in the same account, and this would go over it.
-const PROJECT = 'burgus', from = fileURLToPath(new URL('./dist/web', import.meta.url)), go = process.argv.includes('--go'), host = new URL(SITE).host, sha = (b) => createHash('sha256').update(b).digest('hex').slice(0, 16), stop = (why) => { console.error(why); process.exit(1); };
+const PROJECT = 'burgus', from = fileURLToPath(new URL('./dist/web', import.meta.url)), go = process.argv.includes('--go'), host = new URL(SITE).host, sha = (b) => createHash('sha256').update(b).digest('hex'), stop = (why) => { console.error(why); process.exit(1); };
 const run = (cmd, ...args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 240_000 });
 
 // What goes there: a copy outside of any repository, for Vercel's command would send along who wrote the last change. `_headers` is for other hosts.
-if (!fs.existsSync(path.join(from, 'index.html'))) stop('There is nothing in dist/web yet: node build.mjs'); const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'web-')), 'web'); fs.cpSync(from, dir, { recursive: true, filter: (f) => path.basename(f) !== '_headers' });
-const files = fs.readdirSync(dir, { recursive: true }).filter((f) => fs.statSync(path.join(dir, f)).isFile()).sort(), served = files.filter((f) => f !== 'vercel.json'), pages = Object.fromEntries(served.filter((f) => f.endsWith('/index.html')).map((f) => [f.slice(0, -11), f])); // a page in a folder also answers without its last name, and that is how people get to it
+if (!fs.existsSync(path.join(from, 'index.html'))) stop('There is nothing in dist/web yet: node build.mjs');
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'web-')), dir = path.join(temp, 'web');
+process.once('exit', () => fs.rmSync(temp, { recursive: true, force: true }));
+fs.cpSync(from, dir, { recursive: true, filter(f) {
+  const st = fs.lstatSync(f), name = path.basename(f);
+  if ((!st.isDirectory() && !st.isFile()) || name.startsWith('.') || /\.(?:pem|key|map|jsonl|vici)$/i.test(name))
+    stop(`Not published. Unexpected file in the static build: ${path.relative(from, f)}`);
+  return name !== '_headers';
+} });
+const files = inventoryOf(dir), served = files.filter((f) => f !== 'vercel.json'), pages = Object.fromEntries(served.filter((f) => f.endsWith('/index.html')).map((f) => [f.slice(0, -11), f])); // a page in a folder also answers without its last name, and that is how people get to it
 
-const found = files.flatMap((f) => personal(fs.readFileSync(path.join(dir, f))).map((what) => `${f}: ${what}`));
+const who = builder();
+const found = files.flatMap((f) => personal(fs.readFileSync(path.join(dir, f)), { who }).map((what) => `${f}: ${what}`));
 if (found.length) stop('Not published. This does not belong on the web:\n  ' + found.join('\n  '));
-console.log(`${files.length} files, ${Math.round(files.reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0) / 1024)} KB, nothing personal in them.`);
+const inventory = path.join(path.dirname(from), 'web-files.json');
+if (!fs.existsSync(inventory)) stop('Missing build inventory. Run node build.mjs before publishing.');
+const built = JSON.parse(fs.readFileSync(inventory, 'utf8'));
+for (const f of files) {
+  if (built[f] !== sha(fs.readFileSync(path.join(dir, f)))) stop(`Not published. New or changed since the build: ${f}`);
+}
+if (files.length !== Object.keys(built).length) stop('Not published. Files are missing since the build.');
+console.log(`${files.length} files match the build, ${Math.round(files.reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0) / 1024)} KB, no personal details detected.`);
 
 /** What differs between the build and the address: each file, and each header we ask for. */
 async function differs() {
@@ -25,8 +42,8 @@ async function differs() {
 }
 const say = (all) => all.slice(0, 8).map((x) => '  ' + x).join('\n') + (all.length > 8 ? `\n  and ${all.length - 8} more` : '');
 
-let now = await differs(); if (!go) { console.log(now.length ? `${SITE} is not this build yet:\n${say(now)}\nTo put it there: node publish.mjs --go` : `${SITE} is this build, every file and every header.`); fs.rmSync(path.dirname(dir), { recursive: true }); process.exit(0); }
+let now = await differs(); if (!go) { console.log(now.length ? `${SITE} is not this build yet:\n${say(now)}\nTo put it there: node publish.mjs --go` : `${SITE} is this build, every file and every header.`); process.exit(0); }
 const out = JSON.parse(run('vercel', 'deploy', dir, '--prod', '--yes', '--project', PROJECT, '--create-if-missing', '--json')); console.log(`Deployed to the project ${PROJECT}: ${out.url ?? out.deployment?.url ?? JSON.stringify(out).slice(0, 200)}`);
 now = await differs(); if (now.some((x) => /DEPLOYMENT_NOT_FOUND|cannot be reached/.test(x))) { console.log(run('vercel', 'domains', 'add', host, PROJECT).trim()); }
 for (const end = Date.now() + 90_000; now.length && Date.now() < end; ) { await new Promise((r) => setTimeout(r, 3000)); now = await differs(); }
-fs.rmSync(path.dirname(dir), { recursive: true }); if (now.length) stop(`${SITE} is not as it should be:\n${say(now)}`); console.log(`${SITE} is this build: ${served.length} files and every header compared.`);
+if (now.length) stop(`${SITE} is not as it should be:\n${say(now)}`); console.log(`${SITE} is this build: ${served.length} files and every header compared.`);

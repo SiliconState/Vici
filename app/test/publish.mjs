@@ -14,4 +14,13 @@ await check('a zip gives back what was put in it, and says when it is not whole'
   const bad = Buffer.from(z); bad[40] ^= 255; assert.throws(() => unzip(bad)); assert.throws(() => unzip(z.subarray(0, -3)), /not whole/);
 });
 await check('both scripts look before they do anything', () => { for (const f of ['publish.mjs', 'release.mjs']) { const t = fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), at = t.indexOf('personal(fs') + 1 || t.indexOf('personal(data') + 1; assert(at > 0, f); if (f === 'publish.mjs') assert(at < t.indexOf("'deploy'")); } });
+await check('inventory names match the pin and web URLs, even on Windows', async () => {
+  const { files } = await import('../inventory.mjs');
+  const root = import.meta.dirname + '/..';
+  const pin = JSON.parse(fs.readFileSync(root + '/vendor/wasm-spindle.lock.json'));
+  assert.deepEqual(files(root + '/vendor/wasm-spindle'), Object.keys(pin.files).sort());
+  const web = files(root + '/dist/web').filter((f) => f !== '_headers');
+  assert(web.includes('get/index.html'));
+  assert.deepEqual(web, Object.keys(JSON.parse(fs.readFileSync(root + '/dist/web-files.json'))).sort());
+});
 done();

@@ -64,6 +64,7 @@ async function main(args) {
   if (command && args.length && (changing || args.length !== 2 || args[0] !== '--dir')) throw Error(`Unexpected options for ${command}. Try --help.`);
   if (!command && !args.length) o.window = true;
   const dir = path.resolve(o.dir ?? home), at = (name) => path.join(dir, name);
+  const window = (address) => openWindow(address, { dir });
   const record = at('desktop.json'), request = at('desktop.stop'), staying = at('desktop.lock');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); logDir = dir;
   const child = !!process.send, change = child ? null : lock(at('change.lock'), 20_000);
@@ -96,13 +97,13 @@ async function main(args) {
       // Closing the window leaves the program running, so whoever opens a newer file would get to see the old one.
       // The newer one takes its place, with the options the old one had, unless it was given some. Never the other way round.
       if (!before(running.version, VERSION)) {
-        if (o.window) return void openWindow(running.url);
+        if (o.window) return void window(running.url);
         if (!o.quiet) console.log(`${NAME} is already running at ${running.url}`);
         return;
       }
       if (!args.length) {
         options(running.args); stop();
-        return void openWindow((await restart(process.execPath, running)).url);
+        return void window((await restart(process.execPath, running)).url);
       }
       stop(); mine = lock(staying, 2000);
       if (!mine) throw Error(`Another ${NAME} has started with this folder.`);
@@ -110,13 +111,13 @@ async function main(args) {
     // Finder reopens an already running .app by sending it an event, not by running it again. Let the
     // copy it launched go away, leaving an ordinary background process to serve the canvas.
     if (process.platform === 'darwin' && !args.length && !child) {
-      mine.close(); const answer = await restart(process.execPath, { args, cwd: os.homedir() }); openWindow(answer.url); return;
+      mine.close(); const answer = await restart(process.execPath, { args, cwd: os.homedir() }); window(answer.url); return;
     }
     remove(request); remove(record);
     let h;
     try { h = await start(o); }
     catch (e) {
-      if (e.twice && e.at && o.window) { mine.close(); openWindow(url(e.at, e.secure)); return; }
+      if (e.twice && e.at && o.window) { mine.close(); window(url(e.at, e.secure)); return; }
       throw e;
     }
     const here = url(h.port, !!o.cert);
@@ -129,7 +130,7 @@ async function main(args) {
     };
     for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, close);
     setInterval(() => { if (fs.existsSync(request)) close(); }, 250).unref();
-    if (o.window && !child) openWindow(here);
+    if (o.window && !child) window(here);
     if (child) process.send({ url: here }, () => process.disconnect());
   } finally { change?.close(); }
 }

@@ -67,6 +67,16 @@ await check('an example that is given other words is one of ours: it counts, and
   await click(a, 'Board', '[data-record="task:h"] .more'); await click(a, 'Board', '#menu button', 'Move to Doing'); await until('moved', async () => (await get('task:h')).state === 'doing'); await sleep(250);
   await click(a, 'Board', '#clear'); await until('one gone', () => p.run(() => app.space.state.list('task').length === 2)); assert.deepEqual(await p.run(() => app.space.state.list('task').map((t) => t.title).sort()), ['Buy more ice', 'Call the plumber']); await set({ 'task:g': { $gone: true } }); await wide(340); await until('ours alone', () => board(() => document.querySelectorAll('.task').length === 1));
 });
+await check('assigning an example makes it real before Clear examples', async () => {
+  await set({ 'task:own': { guide: true, state: 'next', title: 'Owned' }, 'task:spare': { guide: true, state: 'next', title: 'Spare' } });
+  await until('assigned card drawn', () => board(() => !!document.querySelector('[data-record="task:own"] .who')));
+  await board(() => document.querySelector('[data-record="task:own"] .who').click());
+  await until('claimed', async () => (await get('task:own')).guide === false);
+  await board(() => document.querySelector('#clear').click());
+  await until('other gone', async () => !await get('task:spare'));
+  assert.equal((await get('task:own')).who, 'Ana');
+  await set({ 'task:own': { $gone: true } });
+});
 await check('copy includes columns, owners and cards, and a refusal is visible', async () => {
   await board(() => navigator.clipboard.writeText = async (t) => { globalThis.message = t; }); await click(a, 'Board', '#copy');
   assert.match(await board(() => message), /Ideas[\s\S]*Next[\s\S]*Buy more ice \(Ana\)[\s\S]*Doing[\s\S]*Done/);
@@ -185,8 +195,17 @@ await check('a vote of somebody who is away stands under the name they have now'
   await rename(b, 'Bo Berg'); const id = await b.p.run(() => app.canvas.meFor().id); await until('Ana knows', () => p.run(() => app.space.everyone().some((x) => x.name === 'Bo Berg'))); await b.end(); await until('Bo has gone', () => p.run(() => app.space.everyone().find((x) => x.name === 'Bo Berg')?.there === false), 20_000);
   await p.run((id) => app.space.set({ ['vote:' + id]: { by: 'Bo', person: id, round: +app.space.state.get('poll:main')?.round || 1, order: app.space.state.list('opt').map((o) => o.id) } }), id); await until('it is told', async () => /Bo Berg/.test(await a.seen('Decide'))).catch(async (e) => { throw Error(`${e.message}: ${await a.seen('Decide')}`); });
 }, 40_000);
-await check('a viewer sees the time but cannot change it', async () => {
+await add('Files');
+await check('a viewer sees the time, board and files but cannot edit them', async () => {
   const c = await visit('clock-view', { url: here(await p.run(() => app.space.invite({ role: 'viewer' })), a.home), who: 'Vi', ...size });
-  try { await until('viewer sees timer', () => c.piece('Timer')); await until('time up', () => timer(c, () => document.querySelector('#time').textContent === '00:00')); assert(await timer(c, () => [...document.querySelectorAll('button,input')].every((e) => e.disabled))); } finally { await c.end(); }
+  try {
+    await until('viewer sees timer', () => c.piece('Timer'));
+    await until('time up', () => timer(c, () => document.querySelector('#time').textContent === '00:00'));
+    assert(await timer(c, () => [...document.querySelectorAll('button,input')].every((e) => e.disabled)));
+    await until('cannot add cards', () => c.p.inside('Board', () => document.querySelector('.add')?.disabled));
+    await until('cannot add files', () => c.p.inside('Files', () => document.querySelector('#add')?.disabled));
+    await c.p.run(() => app.sheet.toggle(true));
+    assert(await c.p.run(() => document.querySelector('#sheet').innerText.includes('Read only.')));
+  } finally { await c.end(); }
 });
 await a.end(); done();

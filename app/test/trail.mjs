@@ -30,7 +30,7 @@ sections.way = async () => {
   });
   await check('it is still there when the page is loaded again, without what was sent word for word', async () => {
     await a.p.run(() => app.canvas.chat.toggle(true)); await back(a); await open(a); assert.equal((await turn(a, 'a shopping list')).way, null); await unfold(a, 'a shopping list'); const t = await until('it is read', async () => { const t = await turn(a, 'a shopping list'); return t.way?.length ? t : null; }); assert.equal(t.way.length, 8); assert.equal(t.thoughts[0], SAID);
-    await press(a, 'read'); const [is, text] = await a.p.run(() => { const s = document.querySelector('#chat .way .step.read'); return [s.open, s.querySelector('.all').innerText]; }); assert.equal(is, true, 'it opens'); assert.match(text, /^Your words\s+a shopping list\s+What is on the canvas\s+5 tools\s+Not kept once the page is closed: the code of the tools\.\s*$/);
+    await press(a, 'read'); const [is, text] = await a.p.run(() => { const s = document.querySelector('#chat .way .step.read'); return [s.open, s.querySelector('.all').innerText]; }); assert.equal(is, true, 'it opens'); assert.match(text, /^Your words\s+a shopping list\s+What is on the canvas\s+5 tools\s+Effort: Auto\s+Not kept once the page is closed: the code of the tools\.\s*$/);
   });
   await check('loaded again in the middle of a thought, it goes on where it was: nothing is missing, and nothing is there twice', async () => {
     const n = model.asked.length; await a.say('a shopping list for two'); await until('it thinks', () => a.p.run(() => app.canvas.works[0]?.trail?.last?.do === 'think')); await back(a); await open(a); await a.idle(); await until('it is there', async () => (await turn(a, 'a shopping list for two'))?.says); await unfold(a, 'a shopping list for two'); const t = await until('it is read', async () => { const t = await turn(a, 'a shopping list for two'); return t.thoughts?.length === 2 ? t : null; }); assert.equal(t.thoughts[0], SAID); assert.equal(t.way.filter((s) => /^Saw/.test(s)).length, 1); assert.equal(model.asked.length, n + 2, 'nothing was asked twice');
@@ -164,6 +164,28 @@ sections.room = async () => {
   const sees = () => a.p.run((words) => { const { chat } = app.canvas; chat.ahead('x', () => ({ text: words })); const says = document.querySelector('.unsent .step summary').innerText.replace(/\s+/g, ' ').trim(); chat.behind(); return says; }, WORDS), tick = () => a.p.run(() => { app.sheet.toggle(true); const t = [...document.querySelectorAll('#sheet .tick')].find((t) => /^Read more of a large canvas/.test(t.textContent))?.querySelector('input'); return t ? t.checked : null; }), press = () => a.p.run(() => [...document.querySelectorAll('#sheet .tick')].find((t) => /^Read more/.test(t.textContent)).querySelector('input').click());
   await check('a model that was started with a lot of room is given a large canvas by itself, and nobody has to know a number', async () => { assert.equal(await tick(), true); assert.equal(await sees(), 'Will see Atlas and Notes'); await a.build(WORDS, null, null, false, true); const [said] = model.asked.at(-1).messages.slice(-1); assert(said.content.length > 130_000, String(said.content.length)); });
   await check('it can be told to read less, and that stays so', async () => { await press(); await until('it reads less', async () => (await sees()) === 'Will see Notes'); assert.equal(await tick(), false); await a.build(WORDS, null, null, false, true); assert(model.asked.at(-1).messages.at(-1).content.length < 60_000); await back(a); await until('its model', () => a.p.run(() => app.models.ready())); assert.equal(await tick(), false); });
+  await check('the effort in the picker and preview is sent by the worker, and the receipt keeps it after a change', async () => {
+    const choose = (value) => a.p.run((value) => {
+      const pick = document.querySelector('#sheet select[aria-label="Reasoning effort"]'), was = pick.value;
+      pick.value = value; pick.dispatchEvent(new Event('change')); return was;
+    }, value);
+    assert.equal(await choose('high'), 'auto');
+    await until('high effort', () => a.p.run(() => app.models.effort() === 'high'));
+    await a.p.run(() => app.canvas.chat.ahead('x', () => ({ text: 'test' })));
+    await until('shown in preview', () => a.p.run(() => document.querySelector('.unsent .by')?.innerText.includes('Effort: High')));
+    await a.p.run(() => { app.canvas.chat.behind(); app.sheet.toggle(false); });
+    await a.build('effort test', null, null, false, true);
+    assert.equal(model.asked.at(-1).reasoning_effort, 'high');
+    await back(a); await until('remembered', () => a.p.run(() => app.models.effort() === 'high'));
+    await tick(); assert.equal(await choose('auto'), 'high');
+    await until('auto', () => a.p.run(() => app.models.effort() === 'auto'));
+    await open(a); await until('in chat', async () => (await turn(a, 'effort test'))?.line);
+    await unfold(a, 'effort test');
+    await until('the effort originally requested', () => a.p.run(() => {
+      const read = [...document.querySelectorAll('#chat .step.read')].at(-1); if (!read) return false;
+      read.open = true; return read.innerText.includes('Effort: High');
+    }));
+  });
   await check('the tool that is to be changed goes along all the same', async () => { const r = await a.build('make it blue', '_piece:atlas', null, false, true); assert.equal(r.ok, true, r.says); assert.match(await a.seen('Atlas'), /Atlas, blue/); });
   await a.end(); model.close();
 };
@@ -172,11 +194,43 @@ sections.tool = async () => {
   const link = await a.p.run(() => app.space.invite({ role: 'member' })), b = await visit('way-tool-bo', { ...size, url: here(link, a.home), who: 'Bo', model }); await until('Bo is in', () => b.p.run(() => app.space.member)); await until('a model', () => b.p.run(() => app.models.ready()));
   const read = (x) => x.p.inside('Thoughts', () => globalThis.all ?? null).catch(() => null);
   await check('a tool of one’s own can show it in a way of its own, live, and without what was only for oneself', async () => {
-    await a.p.run((code, at) => app.space.set({ '_piece:thoughts': { name: 'Thoughts', code, ...at } }, 'a tool that shows how you think'), CODE, at); await until('it runs', async () => (await read(a))?.length === 0); await a.build('is there a ferry?', null, null, false, true); await a.build('what present for Bo?', null, null, true, true);
+    await a.p.run((code, at) => app.space.set({ '_piece:thoughts': { name: 'Thoughts', code, ...at } }, 'a tool that shows how you think'), CODE, at);
+    await until('even my own tool needs approval', () => a.p.run(() => document.querySelector('#cards').innerText.includes('see how your models work')));
+    assert.equal(await read(a), null);
+    await a.p.run(() => document.querySelector('#cards .asks .primary').click());
+    await until('it runs', async () => (await read(a))?.length === 0); await a.build('is there a ferry?', null, null, false, true); await a.build('what present for Bo?', null, null, true, true);
     const all = await until('it hears of it', async () => { const all = await read(a); return all?.[0]?.on === false ? all : null; }); assert.deepEqual(all.map((t) => t.text), ['is there a ferry?']); assert.deepEqual(all[0].steps.map((s) => s.do), ['read', 'think', 'write']); assert.equal(all[0].steps[1].text, 'That is known.');
+  });
+  await check('a draft only sees an example until allowed and revoking stops the live subscription', async () => {
+    const id = '_piece:thoughts';
+    await a.p.run((id) => app.canvas.draft(id, app.canvas.piece(id).code + '<p>Changed</p>'), id);
+    await until('permission for the revised code', () => a.p.run(() => document.querySelector('#cards').innerText.includes('see how your models work')));
+    assert.deepEqual((await read(a)).map((t) => t.id), ['example']);
+    await a.p.run(() => document.querySelector('#cards .asks .primary').click());
+    await until('approved feed', async () => (await read(a))?.[0]?.text === 'is there a ferry?');
+    await a.p.run((id) => { app.sheet.permissions(app.canvas.piece(id)); [...document.querySelectorAll('.dialog button')].find((b) => b.textContent === 'Revoke').click(); }, id);
+    await until('revoked', () => a.p.run((id) => !app.canvas.mine.grants[id]?.thinking, id));
+    await a.p.run(() => { document.querySelector('.dialog').remove(); app.canvas.tellThinkingNow(); });
+    await until('stopped', async () => (await read(a))?.length === 0);
+    await a.p.run((id) => app.canvas.undraft(id), id);
   });
   await check('somebody else’s tool has to be allowed to first', async () => {
     await b.build('is there a ferry, really?', null, null, false, true); await b.p.run(() => app.canvas.show('_piece:thoughts')); await until('Bo is asked', () => b.p.run(() => document.querySelector('#cards').innerText.includes('see how your models work'))); assert(!(await read(b))?.length); await b.p.run(() => [...document.querySelectorAll('#cards button')].find((x) => /^Allow/.test(x.textContent)).click()); await until('now it does', async () => (await read(b))?.[0]?.text === 'is there a ferry, really?');
+  });
+  await check('the last unsubscribe ends Allow once, including cached activity and a pending prompt', async () => {
+    const code = '<button onclick="join()">Join</button><script>function join(){globalThis.stopFeed = space.thinking(v => globalThis.activity = v)} join()</script>';
+    await a.p.run((code, at) => app.space.set({ '_piece:feed': { name: 'Feed', code, ...at } }), code, at);
+    const prompt = () => a.p.run(() => document.querySelector('#cards').innerText.includes('“Feed” see how your models work'));
+    await until('feed asks', prompt);
+    await a.p.run(() => [...document.querySelectorAll('#cards button')].find((x) => x.textContent === 'Allow once' && x.closest('.asks').innerText.includes('“Feed”')).click());
+    await until('activity', () => a.p.inside('Feed', () => !!globalThis.activity?.length));
+    await a.p.inside('Feed', () => { stopFeed(); globalThis.activity = null; });
+    await until('unsubscribed', () => a.p.run(() => !app.canvas.frames.get('_piece:feed').thinking));
+    await a.p.click(...await a.p.find('Feed', 'button'));
+    await until('a new subscription asks again', prompt);
+    assert.equal(await a.p.inside('Feed', () => activity), null);
+    await a.p.inside('Feed', () => stopFeed());
+    await until('no longer asking', async () => !await prompt());
   });
   await check('and can open it in the chat', async () => { await a.p.run((at) => app.space.set({ '_piece:opens': { name: 'Opens', code: '<button onclick="space.panel(\'thinking\')">Thinking</button>', ...at, y: 300 } }, 'x'), at); await until('it runs', () => a.seen('Opens')); await a.p.click(...(await a.p.find('Opens', 'button'))); await until('it is open', () => a.p.run(() => app.canvas.chat.open && app.canvas.chat.thinks)); });
   await b.end(); await a.end(); model.close();

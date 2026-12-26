@@ -103,10 +103,10 @@ space.watch('visit', (all) => { total.textContent = all.reduce((sum, v) => sum +
 
 | Call | What it does |
 | :--- | :--- |
-| `space.me` | who uses the tool here: `{ name, color }` |
+| `space.me` | who uses the tool here: `{ id, sid, name, color, role }`. Read it again inside `space.people` to pick up a new name or role. Disable shared edits for a `viewer`, not reading or navigation |
 | `space.people(run)` | everyone in the canvas, now and after every change: `[{ name, color, me, here, role }]` |
 | `space.chat(run)` | everything that was asked for and said here, from the first day on, and what came of it: `[{ by, color, at, text, says, made }]`. What is only for one person is not in it. A request that was several things has them in `parts` |
-| `space.thinking(run)` | how this person's own requests are being worked out, live, the oldest first: `[{ id, text, on, state, steps }]`, and each step is `{ do, name, text, on, ok }`. `do` is `read`, `think`, `write`, `try`, `tell`, `ask` or `share`. Nobody else gets it, and a tool that somebody else made has to be allowed to first |
+| `space.thinking(run)` | how this person's own requests are being worked out, live, the oldest first: `[{ id, text, on, state, steps }]`, and each step is `{ do, name, text, on, ok }`. `do` is `read`, `think`, `write`, `try`, `tell`, `ask` or `share`. The canvas asks before a custom tool receives a live subscription, even if you made it. A trial gets an example, not real requests |
 | `space.say(topic, data)` | reaches everyone at once and is not kept. For pointers, games, a wave |
 | `space.hear(topic, run)` | hears it: `run(data, from)`, where `from` is `{ name, color }` |
 
@@ -137,7 +137,11 @@ It fills and saves itself, and everybody's letters end up in the right place.
 
 In a click handler, use `await navigator.mediaDevices.getUserMedia({ audio: true })` for the microphone, `{ video: true }` for the camera, or request both in **one** call. For a tab, window or screen, use `await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true })`. The browser chooses what to offer; shared sound is optional and is not the microphone. Feature-test these methods first. Show the error if the request fails and offer a file input as an alternative.
 
-You get a `MediaStream` for Web Audio, a video element or `MediaRecorder`. Listen for `ended` on the tracks. When finished, call `stream.getTracks().forEach(track => track.stop())`. One capture at a time per canvas tab. The canvas asks each time. Code checks and saved examples cannot open devices. Do not save or share the result without asking.
+Ask directly from the button. Don’t gate the request on device lists or the frame’s permissions policy: the frame itself has no direct device access. Inside the tool, microphone and camera permission queries report `prompt` for the canvas’s one-time choice, not the site’s saved permission. Report the error message rather than guessing the cause from its name.
+
+For dictation in browsers that support speech recognition from an audio track, use `window.SpeechRecognition || window.webkitSpeechRecognition` and call `start()` from the button. No separate microphone check is needed. If the tool already has a live microphone stream, dictation uses it and leaves it for the tool to stop. The browser may use an online speech service. Offer a text field for system voice typing where speech recognition isn’t available.
+
+You get a `MediaStream` from `getUserMedia` or `getDisplayMedia` for Web Audio, a video element or `MediaRecorder`. Listen for `ended` on the tracks. When finished, call `stream.getTracks().forEach(track => track.stop())`. One capture at a time per canvas tab. The canvas asks each time. Code checks and saved examples cannot open devices. Do not save or share the result without asking.
 
 The canvas passes along common audio processing and video size, frame rate and facing preferences, not device identifiers or advanced controls. The tracks are rebuilt in the tool, so their settings are not the original hardware settings. Files, drag and drop, pointer, touch, keyboard and gamepad input do not use this path.
 
@@ -149,15 +153,15 @@ These reach outside of the canvas, so the person is asked before a tool may do t
 
 | Call | What it does |
 | :--- | :--- |
-| `await space.ask(text)` | asks this person's own model, and gives back its answer |
+| `await space.ask(text)` | asks this person's own model with permission, even for a free model, and gives back its answer |
 | `await space.ask(text, { json: true })` | the same, as a value |
 | `await space.ask(text, { onText })` | hands you the words as they come |
-| `await space.fetch(url, options)` | the web, like `fetch()`. The person allows each site once |
+| `await space.fetch(url, options)` | the web, like `fetch()`. Reading and sending need separate permissions for each origin |
 | `await space.run(command)` | a Linux command, and gives back `{ ok, output }`. Only in the Chrome extension |
 | `await space.hand(agent, text)` | gives a job to an agent by its name, and gives back the id of the job |
 | `space.watch(job, run)` | how the job is doing: `state`, `step` and `says` |
 | `space.open(url)` | offers to open a page in a new tab |
-| `await space.build(text)` | has the person's model make or change a tool, as the bar does |
+| `await space.build(text)` | has the person's model make or change a tool, with separate permission from asking a question or changing the layout |
 
 ## Heavy work
 
@@ -231,8 +235,8 @@ The bar at the bottom, the people at the top and the background are tools too, a
 | `space.camera(run)`, `space.theme(run)` | where one is looking, and the look in force |
 | `space.show(id)`, `space.aim(id)` | goes to a tool, and makes it the one that is meant |
 | `await space.use('Board')` | puts a ready-made tool on the canvas |
-| `space.place(id, { x, y, w, h })`, `space.close(id)` | moves a tool, or takes it away |
-| `space.style({ accent: '#0a66d0' })` | changes the look of the whole canvas |
+| `space.place(id, { x, y, w, h })`, `space.close(id)` | moves a tool, or takes it away. For other tools each action needs its own permission |
+| `space.style({ accent: '#0a66d0' })` | changes the look of the whole canvas, with permission |
 | `space.panel('people')` | opens the canvas's own panel: `people`, `model`, `machines` or `back`. With `chat` it opens the chat, and with `thinking` it shows in it how the requests were worked out |
 
 If a new bar does not work, the panel is always there: hold `Escape`, or press the name at the top left. **Plain bar and background** puts the first ones back.

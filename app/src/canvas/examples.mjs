@@ -37,7 +37,8 @@ class ExampleFrame extends Frame {
     const block = (what) => { this.actions.add(what); this.trouble(`${what} is unavailable in examples.`); if (m.id) this.post({ answer: m.id, error: 'Disabled during replay.' }); };
     switch (m.do) {
       case 'need': return this.need(a);
-      case 'feed': return this.post({ feed: [a, a === 'work' ? { ready: false, list: [] } : []] });
+      case 'feed': return this.post({ feed: [a, a === 'work' ? { ready: false, list: [] } : [], b] });
+      case 'unthink': return;
       case 'keep': case 'place': case 'caret': case 'untype': return;
       case 'type': case 'set': {
         const patch = m.do === 'type' ? { [a]: { [b]: c } } : a, why = this.invalid(patch);
@@ -70,7 +71,9 @@ export function guardExamples(canvas, ids) {
   };
 }
 
+const hasLine = (output, expected) => output.split(/\r?\n/).some((s) => s.trim() === expected);
 async function run(canvas, p, example, snapshot, signal) {
+  signal?.throwIfAborted();
   if (findLibraries(p.code).length) return fail('External libraries are disabled in examples.');
   const frame = new ExampleFrame(canvas, p, example, snapshot), stop = () => frame.close();
   frame.el.classList.add('trying'); canvas.stage.append(frame.el); canvas.lay(p, frame);
@@ -79,23 +82,66 @@ async function run(canvas, p, example, snapshot, signal) {
     signal?.throwIfAborted();
     const drawn = await Promise.race([frame.shown, new Promise((ok) => setTimeout(ok, 6500, null))]);
     if (!drawn) return fail(frame.problems[0]?.text ?? 'Could not render the example.');
-    const { input, button } = example;
-    const result = await frame.request('example', 4000, { input, button });
+    const { input, button, clear } = example;
+    if (example.connection && button) {
+      // Check the very same writer instance before pressing, not a second
+      // run that could initialize differently. Its port delivers writes first.
+      if (!await frame.request('example', 4000)) return fail('No result before the time limit.');
+      if (frame.writes.size || frame.actions.size) return fail('The source writes on startup.');
+    }
+    const result = await frame.request('example', 4000, { input, button, clear });
     if (!result) return fail('No result before the time limit.');
     const { output, problem } = result, writes = [...frame.writes], actions = [...frame.actions];
     const error = problem || frame.problems[0]?.text || (example.url && !frame.actions.has('Recorded GET') && 'It did not ask for the page.') ||
-      (!output.includes(example.expected) && 'Expected output missing.') ||
+      (example.expected && !(example.exact ? hasLine(output, example.expected) : output.includes(example.expected)) && 'Expected output missing.') ||
       (example.count != null && writes.length !== example.count && `Expected ${example.count} record writes.`);
     return { ok: !error, problem: error || '', output, writes, actions };
   } finally { signal?.removeEventListener('abort', stop); stop(); }
 }
 
-export async function compareExamples(canvas, p, code, examples, signal) {
-  // Freeze one view for both versions. Only explicit tool records, never internal
-  // notes, chat, private drafts or file bytes. postMessage clones it on each run.
+// Freeze one view for both runs. No internal notes, chat, drafts or file bytes.
+function records(canvas) {
   const snapshot = new Map();
   for (const kind of canvas.state.kinds().keys()) if (kind && !kind.startsWith('_')) snapshot.set(kind, structuredClone(canvas.rows(kind)));
-  const results = [];
+  return snapshot;
+}
+
+/** One local rehearsal. Only ordinary field additions and updates are modeled;
+ * never forward a replay message to the real canvas or a running reader. */
+export async function connection(canvas, source, reader, button, expected, signal) {
+  const snapshot = records(canvas);
+  const read = async () => {
+    const r = await run(canvas, reader, { connection: true }, snapshot, signal);
+    if (!r.ok) throw Error(r.problem);
+    if (r.writes.length || r.actions.length) throw Error('The reader writes on startup.');
+    return r.output;
+  };
+  const before = await read();
+  if (hasLine(before, expected)) throw Error('That line was already there before the action.');
+  const action = await run(canvas, source, { connection: true, button }, snapshot, signal);
+  if (!action.ok) throw Error(action.problem);
+  if (!action.writes.length) throw Error('The button wrote no records.');
+  if (action.actions.length) throw Error('Only ordinary record writes can be checked.');
+  const byKind = new Map();
+  for (const [id, fields] of action.writes) {
+    const kind = kindOf(id);
+    if (kind === 'file' || kind.startsWith('_') || Object.keys(fields).some((k) => k.startsWith('$') || k === 'id'))
+      throw Error('Files, metadata and removals cannot be checked.');
+    if (!byKind.has(kind)) byKind.set(kind, new Map(snapshot.get(kind)?.map((r) => [r.id, r])));
+    const rows = byKind.get(kind), row = rows.get(id) ?? Object.assign(Object.create(null), { id });
+    for (const [key, value] of Object.entries(fields)) {
+      if (value === null) delete row[key];
+      else Object.defineProperty(row, key, { value, writable: true, enumerable: true, configurable: true });
+    }
+    rows.set(id, row);
+  }
+  for (const [kind, rows] of byKind) snapshot.set(kind, [...rows.values()]);
+  const after = await read();
+  return { ok: hasLine(after, expected), before, after, action };
+}
+
+export async function compareExamples(canvas, p, code, examples, signal) {
+  const snapshot = records(canvas), results = [];
   for (const example of examples) {
     const before = await run(canvas, p, example, snapshot, signal);
     const after = code === p.code ? before : await run(canvas, { ...p, code }, example, snapshot, signal);

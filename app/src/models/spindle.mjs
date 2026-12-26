@@ -2,6 +2,7 @@
 import { REQUESTS, CHANNEL, answersFor, startEngine } from 'spindle/shared.mjs'; import { cloudOf, whose } from './models.mjs'; import { NAME } from '../name.mjs'; const PLAN = 'chatgpt-plan';
 import { b64, toBytes } from '../core/bytes.mjs';
 import { sha256 } from '../core/crypto.mjs';
+import { levels } from './effort.mjs';
 
 const plain = (m) => m?.content?.filter((b) => b.type === 'text').map((b) => b.text).join('');
 const fingerprint = async (provider, model, prompt) => b64(await sha256(toBytes(JSON.stringify([provider, model, prompt]))));
@@ -57,10 +58,18 @@ export function spindle() {
       for (const s of k.found?.local ?? []) if (s.running) for (const m of s.models.slice(0, 12)) { const name = typeof m === 'string' ? m : m.id ?? m.name; if (!name) continue; const far = cloudOf(name); out.push({ id: `spindle:${s.id}|${name}`, ...(s.base && { is: whose(s.base, name) }), name: name.split('/').pop().slice(0, 40), where: far ?? `${s.name}, this computer`, near: far ? 3 : 0, free: !far, resumable: true, think: run(s.id, name) }); }
       // A plan of this person's answers them alone: so OpenAI wants it.
       for (const p of k.catalog?.providers ?? []) if (has[p.id] && !k.vault.ended?.[p.id] && !refused.has(p.id) && !out.some((r) => r.id.startsWith(`spindle:${p.id}|`))) { const plan = p.oauth_flow?.protocol === PLAN; const models = (plan ? k.has(p) : [...new Set([p.default_model, ...(p.models ?? []).map((m) => (typeof m === 'string' ? m : m.id))].filter(Boolean))]).slice(0, 8); for (const m of models) out.push({ id: `spindle:${p.id}|${m}`, name: m.split('/').pop().slice(0, 40), where: plan ? 'your ChatGPT plan' : p.display_name ?? p.id, near: 3, free: false, ...(plan && { only: true, is: `chatgpt|${k.vault.accounts?.[p.id] ?? 'here'}|${m}` }), resumable: true, think: run(p.id, m, plan) }); }
+      // The engine knows which settings each provider accepts. Cache these
+      // local lookups for the lifetime of this catalog, not the sign-in.
+      k.efforts ??= new Map();
+      await Promise.all(out.map(async (r) => {
+        const at = r.id.indexOf('|'), provider = r.id.slice('spindle:'.length, at), model = r.id.slice(at + 1);
+        if (!k.efforts.has(r.id)) k.efforts.set(r.id, ask('efforts', { provider, model }, 1500).then(levels, () => { k.efforts.delete(r.id); return []; }));
+        r.efforts = await k.efforts.get(r.id);
+      }));
       return out;
     },
   };
-  function run(provider, model, plan = false) { return async ({ system, messages, signal, onText, onThought, talk, turn, beforeSend }) => {
+  function run(provider, model, plan = false) { return async ({ system, messages, signal, onText, onThought, talk, turn, beforeSend, effort }) => {
     const only = 'Answer in your message itself. Use no tools and write no files.';
     const first = `${system}\n\n${only}\n\n${messages.map((m) => (m.role === 'assistant' ? 'YOU ANSWERED:\n' : '') + m.content).join('\n\n')}`;
     const old = turn?.resume?.handle;
@@ -80,7 +89,7 @@ export function spindle() {
         const t = opened.thread;
         if (t?.provider !== provider || t.model !== model || stamp !== old.prompt || !await matches(opened, old)) throw Error('The model thread changed.');
       } else if (id) await ask('send', { id, text: prompt });
-      else ({ id } = await ask('create', { provider, model, runner: 'none', text: prompt }, 60_000));
+      else ({ id } = await ask('create', { provider, model, ...(effort && { effort }), runner: 'none', text: prompt }, 60_000));
       pending = early.get(id) ?? []; early.delete(id);
     } finally { starting--; if (!starting) early.clear(); }
     talk.thread = id; talk.end = () => ask('remove', { id }).catch(() => {});

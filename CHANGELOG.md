@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- The **Model** panel remembers reasoning effort per model. Preview and **Saw** show the request, including the level used after a fallback.
+- Tools can dictate from an approved microphone track in supporting browsers. **Stop** releases capture. The canvas explains browser and device errors separately.
+- Custom tools ask before using a model, seeing live model activity, moving or removing other tools, or changing the shared theme. New versions ask again by default. **Auto-approve my tools** is an optional setting for this canvas in this browser.
+- **Machines → Connection options** supports a browser-local TURN relay. The desktop pairing endpoint is restricted to local clients. Supported clients use hybrid key exchange for desktop pairing, plan sign-in messages and desktop HTTPS. Canvas keys and formats are unchanged.
+- The desktop keeps a separate window profile per browser family and can recover the local identity and canvas list. See [upgrading an existing desktop](docs/machines.md#recover-a-desktop-window) before joining as a new member.
+- Undo includes removal-only changes. Notes selects new pages immediately. Board protects claimed examples. Separate starter lists no longer depend on the next free number; copying explains shared records. Decide separates new questions and checks ballots again when options change. Viewer controls reflect read-only access.
+- Combine requires one new tool. Make checks ambiguous targets and conflicting replies, prioritizes named record IDs and distinguishes individual trials from a working connection. Examples can check whole lines, and **Check a connection** runs a button and reader on copies.
+- Find can show a record even without a matching view. Files distinguishes same-name attachments. Review shows export eligibility and warns about stale lists. Sharing personal code and restoring a canvas ask before replacing shared work.
+- When a direct connection drops, Vici checks whether the other person is still reachable through another peer or machine before marking them away.
+- Desktop builds compress static pages and scripts once at build time. Node uses native base64url conversion for file transfers.
+- The download page links to the release source and third-party licences. Publishing checks staged files against the build inventory.
+
 ## 0.0.10 (2026-12-25)
 
 You can see how a model came to its answer: what it was given, what it thought, and every single thing it changed. One request can ask for several things, and they are done at the same time. And a model on your own computer gets to use all the room it has.

@@ -9,6 +9,11 @@ const dialog = (x) => x.p.run(() => document.querySelector('.dialog')?.innerText
 const vote = async (name, o) => {
   const x = await visit(name, o); try {
     await box(x); await until('the tools are offered', async () => (await offers(x)).length === 4); assert.deepEqual(await offers(x), ['Decide', 'Notes', 'Whiteboard', 'Timer']); assert.match(await says(x), /The tools below work right away\. One of your own needs a model\. Choose a model/); await x.shot(`${name}-1`);
+    for (const [query, want] of [['25 minutes', ['Use Timer']], ['starting a playlist', []], ['créer une liste de tâches', ['Use Board']], ['投票', ['Use Decide']], ['grocery list', ['Use Board']]]) {
+      await x.p.inside('Bar', (q) => { const t = document.querySelector('textarea'); t.value = q; t.dispatchEvent(new Event('input')); }, query);
+      assert.deepEqual(await offers(x), want, query);
+    }
+    await x.p.inside('Bar', () => { const t = document.querySelector('textarea'); t.value = ''; t.dispatchEvent(new Event('input')); });
     await x.p.type('A vote about where we eat'); await until('only what fits', async () => (await offers(x)).join() === 'Use Decide'); await x.p.key('Enter'); await sleep(300); assert.match(await says(x), /This waits for a model\. Decide is ready to use\./); assert.equal(await panel(x), false, 'nobody is sent to choose a model'); await x.shot(`${name}-2`);
     await x.p.click(...(await x.p.find('Bar', '#ideas button'))); await until('it is there', () => x.piece('Decide')); await until('and runs', () => x.p.run(() => [...app.canvas.frames.values()].some((f) => f.name === 'Decide' && f.seen))); await until('the words have done their work', async () => (await typed(x)) === ''); assert.equal(await x.p.run(() => app.canvas.works.length), 0); assert.equal(await panel(x), false);
     await sleep(700); await x.still(); for (const o of ['Pizza', 'Ramen']) { await x.p.click(...(await x.p.find('Decide', 'input[placeholder^="Add"]'))); await x.p.type(o); await x.p.key('Enter'); await sleep(200); } await x.p.click(...(await x.p.find('Decide', '#cast'))); await until('it is voted', async () => { const k = await kinds(x); return k.opt === 2 && k.vote === 1; }); await x.shot(`${name}-3`);
@@ -62,11 +67,35 @@ sections.weak = async () => {
 };
 
 sections.second = async () => {
+  let task;
+  const kindIn = (code, kind) => new RegExp(`['"\x60](${kind}\\d+)(?:['"\x60:]|$)`).exec(code)?.[1];
   const x = await visit('second', { size: [1500, 1000] }), { p } = x, cards = (n) => p.inside(n, () => document.querySelectorAll('.task').length), cut = (n) => until(`${n} runs`, () => p.run((n) => [...app.canvas.frames.values()].some((f) => f.name === n && f.seen), n));
   await check('a second board: it is asked whether it shows the same or begins empty, and an empty one has cards of its own', async () => {
     const was = await cards('Board'); assert(was > 3); await add(x, 'Board'); await until('asked', () => dialog(x)); assert.match(await dialog(x), new RegExp(`Another Board .*Board is here already, with ${was} cards\\. The new one can show the same, or begin empty with cards of its own\\. Show the same Begin empty`)); await sleep(300); await x.shot('second-ask'); await answer(x, 'Begin empty'); await until('it is there', () => x.piece('Board 2')); await cut('Board 2'); assert.equal(await cards('Board 2'), 0);
-    await p.inside('Board 2', () => space.add('task2', { title: 'Buy paint', state: 'next' })); await until('it shows it', async () => (await cards('Board 2')) === 1); await sleep(200); assert.equal(await cards('Board'), was, 'the first one does not'); assert.equal((await kinds(x)).task2, 1);
-    await sleep(700); await x.still(); await p.click(...(await p.find('Board 2', '.add'))); await p.type('And brushes'); await p.key('Enter'); await until('its own way to add writes there too', async () => (await kinds(x)).task2 === 2); assert.equal((await kinds(x)).task, was);
+    task = kindIn((await x.piece('Board 2')).code, 'task'); assert.match(task, /^task\d+$/);
+    await p.inside('Board 2', (kind) => space.add(kind, { title: 'Buy paint', state: 'next' }), task); await until('it shows it', async () => (await cards('Board 2')) === 1); await sleep(200); assert.equal(await cards('Board'), was, 'the first one does not'); assert.equal((await kinds(x))[task], 1);
+    await sleep(700); await x.still(); await p.click(...(await p.find('Board 2', '.add'))); await p.type('And brushes'); await p.key('Enter'); await until('its own way to add writes there too', async () => (await kinds(x))[task] === 2); assert.equal((await kinds(x)).task, was);
+  });
+  await check('Copy explains shared records first; a separate Board gets its own list even from the same starting state', async () => {
+    const copy = async () => {
+      await p.run(() => {
+        const c = app.canvas;
+        c.openMenu(c.pieces().find((q) => q.name === 'Board 2'), document.body);
+        [...c.menu.querySelectorAll('button')].find((b) => b.textContent === 'Make a copy').click();
+      });
+      assert.match(await dialog(x), /same records/);
+      assert(!await x.piece('Board 2 copy'));
+    };
+    const remove = async () => { await p.run((id) => app.canvas.remove(id), (await x.piece('Board 2 copy')).id); };
+    await copy(); await answer(x, 'Show the same'); await cut('Board 2 copy');
+    assert.equal(await cards('Board 2 copy'), 2); await remove();
+    const used = new Set([task]);
+    for (let i = 0; i < 2; i++) {
+      await copy(); await answer(x, 'Begin empty'); await cut('Board 2 copy');
+      const own = kindIn((await x.piece('Board 2 copy')).code, 'task');
+      assert(own && !used.has(own)); used.add(own);
+      assert.equal(await cards('Board 2 copy'), 0); await remove();
+    }
   });
   await check('one that shows the same says so in its menu, and when it goes, where its cards still are', async () => {
     await add(x, 'Board'); await until('asked', () => dialog(x)); assert.match(await dialog(x), /There are some here already\..*Board \d+ cards Show the same Board 2 2 cards Show the same Begin empty/); await x.shot('second-several'); await p.run(() => document.querySelectorAll('.dialog .item button')[1].click()); await until('it is there', () => x.piece('Board 3')); await cut('Board 3'); await until('it shows the same', async () => (await cards('Board 3')) === 2);
@@ -75,8 +104,8 @@ sections.second = async () => {
   await check('what an earlier tool left behind is not lost, and does not turn up unasked', async () => { await add(x, 'Board'); await until('asked', () => dialog(x)); assert.match(await dialog(x), /An earlier Board \d+ cards Show the same Board 2 2 cards/); await answer(x, '×'); await sleep(150); assert.equal(await dialog(x), null); assert.equal(await p.run(() => app.canvas.pieces().filter((q) => /^Board/.test(q.name)).length), 1, 'nothing was added'); });
   await check('two quick presses ask once, and what begins empty has records of its own, even if somebody else put one there while it was asked', async () => {
     await p.run(() => { app.sheet.toggle(true); const b = [...document.querySelectorAll('#sheet [data-part=ready] button')].find((b) => b.textContent === 'Board'); b.click(); b.click(); }); await until('asked', () => dialog(x)); await sleep(150); assert.equal(await p.run(() => document.querySelectorAll('.dialog').length), 1);
-    const free = await p.run(() => { const all = [...app.space.state.kinds().keys()], c = app.canvas.pieces().find((q) => q.name === 'Board 2').code; let n = 1; while (all.includes('task' + (n > 1 ? n : '')) || app.canvas.pieces().some((q) => q.code.includes(`'task${n > 1 ? n : ''}'`))) n++; return app.space.set({ '_piece:bo': { name: 'The one of Bo', code: c.replaceAll("'task2'", `'task${n}'`), x: 0, y: 4000, w: 500, h: 400 } }).then(() => n); });
-    await answer(x, 'Begin empty'); await until('it is there', () => p.run(() => app.canvas.pieces().filter((q) => /^Board/.test(q.name)).length === 2)); await sleep(200); assert.equal(await p.run(() => app.canvas.pieces().filter((q) => /^Board/.test(q.name)).length), 2, 'one, not two'); const name = await p.run(() => app.canvas.pieces().filter((q) => /^Board/.test(q.name) && q.name !== 'Board 2')[0].name), code = (await x.piece(name)).code; assert(!code.includes(`'task${free}'`) && code.includes(`'task${free + 1}'`), `it works on ${/'task\d*'/.exec(code)[0]}`);
+    const free = await p.run(() => { const all = [...app.space.state.kinds().keys()], c = app.canvas.pieces().find((q) => q.name === 'Board 2').code; let n = 1; while (all.includes('task' + (n > 1 ? n : '')) || app.canvas.pieces().some((q) => q.code.includes(`'task${n > 1 ? n : ''}'`))) n++; return app.space.set({ '_piece:bo': { name: 'The one of Bo', code: c.replaceAll(/'task\d+'/g, `'task${n}'`), x: 0, y: 4000, w: 500, h: 400 } }).then(() => n); });
+    await answer(x, 'Begin empty'); await until('it is there', () => p.run(() => app.canvas.pieces().filter((q) => /^Board/.test(q.name)).length === 2)); await sleep(200); assert.equal(await p.run(() => app.canvas.pieces().filter((q) => /^Board/.test(q.name)).length), 2, 'one, not two'); const name = await p.run(() => app.canvas.pieces().filter((q) => /^Board/.test(q.name) && q.name !== 'Board 2')[0].name), code = (await x.piece(name)).code; const other = kindIn(code, 'task'); assert(other && other !== task && other !== `task${free}`, `it works on ${other}`);
     await p.run((name) => app.space.set(Object.fromEntries(app.canvas.pieces().filter((q) => q.id === '_piece:bo' || q.name === name).map((q) => [q.id, { $gone: true }]))), name);
   });
   await check('what an earlier whiteboard left is offered again, even if it has notes and not one line', async () => {
@@ -91,13 +120,13 @@ sections.second = async () => {
     for (const r of all) assert.deepEqual([r.ours, r.same, r.both], [true, [], []], JSON.stringify(r)); assert(all.filter((r) => r.talks).length >= 5); await x.shot('second-all');
     const seen = await p.run(() => app.canvas.running().filter((f) => !f.dock).map((f) => [f.name, f.problems?.length ?? 0])); assert(seen.every(([, n]) => !n), JSON.stringify(seen));
     // Each of them is used once, and only its own kinds of records come of it.
-    const before = await kinds(x), use = async (n, run, kind) => { await p.inside(n, run); await until(`${n} writes ${kind}`, async () => ((await kinds(x))[kind] ?? 0) > (before[kind] ?? 0)); };
-    await use('Timer 2', () => document.querySelector('#start').click(), 'timer2'); await use('Notes 2', () => document.querySelector('#newPg2').click(), 'page2'); await use('Jam 2', () => [...document.querySelectorAll('button')].find((b) => /Kick, step 5/.test(b.ariaLabel ?? '')).click(), 'step2'); await use('Duel 2', () => [...document.querySelectorAll('button')].find((b) => /Seat 1/.test(b.textContent)).click(), 'duel2'); await use('Whiteboard 2', () => document.querySelector('#an').click(), 'note2');
+    const before = await kinds(x), use = async (n, run, base) => { const kind = kindIn((await x.piece(n)).code, base); assert(kind, n); await p.inside(n, run); await until(`${n} writes ${kind}`, async () => ((await kinds(x))[kind] ?? 0) > (before[kind] ?? 0)); };
+    await use('Timer 2', () => document.querySelector('#start').click(), 'timer'); await use('Notes 2', () => document.querySelector('#newPg2').click(), 'page'); await use('Jam 2', () => [...document.querySelectorAll('button')].find((b) => /Kick, step 5/.test(b.ariaLabel ?? '')).click(), 'step'); await use('Duel 2', () => [...document.querySelectorAll('button')].find((b) => /Seat 1/.test(b.textContent)).click(), 'duel'); await use('Whiteboard 2', () => document.querySelector('#an').click(), 'note');
     const now = await kinds(x); for (const k of ['timer', 'page', 'para', 'step', 'duel', 'note', 'opt', 'poll', 'solid', 'zoomplace']) assert.equal(now[k] ?? 0, before[k] ?? 0, `${k}: nothing was written for the first one`);
   }, 90_000);
   await check('a second one is kept up to date like the first: made with an earlier version, it runs as it is today', async () => {
     const app_ = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), old = (file) => { try { return execFileSync('git', ['show', `v0.0.6:./src/pieces/${file}.html`], { cwd: app_, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } }, was = old('board'); if (!was) return 'no history here to look through'; const code = was.replace(/^<!-- piece: .*\n/, '').replaceAll("'task'", "'task4'").replaceAll("className: 'task4'", "className: 'task'");
-    const [is, ours, mine] = await p.run((code) => { const c = app.canvas, now = c.renewed(code); return [now !== code && now === app.canvas.pieces().find((q) => q.name === 'Board 2').code.replaceAll("space.list('task2')", "space.list('task4')").replaceAll("space.add('task2'", "space.add('task4'").replaceAll("space.watch('task2'", "space.watch('task4'"), c.ours(now), c.ours(`${now}<!-- mine -->`)]; }, code); assert.deepEqual([is, ours, mine], [true, true, false]);
+    const [is, ours, mine] = await p.run((code) => { const c = app.canvas, now = c.renewed(code); return [now !== code && now === app.canvas.pieces().find((q) => q.name === 'Board 2').code.replaceAll(/'task\d+'/g, "'task4'"), c.ours(now), c.ours(`${now}<!-- mine -->`)]; }, code); assert.deepEqual([is, ours, mine], [true, true, false]);
   });
   await x.end();
 };
@@ -121,12 +150,12 @@ sections.find = async () => {
   const model = await fakeModel([[/./, 'You could try a list.']]), x = await visit('find', { model, size: [1500, 1000] }), { p } = x;
   await check('Ctrl F finds a card by its words, goes to its tool, and marks it there', async () => {
     await x.nobody(); await p.click(700, 960 - 40); await p.key('f', 2); await until('the box is open', () => found(x)); assert.deepEqual(await found(x), { Tools: ['Board | '] }, 'with nothing typed yet, the tools'); await x.shot('find-1');
-    const all = await seek(x, 'somebody TOP'); assert.deepEqual(all, { 'In the tools': ['Invite somebody, at the top right | Board'] }, JSON.stringify(all)); await x.shot('find-2'); await p.key('Enter'); assert.equal(await found(x), null); await until('it is marked', async () => (await marked(x, 'Board')).length === 1); assert.equal(await p.run(() => app.canvas.piece(app.canvas.focused).name), 'Board'); await x.shot('find-3');
+    const all = await seek(x, 'somebody TOP'); assert.deepEqual(all, { Records: ['Invite somebody, at the top right | Board'] }, JSON.stringify(all)); await x.shot('find-2'); await p.key('Enter'); assert.equal(await found(x), null); await until('it is marked', async () => (await marked(x, 'Board')).length === 1); assert.equal(await p.run(() => app.canvas.piece(app.canvas.focused).name), 'Board'); await x.shot('find-3');
   });
   await check('what stands on a page that is not open is found too, and the page is opened; accents and capitals do not matter', async () => {
     await add(x, 'Notes'); await until('Notes', () => x.piece('Notes')); await until('it runs', () => p.run(() => [...app.canvas.frames.values()].some((f) => f.name === 'Notes' && f.seen))); await p.run(() => app.space.set({ 'page:a': { title: 'Trip', rank: 1 }, 'para:a': { page: 'page:a', rank: 1, text: 'We meet at the Café Müller, by the river' }, 'page:b': { title: 'Money', rank: 2 }, 'para:b': { page: 'page:b', rank: 1, text: 'Forty each' } }));
     await until('both pages', () => p.inside('Notes', () => document.querySelectorAll('.pg').length === 2)); await p.inside('Notes', () => [...document.querySelectorAll('.pg')].find((b) => /Money/.test(b.textContent)).click()); await until('the other one is open', () => p.inside('Notes', () => /Forty/.test(document.querySelector('#paras').innerText)));
-    assert.deepEqual(await seek(x, 'cafe muller'), { 'In the tools': ['We meet at the Café Müller, by the river | Notes'] }); await p.key('Enter'); await until('its page is open', () => p.inside('Notes', () => /Café Müller/.test(document.querySelector('#paras').innerText))); await until('and it is marked', async () => (await marked(x, 'Notes')).includes('para:a'));
+    assert.deepEqual(await seek(x, 'cafe muller'), { Records: ['We meet at the Café Müller, by the river | Notes'] }); await p.key('Enter'); await until('its page is open', () => p.inside('Notes', () => /Café Müller/.test(document.querySelector('#paras').innerText))); await until('and it is marked', async () => (await marked(x, 'Notes')).includes('para:a'));
   });
   await check('from inside a tool too; Escape empties the box, then closes it, and one goes on writing where one was', async () => {
     await sleep(400); await x.still(); await p.click(...(await p.find('Notes', '#ptitle'))); await sleep(150); await p.key('f', 2); await until('the box is open', () => found(x)); await p.type('zebra'); await sleep(60); assert.deepEqual(await found(x), { says: 'Nothing here has these words.' }); await p.key('Escape'); assert.deepEqual(Object.keys(await found(x)), ['Tools']); await p.key('Escape'); assert.equal(await found(x), null); await sleep(150); await p.type('!'); await until('it lands in the title', () => p.inside('Notes', () => document.querySelector('#ptitle').value.includes('!')));

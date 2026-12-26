@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { chrome, sleep, until } from './chrome.mjs'; import { start as begin } from '../dist/home.mjs'; import { freePort } from './check.mjs';
 /** A machine that holds canvases. No link from a test may lead anybody to the real web version: there is none here, unless a check brings a stand-in. */
-export const start = (o) => begin({ site: null, ...o });
+// Normally each test browser is a different person sharing the same test server.
+// Desktop recovery tests explicitly opt into sharing a local user account too.
+export const start = (o) => begin({ site: null, desktop: false, ...o });
 export const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-test-')); process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true })); const SHOTS = process.env.SHOTS;
 /** An invitation as this computer opens it: machines kept to this computer alone have no address to put in it. */
 export const here = (text, home) => (/^https?:/.test(text) ? text.replace(/\/\/[\d.]+/, '//localhost') : `http://localhost:${home.port}/#${text}`);

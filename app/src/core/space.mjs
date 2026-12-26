@@ -132,9 +132,11 @@ export class Space {
         const ready = only(); // some decisions also check this device's private notes
         if (!(ready?.then ? await ready : ready)) return null;
       }
-      v = this.state.shape(this.revive(v, unknown)); this.check(v); const back = this.now(v), before = this.origins(back), [e] = await this.put('set', v, why);
+      v = this.state.shape(this.revive(v, unknown)); this.check(v); // A record deleted by this very change was visible and needs an Undo step.
+      const remember = undoable && Object.keys(v).some((id) => !(unknown?.has(id) && this.state.removed(id)));
+      const back = this.now(v), before = this.origins(back), [e] = await this.put('set', v, why);
       if (!e) throw Error(this.history.refused.at(-1) === 'too large' ? 'That is too much for one change.' : 'This canvas has not let you in yet.');
-      if (undoable && Object.keys(v).some((id) => !(unknown?.has(id) && this.state.removed(id)))) this.remember(v, back, before, e, why); return e.id; // what went into records that are gone nobody could see, so there is no step to take back
+      if (remember) this.remember(v, back, before, e, why); return e.id; // what went into records that are gone nobody could see, so there is no step to take back
     });
   }
   /** Keeps what it takes to undo a change that was just written. */
@@ -266,7 +268,12 @@ export class Space {
   detach(link) {
     if (!this.links.delete(link)) return; this.other();
     if (this.pulling === link) { this.pulling = null; this.pull(); }
-    if (link.peer) { const s = this.sessions.get(link.peer); if (s && ![...this.links].some((l) => l.peer === link.peer)) this.gone(link.peer); }
+    if (link.peer && this.sessions.has(link.peer) && ![...this.links].some((l) => l.peer === link.peer)) {
+      // Losing a direct line need not mean the person left. Keep a route via
+      // another peer or machine while asking for fresh proof of presence.
+      if (link.kind === 'direct' && !this.over && this.way(link.peer)) this.dropped(link.peer);
+      else this.gone(link.peer);
+    }
     this.tell('links');
   }
   hello(link) { link.send({ hi: { sid: this.sid, heads: this.history.heads } }); }

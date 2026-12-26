@@ -67,13 +67,13 @@ Before pressing **Make**, preview what goes to the model. In the model settings 
 
 **It works on a phone.** The tools stand one under another, and one tap gives any of them the whole screen. One more brings it back.
 
-**It lives on your computers.** There is no server of ours in the middle, and no company that has your data, not even us. Everybody in a canvas has all of it, every change is signed, and any one computer can fail without the others losing anything. A machine of your own keeps it reachable day and night, and it can do that without being able to read it.
+**It lives on your computers.** Everybody in a canvas can read all of it. Changes are signed and encrypted before syncing. A sealed machine can keep a copy without reading it. Back up your work: changes that haven't synced yet can be lost. [See what web hosts, meeting servers and model providers can see.](docs/security.md)
 
 **Any model will do.** Your ChatGPT plan, a key from any of thirteen providers, or a model on your own computer. It takes a model to make a tool or to change it, and none to use it.
 
 **Nothing is hidden.** Every tool is one page of HTML. Open the window with its code and what you write runs as you write it. Every earlier version is kept.
 
-**Tools are sealed off.** They cannot see your files, your keys or your other tabs, and they reach a website only after you have agreed to it.
+**Tools run in separate frames.** They can read canvas records and attached files, not arbitrary files on your computer. Check the permission card before letting a tool contact a website or use a device.
 
 ## Get it
 
@@ -149,6 +149,8 @@ You need [Node](https://nodejs.org) 22 or later, and building takes about a seco
 ## Licence
 
 None has been chosen for Vici itself yet. The work of others in it is named, with their licences, in the `licenses.txt` that comes with every copy.
+
+[Reporting a security issue](SECURITY.md)
 
 ---
 

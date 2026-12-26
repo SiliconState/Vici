@@ -25,8 +25,8 @@ const apart = (space) => ['left', 'copy'].includes(space.outside);
 
 /** What reaches further than machines whose address one knows: a line of one's own to everybody who is there, and the places to find them.
  * `urls`: machines known at the moment, which can tell the address one is seen from. */
-export function outside(space, { Peer, urls = () => [] } = {}) {
-  const places = new Map(), stun = () => [...urls().filter((u) => !hereAt(u)).slice(0, 4).map(stunAt), ...placesOf(space).stun] /* this computer itself knows nothing of how it looks from outside */, lines = direct(space, { stun, ...(Peer && { Peer }) }); let over = false, clock = null; const born = Date.now(), near = space.link.hints.homes?.length > 0;
+export function outside(space, { Peer, relay, urls = () => [] } = {}) {
+  const places = new Map(), stun = () => [...urls().filter((u) => !hereAt(u)).slice(0, 4).map(stunAt), ...placesOf(space).stun] /* this computer itself knows nothing of how it looks from outside */, lines = direct(space, { stun, relay, ...(Peer && { Peer }) }); let over = false, clock = null; const born = Date.now(), near = space.link.hints.homes?.length > 0;
   const look = () => {
     if (over) return; if (near && !space.member && Date.now() - born < 1200) return soon(1300); // a machine at home answers sooner, if one is at home
     const off = !onDuty(space); if (off && places.size && lines.busy()) return soon(1000); // a call that began there is finished there
@@ -39,7 +39,7 @@ export function outside(space, { Peer, urls = () => [] } = {}) {
 
 /** `here` is a machine this browser knows to be near: { id, url }. Machines are known by who they are, not by their address, so one that can be
  * reached in several ways is still reached once. */
-export function connect(space, { here = null, network = true, secure = false, local = !secure } = {}) {
+export function connect(space, { here = null, network = true, secure = false, local = !secure, relay } = {}) {
   const near = tabs(space), homes = new Map(); let far = null;
   if (!network) return mirror(space, near);
   const fine = (u) => !secure || u.startsWith('https:') || (local && hereAt(u)); // a page that came over https may not call a plain address, nor this computer unless somebody said so (`local`)
@@ -49,7 +49,7 @@ export function connect(space, { here = null, network = true, secure = false, lo
     for (const h of [...homesOf(space, gone), { id: 'link', urls: hinted(space.link.hints, shut) }]) { const urls = h.urls.filter(fine), now = want.get(h.id) ?? []; if (h.id === 'link' && [...want.values()].flat().some((u) => urls.includes(u))) continue; if (urls.length) want.set(h.id, [...new Set([...now, ...urls])]); }
     for (const [id, link] of homes) if (!want.has(id) || String(want.get(id)) !== String(link.urls)) { if (gone.has(id)) link.last(); else link.close(); homes.delete(id); }
     for (const [id, urls] of want) if (!homes.has(id) && homes.size < 6) homes.set(id, Object.assign(holder(space, urls.map(wsOf), { meant: (is) => theOne(space, id, '_canvas:home-' + is, homes) }), { urls }));
-    far ??= outside(space, { urls: () => [...homes.values()].flatMap((l) => l.urls) });
+    far ??= outside(space, { relay, urls: () => [...homes.values()].flatMap((l) => l.urls) });
   };
   look(); const offs = [space.on('change', (ids) => { if ([...ids].some((id) => id.startsWith('_canvas:home-'))) look(); }), space.on('people', look)];
   return { homes, near, get direct() { return far?.lines ?? null; }, get places() { return far?.places ?? new Map(); }, get count() { return far?.lines.count() ?? 0; }, tell() {}, /** Somebody has just added the machine on this very computer: it is called at once. */ beside(m) { here = m; local = true; look(); }, close() { offs.forEach((off) => off()); near.close(); far?.close(); for (const l of homes.values()) l.close(); homes.clear(); } };

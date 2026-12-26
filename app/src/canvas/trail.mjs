@@ -9,7 +9,7 @@ const MOST = 60_000, KEPT = 60;
  * and taken away there: a copy here would outlive them. Of those only stays that they went along, and of what is not named here nothing. */
 const STAYS = {
   words: ({ text, about }) => ({ text: text.slice(0, MOST), about }), part: ({ text, others }) => ({ text, others }), canvas: ({ tools, kinds, look }) => ({ tools, kinds: kinds.map(([kind, n]) => [kind, n]), look }),
-  records: ({ kinds }) => ({ kinds: kinds.map(({ kind, count, n }) => ({ kind, count, n })) }), code: () => ({}), said: () => ({}),
+  records: ({ kinds }) => ({ kinds: kinds.map(({ kind, count, n, targeted }) => ({ kind, count, n, ...(targeted && { targeted: true }) })) }), code: () => ({}), said: () => ({}),
 };
 const stays = (seen) => seen.filter((s) => Object.hasOwn(STAYS, s.what)).map((s) => ({ what: s.what, ...STAYS[s.what](s) }));
 
@@ -68,7 +68,7 @@ export class Steps {
     const what = el('b'), name = el('span'), lines = el('small', { className: 'count' }), view = inside(s.do), body = el('div', { className: 'all', tabIndex: 0 }, view.el), box = el('details', { open: s.do === 'think', className: `step ${s.do}` }, el('summary', {}, what, name, lines), body);
     const says = (e, t) => { if (e.textContent !== t) e.textContent = t; }; let shown = null, plain = false;
     const fill = () => {
-      if (!box.open || (shown && [s.text, !!s.on, s.did, s.guide].every((x, i) => x === shown[i]))) return; const done = shown?.[1] && !s.on; shown = [s.text, !!s.on, s.did, s.guide]; const low = body.scrollHeight - body.scrollTop - body.clientHeight < 30;
+      if (!box.open || (shown && [s.text, !!s.on, s.did, s.guide, s.effort].every((x, i) => x === shown[i]))) return; const done = shown?.[1] && !s.on; shown = [s.text, !!s.on, s.did, s.guide, s.effort]; const low = body.scrollHeight - body.scrollTop - body.clientHeight < 30;
       // Whatever a model or an agent has come up with, the chat goes on: what cannot be drawn is still there to be read.
       if (!plain) try { view.show(s); } catch (e) { plain = true; console.warn('A step could not be drawn', e); } if (plain) body.replaceChildren(el('div', { className: 'prose' }, el('p', { textContent: s.text }))); if (s.on && low) body.scrollTop = body.scrollHeight; else if (done && low && s.did?.some((d) => d.places)) body.scrollTop = 0; // whoever reads further up stays there; and what has changed is read from its beginning
     };

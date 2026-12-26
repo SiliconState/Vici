@@ -26,7 +26,7 @@ You can go on using everything while a tool is being made. If the new version fa
 
 Closing the browser, an older machine, a lost connection or changes to the request’s context can prevent recovery. A direct call from a page without a supporting worker cannot be picked up. If Vici cannot continue, look for your words in the bar or in **Chat**. Check before trying again: the provider may already have counted the request.
 
-**If somebody else changes the same tool meanwhile,** both changes are put together. Where they touch the same lines, the model begins again with the other one's version. Nobody's work is written over unseen.
+**If somebody else changes the same tool meanwhile,** Vici tries to merge separate edits. Where they overlap, the model may be asked to try again with the new version. Vici rejects an unchanged conflicting reply and checks for exact reversals. It cannot tell whether a rewrite keeps the meaning of every change. Check **Versions** and your examples. Where two tools have the same name, select the one to edit first.
 
 **If you are in a tool when its new version comes in,** you go on in the new one: what you have begun to write, chosen or ticked goes over, with your cursor and how far you had scrolled. A version that a model has made waits a few seconds for you to pause. If the new one has no field for your words, Vici shows them to you, so that you can copy them. If you undo the change within ten minutes, they are in their field again. What stands in a password field does not go over: the new version may be by somebody else.
 
@@ -34,15 +34,25 @@ Tools share what is in the canvas. Ask for a calendar beside the board and it ca
 
 **Ready-made tools** are behind the name of the canvas at the top left: Board, Whiteboard, Notes, Files, Decide, Timer, Jam, Duel, Deep zoom and Studio. They are ordinary tools, so you can change them like any other. As long as you have no model, the bar offers them as well, and picks out the one that fits what you type.
 
-**A second one of the same kind?** You are asked whether it should show the same or begin empty. Two boards that show the same are two views of one list. One that begins empty has its own cards.
+**A second one of the same kind?** For starters with separate lists, **Show the same** makes another view: editing or removing a card in one Board changes it in both. **Begin empty** gives it its own cards on the same canvas, not private data. **Make a copy** copies saved code for everyone. It offers a separate list only for unmodified starters that support one. Files and custom tools keep their record references. **Combine with…** asks for one new tool without replacing the originals; it can still work on their records.
+
+### Tool permissions
+
+By default, a custom tool asks before it can use your model, contact a website or change other tools. **Allow once** covers one request (or one live subscription). **Allow** remembers your decision for that version. **Not now** pauses the question until you interact with the tool again or reload. To revoke an approval or reconsider a block, open **··· → Permissions** on the tool.
+
+**Tool permissions → Auto-approve my tools** is off by default. Turn it on only if you trust the tools saved here, including future edits made by a model. They can send data to websites, spend money on models, post as you and start jobs, even in response to changes from other people. This setting applies only to this canvas and browser identity at this address. It does not override blocks, approve other authors’ tools, or grant access to live inputs or recognized local-network addresses. [Read the limits first](security.md#what-a-tool-can-do).
+
+Turn it off in the same panel to stop automatic approvals, including queued actions. Earlier explicit approvals still stand. Nothing can take back data already sent.
 
 ## Checking a change
 
 A request from a link waits for you to check and submit. If you already have a different draft, the new request opens separately. A request may have up to 100,000 characters; browsers and messaging apps can have shorter limits for links. If anything is missing, paste the original text instead.
 
-Every tool is tried out before you get it: whether it starts, draws something and keeps showing what it showed. That does not say that it does the right thing. If the model needs to know more, it asks you, and what you say next is its answer. **No tool made** means that it gave none.
+A generated tool is tried before you get it: does it start, draw something and keep showing what it showed? Vici checks tagged rows by ID, not just similar text. A missing row in a view does not mean the data was deleted. **Tools tried separately** does not mean they work together. **No tool made** means the model gave none.
 
-For a tool that has to stay right, choose **Examples** under ···. There you say what it must still do, whatever is changed in it: what to type into its first field, which button to press, and what it must show then. You can also say how many records it writes, with none for something that is wrong. Press **Keep this example**, then **Try them now**. Examples stay in this browser, and no model is told of them.
+To check two tools, choose **··· → Check a connection** on the one with the button. Pick the reader, name the button and enter a new line it should show. **Try on copies** compares the reader before and after applying ordinary record writes to a snapshot. It rejects a line already there, startup writes, removals and file operations. It isn't a saved rule or a test of live services or synchronization.
+
+For a tool that has to stay right, choose **Examples** under ···. There you say what it must still do, whatever is changed in it: what to type into its first field, which button to press, and what it must show then. You can also say how many records it writes, with none for something that is wrong. Leave the input blank to press a button without editing a field, or explicitly choose to clear it. **Match a whole line of output** distinguishes “Bay 4” from “Bay 4-WRONG”; otherwise the text only has to appear somewhere. Press **Keep this example**, then **Try them now**. Examples stay in this browser, and no model is told of them.
 
 If you change the examples before saving, the change is tried again. Switching **Only for me** on or off while saving a hand edit cancels the pending save. Press **Save** again for the new audience.
 
@@ -56,11 +66,13 @@ In the panel under **This canvas**, open **Review records**. Choose a kind if th
 
 A review is separate from any status field a tool writes. The review covers every field, so changing even one means reviewing it again. If two people decide offline, you see both decisions and notes after they reconnect. Resolve conflicting field values, then decide again. Refresh to see new changes.
 
-Go back to **Records** to see the updated list. **Save as a table** looks at the records once more. It leaves out unreviewed, changed, flagged and conflicting rows. A tool's own export does not do this automatically. Cells that could start spreadsheet formulas are prefixed with a single quote.
+Go back to **Records** for the count eligible for export. Refresh if rows were added, removed or renamed. **Save as a table** looks at the records once more. It leaves out unreviewed, changed, flagged and conflicting rows. A tool's own export does not do this automatically. Cells that could start spreadsheet formulas are prefixed with a single quote.
 
 ## Finding something
 
-Press the magnifying glass beside the name of the canvas, or `Ctrl+F`, and type. It looks through the tools, everything in them and what was said in the chat. Press what you were looking for, or choose it with the arrow keys and `Enter`, and you are taken there.
+Press the magnifying glass beside the name of the canvas, or `Ctrl+F`, and type. It searches tool names, records and chat. Under **Records**, an exact ID or a number that matches a whole field comes before partial matches. You can still find records after removing the last tool that showed them. Press a result or choose it with the arrow keys and `Enter`. Vici prefers a tool that can show that record. If no tool reveals it, you can inspect the saved fields and, for ordinary records, open **Review this record**.
+
+To ask a model about a specific record, include its exact ID, for example `booking:seat1000`. Make prioritizes up to eight simple IDs within the sample budget. Long values can be shortened and not every record will fit. Check the preview. Schema-only requests still omit record samples.
 
 ## As large as the screen
 
@@ -103,6 +115,8 @@ Like the panel, it is a window: drag it by its top, and pull any edge or corner.
 
 Tick **Only for me** in the bar and the change is yours alone. Everyone else keeps their version, and you all go on sharing what is in it. Your tool says **Yours**; press that to give your version to everyone, or to return to theirs. Until then it stays on this device, and nobody else is told what is in it. If you then ask for a change for everyone, it starts from everyone's version, not from yours. If you tick **Only for me** yourself, clearing the tool with × keeps the tick with your draft. If the words come back into the bar because something went wrong, so does the tick.
 
+**Give everyone my version** replaces shared code, including edits made while you worked privately. Check the shared version first. Vici asks for confirmation and checks any saved examples. Undo restores the shared code, not the personal version. To keep both, make a copy for everyone instead.
+
 ## The code behind a tool
 
 Every tool is one page of HTML. Right-click it, or press ··· above it, and choose **See its code**.
@@ -125,7 +139,7 @@ Drag the window by its top, pull any edge or corner, or double-click the top to 
 Everything is kept: every tool, every version of it, and everything in it.
 
 - **Undo** with `Ctrl+Z`. It takes back your own last change, not somebody else's. What a tool writes in one go counts as one change, however much it is.
-- **Look back** at the whole canvas as it was at any moment: open the panel and move through its history. You can bring all of it back, or only the tools. As long as you look, nothing you do in a tool changes the canvas of today, and what you had begun to write waits until you are back. On a phone the panel makes room for what you look at.
+- **Look back** at the whole canvas as it was at any moment: open the panel and move through its history. **Tools and theme only** leaves your records alone. **Bring all of it back** can remove newer records and files. Check the counts before confirming. If more edits arrive, check the restore again. As long as you look, nothing you do in a tool changes the canvas of today, and what you had begun to write waits until you are back. On a phone the panel makes room for what you look at.
 - **Erase for good** when something must not stay in the history, such as a password that ended up in a note. The copies of everyone else erase it too, as soon as they hear of it.
 
 ## People
@@ -151,7 +165,7 @@ Only **Invite** makes such a link. The address at the top of your browser is non
 
 **A lost device** can be taken out by an admin, also the one you began with. You stay who you were on the others, and the lost one sees nothing new from then on.
 
-**From another place.** Tick **It works in other places too** before you copy the link. Your computers then find each other through public servers, the ones BitTorrent uses, and talk directly from there on. Those servers see network addresses and a number that means nothing to them, and nothing of the canvas.
+**From another place.** Check **It works in other places too** before copying. If selected, copying enables discovery through meeting servers, usually public WebTorrent trackers. They see network addresses and a shared identifier, not the canvas contents. If your networks prevent a direct connection, try a [shared machine or your own TURN relay](machines.md#reaching-it-from-elsewhere).
 
 **When there is no direct way.** Some office and phone networks allow none. Then one computer that both of you can reach is enough, a third person's or [a machine that stays on](machines.md#a-machine-that-stays-on). Vici passes things on by itself, and says so when nobody can.
 
@@ -169,7 +183,11 @@ Press the button in the tool that starts listening or recording. The canvas name
 
 Only allow a tool you trust. The canvas does not save or share the stream, but the tool can record it or put it on the shared canvas. **Stop** on the live notice turns off the input. It cannot take back a recording. Closing or replacing the tool, looking back or leaving the canvas ends access too. Reloading never restarts it.
 
-Open the canvas in its own tab over HTTPS, on localhost or in the extension. If the browser refuses, check its permissions for this site and your device’s privacy settings. On a managed site, the administrator may need to [allow capture on the canvas page](tools.md#live-input).
+The desktop window uses your browser’s microphone, not a separate device setting in Vici. If it refuses, check the site’s microphone permission in the desktop window’s browser profile. A regular tab at the same address may use a different profile with different permissions. Allow the **browser** in system privacy settings too. If it still won’t start, check the selected input in the browser and in system sound settings. A failed start doesn’t necessarily mean another program is using the mic.
+
+Dictation depends on browser support. The browser may send audio to its speech service. For system voice typing instead, focus a text field and use your system’s dictation shortcut (Windows key + H on Windows).
+
+On the web, open the canvas in its own tab over HTTPS or on localhost. On a managed site, the administrator may need to [allow capture on the canvas page](tools.md#live-input).
 
 ## Agents
 

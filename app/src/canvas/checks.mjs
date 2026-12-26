@@ -1,11 +1,11 @@
 // The examples stay in local notes, separate from the tool, records, chat and model context.
-import { compareExamples, describe } from './examples.mjs';
+import { compareExamples, connection, describe } from './examples.mjs';
 import { el } from './canvas.mjs';
 
 const label = (textContent) => el('p', { className: 'small', textContent });
 const field = (name, tag = 'input', props = {}) => el(tag, { placeholder: name, ariaLabel: name, maxLength: 100_000, ...props });
 /** An example the way one would say it. */
-const told = ({ input, button, expected, count }) => [input && `type “${input.slice(0, 40)}”`, button && `press ${button}`, `see “${expected.slice(0, 60)}”`, Number.isInteger(count) && `${count} ${count === 1 ? 'record' : 'records'} written`].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase());
+const told = ({ input, clear, button, expected, exact, count }) => [input ? `type “${input.slice(0, 40)}”` : clear && 'clear the field', button && `press ${button}`, `see ${exact ? 'the line ' : ''}“${expected.slice(0, 60)}”`, Number.isInteger(count) && `${count} ${count === 1 ? 'record' : 'records'} written`].filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase());
 const reports = (results) => results.map(({ example, before, after }) => el('details', { open: !after.ok },
   el('summary', { textContent: `${after.ok ? 'Works' : 'Does not work'} · ${told(example)}` }),
   el('b', { textContent: 'Before' }), el('pre', { textContent: describe(before) }),
@@ -16,6 +16,8 @@ export function examplesFor(sheet, p) {
   const examples = canvas.mine.examples ??= {}, list = el('div'), results = el('div'), notice = label('');
   const input = field('Type this into its first field', 'textarea'), button = field('Press this button, if any'), expected = field('Then it must show this'), count = field('How many records it writes, if that matters', 'input', { type: 'number', min: 0 });
   const url = field('The address, exactly', 'input', { type: 'url' }), response = field('What the page answers', 'textarea');
+  const clear = sheet.tick('Clear the first field if the input above is blank', false, () => {});
+  const exact = sheet.tick('Match a whole line of output', false, () => {});
   let testing, shown;
   const refresh = () => {
     testing?.abort(); testing = null;
@@ -52,14 +54,17 @@ export function examplesFor(sheet, p) {
     if (!count.checkValidity()) return count.reportValidity();
     if (url.value && (!url.checkValidity() || !/^https?:\/\//i.test(url.value))) { notice.textContent = 'Give the whole address, with https:// in front.'; return url.focus(); }
     const example = { input: input.value, button: button.value.trim(), expected: expected.value.trim(), count: count.value === '' ? null : count.valueAsNumber, url: url.value, response: response.value };
+    if (exact.firstChild.checked) example.exact = true;
+    if (!example.input && clear.firstChild.checked) example.clear = true;
     const next = [...(examples[id] ?? []), example];
     if (next.length > 8 || JSON.stringify(next).length > 500_000) { notice.textContent = 'A tool can have 8 examples, and 500,000 characters in all.'; return; }
-    const fields = [input, button, expected, count, url, response], before = fields.map((e) => e.value);
+    const fields = [input, button, expected, count, url, response], flags = [clear.firstChild, exact.firstChild];
+    const form = () => JSON.stringify([...fields.map((e) => e.value), ...flags.map((e) => e.checked)]), before = form();
     add.disabled = true;
     try {
       if (!await save(next)) return;
       notice.textContent = 'Kept on this device.';
-      if (fields.every((e, i) => e.value === before[i])) for (const e of fields) e.value = '';
+      if (form() === before) { for (const e of fields) e.value = ''; for (const e of flags) e.checked = false; }
     } finally { add.disabled = false; }
   });
   const run = sheet.button('Try them now', async () => {
@@ -82,9 +87,39 @@ export function examplesFor(sheet, p) {
   refresh();
   const d = sheet.dialog(`Examples · ${p.name}`, label(`What ${p.name} must still do, whatever is changed in it. Each time, this is tried on a copy of what is here, so nothing real is touched. No model is told of it.`),
     list, el('div', { className: 'examples' }, input, button, expected, count,
-      el('details', {}, el('summary', { textContent: 'It reads a page on the web' }), label('The page is not asked: this is what it answers here. From then on this tool may reach only the addresses you save here, on this device. Put no secrets in.'), url, response)),
+      clear, exact, el('details', {}, el('summary', { textContent: 'It reads a page on the web' }), label('The page is not asked: this is what it answers here. From then on this tool may reach only the addresses you save here, on this device. Put no secrets in.'), url, response)),
     sheet.row(add, run), notice, results);
   const close = d.remove; d.remove = () => { testing?.abort(); close(); };
+}
+
+/** A manual check, not a saved rule or a claim about every workflow. */
+export function checkConnection(sheet, source) {
+  const { canvas } = sheet;
+  const others = canvas.pieces().filter((p) => !p.dock && p.id !== source.id);
+  if (!others.length) return canvas.note('Add a second tool to check a connection.');
+  const reader = el('select', { ariaLabel: 'Tool to read' }, others.map((p) => el('option', { value: p.id, textContent: `${p.name} · ${p.id.slice(7)}` })));
+  const button = field('Button to press'), expected = field('New line the other tool must show');
+  const status = el('p', { role: 'status' }), result = el('div'), stop = new AbortController();
+  const run = sheet.button('Try on copies', async () => {
+    if (!button.value.trim()) return button.focus();
+    if (!expected.value.trim()) return expected.focus();
+    const a = canvas.piece(source.id), b = canvas.piece(reader.value);
+    if (!a || !b) { status.textContent = 'A tool was removed.'; return; }
+    const fields = [run, button, reader, expected];
+    fields.forEach((f) => f.disabled = true); result.replaceChildren(); status.textContent = 'Checking…';
+    try {
+      const r = await connection(canvas, a, b, button.value.trim(), expected.value.trim(), stop.signal);
+      if (stop.signal.aborted) return;
+      if ([a, b].some((p) => canvas.piece(p.id)?.code !== p.code)) { status.textContent = 'A tool changed. Check again.'; return; }
+      status.textContent = r.ok ? 'The new line appeared.' : 'The expected line did not appear.';
+      const show = (name, value) => [el('b', { textContent: name }), el('pre', { textContent: value.slice(0, 1200) })];
+      result.append(...show('Before', r.before), ...show('Button result', describe(r.action)), ...show('After', r.after));
+    } catch (e) { status.textContent = e.message; }
+    finally { fields.forEach((f) => f.disabled = false); }
+  }, 'primary');
+  const d = sheet.dialog('Check a connection', label(`Press one button in ${source.name}, then open the other tool with the changed records. Nothing is saved. Only ordinary additions and updates are supported.`),
+    el('div', { className: 'examples' }, button, reader, expected), sheet.row(run), status, result);
+  const close = d.remove; d.remove = () => { stop.abort(); close(); };
 }
 
 /** Await a real decision, even on success. Closing or stopping never publishes. */

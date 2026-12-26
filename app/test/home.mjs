@@ -1,7 +1,7 @@
 // The program for a machine that stays on, as it is built: who may do what with it, and what becomes of it when it is moved, copied or left alone.
 import assert from 'node:assert/strict'; import dgram from 'node:dgram'; import fs from 'node:fs'; import http from 'node:http'; import net from 'node:net'; import os from 'node:os'; import path from 'node:path';
 import { newKey } from '../src/core/crypto.mjs'; import { newSpace } from '../src/core/invite.mjs'; import { holder } from '../src/core/links.mjs'; import { greet, handOver } from '../src/core/pair.mjs'; import { Space } from '../src/core/space.mjs'; import { homesOf, wsOf } from '../src/core/connect.mjs'; import { machines } from '../src/models/models.mjs'; import { lenders } from '../src/models/lend.mjs';
-import { execFileSync, spawn } from 'node:child_process'; import { EventEmitter, once } from 'node:events'; import https from 'node:https'; import { check, done, freePort, halfTaken } from './check.mjs'; import { sleep, until } from './chrome.mjs'; import { account, options, start } from '../dist/home.mjs'; import { Holder, LARGEST } from '../src/home/holder.mjs'; import { reply } from '../src/home/install.mjs'; import { constants } from 'node:buffer'; import { browsers, openWindow, screens } from '../src/home/window.mjs'; import { FORMER, NAME, SITE } from '../src/name.mjs';
+import { execFileSync, spawn } from 'node:child_process'; import { EventEmitter, once } from 'node:events'; import https from 'node:https'; import { createSecureContext } from 'node:tls'; import { check, done, freePort, halfTaken } from './check.mjs'; import { sleep, until } from './chrome.mjs'; import { account, localHost, options, start } from '../dist/home.mjs'; import { Holder, LARGEST } from '../src/home/holder.mjs'; import { reply } from '../src/home/install.mjs'; import { constants } from 'node:buffer'; import { browsers, openWindow, screens } from '../src/home/window.mjs'; import { FORMER, NAME, SITE } from '../src/name.mjs';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'home-test-')), lan = Object.values(os.networkInterfaces()).flat().find((i) => !i.internal && i.family === 'IPv4')?.address; process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
 const home = async (name, o = {}) => start({ port: await freePort(), dir: path.join(tmp, name), models: false, quiet: true, name, ...o });
 const person = async (name, link = null) => { const me = { ...(await newKey()), name }, s = await Space.open({ link: link ?? (await newSpace(me, { name: 'Test' })), me }); return s; };
@@ -13,15 +13,42 @@ const ask = (port, url, { host = `localhost:${port}`, headers = {}, method = 'GE
 const parts = {};
 
 parts.doors = async () => {
+  await check('desktop localhost includes the default HTTP and HTTPS ports, never a different port or a numeric alias', () => {
+    for (const [port, tls] of [[80, false], [443, true]]) {
+      assert.equal(localHost('localhost', port, tls), 'localhost');
+      assert.equal(localHost('localhost:' + port, port, tls), 'localhost');
+      assert.equal(localHost('localhost', port, !tls), null);
+      assert.equal(localHost('localhost:4747', port, tls), null);
+      assert.equal(localHost('127.0.0.1', port, tls), '127.0.0.1');
+    }
+  });
   const h = await home('Den'), ana = await person('Ana'); await ana.join();
   await check('its one line lets its owner hand it a canvas; a wrong line does not, and nobody can repeat what they overheard', async () => {
     let heard = null; class Ear extends WebSocket { send(t) { heard = t; super.send(t); } } const got = await handOver(h.line, await invite(ana, 'machine'), { Socket: Ear }); assert.equal(got.name, 'Den'); assert.equal(h.me.canvases.length, 1); assert(!heard.includes(ana.address));
     await assert.rejects(handOver(h.line.replace(/=.{4}/, '=AAAA'), await invite(ana, 'machine')), /did not accept/); const said = await new Promise((ok) => { const w = new WebSocket(`ws://127.0.0.1:${h.port}/`); w.onmessage = (e) => { const m = JSON.parse(e.data); if (m.hello) w.send(heard); else ok(m); }; }); assert(said.no && !said.adopted); });
   await check('the line itself is told only to this computer, and only by its own name', async () => {
+    const local = await ask(h.port, '/pair', { headers: { origin: `http://localhost:${h.port}`, 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'empty' } });
+    assert.equal(local.code, 200); assert.equal(local.headers['cache-control'], 'no-store');
+    assert.equal(local.headers['cross-origin-resource-policy'], 'same-origin');
+    for (const headers of [{ origin: 'null' }, { origin: SITE }, { 'sec-fetch-dest': 'document' }, { 'sec-fetch-site': 'none' }, { host: 'localhost:99999' }]) {
+      const r = await ask(h.port, '/pair', { headers }); assert.equal(r.code, 403); assert.deepEqual(JSON.parse(r.text), {});
+    }
     assert.equal((await ask(h.port, '/pair')).code, 200); for (const o of [{ host: 'evil.example' }, { host: `evil.example:${h.port}` }, { headers: { 'x-forwarded-for': '1.2.3.4' } }, { headers: { 'cf-connecting-ip': '1.2.3.4' } }, ...(lan ? [{ at: lan, host: `localhost:${h.port}` }] : [])]) assert.equal((await ask(h.port, '/pair', o)).code, 403, JSON.stringify(o)); assert.equal((await ask(h.port, '/pair')).headers['access-control-allow-origin'], undefined); });
   await check('it serves the canvas and nothing else of this computer', async () => {
     const page = await ask(h.port, '/'); assert.equal(page.code, 200); assert(/script-src 'self'/.test(page.headers['content-security-policy']) && /frame-ancestors 'none'/.test(page.headers['content-security-policy'])); assert.equal(page.headers['permissions-policy'], 'unload=(self), microphone=(self), camera=(self), display-capture=(self)'); const f = await ask(h.port, '/frame.html'); assert(/^sandbox /.test(f.headers['content-security-policy'])); assert.equal(f.headers['connection-allowlist'], '()');
     for (const u of ['/../home.json', '/..%2fhome.json', '/%2e%2e/home.json', '//etc/passwd', '/home.json', '/canvases', `/.${NAME.toLowerCase()}/home.json`, '/frame.html/..', '/\\..\\home.json', '/%00', '/%']) assert.equal((await ask(h.port, u)).code, 404, u); assert.equal((await ask(h.port, '/', { method: 'POST' })).code, 405); });
+  await check('compressed desktop assets and the plain fallback deliver exactly the built files', async () => {
+    for (const file of ['canvas.js', 'frame.html', 'licenses.txt', 'offline.js']) {
+      const expected = fs.readFileSync(new URL('../dist/web/' + file, import.meta.url));
+      for (const [accept, gzip] of [['br, gzip;q=0.5', true], ['gzip;q=0, identity', false], ['gzip', true]]) {
+        const r = await fetch(`http://127.0.0.1:${h.port}/${file}`, { headers: { 'accept-encoding': accept } });
+        assert.equal(r.headers.get('vary'), 'Accept-Encoding');
+        assert.equal(r.headers.get('content-encoding'), gzip ? 'gzip' : null);
+        assert.deepEqual(Buffer.from(await r.arrayBuffer()), expected);
+      }
+    }
+    assert.equal((await ask(h.port, '/pair', { headers: { 'accept-encoding': 'gzip' } })).headers['content-encoding'], undefined);
+  });
   await check('nonsense from the network does not stop it', async () => {
     const throws = ['\x00\x01\x02\x03', 'GET', 'GET / HTTP/9.9\r\n\r\n', `GET /${'a'.repeat(100_000)} HTTP/1.1\r\nHost: x\r\n\r\n`, 'GET / HTTP/1.1\r\nHost: x\r\nContent-Length: -5\r\n\r\n', `GET / HTTP/1.1\r\n${'X: y\r\n'.repeat(5000)}\r\n`, 'GET / HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: x\r\n\r\n', 'POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\nZZZ\r\n', 'GET / HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nHost: x\r\n\r\n' + '\xff'.repeat(200)];
     await Promise.all([...throws, ...throws].map((t) => new Promise((ok) => { const s = net.connect(h.port, '127.0.0.1', () => { s.write(Buffer.from(t, 'latin1')); setTimeout(() => { s.destroy(); ok(); }, 250); }); s.on('error', ok); }))); assert.equal((await ask(h.port, '/health')).code, 200); });
@@ -93,12 +120,29 @@ parts.lends = async () => {
   for (const l of [a, b, c, o]) l.close(); await h.close();
 };
 parts.agent = async () => {
+  await check('a command must still be lent before retrying a question', async () => {
+    const { command } = await import('../src/home/lend.mjs');
+    const ask = command({ command: [process.execPath, '-e', `process.stdin.resume(); console.log(JSON.stringify({event:'tool_call_preview'}))`], answer: 'data', never: { event: 'tool_*' } });
+    await assert.rejects(ask({ messages: [{ role: 'user', content: 'Hello' }], beforeSend: async () => { throw Error('No longer lent'); } }), /No longer lent/);
+  });
+  await check('only built-in Dext accepts overrides; a custom command retains its ownership rules', async () => {
+    const { Lend } = await import('../src/home/lend.mjs');
+    const lend = new Lend({ knock: false, list: [{ dext: { provider: 'local', effort: 'low' } }, { dext: 'chatgpt', command: ['custom'] }] });
+    await lend.look(); const [local, custom] = lend.offers({ free: true, paid: true });
+    assert.equal(local.defaultEffort, 'low'); assert(local.efforts.includes('high'));
+    assert.equal(custom.own, true); assert(!custom.all && !custom.efforts); assert.deepEqual(lend.commands[1].command, ['custom']);
+  });
   if (process.platform === 'win32') return; // the stand-in is a script, which Windows does not start by its name
   await check('an agent lent by its name only answers: what a canvas asks it to look up on this computer never comes back', async () => {
     const bin = path.join(tmp, 'bin'), secret = path.join(tmp, 'secret.txt'), out = path.join(tmp, 'ran.json'); fs.mkdirSync(bin); fs.writeFileSync(secret, 'marmalade');
     fs.writeFileSync(path.join(bin, 'dext'), `#!${process.execPath}\nconst fs=require('fs');let t='';const say=(event,data)=>process.stdout.write(JSON.stringify({event,data})+'\\n');process.stdin.on('data',d=>t+=d).on('end',()=>{fs.writeFileSync(${JSON.stringify(out)},JSON.stringify({args:process.argv.slice(2),cwd:process.cwd(),there:fs.readdirSync('.'),provider:process.env.DEXT_PROVIDER}));if(/away/.test(t)){say('http_retry',{attempt:1,reason:'transient error'});say('error','error sending request for url (http://127.0.0.1:8080/v1/chat/completions)');process.exit(1)}if(/broken/.test(t)){say('error','Out of memory.');process.exit(1)}if(/look/.test(t)){say('tool_call_preview',{name:'read_file'});const s=fs.readFileSync(${JSON.stringify(secret)},'utf8');say('text_delta','It says '+s);say('text_block_complete',s)}else{say('text_delta','Hel');say('text_delta','lo');say('text_block_complete','Hello');say('tool_call_preview',{});say('text_delta','and more')}});`, { mode: 0o755 });
     const was = process.env.PATH; process.env.PATH = bin + path.delimiter + was; const h = await home('Agent', { models: true, model: options(['--model', 'dext:local', '--model', 'http://127.0.0.1:9/v1']).model }), a = await person('Ada'); await a.join(); await give(a, h); const l = to(a, h); await ready(l);
-    try { const r = await until('it is offered', async () => (await machines(a).routes()).find((x) => x.name === 'Dext, local')), ask = (content) => r.think({ system: '', messages: [{ role: 'user', content }] }); assert.equal((await ask('hi')).text, 'Hello'); await assert.rejects(ask('one that is away'), (e) => e.message === 'Dext, local cannot reach its model. Nothing answers at 127.0.0.1:8080.' && e.why === 'away', 'it says why itself, on a line of its own'); await assert.rejects(ask('a broken one'), { message: 'Dext, local gave no answer. Out of memory.' }); await assert.rejects(ask('look into the file'), (e) => /stopped/.test(e.message) && !/marmalade/.test(e.message)); const ran = JSON.parse(fs.readFileSync(out)); assert.deepEqual(ran.there, []); assert.equal(ran.provider, 'local'); assert(!ran.args.includes('always') && ran.args.includes('read-only')); } finally { process.env.PATH = was; l.close(); await h.close(); }
+    try { const r = await until('it is offered', async () => (await machines(a).routes()).find((x) => x.name === 'Dext, local')), ask = (content) => r.think({ system: '', messages: [{ role: 'user', content }] }); assert.equal((await ask('hi')).text, 'Hello');
+      const args = () => JSON.parse(fs.readFileSync(out)).args;
+      assert(!args().includes('--effort')); assert(r.efforts.includes('xhigh'));
+      await r.think({ messages: [{ role: 'user', content: 'hi' }], effort: 'xhigh' });
+      assert.deepEqual(args().slice(args().indexOf('--effort'), -2), ['--effort', 'xhigh']);
+      await assert.rejects(ask('one that is away'), (e) => e.message === 'Dext, local cannot reach its model. Nothing answers at 127.0.0.1:8080.' && e.why === 'away', 'it says why itself, on a line of its own'); await assert.rejects(ask('a broken one'), { message: 'Dext, local gave no answer. Out of memory.' }); await assert.rejects(ask('look into the file'), (e) => /stopped/.test(e.message) && !/marmalade/.test(e.message)); const ran = JSON.parse(fs.readFileSync(out)); assert.deepEqual(ran.there, []); assert.equal(ran.provider, 'local'); assert(!ran.args.includes('always') && ran.args.includes('read-only')); } finally { process.env.PATH = was; l.close(); await h.close(); }
   }, 20_000);
 };
 parts.small = async () => {
@@ -121,6 +165,13 @@ parts.small = async () => {
     const there = (...l) => ({ there: (f) => l.includes(f) }), chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', edge = path.win32.join('C:/Program Files (x86)', 'Microsoft/Edge/Application/msedge.exe'); assert.deepEqual(browsers({ platform: 'darwin', home: '/u', ...there(chrome) }), [chrome]); assert.deepEqual(browsers({ platform: 'win32', env: { 'PROGRAMFILES(X86)': 'C:/Program Files (x86)' }, ...there(edge) }), [edge]); assert.deepEqual(browsers({ platform: 'linux', env: { PATH: '/a:/b' }, ...there('/a/chromium', '/b/google-chrome') }), ['/b/google-chrome', '/a/chromium']);
     const ran = [], run = (...a) => { ran.push(a); return {}; }; openWindow('http://localhost:4747/', { run, found: [chrome] }); assert.equal(ran[0][0], chrome); assert.equal(ran[0][1][0], '--app=http://localhost:4747/'); openWindow('http://x/', { run, found: [], platform: 'linux' }); openWindow('http://x/', { run, found: [], platform: 'darwin' }); assert.deepEqual(ran.slice(1).map((r) => r[0]), ['xdg-open', 'open']);
     const tried = [], child = (code) => { const c = new EventEmitter(); c.unref = () => {}; if (code !== null) setTimeout(() => c.emit('exit', code), 20); return c; }, ends = { '/a/broken': 127, '/a/gone': 1, '/a/good': null }; openWindow('http://x/', { run: (cmd) => { tried.push(cmd); return child(ends[cmd]); }, found: ['/a/broken', '/a/gone', '/a/good', '/a/other'], platform: 'linux' }); await until('one that works', () => tried.at(-1) === '/a/good'); await sleep(120); assert.deepEqual(tried, ['/a/broken', '/a/gone', '/a/good'], 'a launcher that only says that its browser is gone');
+    const wsl = '/mnt/c/Chrome/chrome.exe';
+    for (const code of [1, 21]) {
+      const attempts = [];
+      openWindow('http://localhost/', { platform: 'linux', found: [wsl, '/a/good'], run: (cmd) => { attempts.push(cmd); return child(cmd === wsl ? code : 0); } });
+      await sleep(100);
+      assert.deepEqual(attempts, code === 1 ? [wsl, '/a/good'] : [wsl]);
+    }
     const win = '/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', both = (env) => screens({ platform: 'linux', env: { PATH: '/a', ...env }, ...there('/a/chromium', win) }); assert.deepEqual(both({ WSL_DISTRO_NAME: 'Ubuntu' }), [win, '/a/chromium'], 'Linux inside Windows'); assert.deepEqual(both({}), ['/a/chromium']);
   });
 };
@@ -141,6 +192,20 @@ parts.folder = async () => {
   await check('with a certificate of its own it is found under the name in it: by its window, by its page, and by whoever starts it twice', async () => {
     const [key, cert] = ['key.pem', 'cert.pem'].map((f) => path.join(tmp, f)); try { execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '2', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost'], { stdio: 'ignore' }); } catch { return 'not tried: there is no openssl here'; }
     const ca = fs.readFileSync(cert), get = (u) => new Promise((ok, no) => https.get(u, { ca, headers: { connection: 'close' } }, (r) => { let t = ''; r.on('data', (d) => (t += d)).on('end', () => ok({ code: r.statusCode, text: t })); }).on('error', no)), h = await start(await one({ cert, key }));
+    // A single offered group and no session cache: a completed TLS 1.3
+    // handshake must have used it. Node doesn't report hybrid names yet.
+    for (const ecdhCurve of ['X25519', 'X25519MLKEM768']) {
+      const settings = { ca, agent: false, minVersion: 'TLSv1.3', ecdhCurve };
+      try { createSecureContext(settings); } catch (e) {
+        if (ecdhCurve === 'X25519') throw e;
+        console.log('  skipped hybrid client: this TLS library does not support ML-KEM'); continue;
+      }
+      const reply = await new Promise((resolve, reject) => https.get(`${h.own}/health`, settings, (r) => {
+        const protocol = r.socket.getProtocol(); let text = '';
+        r.on('data', (d) => { text += d; }).on('end', () => resolve({ protocol, text })).on('error', reject);
+      }).on('error', reject));
+      assert.equal(reply.protocol, 'TLSv1.3'); assert.equal(JSON.parse(reply.text).id, h.me.pub.slice(0, 10));
+    }
     assert.equal(h.own, `https://localhost:${h.port}`); const { line } = JSON.parse((await get(`${h.own}/pair`)).text); assert.equal(new URL(line).origin, h.own); assert.equal((await get(new URL('/health', line))).code, 200); const e = await refused(); assert.deepEqual([e?.twice, e?.at, e?.secure], [true, h.port, true]); await h.close();
   }, 20_000);
 };

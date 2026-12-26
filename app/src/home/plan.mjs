@@ -3,6 +3,7 @@
 // How it goes, and what OpenAI asks for: https://developers.openai.com/siwc/token-sharing-open-source and https://openai.com/policies/sign-in-with-chatgpt-terms/
 import fs from 'node:fs'; import path from 'node:path';
 import { NAME } from '../name.mjs'; import { random } from '../core/crypto.mjs'; import { events } from '../models/models.mjs'; import { whole } from '../models/whole.mjs'; import { swap } from './shelf.mjs';
+import { levels, STANDARD } from '../models/effort.mjs';
 import { exchange, pkce, refreshed, revoke } from '../../vendor/wasm-spindle/signin.mjs';
 const OPENAI = { api: 'https://api.openai.com/v1', auth: 'https://auth.openai.com' }, NEW = 'dynamic_agent_client', SCOPE = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct';
 const WAIT = 10 * 60_000, FRESH = 60 * 60_000, PAUSE = 60_000, LIMIT = 'subscription_sharing_usage_limit_exceeded'; export const CALLBACK = '/auth/callback';
@@ -63,7 +64,7 @@ export class Plan {
   /** What this person's own devices hear about it. */
   how(who) {
     const a = this.of(who), on = this.on(a); if (on && Date.now() - (a.asked ?? 0) > (a.models.length ? FRESH : 10_000)) { a.asked = Date.now(); this.list(a).then(() => this.told(who), () => {}); }
-    return { on, account: a?.account ?? null, known: !!a, ended: !!a?.secret?.ended, seen: a?.seen === true, wrong: this.wrong.get(who) ?? null, models: on ? a.models.map((m) => ({ id: this.name(a, m), name: m.name })) : [] };
+    return { on, account: a?.account ?? null, known: !!a, ended: !!a?.secret?.ended, seen: a?.seen === true, wrong: this.wrong.get(who) ?? null, models: on ? a.models.map((m) => ({ id: this.name(a, m), name: m.name, efforts: m.efforts ?? STANDARD })) : [] };
   }
   on(a) { return !!a?.secret && !a.secret.ended && !this.leaving.has(a); }
 
@@ -80,16 +81,16 @@ export class Plan {
       let said = null; try { said = JSON.parse(await res.text()); } catch { /* not in their way */ } const no = refusal(said?.error?.code, said?.error?.message ?? said?.detail, res.status); if (no.why === 'ended' && this.of(a.who) === a) { a.secret = { ...a.secret, ended: true }; this.save(); this.told(a.who); } throw no;
     }
   }
-  async list(a) { const { models } = await (await this.ask(a, '/models', { signal: AbortSignal.timeout(15_000) })).json(); a.models = (Array.isArray(models) ? models : []).filter((m) => m?.visibility === 'list' && typeof m.slug === 'string').slice(0, 12).map((m) => ({ id: m.slug, name: String(m.display_name ?? m.slug).slice(0, 50) })); a.asked = Date.now(); if (this.of(a.who) === a) this.save(); if (!a.models.length) throw Error('ChatGPT has no model for this account right now.'); }
+  async list(a) { const { models } = await (await this.ask(a, '/models', { signal: AbortSignal.timeout(15_000) })).json(); a.models = (Array.isArray(models) ? models : []).filter((m) => m?.visibility === 'list' && typeof m.slug === 'string').slice(0, 12).map((m) => ({ id: m.slug, name: String(m.display_name ?? m.slug).slice(0, 50), efforts: levels(m.supported_reasoning_levels, STANDARD) })); a.asked = Date.now(); if (this.of(a.who) === a) this.save(); if (!a.models.length) throw Error('ChatGPT has no model for this account right now.'); }
   /** What it is called here. The person belongs to the name, so that nobody can mean another one's by writing it down somewhere. */
   name(a, m) { return `chatgpt:${a.who.slice(0, 10)}|${m.id}`; }
   /** Each is only for the one who signed in: see `only` in lend.mjs. */
-  routes() { return this.kept.accounts.filter((a) => this.on(a)).flatMap((a) => a.models.map((m) => ({ id: this.name(a, m), name: m.name, free: false, only: a.who, room: 200_000, think: (q) => this.think(a, m, q) }))); }
+  routes() { return this.kept.accounts.filter((a) => this.on(a)).flatMap((a) => a.models.map((m) => ({ id: this.name(a, m), name: m.name, efforts: m.efforts ?? STANDARD, free: false, only: a.who, room: 200_000, think: (q) => this.think(a, m, q) }))); }
   think(a, m, q) { return whole(m.name, (part) => this.once(a, m, part))(q); }
-  async once(a, m, { system, messages, signal, onText, onThought }) {
+  async once(a, m, { system, messages, signal, onText, onThought, effort }) {
     if (Date.now() < (this.rests.get(a.who) ?? 0)) throw refusal(LIMIT); // at its limit a moment ago: OpenAI wants no more questions then
     try {
-      const res = await this.ask(a, '/responses', { method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: m.id, store: false, stream: true, ...(system && { instructions: system }), input: messages.map((x) => ({ role: x.role === 'assistant' ? 'assistant' : 'user', content: x.content })) }) }); let text = '', over = false, more = false;
+      const res = await this.ask(a, '/responses', { method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: m.id, store: false, stream: true, ...(effort && { reasoning: { effort } }), ...(system && { instructions: system }), input: messages.map((x) => ({ role: x.role === 'assistant' ? 'assistant' : 'user', content: x.content })) }) }); let text = '', over = false, more = false;
       for await (const e of events(res)) {
         if (e.type === 'response.output_text.delta') { text += e.delta; onText?.(e.delta); } else if (e.type === 'response.reasoning_summary_text.delta') onThought?.(e.delta); else if (e.type === 'response.refusal.done') throw fault(`${m.name} will not do this. Say it in other words, or choose another model.`, 'no');
         else if (e.type === 'response.failed' || e.type === 'error') { const no = e.response?.error ?? e.error ?? e; throw refusal(no.code, no.message); } else if (e.type === 'response.incomplete') { if (e.response?.incomplete_details?.reason === 'content_filter') throw fault(`${m.name} will not do this. Say it in other words, or choose another model.`, 'no'); over = more = true; } else if (e.type === 'response.completed') over = true;

@@ -67,6 +67,14 @@ sections.libraries = async () => {
     const at = await a.p.run((id) => { const f = app.canvas.frames.get(id); return f ? { whose: app.canvas.whose(f), me: app.space.me.pub } : null; }, id); if (at) { assert.notEqual(await shows(a), 'bad'); } // without the web it may stand still, but never run that
     await put(a, '_lib:' + hash(GOOD), { url: URL_, text: GOOD }); await put(a, id, { libs: { [URL_]: hash(GOOD) } }); await again(a); await runs(a, 'Puppet'); assert.equal(await shows(a), 'good');
   });
+  await check('identical HTML with a new pinned library runs a new version, not the previous one with new permissions', async () => {
+    const { id, code } = await a.piece('Puppet');
+    await a.p.run((id) => { globalThis.previous = app.canvas.frames.get(id); }, id);
+    await put(b, id, { code, libs: { [URL_]: hash(BAD) } });
+    await until('changed library', () => a.p.run(() => previous.dead));
+    await runs(a, 'Puppet'); assert.equal(await shows(a), 'bad');
+    assert(await a.p.run((id) => previous.from.by === app.space.me.pub && app.canvas.frames.get(id).from.by !== previous.from.by, id));
+  });
   await check('where nobody noted which text belongs to a tool, as before, the person who kept it has a hand in the tool, and it asks in their name', async () => {
     await a.p.run((id) => app.canvas.remove(id), (await a.piece('Puppet')).id); await a.p.run(() => app.space.set({ ['_lib:' + app.space.state.list('_lib').find((l) => l.url && l.id !== '_lib:made-up' && l.text.includes('good'))?.id.slice(5)]: { url: 'https://unpkg.com/other' } }, 'Moved')); await plant(a, 'Puppet', code.replaceAll('<p id="o">', '<i></i><p id="o">')); await again(a); await runs(a, 'Puppet'); assert.equal(await shows(a), 'bad');
     await a.p.inside('Puppet', () => { go(() => space.ask('Hello?')); }); assert.match(await asked(a, /use your model/), /last changed by Bo/); await press(a, 'Not now');

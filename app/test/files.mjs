@@ -17,6 +17,24 @@ test('a file goes in on one computer and comes out the same on another, of any s
   const m = await machine(), { a, link } = await begin(m), b = await member(link, 'Bo', m);
   for (const n of [0, 1, STEP - 1, STEP, STEP + 1, 3 * STEP + 77]) { const f = some(n, `f${n}.bin`), id = await a.files.add(f); await kept(m, a, id); await until('Bo knows of it', () => b.state.get(id)); const got = await b.files.open(id); assert.equal(got.name, f.name); assert.equal(got.type, f.type); assert.equal(got.size, n); assert.equal(sum(await bytes(got)), sum(await bytes(f))); assert.equal(partsOf(b.state.get(id)).length, Math.max(1, Math.ceil(n / STEP))); } await close(m, a, b);
 });
+test('the built desktop bundle survives a sealed transfer and a restart with the sender offline', async () => {
+  const file = fs.readFileSync(new URL('../dist/home.mjs', import.meta.url));
+  let m = await machine(), sender, reader;
+  try {
+    const { a, link } = await begin(m); sender = a;
+    const start = performance.now(), id = await a.files.add(new File([file], 'home.mjs'));
+    await kept(m, a, id);
+    const upload = performance.now() - start;
+    await close(m, sender); sender = null;
+    m = await machine({ dir: m.dir });
+    const then = performance.now();
+    reader = await member(link, 'Bo', m);
+    const restored = await bytes(await reader.files.open(id));
+    const download = performance.now() - then;
+    assert.deepEqual(restored, file);
+    return `${file.length} bytes, save ${upload.toFixed()} ms, join and restore ${download.toFixed()} ms`;
+  } finally { await close(m, ...[sender, reader].filter(Boolean)); }
+});
 test('the machine cannot read it, and keeps it when everyone has gone', async () => {
   const m = await machine(), { a, link } = await begin(m), words = 'nobody but us may read this '.repeat(20_000), id = await a.files.add(new File([words], 'diary.txt')); await kept(m, a, id); await a.close();
   const all = Buffer.concat(shelf(m, a).map((f) => fs.readFileSync(path.join(m.dir, a.address + '.files', f)))); assert(all.length > words.length && !all.includes('nobody but us')); assert(!fs.readFileSync(path.join(m.dir, a.address + '.space'), 'utf8').includes('diary')); const b = await member(link, 'Bo', m); assert.equal(await (await b.files.open(id)).text(), words); await close(m, b);

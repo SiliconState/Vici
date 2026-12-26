@@ -166,7 +166,13 @@ sections.hands = async () => {
   await check('moving and resizing a piece by its handle', async () => { await fit(); const was = await piece('Shopping'), id = was.id; await p.run((i) => app.canvas.hover(i), id); const [x, y] = await p.run(() => { const r = document.querySelector('.tab .name').getBoundingClientRect(); return [r.x + 15, r.y + 10]; }); await p.drag([x, y], [x + 90, y + 40]); await until('moved', async () => (await piece('Shopping')).x > was.x); });
   await check('a press on the title by which a tool can be dragged takes nothing away from what it may do', async () => {
     const code = `<h1 data-grab>Desk</h1><button onclick="space.ask('Say so').then((t) => { out.textContent += '[' + t + ']'; }, (e) => { out.textContent += '!' + e.message; })">Ask</button><output id="out"></output>`, out = () => p.inside('Desk', () => document.querySelector('#out').textContent);
-    await p.run((code) => app.space.set({ '_piece:desk': { name: 'Desk', code, x: 0, y: 5000, w: 320, h: 240 } }), code); await until('it runs', () => p.run(() => !!app.canvas.frames.get('_piece:desk')?.seen)); await p.run(() => app.canvas.fit(false, '_piece:desk')); await still(); const ask = async (n) => { await p.click(...(await p.find('Desk', 'button'))); await until(`answer ${n}`, async () => (await out()).split('[').length + (await out()).split('!').length - 2 === n); };
+    await p.run((code) => app.space.set({ '_piece:desk': { name: 'Desk', code, x: 0, y: 5000, w: 320, h: 240 } }), code); await until('it runs', () => p.run(() => !!app.canvas.frames.get('_piece:desk')?.seen)); await p.run(() => app.canvas.fit(false, '_piece:desk')); await still(); const ask = async (n) => {
+      await p.click(...(await p.find('Desk', 'button')));
+      if (n === 1) {
+        await until('approval for Desk', () => p.run(() => /Let “Desk” use your model/.test(document.querySelector('#cards').innerText)));
+        await p.run(() => document.querySelector('#cards .asks .primary').click());
+      }
+      await until(`answer ${n}`, async () => (await out()).split('[').length + (await out()).split('!').length - 2 === n); };
     await ask(1); await p.click(...(await p.find('Desk', 'h1'))); await sleep(200); await ask(2); assert.doesNotMatch(await out(), /!/); await p.run(() => app.space.set({ '_piece:desk': { $gone: true } }));
   });
   await check('what stands over a tool can be pressed while a model writes, a double click on its name renames it, and a click that moves nothing changes nothing', async () => { // with a real mouse: .click() would not notice

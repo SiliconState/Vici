@@ -36,7 +36,8 @@ const D=document,S=space,M=Math,N=Date.now,$=s=>D.querySelector(s),el=(t,p={})=>
 const T=16,BEAT=2000,cid=M.random().toString(36).slice(2,9),cls=[];
 let rm={p1:null,p2:null,bot:0,w1:0,w2:0,match:0},ppl=[],st=0,myQ=-1,pend={},beatAt=0,botT=0,trnT=0;
 if(piece.name)$('h1').textContent=piece.name;
-const me=()=>S.me.name,seatOf=()=>rm.p1===me()?1:rm.p2===me()?2:0,host=()=>rm.p1===me()||(!rm.p1&&rm.p2===me());
+let viewer=S.me.role==='viewer';
+const me=()=>S.me.name,seatOf=()=>viewer?0:rm.p1===me()?1:rm.p2===me()?2:0,host=()=>!viewer&&(rm.p1===me()||(!rm.p1&&rm.p2===me()));
 const pCol=(n,fb)=>ppl.find(p=>p.name===n)?.color||fb,adj=(a,b)=>M.abs((a/5|0)-(b/5|0))+M.abs(a%5-b%5)===1;
 const nbrs=i=>[i-5,i+5,i%5?i-1:-1,i%5<4?i+1:-1].filter(x=>x>=0&&x<25),cnt=b=>[b.split('1').length-1,b.split('2').length-1];
 for(let i=0;i<25;i++){const b=el('button',{className:'cl',ariaLabel:'Tile '+(i+1)});b.onclick=()=>pick(i);cls.push(b);$('#bd').append(b)}
@@ -72,6 +73,8 @@ function draw(){
   const bp=$('#bP'),bj=$('#bJ');bp.hidden=(rdy&&!st?.over)||s===2;bp.textContent=rm.p1===me()&&!rm.p2?'Play vs Bot':'Solo vs Bot';
   bj.hidden=!!s||(rdy&&!rm.bot);bj.textContent=!rm.p1?'Seat 1':rm.bot?'Challenge':'Join Seat 2';
   $('#bR').hidden=!st?.over||!s;$('#bL').hidden=!s;
+  bp.disabled=bj.disabled=viewer;
+  if(viewer&&!rdy)$('#msg').textContent='Spectating';
 }
 (function lp(){$('#bt').style.transform=`scaleX(${st&&!st.over&&beatAt?M.max(0,1-(N()-beatAt)/BEAT):0})`;requestAnimationFrame(lp)})();
 const setRm=v=>S.set('duel:room',v);
@@ -86,6 +89,6 @@ S.hear('dm',d=>{if(d?.cid!==cid&&host()&&st&&!st.over&&d.match===st.match&&d.tur
 S.hear('ds',d=>{if(d?.cid!==cid&&(!st||d.match>st.match||(d.match===st.match&&d.turn>=st.turn)))st=d,myQ=-1,beatAt=d.at||N(),draw()});
 S.hear('dh',d=>d?.cid!==cid&&host()&&st&&sendSt(st));
 S.hear('dc',d=>d?.cid!==cid&&popCh(d.by||'Fan',d.sym||'✦'));
-S.people(l=>{ppl=l;draw()});
+S.people(l=>{ppl=l;viewer=(l.find(p=>p.me)?.role??S.me.role)==='viewer';draw()});
 S.watch('duel:room',r=>{rm=r||{p1:null,p2:null,bot:0,w1:0,w2:0,match:0};if(rm.p1&&rm.p2&&host()&&(!st||rm.match>st.match))startM(rm.match||1);else if((!rm.p1||!rm.p2)&&st)st=0,clrT();else if(rm.p1&&rm.p2&&!st)S.say('dh',{cid});draw()});
 </script>

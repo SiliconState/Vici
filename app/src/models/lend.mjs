@@ -2,6 +2,7 @@
 // owner's other devices may always ask, and come first. Everyone else who does more here than look on may when the owner says so, for free models and for those that cost money apart. A route with `only` answers that
 // one person and is never spoken of: a sign-in with a plan of theirs, which no owner may lend. One with `own` is a plan as well, behind a program that is the owner's: it is
 // offered to the owner's devices, and to nobody else, whatever is switched on.
+import { accepts } from './effort.mjs';
 
 /** How long a question of somebody else may be, in letters, with all that goes along. How many of theirs may be under way or wait, and how many of everybody's. */
 const LETTERS = 400_000, EACH = 8, LINE = 40, GRACE = 60_000;
@@ -9,7 +10,7 @@ const LETTERS = 400_000, EACH = 8, LINE = 40, GRACE = 60_000;
 export class Lending {
   constructor({ together = 1 } = {}) { Object.assign(this, { together, routes: new Map(), running: new Map(), queue: [], turns: new Map(), busy: 0, n: 0 }); }
   /** What the others hear about the models here. `lends` is { free, paid }: which of them are for everyone. */
-  offers(lends = {}) { return [...this.routes].filter(([, r]) => !r.only).slice(0, 20).map(([id, r]) => ({ id, name: r.name, free: r.free !== false, ...(r.room && { room: r.room }), ...(r.ample && { ample: true }), ...(r.lines && { lines: r.lines }), ...(r.own ? { own: true } : lends[kindOf(r)] && { all: true }) })); }
+  offers(lends = {}) { return [...this.routes].filter(([, r]) => !r.only).slice(0, 20).map(([id, r]) => ({ id, name: r.name, free: r.free !== false, ...(r.efforts?.length && { efforts: r.efforts }), ...(accepts(r, r.defaultEffort) && { defaultEffort: r.defaultEffort }), ...(r.room && { room: r.room }), ...(r.ample && { ample: true }), ...(r.lines && { lines: r.lines }), ...(r.own ? { own: true } : lends[kindOf(r)] && { all: true }) })); }
   /** An agent on this computer waits its turn too. A stopped job can leave the line without waiting for the model. */
   think(route, question) {
     const { signal } = question; signal.throwIfAborted();
@@ -51,6 +52,7 @@ export class Lending {
         const say = (m) => job.sid && send(job.sid, d.id, m);
         if (!r) return void say({ error: 'This machine no longer has that model.' });
         if (this.running.has(k)) return;
+        if (d.effort !== undefined && !accepts(r, d.effort)) return void say({ error: 'This model does not offer that effort. Choose Auto or another level.' });
         const system = typeof d.system === 'string' ? d.system : '', messages = d.messages.filter((m) => typeof m?.content === 'string').slice(-40).map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content }));
         if (this.queue.length >= LINE + (who ? 0 : 20) || this.running.size >= LINE + 20) return void say({ error: 'This machine has too much to do.' });
         if (who && [...this.running.values()].filter((j) => j.who === who).length >= EACH) return void say({ error: `That is too much at once for a model of somebody else’s: ${EACH} questions of yours are waiting already.` });
@@ -69,11 +71,12 @@ export class Lending {
             job.stop.signal.throwIfAborted();
             const now = this.routes.get(d.model);
             if (!now || now.near !== r.near || !allowed(from.by, now) || !allowed(from.by, r)) throw Error('That model is no longer available to you.');
+            if (d.effort !== undefined && !accepts(now, d.effort)) throw Error('This model no longer offers that effort. Choose Auto or another level.');
           };
           const beforeSend = refresh || r.checkSaved ? async () => { await Promise.all([refresh?.(), r.checkSaved?.()]); check(); } : check;
           try {
             if (beforeSend === check) check(); else await beforeSend();
-            const out = await r.think({ system, messages, signal: job.stop.signal, talk, beforeSend, onText: (t) => { part += t; timer ??= setTimeout(push, 60); }, onThought: (h) => { mind += h; timer ??= setTimeout(push, 60); } });
+            const out = await r.think({ system, messages, effort: d.effort, signal: job.stop.signal, talk, beforeSend, onText: (t) => { part += t; timer ??= setTimeout(push, 60); }, onThought: (h) => { mind += h; timer ??= setTimeout(push, 60); } });
             clearTimeout(timer); push(); job.result = { done: true, text: out.text ?? (job.follow ? job.text : undefined) };
           } catch (e) { job.result = { error: e.message, ...(e.why && { why: e.why }) }; }
           finally { clearTimeout(timer); clearInterval(job.beat); talk.end?.(); }
