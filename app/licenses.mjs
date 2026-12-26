@@ -50,7 +50,10 @@ export function inTiny(targets) {
 export const inNode = (version, text) => [[`Node.js ${version}, and what is in it`, 'MIT and others', text.replaceAll('\r', '').trim()]];
 
 /** The whole file. `parts`: [what it is about, its list]. */
-export const licenses = (parts, more = '') => `${NAME} ${VERSION}
-Project and build instructions: ${SOURCE}
+export const licenses = (parts, more = '') => `${NAME} ${VERSION} — GNU Affero General Public License v3.0 only (AGPL-3.0-only)
+Release source: ${SOURCE}/tree/v${VERSION}
+Build instructions: ${SOURCE}/blob/v${VERSION}/docs/develop.md
 
+${fs.readFileSync(at('..', 'LICENSE'), 'utf8')}
+${bar}
 ${NAME} ${VERSION} is built with the work of others. Here they are, with the words of their licences.\n${more && `\n${more}\n`}\n\n${parts.map(([what, l]) => `${what.toUpperCase()}\n\n${list(l)}`).join('\n\n')}`;

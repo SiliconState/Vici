@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.0.11 (2026-12-26)
+
+Vici is now open source under the [GNU Affero General Public License, version 3 only](LICENSE). The desktop remembers your identity and canvases across browser changes. Tools ask before using more of your computer or changing the canvas.
 
 - The **Model** panel remembers reasoning effort per model. Preview and **Saw** show the request, including the level used after a fallback.
 - Tools can dictate from an approved microphone track in supporting browsers. **Stop** releases capture. The canvas explains browser and device errors separately.
@@ -12,7 +14,7 @@
 - Find can show a record even without a matching view. Files distinguishes same-name attachments. Review shows export eligibility and warns about stale lists. Sharing personal code and restoring a canvas ask before replacing shared work.
 - When a direct connection drops, Vici checks whether the other person is still reachable through another peer or machine before marking them away.
 - Desktop builds compress static pages and scripts once at build time. Node uses native base64url conversion for file transfers.
-- The download page links to the release source and third-party licences. Publishing checks staged files against the build inventory.
+- The download page links to the matching source and licences. Publishing checks staged files against the build inventory.
 
 ## 0.0.10 (2026-12-25)
 

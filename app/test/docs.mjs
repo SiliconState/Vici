@@ -1,7 +1,7 @@
 // The guides say what is there: their links lead somewhere, every name in them exists, and nothing a tool can call is left out.
 import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 import { parser } from '@lezer/javascript'; import { check, done } from './check.mjs'; import { options } from '../dist/home.mjs'; import { DOWNLOADS, SEALED } from '../src/web/downloads.mjs'; import { NAME, SITE, SOURCE, VERSION } from '../src/name.mjs'; import { PROVIDERS } from '../src/models/providers.mjs';
-const root = fileURLToPath(new URL('../..', import.meta.url)), read = (f) => fs.readFileSync(path.join(root, f), 'utf8'), guides = fs.readdirSync(path.join(root, 'docs')).filter((f) => f.endsWith('.md')).map((f) => 'docs/' + f), all = ['README.md', 'SECURITY.md', 'CHANGELOG.md', 'app/README.md', 'app/tiny/README.md', ...guides], bare = (t) => t.replace(/```[\s\S]*?```/g, '');
+const root = fileURLToPath(new URL('../..', import.meta.url)), read = (f) => fs.readFileSync(path.join(root, f), 'utf8'), guides = fs.readdirSync(path.join(root, 'docs')).filter((f) => f.endsWith('.md')).map((f) => 'docs/' + f), all = ['README.md', 'CONTRIBUTING.md', 'SECURITY.md', 'CHANGELOG.md', 'app/README.md', 'app/tiny/README.md', ...guides], bare = (t) => t.replace(/```[\s\S]*?```/g, '');
 /** The name that GitHub gives a heading in a link. */
 const slug = (h) => h.trim().toLowerCase().replace(/<[^>]*>/g, '').replace(/[`*]/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ /g, '-'), headings = (f) => new Set([...bare(read(f)).matchAll(/^#+ (.+)$/gm)].map((m) => slug(m[1])));
 
@@ -33,6 +33,22 @@ await check('downloads link to release source and notices, not the web build’s
   const page = read('app/dist/web/get/index.html');
   assert(page.includes(`href="${SOURCE}/tree/v${VERSION}"`));
   assert(page.includes(`href="${SOURCE}/releases/latest/download/licenses.txt"`));
+});
+await check('the release names the same version, licence and matching source across builds', () => {
+  const license = 'AGPL-3.0-only', text = read('LICENSE'), source = `${SOURCE}/tree/v${VERSION}`;
+  assert.match(text, /^GNU AFFERO GENERAL PUBLIC LICENSE\r?\nVersion 3,/);
+  const lock = JSON.parse(read('app/package-lock.json'));
+  assert.equal(lock.version, VERSION);
+  for (const pkg of [JSON.parse(read('app/package.json')), lock.packages['']]) {
+    assert.equal(pkg.version, VERSION);
+    assert.equal(pkg.license, license);
+  }
+  assert(read('app/tiny/Cargo.toml').includes(`license = "${license}"`));
+  for (const file of ['web/licenses.txt', 'extension/licenses.txt', 'licenses.txt']) {
+    if (file === 'licenses.txt' && !fs.existsSync(path.join(root, 'app/dist', file))) continue;
+    const notices = read('app/dist/' + file);
+    for (const value of [license, text, source]) assert(notices.includes(value), file);
+  }
 });
 await check('every copy names the work of others in it', () => {
   const need = Object.keys(JSON.parse(read('app/package.json')).dependencies); for (const at of ['web', 'extension']) { const t = read(`app/dist/${at}/licenses.txt`); assert(t.includes(SOURCE)); for (const n of [...need, 'Geist', 'SIL Open Font License']) assert(t.includes(n), `${at}: ${n}`); }

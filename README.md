@@ -148,9 +148,9 @@ You need [Node](https://nodejs.org) 22 or later, and building takes about a seco
 
 ## Licence
 
-None has been chosen for Vici itself yet. The work of others in it is named, with their licences, in the `licenses.txt` that comes with every copy.
+Vici is free software under the [GNU Affero General Public License, version 3 only](LICENSE) (AGPL-3.0-only). Third-party software, fonts and other assets retain their own licences. See `licenses.txt` in the build and the notices in the extension.
 
-[Reporting a security issue](SECURITY.md)
+[Contributing](CONTRIBUTING.md) · [Reporting a security issue](SECURITY.md)
 
 ---
 
