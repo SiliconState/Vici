@@ -1,28 +1,48 @@
 # Changelog
 
-## Not released yet
+## 0.0.10 (2026-12-25)
 
-- **See how it was done.** Press the line over an answer in the chat, and you see what the model was given, what it thought, wrote and tried, what went wrong and what it was told then, also while it is at it. **Show thinking** does that for every answer, or say so in the bar. Only you see how yours was done, and it stays in your browser. An agent's steps are there too. When you come back later, **Saw** still opens: your words, the tools and how many records there were, but not what was in them.
-- **See what was changed.** Each edit to a tool stands by itself in the steps: what was there, what is there now, and the words that differ. A tool that is mended is compared with the last try. New code has its colours, records and tools are listed by name, and what a model was given is sorted into its parts, with all of it word for word at the end.
-- **Several things in one request** are done at the same time. The model sees that they are several, and each part stands under the request with how far it is, a stop of its own and its own result. Two tools that are made at once no longer end up in the same place.
-- **The eye beside a draft** shows what will be sent at the end of the chat, where the request will stand, and follows while you write. It was a window of its own.
-- **A model at home with a lot of room gets to use it.** Vici finds out how much llama.cpp was started with, and lets it read that much of a large canvas. Until now every model at home got to see the same small part. **Read more of a large canvas**, under **Model**, changes that for each model. If it does only a few things at a time, the parts of a request wait their turn.
-- A tool can show how your requests are worked out in a way of its own, with `space.thinking`.
-- A request that fails at once now stands in the chat at once. Until now it could be missing there until you asked for something else.
-- **A number you mark and type over is replaced,** also when somebody changes the list just before your first digit. Until now the new digits could end up beside the old ones, so that 12.5 became 312.5. And when somebody puts a number back to what it was before you changed it, you see that too.
-- When the model asks you something, that is an answer like any other, and what you say next is taken for the reply. Until now it looked as if the request had failed. The settings for models, the examples of a tool and the review of records say what they do in plainer words.
-- Refreshing the page brings back active agent jobs and their controls. When making a tool, the same tab can reconnect to a model turn that is still there, without asking twice.
-- Requests from links stay whole and separate from unsent drafts. Choose to use only models on this device, or to leave out what is in the records. A missing model you chose no longer sends your request elsewhere.
-- See whether a model answered, made a tool or met your saved examples. Compare changes on a disposable copy before accepting them. On the web, a tool that needs Linux no longer passes its trial by pretending it worked.
-- Allow a request once, dismiss it for now, or change a saved permission. Choose who an invitation is for before making a link, or send just a file. Copies say which attachments are missing and check the file parts when opened.
-- Review records, resolve conflicting decisions and export only current, verified rows. Forms have more room on phones. Tools can follow changed records and keep heavy work on this device with a time limit.
-- Tools can ask to use your microphone, camera or a screen, window or tab you choose. Allow once and stop from the canvas. Access never carries over to a new version or a reload.
-- Stop cancels changes and answers still waiting to be saved. Switching to **Only for me** during a check cancels the shared save. If the examples change, the old checks no longer count.
-- Model choices and privacy settings follow across tabs. A failed server change leaves the working address in place. A tool allowed to ask a free model without a prompt cannot fall back to a paid one.
-- Revoking a permission also stops requests and changes still waiting for that permission, including file additions and commands. A tested edit cannot replace a newer personal version saved in another tab.
-- Clearing the tool in the bar with × keeps it cleared even if a previous click is still catching up. If you ticked **Only for me**, your draft keeps that choice.
-- Browse records and files in spaced rows. Records with the same title show their IDs. Unsent review notes stay with each record while the window is open. Export from the list.
-- On small screens, long tool names leave more room to type.
+You can see how a model came to its answer: what it was given, what it thought, and every single thing it changed. One request can ask for several things, and they are done at the same time. And a model on your own computer gets to use all the room it has.
+
+**See how it was done**
+- **Press the line over an answer in the chat,** and you see what the model was given, what it thought, wrote and tried, what went wrong and what it was told then, also while it is at it. **Show thinking** does that for every answer, or say so in the bar. An agent's steps are there too
+- **See what was changed.** Each edit to a tool stands by itself: what was there, what is there now, and the words that differ. A tool that is mended is compared with the last try. New code has its colours, and what a model was given is sorted into its parts, with all of it word for word at the end
+- **Only you see how yours was done,** and it stays in your browser. When you come back later, **Saw** still opens: your words, the tools and how many records there were, but not what was in them
+- **The eye beside a draft** shows what will be sent at the end of the chat, where the request will stand, and follows while you write. It was a window of its own
+- **A tool can show it in a way of its own,** with `space.thinking`. If somebody else made the tool, it has to ask you first
+
+**Asking for things**
+- **Several things in one request** are done at the same time. The model sees that they are several, and each part stands under the request with how far it is, a stop of its own and its own result. Two tools that are made at once no longer end up in the same place
+- **When the model asks you something,** that is an answer like any other, and what you say next is taken for the reply. Until now it looked as if the request had failed
+- **You see what came of it:** whether a model answered, made a tool or met your saved examples. A request that fails at once stands in the chat at once
+- **Requests from links** stay whole, and apart from what you have not sent yet
+- **Clearing the tool in the bar** with × keeps it cleared, and a draft that is only for you stays that way
+
+**Models**
+- **A model at home with a lot of room gets to use it.** Vici finds out how much llama.cpp was started with, and lets it read that much of a large canvas. Until now every model at home got to see the same small part. **Read more of a large canvas**, under **Model**, changes that for each model. If it does only a few things at a time, the parts of a request wait their turn
+- **You choose where your words go:** only to models on this device, or without what is in the records. When a model you chose is missing, your request no longer goes elsewhere. The choice holds in all your tabs
+- **A tool that may ask a free model** cannot fall back to one that costs something
+
+**When the page is loaded again**
+- **Agents' jobs** are there again, with their controls, and a tool that is being made goes on where it was, without asking the model twice
+
+**Numbers and lists**
+- **A number you mark and type over is replaced,** also when somebody changes the list just before your first digit. Until now the new digits could end up beside the old ones, so that 12.5 became 312.5. And when somebody puts a number back to what it was before you changed it, you see that too
+
+**Trying a change, and taking it back**
+- **Compare a change** on a copy that is thrown away afterwards, before you accept it. On the web, a tool that needs Linux no longer passes its trial by pretending that it worked
+- **Stop** also stops what is still waiting to be saved. Switching to **Only for me** during a trial keeps the change from the others, and once the examples have changed, the old trial no longer counts
+- **A change that you have tried** cannot replace a newer version of your own from another tab
+
+**What tools may do**
+- **Microphone, camera, and a screen, window or tab you choose:** a tool can ask for them. You allow it once, and stop it from the canvas. It never carries over to a new version, or to the next time you load the page
+- **Allow something once,** dismiss it for now, or change what you have allowed before. When you take it back, whatever was still waiting for it stops as well
+
+**Records, files and invitations**
+- **Records and files** stand in rows with some space around them, and those with the same title show their IDs. You can go through records, settle decisions that contradict each other, and export only the rows that are current and checked
+- **Choose who an invitation is for** before you make the link, or send just a file. A copy says which attachments are missing, and is checked when it is opened
+- **On a phone,** forms have more room, and so do your words when a tool has a long name
+- **For whoever writes tools:** a tool can follow which records have changed, and do heavy work on this device with a time limit
 
 ## 0.0.9 (2026-12-24)
 

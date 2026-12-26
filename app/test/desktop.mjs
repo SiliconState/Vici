@@ -202,11 +202,11 @@ async function linuxTests(download) {
     });
     const port = await freePort(), url = `http://localhost:${port}/`, web = `http://127.0.0.1:${port}/`;
     const json = async (page) => (await fetch(web + page, { signal: AbortSignal.timeout(2000) })).json();
-    const old = at('earlier'), previous = VERSION.replace(/\d$/, (n) => n === '0' ? '9' : String(n - 1));
+    const old = at('earlier'), [x, y, z] = VERSION.split('.').map(Number), previous = (z ? [x, y, z - 1] : y ? [x, y - 1, 9] : [x - 1, 9, 9]).join('.'); // counted, not cut off: before 0.0.10 comes 0.0.9
     await check('with no options it opens a window and keeps serving after that window closes, even if two copies start together', async () => {
       // Give just the test copy a private default port and a different version, without changing the size of the Node program.
       const b = fs.readFileSync(download), main = elf(b, process.arch === 'x64' ? 62 : 183);
-      const source = main.toString().replace(JSON.stringify(VERSION), JSON.stringify(previous)).replace(/port:(\s*)4747/, `port:$1${port}`).replace('--port N  ', '--port N ');
+      const source = main.toString().replace(JSON.stringify(VERSION), JSON.stringify(previous).padEnd(VERSION.length + 2)).replace(/port:(\s*)4747/, `port:$1${port}`).replace('--port N  ', '--port N ');
       assert.equal(Buffer.byteLength(source), main.length); main.write(source); fs.writeFileSync(old, b, { mode: 0o755 });
       const a = launch(old), other = launch(old), live = await started();
       assert([a.pid, other.pid].includes(live.pid)); assert.equal(live.url, url);
