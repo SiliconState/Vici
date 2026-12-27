@@ -47,10 +47,15 @@ export function inTiny(targets) {
   }
   return [...[...found].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, [how, text]]) => [name, how, text]), ['The Rust standard library', 'MIT OR Apache-2.0', MIT('The Rust Project Contributors')], ['musl libc', 'MIT', MIT('2005-2020 Rich Felker, et al.')]];
 }
+/** The sign-in helper is bundled into home.mjs as well as the desktop executables. */
+export const inProgram = (runtime = []) => [
+  ['Wasm Spindle (signin.mjs)', 'MIT', fs.readFileSync(at('vendor/wasm-spindle/licenses/Spindle.txt'), 'utf8').trim()],
+  ...runtime,
+];
 export const inNode = (version, text) => [[`Node.js ${version}, and what is in it`, 'MIT and others', text.replaceAll('\r', '').trim()]];
 
 /** The whole file. `parts`: [what it is about, its list]. */
-export const licenses = (parts, more = '') => `${NAME} ${VERSION} — GNU Affero General Public License v3.0 only (AGPL-3.0-only)
+export const licenses = (parts, more = '') => `${NAME} ${VERSION} — Apache License, Version 2.0 (Apache-2.0)
 Release source: ${SOURCE}/tree/v${VERSION}
 Build instructions: ${SOURCE}/blob/v${VERSION}/docs/develop.md
 

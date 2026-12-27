@@ -113,7 +113,7 @@ The page at `/get` leads to the newest release on GitHub. It expects the files i
 ### Release checks for maintainers
 
 - Review the exact release commit, including the dependency locks and static headers. Run `node build.mjs --desktop` and `node test/desktop.mjs`. The latter checks the actual Windows executable and runs the Linux installer in a temporary home on Linux. On Windows also test install, startup, upgrade and uninstall as a standard user. Test the optional relay with `node test/relay.mjs` and coturn on PATH, or set `TURNSERVER` to its full path to include it in `node test/all.mjs`.
-- Publish the matching source and build instructions at the release tag `vX.Y.Z` **before** distributing the app. For modified hosted builds, update `SOURCE` and `VERSION` to point to your corresponding source. Preserve `LICENSE` and the third-party notices. A static host is trusted to deliver the code: restrict deploy access, require review and MFA, and check the deployed files and headers. The comparison is not a signature or proof that every visitor receives the same code.
+- For official releases, publish the matching source and build instructions at the release tag `vX.Y.Z` before distributing the app. Keep `SOURCE` and `VERSION` accurate. Include the [Apache License, Version 2.0](../LICENSE) and preserve third-party notices. A static host is trusted to deliver the code: restrict deploy access, require review and MFA, and check the deployed files and headers. The comparison is not a signature or proof that every visitor receives the same code.
 - **Windows:** the release owner must verify publisher identity and obtain a trusted code-signing service or certificate. Sign and timestamp the final executable after packaging and testing, verify with `signtool verify /pa /v`, then generate the release checksums. Keep signing keys out of the build tree. Signing does not guarantee SmartScreen reputation. WinGet or Store listing is a separate publisher submission.
 - **Linux:** sign the final checksum list with the release owner's signing key, publish the detached signature and distribute its fingerprint independently. If packaging for a distro, follow its maintainer and signing process. Neither local menu registration nor a SHA-256 checksum registers the publisher.
 
@@ -125,7 +125,7 @@ The page at `/get` leads to the newest release on GitHub. It expects the files i
 
 | | Used for | Licence |
 | :--- | :--- | :--- |
-| [Wasm Spindle](https://github.com/SiliconState/WASM_Spindle) | Linux and the models' keys in the Chrome extension | its own list is in [`THIRD-PARTY.md`](../app/vendor/wasm-spindle/THIRD-PARTY.md) |
+| [Wasm Spindle](https://github.com/SiliconState/WASM_Spindle) | Sign-in code in the desktop and home programs; Linux and the models' keys in the Chrome extension | [MIT](../app/vendor/wasm-spindle/licenses/Spindle.txt) for the sign-in code. The extension includes [other components](../app/vendor/wasm-spindle/THIRD-PARTY.md) under their own terms. |
 | [CodeMirror](https://codemirror.net) | the code window | MIT |
 | [noble](https://paulmillr.com/noble/) | cryptography where the browser offers none | MIT |
 | [Geist](https://vercel.com/font) | the typeface | SIL Open Font License |

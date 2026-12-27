@@ -35,8 +35,10 @@ await check('downloads link to release source and notices, not the web build’s
   assert(page.includes(`href="${SOURCE}/releases/latest/download/licenses.txt"`));
 });
 await check('the release names the same version, licence and matching source across builds', () => {
-  const license = 'AGPL-3.0-only', text = read('LICENSE'), source = `${SOURCE}/tree/v${VERSION}`;
-  assert.match(text, /^GNU AFFERO GENERAL PUBLIC LICENSE\r?\nVersion 3,/);
+  const license = 'Apache-2.0', text = read('LICENSE'), source = `${SOURCE}/tree/v${VERSION}`;
+  assert.match(text, /^\s*Apache License\s+Version 2\.0, January 2004/);
+  assert(text.includes('END OF TERMS AND CONDITIONS'));
+  for (const guide of ['README.md', 'CONTRIBUTING.md']) assert(read(guide).includes(`(${license})`), guide);
   const lock = JSON.parse(read('app/package-lock.json'));
   assert.equal(lock.version, VERSION);
   for (const pkg of [JSON.parse(read('app/package.json')), lock.packages['']]) {
@@ -47,7 +49,9 @@ await check('the release names the same version, licence and matching source acr
   for (const file of ['web/licenses.txt', 'extension/licenses.txt', 'licenses.txt']) {
     if (file === 'licenses.txt' && !fs.existsSync(path.join(root, 'app/dist', file))) continue;
     const notices = read('app/dist/' + file);
-    for (const value of [license, text, source]) assert(notices.includes(value), file);
+    assert(notices.startsWith(`${NAME} ${VERSION} — Apache License, Version 2.0 (${license})\n`), file);
+    for (const value of [text, source]) assert(notices.includes(value), file);
+    if (file === 'licenses.txt') assert(notices.includes(read('app/vendor/wasm-spindle/licenses/Spindle.txt').trim()), file);
   }
 });
 await check('every copy names the work of others in it', () => {

@@ -417,6 +417,11 @@ sections.cut = async () => {
 
 sections.panel = async () => {
   const a = await visit('panel', size), { p } = a, title = () => p.run(() => document.querySelector('#sheet .title').value), foot = () => p.run(() => document.querySelector('#sheet footer').innerText);
+  await check('the licence in the panel opens the notices shipped with this copy', async () => {
+    await p.run(() => app.sheet.toggle(true));
+    assert.equal(await p.run(() => document.querySelector('#sheet footer a[href="licenses.txt"]')?.textContent), 'Apache 2.0');
+    assert.match(await p.run(async () => (await (await fetch('licenses.txt')).text()).split('\n')[0]), /\(Apache-2\.0\)$/);
+  });
   await check('a name is written to its end, whatever the others do meanwhile', async () => {
     await p.run(() => { app.sheet.toggle(true); const i = document.querySelector('#sheet .title'); i.focus(); i.select(); }); await p.type('Ga'); const was = await foot(); await set(p, { '_piece:board': { x: 16 } }); await sleep(400); await p.type('r'); await p.run(() => app.sheet.pair(app.sheet.extras.pair, true)); /* as at the start, when it may take longer than somebody needs to open the panel */ await p.type('de'); await p.run(() => app.sheet.draw()); await p.type('n'); assert.equal(await title(), 'Garden'); await p.run(() => document.querySelector('#sheet .title').blur()); await until('it has the name', () => p.run(() => app.space.state.get('_canvas:main').name === 'Garden')); await until('and then all that is new is shown', async () => (await foot()) !== was);
   });

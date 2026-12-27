@@ -39,7 +39,13 @@ parts.doors = async () => {
     for (const u of ['/../home.json', '/..%2fhome.json', '/%2e%2e/home.json', '//etc/passwd', '/home.json', '/canvases', `/.${NAME.toLowerCase()}/home.json`, '/frame.html/..', '/\\..\\home.json', '/%00', '/%']) assert.equal((await ask(h.port, u)).code, 404, u); assert.equal((await ask(h.port, '/', { method: 'POST' })).code, 405); });
   await check('compressed desktop assets and the plain fallback deliver exactly the built files', async () => {
     for (const file of ['canvas.js', 'frame.html', 'licenses.txt', 'offline.js']) {
-      const expected = fs.readFileSync(new URL('../dist/web/' + file, import.meta.url));
+      let expected = fs.readFileSync(new URL('../dist/web/' + file, import.meta.url));
+      if (file === 'licenses.txt') {
+        const notices = (await ask(h.port, '/licenses.txt')).text;
+        assert(notices.startsWith(expected.toString()));
+        assert(notices.includes(fs.readFileSync(new URL('../vendor/wasm-spindle/licenses/Spindle.txt', import.meta.url), 'utf8').trim()));
+        expected = Buffer.from(notices);
+      }
       for (const [accept, gzip] of [['br, gzip;q=0.5', true], ['gzip;q=0, identity', false], ['gzip', true]]) {
         const r = await fetch(`http://127.0.0.1:${h.port}/${file}`, { headers: { 'accept-encoding': accept } });
         assert.equal(r.headers.get('vary'), 'Accept-Encoding');

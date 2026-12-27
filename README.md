@@ -148,7 +148,7 @@ You need [Node](https://nodejs.org) 22 or later, and building takes about a seco
 
 ## Licence
 
-Vici is free software under the [GNU Affero General Public License, version 3 only](LICENSE) (AGPL-3.0-only). Third-party software, fonts and other assets retain their own licences. See `licenses.txt` in the build and the notices in the extension.
+Vici is open source under the [Apache License, Version 2.0](LICENSE) (Apache-2.0). Third-party software, fonts and data retain their own terms. See `licenses.txt` in the build and the [notices in the extension](app/vendor/wasm-spindle/THIRD-PARTY.md).
 
 [Contributing](CONTRIBUTING.md) · [Reporting a security issue](SECURITY.md)
 

@@ -2,7 +2,7 @@
   "name": "space-canvas",
   "version": "0.0.11",
   "private": true,
-  "license": "AGPL-3.0-only",
+  "license": "Apache-2.0",
   "type": "module",
   "description": "A shared canvas that can change itself, on the computers of the people using it.",
   "scripts": {

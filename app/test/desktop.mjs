@@ -242,6 +242,9 @@ async function linuxTests(download) {
       assert.notEqual(active().pid, was); assert.equal(called('windows').length, 4);
       assert.deepEqual(await json('health'), { ...before, version: VERSION }); assert(read(canvas).startsWith(kept));
       assert.equal(fs.readlinkSync(`/proc/${active().pid}/exe`), installed);
+      const notices = await (await fetch(web + 'licenses.txt')).text();
+      assert(notices.startsWith(`${NAME} ${VERSION} — Apache License, Version 2.0 (Apache-2.0)`));
+      assert(notices.includes(read(path.join(dist, '../vendor/wasm-spindle/licenses/Spindle.txt')).trim()));
       const size = fs.statSync(canvas).size; await ana.set({ 'task:2': { title: 'after' } }); await until('kept by the new one', () => ana.home.state === 'open' && ana.home.saved && fs.statSync(canvas).size > size, 5000); await ana.close();
       assert((await run(installed, 'status')).includes(url)); assert((await run(installed, '--help')).includes('--model')); assert.equal((await run(installed, '--version')).trim(), `${NAME} ${VERSION}`);
       // If the menu cannot be replaced, the old version must be put back and started again.

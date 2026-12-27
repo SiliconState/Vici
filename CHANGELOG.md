@@ -2,12 +2,13 @@
 
 ## Not released yet
 
+- Vici now uses the [Apache License, Version 2.0](LICENSE). Earlier releases keep their original terms.
 - Switch between DeepSeek **Flash** and **Pro** on one line with one key. The **Effort** slider goes up to **Max** on both.
 - **Connection options** has labeled relay fields with room between them. Username and password sit side by side when they fit.
 
 ## 0.0.11 (2026-12-26)
 
-Vici is now open source under the [GNU Affero General Public License, version 3 only](LICENSE). The desktop remembers your identity and canvases across browser changes. Tools ask before using more of your computer or changing the canvas.
+Vici 0.0.11 was released under the [GNU Affero General Public License, version 3 only](https://github.com/SiliconState/Vici/blob/v0.0.11/LICENSE). The desktop remembers your identity and canvases across browser changes. Tools ask before using more of your computer or changing the canvas.
 
 - The **Model** panel remembers reasoning effort per model. Preview and **Saw** show the request, including the level used after a fallback.
 - Tools can dictate from an approved microphone track in supporting browsers. **Stop** releases capture. The canvas explains browser and device errors separately.

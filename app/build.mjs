@@ -7,7 +7,7 @@
 import { gzipSync } from 'node:zlib';
 import { files } from './inventory.mjs';
 import esbuild from 'esbuild'; import { parser } from '@lezer/javascript'; import { execFileSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { createHash } from 'node:crypto'; import { fileURLToPath } from 'node:url';
-import { CARRY_CSP, FRAME_CSP, FRAME_HEADERS, HOST_FILE, PAGE_CSP, WEB_CSP, vercelFile } from './src/extension/sealed.mjs'; import { manifestFrom } from './src/extension/manifest.mjs'; import { GET, HOUSE, NAME, SITE, SOURCE, VERSION } from './src/name.mjs'; import { DOWNLOADS, RELEASE, SEALED, at as fileAt } from './src/web/downloads.mjs'; import { FONTS, facesOf } from './src/canvas/fonts.mjs'; import { inNode, inPage, inTiny, licenses } from './licenses.mjs'; import { nodeLicense, version as nodeVersion } from './desktop/node.mjs'; import { dressOf, varsOf } from './src/canvas/theme.mjs';
+import { CARRY_CSP, FRAME_CSP, FRAME_HEADERS, HOST_FILE, PAGE_CSP, WEB_CSP, vercelFile } from './src/extension/sealed.mjs'; import { manifestFrom } from './src/extension/manifest.mjs'; import { GET, HOUSE, NAME, SITE, SOURCE, VERSION } from './src/name.mjs'; import { DOWNLOADS, RELEASE, SEALED, at as fileAt } from './src/web/downloads.mjs'; import { FONTS, facesOf } from './src/canvas/fonts.mjs'; import { inNode, inPage, inProgram, inTiny, licenses } from './licenses.mjs'; import { nodeLicense, version as nodeVersion } from './desktop/node.mjs'; import { dressOf, varsOf } from './src/canvas/theme.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url)), at = (...p) => path.join(here, ...p), out = at(process.env.OUT ?? 'dist'), vendor = at('vendor/wasm-spindle'), lock = at('vendor/wasm-spindle.lock.json');
 const hash = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 
@@ -57,16 +57,21 @@ function embedded(name, type, bytes) {
 async function web() {
   const dir = fresh(path.join(out, 'web')); await bundle({ ...small, entryPoints: { canvas: at('src/web/main.mjs') }, outdir: dir, format: 'esm', splitting: true, chunkNames: 'part-[hash]', plugins: [given()] }); await common(dir); put(dir, 'index.html', page.replace('<title>', `${about}\n<title>`).replace('</title>', () => `</title>\n${again}`).replace('<meta name="viewport"', `<meta http-equiv="Content-Security-Policy" content="${WEB_CSP.replace(" frame-ancestors 'none';", '')}">\n<meta name="viewport"`).replace('<link rel="icon"', '<link rel="manifest" href="app.webmanifest">\n<link rel="icon"')); for (const f of ['icon.svg', 'touch.png']) fs.copyFileSync(at('src/web', f), path.join(dir, 'icons', f)); // so a browser can install it as an app
   put(dir, 'app.webmanifest', JSON.stringify({ name: NAME, short_name: NAME, start_url: './', display: 'standalone', background_color: DESK, theme_color: DESK, icons: [{ src: 'icons/icon.svg', sizes: 'any', type: 'image/svg+xml' }, { src: 'icons/icon-128.png', sizes: '128x128', type: 'image/png' }] }));
-  put(dir, 'licenses.txt', licenses([['In the page', inPage()]])); put(dir, 'frame.html', frame); const keep = files(dir).filter((f) => !f.endsWith('.txt')).map((f) => (f === 'index.html' ? './' : f === 'frame.html' ? frameUrl : f));
+  const pageNotices = ['In the page', inPage()];
+  put(dir, 'licenses.txt', licenses([pageNotices])); put(dir, 'frame.html', frame); const keep = files(dir).filter((f) => f === 'licenses.txt' || !f.endsWith('.txt')).map((f) => (f === 'index.html' ? './' : f === 'frame.html' ? frameUrl : f));
   await bundle({ ...small, entryPoints: { offline: at('src/web/offline.mjs') }, outdir: dir, format: 'iife', define: { STAMP: JSON.stringify(createHash('sha256').update(files(dir).map((f) => hash(path.join(dir, f))).join()).digest('hex').slice(0, 12)) }, plugins: [given(keep)] });
   const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' }, list = files(dir).map((f) => embedded(f, type[path.extname(f)], fs.readFileSync(path.join(dir, f))));
-  await bundle({ ...small, target: 'node22', platform: 'node', entryPoints: [at('src/home/home.mjs')], outfile: path.join(out, 'home.mjs'), format: 'esm', plugins: [given(list)] }); fs.chmodSync(path.join(out, 'home.mjs'), 0o755);
+  const programFiles = (runtime) => {
+    const notices = licenses([pageNotices, ['In the program', inProgram(runtime)]]);
+    return list.map((file) => file[0] === 'licenses.txt' ? embedded(file[0], file[1], Buffer.from(notices)) : file);
+  };
+  await bundle({ ...small, target: 'node22', platform: 'node', entryPoints: [at('src/home/home.mjs')], outfile: path.join(out, 'home.mjs'), format: 'esm', plugins: [given(programFiles())] }); fs.chmodSync(path.join(out, 'home.mjs'), 0o755);
   put(dir, 'carry.html', fs.readFileSync(at('src/web/carry.html'), 'utf8').replace('%CSP%', CARRY_CSP).replace('%NAME%', NAME).replace(/%(DAY|NIGHT)(INK)?%/g, (_, when, ink) => dressOf(null, when === 'NIGHT')[ink ? 'soft' : 'desk'])); await bundle({ ...small, entryPoints: { carry: at('src/web/carry.mjs') }, outdir: dir, format: 'esm' });
   await tour(dir); put(dir, '_headers', HOST_FILE); put(dir, 'vercel.json', vercelFile(SITE)); fs.copyFileSync(at('src/web/card.jpg'), path.join(dir, 'card.jpg')); await downloads(path.join(dir, 'get')); // for whoever puts this folder on the web
   // Keep the inventory outside the web root. Publication checks the staged copy
   // against these exact bytes, including the host configuration.
   put(out, 'web-files.json', JSON.stringify(Object.fromEntries(files(dir).filter((f) => f !== '_headers').map((f) => [f, hash(path.join(dir, f))])), null, 2));
-  if (process.argv.includes('--desktop')) { const whole = licenses([['In the page', inPage()], ['In the program', await node()]]); await (await import('./desktop/build.mjs')).desktop(out, { ...small, plugins: [given(list.map((file) => file[0] === 'licenses.txt' ? embedded(file[0], file[1], Buffer.from(whole)) : file))] }); }
+  if (process.argv.includes('--desktop')) await (await import('./desktop/build.mjs')).desktop(out, { ...small, plugins: [given(programFiles(await node()))] });
 }
 /** What only somebody new to it on the web needs: the page under the first screen, and the frame its demos run in. No canvas waits for it, no machine at home serves it, and nothing of it is kept for later. */
 async function tour(dir) {
@@ -103,6 +108,6 @@ if (process.argv.some((x) => /^--tiny(=all)?$/.test(x))) {
   }
 }
 /** With everything that can be handed out, the list for all of it. */
-if (process.argv.includes('--desktop') && process.argv.includes('--tiny=all')) put(out, 'licenses.txt', licenses([['In the page, the programs and the extension', inPage()], ['In the desktop programs', await node()], ['In the sealed machine', inTiny(TINY.map(([, target]) => target))]], 'The extension also has Wasm Spindle inside, with a list of its own: THIRD-PARTY.md and the folder “licenses” in it.'));
+if (process.argv.includes('--desktop') && process.argv.includes('--tiny=all')) put(out, 'licenses.txt', licenses([['In the page, the programs and the extension', inPage()], ['In the desktop programs', inProgram(await node())], ['In the sealed machine', inTiny(TINY.map(([, target]) => target))]], 'The extension also has Wasm Spindle inside, with a list of its own: THIRD-PARTY.md and the folder “licenses” in it.'));
 const size = (p) => (fs.statSync(p).isDirectory() ? files(p).reduce((n, f) => n + fs.statSync(path.join(p, f)).size, 0) : fs.statSync(p).size), kb = (n) => (n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.round(n / 1000) + ' KB');
 console.log(`${NAME} ${VERSION} on Wasm Spindle ${pinned.version}: extension ${kb(size(path.join(out, 'extension')))} (ours ${kb(['canvas.js', 'canvas.css', 'keeper.js', 'space-first.js', 'space-after.js'].reduce((n, f) => n + size(path.join(out, 'extension', f)), 0))}), web ${kb(size(path.join(out, 'web')))}, home.mjs ${kb(size(path.join(out, 'home.mjs')))}`);
