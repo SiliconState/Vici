@@ -235,6 +235,17 @@ export class History {
 
   /** What someone whose newest changes are `heads` does not have. The log keeps the order changes came in, so each one goes after those it follows. */
   missing(heads) {
+    // A single settled tip covers the whole log. Only peel a short, unbranched
+    // tail: at a merge, or while take() is ahead of State, use full ancestry.
+    if (heads.length && this.state.heads.size === 1) {
+      let e = this.log.get(this.state.heads.values().next().value);
+      const tips = new Set(heads), tail = [];
+      while (e && e.i === this.log.size - 1 - tail.length && tail.length <= 256) {
+        if (tips.has(e.id)) return tail.reverse();
+        if (e.after.length !== 1) break;
+        tail.push(e); e = this.log.get(e.after[0]);
+      }
+    }
     const theirs = new Set(), todo = heads.filter((h) => this.log.has(h)), out = [];
     while (todo.length) { const id = todo.pop(); if (!theirs.has(id)) { theirs.add(id); todo.push(...this.log.get(id).after); } }
     for (const e of this.log.values()) if (!theirs.has(e.id)) out.push(e);

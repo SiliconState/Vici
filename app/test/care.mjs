@@ -137,9 +137,9 @@ sections.agent = async () => {
   const model = await fakeModel([[step('the older one', 1), async () => { await both.shut; return act({ do: 'look', kind: 'item' }); }], [step('the older one', 2), async () => { await later.shut; return act({ do: 'ask', question: 'And with the older one?' }); }], [step('the newer one', 1), act({ do: 'ask', question: 'Which ferry?' })], [/Step [23] of/, (said) => act({ do: 'done', says: `It was ${/"(the 9:40|none)"/.exec(said)?.[1]}.` })]]), a = await visit('agent', size), { p, home } = a, card = () => p.run(() => document.querySelector('.card.question')?.innerText ?? null), job = (id) => get(p, `_job:${id}`);
   await until('its machine holds the canvas', () => p.run(() => app.space.state.list('_canvas').some((r) => r.id.startsWith('_canvas:home-')) && [...app.net.homes.values()].some((h) => h.saved))); home.lend.routes.set('model', { name: 'Stand-in', think: chat({ base: model.url, model: 'stand-in' }) }); // it answers one after the other
   const on = `_canvas:home-${home.me.pub.slice(0, 10)}`, me = await p.run(() => app.me.pub), agent = (name) => ({ name, brief: 'Find out', on, for: 'me', every: null, task: '', model: null, off: false });
-  await check('while one answers an agent, another one’s question waits: neither the card nor the words in it are taken away', async () => {
+  await check('while one answers an agent, the next question appears without taking the first card or its words away', async () => {
     await set(p, { '_agent:one': agent('Rosa'), '_agent:two': agent('Emil') }); await set(p, { '_job:old': waiting({ id: '_agent:one', on }, 'the older one', me) }); await until('Rosa is at it', async () => (await job('old')).state === 'working'); await set(p, { '_job:new': waiting({ id: '_agent:two', on }, 'the newer one', me) }); await until('Emil too', async () => (await job('new')).state === 'working'); both.open();
-    await until('Emil asks', async () => /Emil[\s\S]*Which ferry\?/.test(await card())); await p.run(() => document.querySelector('.card.question textarea').focus()); await p.type('the 9'); later.open(); await until('Rosa asks too', async () => (await job('old')).state === 'asking'); await sleep(400); assert.match(await card(), /Which ferry\?/); await p.type(':40'); assert.equal(await p.run(() => document.querySelector('.card.question textarea').value), 'the 9:40'); await a.shot('agent-asks');
+    await until('Emil asks', async () => /Emil[\s\S]*Which ferry\?/.test(await card())); await p.run(() => document.querySelector('.card.question textarea').focus()); await p.type('the 9'); later.open(); await until('Rosa asks too', async () => (await job('old')).state === 'asking'); await until('both questions', () => p.run(() => document.querySelectorAll('.agent-questions .question').length === 2)); assert.match(await card(), /Which ferry\?/); await p.type(':40'); assert.equal(await p.run(() => document.querySelector('.card.question textarea').value), 'the 9:40'); await a.shot('agent-asks');
     await press(p, 'Answer', '.card.question'); await until('then hers', async () => /Rosa[\s\S]*And with the older one\?/.test(await card())); await until('and his is done', async () => (await job('new')).says === 'It was the 9:40.'); await p.run(() => { document.querySelector('.card.question textarea').value = 'none'; }); await press(p, 'Answer', '.card.question'); await until('hers too', async () => (await job('old')).says === 'It was none.'); assert.equal(await card(), null);
   }, 30_000);
   await a.end(); model.close();
@@ -265,6 +265,19 @@ sections.first = async () => {
     const two = await b.c.open(at, { width: 1280, height: 800 }); await until('the other tab waits for it too', async () => (await two.run(() => !!globalThis.app?.canvas.bar?.seen).catch(() => false)) && !!(await waits(two)), 15_000); await b.p.send('Page.bringToFront'); await b.p.run((u) => app.sheet.addModel(u), model.url); const made = (q) => q.run(() => app.canvas.pieces().filter((x) => /Packing/.test(x.name)).length); await until('it is made', () => made(b.p)); await b.p.run(() => app.canvas.saveNow()); assert.equal(model.asked.length, n + 1); await b.p.close(); await two.send('Page.bringToFront');
     await two.run((u) => app.sheet.addModel(u), model.url); await until('and has a model', () => two.run(() => app.models.ready())); await until('it waits no longer', async () => (await waits(two)) === null); await sleep(900); assert.deepEqual([model.asked.length, await made(two), await words(two)], [n + 1, 1, '']); await b.c.kill(); await b.home.close();
   }, 60_000);
+  await check('a missed request restores the other tab’s targetless personal draft without sending it', async () => {
+    const b = await visit('first-missed', { ...size }), n = model.asked.length;
+    try {
+      await b.p.run(async () => { const c = app.canvas; c.keepFor('_piece:bar', { draft: 'a packing list', wanted: { at: Date.now(), what: { piece: '_piece:board' } } }); await c.saveNow(); });
+      const two = await b.c.open(await b.p.run(() => location.href), { width: 1280, height: 800 });
+      await until('second bar waiting', () => two.inside('Bar', () => !!piece.kept.wanted).catch(() => false));
+      await b.p.run(async () => { const c = app.canvas; c.keepFor('_piece:bar', { draft: 'private words', about: { piece: null, mine: true }, wanted: null }); await c.saveNow(); });
+      await two.run((u) => app.sheet.addModel(u), model.url);
+      await until('new words', () => two.inside('Bar', () => document.querySelector('textarea').value === 'private words'));
+      assert.deepEqual(await two.inside('Bar', () => [document.querySelector('#about').hidden, document.querySelector('#who').hidden, document.querySelector('#who input').checked]), [true, false, true]);
+      assert.equal(model.asked.length, n);
+    } finally { await b.end(); }
+  }, 30_000);
   await check('what somebody types is kept while the view is still moving', async () => {
     await p.click(...(await p.find('Bar', 'textarea'))); await sleep(400); await p.run(() => { globalThis.moving = setInterval(() => app.canvas.saveMine(), 60); }); await p.type('a map of our trip'); await sleep(450); await p.afresh(); await until('back', () => p.run(() => globalThis.app?.canvas.frames.size >= 5 && !document.querySelector('#welcome')).catch(() => false), 15_000); await until('the words', async () => (await stands()) === 'a map of our trip', 3000);
   }, 25_000);
@@ -290,6 +303,27 @@ sections.cut = async () => {
     go(); await a.idle(); assert.equal((await a.last()).ok, true); assert.match((await a.piece('Board')).code, /columns/);
     assert.equal(model.asked.length, n + 1); assert.equal(await p.run((id) => app.space.history.order().filter((e) => e.v?.['_said:' + id]).length, id), 1);
     await a.nobody(); await empty();
+  }, 45_000);
+  await check('after two updates a reload follows only the latest worker turn and does not send again', async () => {
+    const n = model.asked.length; go = null;
+    await a.aim('Board'); await a.say('more columns please'); await asks(n + 1);
+    const id = await p.run(() => app.canvas.works[0].id);
+    const call = () => p.run((id) => JSON.parse(sessionStorage.getItem(`making:${app.address}:${id}`))?.handle.call, id);
+    let last = await call(); assert(last);
+    const updates = ['For each day', 'Just weekdays'];
+    for (const [i, note] of updates.entries()) {
+      const old = go; go = null;
+      await p.run((note) => app.canvas.works[0].steer(note), note); old();
+      await asks(n + 2 + i); const next = await call(); assert(next && next !== last); last = next;
+    }
+    await p.afresh(); await back();
+    await until('following the last answer', () => p.run((id) => app.canvas.works.some((w) => w.id === id && w.on && w.steer), id));
+    go(); await a.idle();
+    assert.equal(model.asked.length, n + 3);
+    assert.equal(await p.run((id) => app.space.state.get('_said:' + id)?.text, id), ['more columns please', ...updates].join('\n\nUpdate: '));
+    assert(!await call()); await a.nobody(); await empty();
+    const saw = await p.run((id) => app.canvas.trails.get(id).steps.filter((s) => s.do === 'read').map((s) => s.seen.find((v) => v.what === 'words').text), id);
+    assert.deepEqual(saw, [0, 1, 2].map((n) => ['more columns please', ...updates.slice(0, n)].join('\n\nUpdate: ')));
   }, 45_000);
   await check('if the browser lost the model session, the original words return, for the same tool, and it says why', async () => {
     const n = model.asked.length; go = null; await a.aim('Board'); await a.say('more columns please'); await asks(n + 1); await p.run(() => sessionStorage.clear()); await p.afresh(); await back(); await until('the words stand there', async () => (await stands())[0] === 'more columns please', 5000); assert.deepEqual(await stands(), ['more columns please', WHY, 'Board']); go(); await a.shot('cut-short'); await p.run(() => app.sheet.toggle(false));
@@ -420,6 +454,10 @@ sections.panel = async () => {
   await check('the licence in the panel opens the notices shipped with this copy', async () => {
     await p.run(() => app.sheet.toggle(true));
     assert.equal(await p.run(() => document.querySelector('#sheet footer a[href="licenses.txt"]')?.textContent), 'Apache 2.0');
+    if (process.env.WEB_TEST === '1') {
+      assert.match(await foot(), /web test/);
+      assert.match(await foot(), /Release source/);
+    }
     assert.match(await p.run(async () => (await (await fetch('licenses.txt')).text()).split('\n')[0]), /\(Apache-2\.0\)$/);
   });
   await check('a name is written to its end, whatever the others do meanwhile', async () => {
@@ -437,7 +475,13 @@ sections.panel = async () => {
     await p.run(() => [...document.querySelectorAll('#sheet [data-part=people] button')].find((b) => b.textContent === 'Cancel').click());
   });
   await check('nor does it wait for ever: once the pointer has left the panel, what is new is shown', async () => {
-    await p.run(() => { app.sheet.toggle(false); app.sheet.toggle(true); }); const at = await p.run(() => { const r = document.querySelector('#sheet footer').getBoundingClientRect(), s = document.querySelector('#sheet').getBoundingClientRect(); return [s.x + 30, Math.min(r.y, s.bottom) - 12, s.left > 600 ? s.left - 60 : s.right + 60]; }), was = await foot(); await p.move(at[0], at[1]); await mouse(p, 'mousePressed', at[0], at[1]); await sleep(60); assert.equal(await p.run(() => app.sheet.busy), true); await set(p, { '_piece:board': { x: 128 } }); await sleep(400); assert.equal(await foot(), was);
+    // Drag away from a button, not from selectable text: a selection should delay redrawing.
+    const at = await p.run(() => {
+      app.sheet.toggle(false); app.sheet.toggle(true); app.sheet.body.scrollTop = 0;
+      const s = document.querySelector('#sheet').getBoundingClientRect();
+      const b = [...document.querySelectorAll('#sheet button')].find((b) => b.textContent === 'Invite someone').getBoundingClientRect();
+      return [b.x + b.width / 2, b.y + b.height / 2, s.left > 600 ? s.left - 60 : s.right + 60];
+    }), was = await foot(); await p.move(at[0], at[1]); await mouse(p, 'mousePressed', at[0], at[1]); await sleep(60); assert.equal(await p.run(() => app.sheet.busy), true); await set(p, { '_piece:board': { x: 128 } }); await sleep(400); assert.equal(await foot(), was);
     await mouse(p, 'mouseMoved', at[2], 6); await until('up to date', async () => (await foot()) !== was, 3000); await mouse(p, 'mouseReleased', at[2], 6);
   });
   await check('a button that copies says so for a moment, and then again what it does, though it was pressed twice', async () => {

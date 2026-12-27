@@ -5,6 +5,12 @@ import { Text } from './text.mjs';
 export const later = (a, b) => a.t - b.t || (a.by < b.by ? -1 : a.by > b.by ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 export const kindOf = (id) => id.slice(0, id.indexOf(':') < 0 ? id.length : id.indexOf(':'));
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+/** Code and its library pins are one version, regardless of URL order. */
+export function samePins(a, b) {
+  if (a === b) return true;
+  const urls = Object.keys(a ?? {});
+  return urls.length === Object.keys(b ?? {}).length && urls.every((url) => Object.hasOwn(b, url) && a[url] === b[url]);
+}
 /** What someone typed, as a change has it: { $text: { add, cut } } or { $text: { undo } }. Null for any other value. */
 export const typedIn = (v) => (v !== null && typeof v === 'object' && '$text' in v ? v.$text : null);
 
@@ -27,6 +33,7 @@ class Typed {
     for (const r of [...edit.add, ...edit.cut]) this.bring(r[0]);
     // The letters beside which this was typed may have been erased for good since. What was typed is still here, so it goes to the front.
     const add = edit.add.map((r) => (r[0] && lost(r[0]) ? ['', 0, 0, r[3]] : r)), cut = edit.cut.filter((r) => !lost(r[0])); if (add.length || cut.length) this.text.apply({ add, cut }, e);
+    else this.text.empty(e);
   }
   /** Ready to be read, or typed in. */
   now() { if (this.base) this.bring(this.base.id); return this.text; }
@@ -126,6 +133,8 @@ export class State {
   /** The other values people gave a field without knowing of the one shown: [{v, by, at}]. */
   others(id, field) {
     const all = this.records.get(id)?.fields.get(field); if (!all) return []; const now = this.shown(all), live = all.slice(1).filter((w) => !typedIn(w.v) && w.e !== all.typed?.base);
-    return live.filter((w, i) => !same(w.v, now) && !live.slice(0, i).some((x) => same(x.v, w.v))).map((w) => ({ v: w.v, by: w.e.by, at: w.e.at, change: w.e.id }));
+    const tool = field === 'code' && kindOf(id) === '_piece';
+    const matches = (w, v, e) => same(w.v, v) && (!tool || samePins(w.e.v[id].libs, e.v[id].libs));
+    return live.filter((w, i) => !matches(w, now, all[0].e) && !live.slice(0, i).some((x) => matches(w, x.v, x.e))).map((w) => ({ v: w.v, by: w.e.by, at: w.e.at, change: w.e.id }));
   }
 }

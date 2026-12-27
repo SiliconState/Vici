@@ -7,6 +7,7 @@
   #preview:is(:hover, :focus-visible) { background: var(--wash); color: var(--ink); }
   #says { display: flex; gap: 10px; align-items: baseline; max-height: 170px; overflow: auto; padding: 9px 8px 9px 15px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
   #says p { margin: 0; flex: 1; white-space: pre-wrap; text-wrap: pretty; overflow-wrap: anywhere; } #says small { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px var(--mono); letter-spacing: 0; } #says button { padding: 3px 10px; font-size: 12.5px; } #says.bad p { color: var(--bad); } #says.told p { cursor: pointer; }
+  #steer { background: none; border-color: transparent; padding-inline: 4px; } #steer:hover { text-decoration: underline; text-underline-offset: 3px; }
   #live { display: inline-block; width: 7px; height: 7px; background: var(--accent); margin-right: 10px; vertical-align: 1px; animation: beat 1.1s ease-in-out infinite; } @keyframes beat { 50% { opacity: .2; } }
   form { display: flex; align-items: flex-start; margin: 0; }
   textarea { flex: 1; min-width: 0; height: 46px; max-height: 150px; padding: 12px 15px; border: 0; background: none; resize: none; outline: none; font-size: 15px; line-height: 22px; }
@@ -16,11 +17,14 @@
   form > button { flex: none; height: 36px; margin: 5px 5px 5px 0; padding: 0 17px; }
   #ideas { display: grid; grid-template-columns: repeat(var(--n, 4), 1fr); gap: 1px; background: var(--line); border-top: 1px solid var(--line); } #ideas button { border: 0; border-radius: 0; padding: 11px 14px; text-align: left; font-size: 12.5px; font-weight: 450; line-height: 1.4; color: var(--muted); } #ideas button:hover { background: var(--wash); color: var(--ink); } #ideas b { display: block; font-size: 13.5px; font-weight: 550; color: var(--ink); } #ideas button:focus-visible { outline-offset: -2px; }
   @media (max-width: 520px) { #says { flex-wrap: wrap; row-gap: 3px; } #says p { min-width: 45%; } #says small { order: 1; flex: 1 0 100%; max-width: none; } #says small:empty { display: none; } #ideas { grid-template-columns: repeat(min(var(--n, 4), 2), 1fr); } form.aimed { flex-wrap: wrap; } .aimed .draft { flex: 1 0 100%; } .aimed #about { order: 1; flex: 1 1 0; min-width: 0; max-width: none; height: 46px; border-right: 0; } .aimed #who { order: 2; margin-left: auto; } .aimed > button { order: 3; } }
+  /* On a short screen Chat already shows progress, Steer and Stop. */
+  .compact #says:has(#live), .compact #ideas { display: none; }
+  .compact textarea { max-height: 46px; }
   @media (min-width: 521px) { #says.bad small { max-width: 26%; } } /* what went wrong matters more than who wrote it */
   [hidden] { display: none !important; }
 </style>
 <div id="bar">
-  <div id="says" hidden><p></p><button id="show" hidden>Show it</button><small></small><button id="stop" hidden>Stop</button><button id="off" aria-label="Close" hidden>×</button></div>
+  <div id="says" hidden><p></p><button id="show" hidden>Show it</button><small></small><button id="steer" hidden>Steer</button><button id="stop" hidden>Stop</button><button id="off" aria-label="Close" hidden>×</button></div>
   <form>
     <div id="about" hidden><span></span><button type="button" title="Ask for something new instead" aria-label="Ask for something new instead">×</button></div>
     <div class="draft">
@@ -102,8 +106,11 @@
   for (const e of [says, ideas]) e.onmousedown = (m) => { if (document.activeElement === text && m.target.closest('button')) m.preventDefault(); }; // pressing a button there is no way out of the box, which would take it away from under the pointer
   $('#bar').addEventListener('focusout', (e) => { if (!$('#bar').contains(e.relatedTarget) && !text.value) setTimeout(() => { if (!document.hasFocus() || document.activeElement === document.body) { near = false; tell(); } }, 150); });
   $('#preview').onclick = () => { lay(); space.panel('preview'); };
+  let short = false;
+  const compact = () => $('#bar').classList.toggle('compact', !!work.chat && short);
+  space.camera(({ h }) => { if (short !== (h <= 480)) { short = h <= 480; compact(); } });
   space.work((w) => {
-    work = w; if (w.put) take(w.put); const now = w.list.filter((x) => x.lost), x = lost && now.find((x) => !lost.has(x.id)); lost = new Set(now.map((x) => x.id)); if (x) again(x);
+    work = w; compact(); if (w.put) take(w.put); const now = w.list.filter((x) => x.lost), x = lost && now.find((x) => !lost.has(x.id)); lost = new Set(now.map((x) => x.id)); if (x) again(x);
     if (x?.waits) go({ piece: x.piece, mine: x.mine }); else if (wanted && w.ready) go(wanted.what, wanted.at); else tell(); // they have pressed the button already, and now there is a model
   });
   /** Says something in a line. What stands there already is left alone, for somebody may be marking it, to copy it. */
@@ -111,6 +118,11 @@
   function tell() {
     const preview = $('#preview'); preview.hidden = !work.ready || !text.value.trim() || text.value.trimStart().startsWith('@'); preview.title = `See what will be sent · ${work.model}${work.schemaOnly ? ' · without what is in the records' : ''}${who.firstChild.checked && !who.hidden ? ' · Records shared' : ''}`;
     offer(); const off = $('#off'); off.hidden = true; const w = work, now = w.list.find((x) => x.on) ?? w.list[0], line = says.querySelector('p'), side = says.querySelector('small'), stop = $('#stop'), show = $('#show'); line.title = ''; line.onclick = null; show.hidden = !!now?.on || !now?.away || now.away === found; show.onclick = () => { found = now.away; show.hidden = true; space.show(now.away); };
+    const steer = $('#steer'), active = w.list.flatMap((x) => x.parts ?? [x]).filter((x) => x.on && x.steer);
+    steer.hidden = !active.length;
+    steer.textContent = active.length > 1 ? 'Steer…' : 'Steer';
+    steer.title = active.length > 1 ? 'Choose a request in Chat' : `Update ${active[0]?.name || 'this request'}`;
+    steer.onclick = () => space.panel(active.length === 1 ? `steer:${active[0].id}` : 'steer:');
     if (w.ready === false && !now?.on && !(now && !now.ok && now.id !== shut && (now.text?.startsWith('@') || now.text?.length > 100_000))) { // what was written to somebody needs none, and went wrong for another reason
       const c = w.ended ? null : w.could, ask = c?.here && !c.asked, ready = offers.map((x) => x.name).filter(Boolean), now_ = text.value.trim() && ready.length ? `${ready.join(' and ')} ${ready.length > 1 ? 'are' : 'is'} ready to use.` : '';
       put(line, c?.asked ? `${c.name} has been asked. If they agree, ${wanted ? 'this goes on by itself' : 'you can go on right here'}.` : wanted ? `${target ? `The change to ${target.name}` : 'This'} waits for a model. ${now_}` : c ? `No model yet. ${c.name} has one, and could let you use it${c.here ? '' : ' when they are back'}.` : now_ ? `${now_} One of your own needs a model.` : ready.length && !w.ended ? 'The tools below work right away. One of your own needs a model.' : w.lack ?? '');
@@ -130,7 +142,7 @@
   /** Without a model the words stay where they are. As soon as there is one it goes on by itself, with what was meant when the button was pressed. Signing in for a model
    * leads away from this page and back, so that is kept like the words themselves. */
   const go = (what = { piece: target?.id ?? null, mine: !who.hidden && who.firstChild.checked }, once = null) => {
-    const v = text.value.trim(); wanted = null; if (!v) return;
+    const v = text.value.trim(); if (!v) return;
     if (v.length > 100_000) { rest(); lay(); space.build(v, what).catch(() => {}); return; } // the host explains the limit; never empty or retarget an oversized draft
     if (work.ready === false && !v.startsWith('@')) { wanted = { what, at: Date.now() }; meant = { ...what }; near = true; point(); lay(); if (!work.could?.asked && !offers.length) space.panel('model'); return; } // where a tool that is there already may do, nobody is sent to choose a model first
     // For a waiting request the host clears the saved words only if this
@@ -141,7 +153,7 @@
       // without writing them back or starting a different waiting request.
       if (!answer?.missed || text.value) return;
       const { draft, about } = piece.kept;
-      if (draft) { aim(about ?? {}); text.value = draft; point(); fit(); }
+      if (draft) { text.value = draft; aim(about ?? {}); fit(); }
     }, () => again({ text: v, ...what }));
   };
   /** Nothing came of it. What they wrote stands here again, for the same tool and the same people, unless they have written something else meanwhile. */

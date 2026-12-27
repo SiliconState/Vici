@@ -34,6 +34,14 @@ await check('downloads link to release source and notices, not the web build’s
   assert(page.includes(`href="${SOURCE}/tree/v${VERSION}"`));
   assert(page.includes(`href="${SOURCE}/releases/latest/download/licenses.txt"`));
 });
+await check('a web test build distinguishes itself from the release whose source it links to', () => {
+  const notices = read('app/dist/web/licenses.txt');
+  if (process.env.WEB_TEST === '1') assert(notices.includes('Unreleased web test'));
+  if (notices.includes('Unreleased web test')) {
+    assert(notices.includes(`Previous release source: ${SOURCE}/tree/v${VERSION}`));
+    assert(!read('app/dist/web/get/index.html').includes('Unreleased web test'));
+  }
+});
 await check('the release names the same version, licence and matching source across builds', () => {
   const license = 'Apache-2.0', text = read('LICENSE'), source = `${SOURCE}/tree/v${VERSION}`;
   assert.match(text, /^\s*Apache License\s+Version 2\.0, January 2004/);

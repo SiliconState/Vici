@@ -12,6 +12,8 @@
 const name = (s) => typeof s === 'string' && s.length > 0 && s.length <= 43;
 const index = (n) => Number.isSafeInteger(n) && n >= 0;
 const inside = (s, i) => (s.charCodeAt(i) & 0xfc00) === 0xdc00;
+// In Unicode mode a valid pair is one code point outside the surrogate range.
+export const wellFormed = (s) => s.isWellFormed?.() ?? !/[\ud800-\udfff]/u.test(s);
 // However many places one edit has, it counts here as it does in every other copy, an older one too. That many cost little: see Pieces.
 function rows(list, adding) {
   if (!Array.isArray(list)) return false;
@@ -19,7 +21,7 @@ function rows(list, adding) {
     const r = list[i];
     if (!Array.isArray(r) || r.length !== 4 || !index(r[1]) || !index(r[2])) return false;
     if (adding) {
-      if (!(name(r[0]) || (r[0] === '' && !r[1] && !r[2])) || typeof r[3] !== 'string' || !r[3] || !r[3].isWellFormed()) return false;
+      if (!(name(r[0]) || (r[0] === '' && !r[1] && !r[2])) || typeof r[3] !== 'string' || !r[3] || !wellFormed(r[3])) return false;
     } else if (!name(r[0]) || !index(r[3]) || r[3] <= r[2]) return false;
   }
   return true;
@@ -172,6 +174,11 @@ export class Text {
    * copies in agreement. Even a circle of such names will just sit still. */
   apply(edit, stamp) {
     if (!stamp || !name(stamp.id) || this.#changes.has(stamp.id) || !index(stamp.t) || typeof stamp.by !== 'string' || !Text.fits(edit)) return;
+    this.#register(edit, stamp);
+  }
+  /** A valid cut whose target is gone still has an identity for grouped undo. */
+  empty(stamp) { if (!this.#changes.has(stamp.id)) this.#register({ add: [], cut: [] }, stamp); }
+  #register(edit, stamp) {
     const { id, t, by } = stamp;
     const change = { stamp: { id, t, by }, edit, runs: [], cuts: [], undo: null, off: 0, missing: 0, over: false };
     this.#changes.set(id, change);
@@ -340,7 +347,7 @@ export class Text {
   /** One edit per change per text. Only letters visible to the writer can be crossed out. */
   edit(next, caret = null) {
     const old = this.toString();
-    if (typeof next !== 'string' || next === old || !next.isWellFormed()) return null;
+    if (typeof next !== 'string' || next === old || !wellFormed(next)) return null;
     const add = [], cut = [];
     differences(old, next, caret, (start, end, text) => {
       // A slice can keep a whole old draft in memory. Give each small addition a string of its own.

@@ -81,6 +81,7 @@ sections.second = async () => {
       await p.run(() => {
         const c = app.canvas;
         c.openMenu(c.pieces().find((q) => q.name === 'Board 2'), document.body);
+        [...c.menu.querySelectorAll('button')].find((b) => b.textContent === 'Organize').click();
         [...c.menu.querySelectorAll('button')].find((b) => b.textContent === 'Make a copy').click();
       });
       assert.match(await dialog(x), /same records/);

@@ -169,6 +169,38 @@ await check('upgrade: the original profile keeps its identity and populates the 
     } finally { await other.end(); }
   } finally { await h.close(); }
 }, 40_000);
+await check('recovery offers the first usable canvas, respects a choice through polling and clears a vanished list', async () => {
+  const h = await server(path.join(tmp, 'picking'), await freePort());
+  const x = await visit('picking', { home: h, quick: false, before: () => {
+    const original = window.fetch;
+    const row = (address, ready, allowed) => ({ address, name: address, ready, allowed, known: false, changes: 1 });
+    window.held = [row('Invitation needed', true, false), row('Available', true, true), row('Loading', false, false)];
+    window.fetch = (url, init) => url === '/desktop/read' ? Promise.resolve(Response.json({ held: window.held, spaces: [] })) : original(url, init);
+  } });
+  try {
+    const { p } = x;
+    const state = () => p.run(() => {
+      const list = document.querySelector('#welcome select'), go = document.querySelector('#welcome .primary');
+      return list && [list.value, list.hidden, go.disabled, go.textContent];
+    });
+    await until('list of held canvases', state);
+    assert.deepEqual(await state(), ['Available', false, false, 'Join as a member']);
+    await x.shot('recovery');
+    await p.run(() => {
+      const list = document.querySelector('#welcome select'); list.selectedIndex = 0; list.dispatchEvent(new Event('change'));
+      window.held.reverse();
+    });
+    await until('new order', () => p.run(() => document.querySelector('#welcome option').value === 'Loading'));
+    assert.deepEqual(await state(), ['Invitation needed', false, true, 'Ask for an invitation']);
+    await p.run(() => { window.held.pop(); window.held[1].allowed = false; });
+    await until('choice gone', () => p.run(() => document.querySelector('#welcome select').length === 2));
+    await p.run(() => { window.held[1].allowed = true; }); // No change to labels or order.
+    await until('an invitation becomes available', async () => (await state())[0] === 'Available');
+    await p.run(() => { window.held = []; });
+    await until('empty list', async () => (await state())[1]);
+    assert.deepEqual(await state(), ['', true, true, 'No held canvases']);
+  } finally { await x.end(); await h.close(); }
+});
 await check('legacy holder without original browser: explicit new membership, not the machine or an admin', async () => {
   const dir = path.join(tmp, 'lost'); let h = await server(dir, await freePort(), false);
   try {

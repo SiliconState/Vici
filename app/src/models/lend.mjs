@@ -50,6 +50,8 @@ export class Lending {
         if (!allowed(from.by, r)) return;
         const k = key(from, d.id), job = { k, space, who, sid: from.sid, model: d.model, follow: d.follow === true, text: '', thoughts: '', stop: new AbortController() };
         const say = (m) => job.sid && send(job.sid, d.id, m);
+        job.refuse = () => say({ error: 'That model is no longer available to you.' });
+        job.kind = kindOf(r ?? {});
         if (!r) return void say({ error: 'This machine no longer has that model.' });
         if (this.running.has(k)) return;
         if (d.effort !== undefined && !accepts(r, d.effort)) return void say({ error: 'This model does not offer that effort. Choose Auto or another level.' });
@@ -104,6 +106,9 @@ export class Lending {
       for (const off of offs) off();
       for (const j of this.running.values()) if (j.space === space) this.drop(j.k);
     };
+  }
+  revoke(space, kind) {
+    for (const job of this.running.values()) if (job.space === space && job.who && job.kind === kind) { job.refuse(); this.drop(job.k); }
   }
   drop(k) { const j = this.running.get(k); if (!j) return; clearInterval(j.beat); clearTimeout(j.expiry); j.stop.abort(); this.queue = this.queue.filter((x) => x !== j); this.running.delete(k); }
   /** Whose turn it is: its owner's first. The others take turns, so nobody waits behind everything that one of them has asked. */

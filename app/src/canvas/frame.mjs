@@ -57,6 +57,8 @@ export class Frame {
   /** `linger`: what it shows stays that long under what takes its place, so that nothing blinks. */
   close(linger = 0) { if (this.host.capture?.frame === this) this.host.capture.stop(); this.host.starting?.(this, false); clearTimeout(this.timer); this.timer = -1; if (!this.trial && !this.dead) this.flush(); this.dead = true; // what it wrote last is still saved
     this.modelCalls?.abort(); this.activity?.cancel.abort();
+    for (const finish of this.looks?.values() ?? []) finish(null);
+    this.looks?.clear();
     clearTimeout(this.watch); for (const card of this.questions ?? []) card.no(); removeEventListener('message', this.start); for (const job of this.spreads ?? []) job.stop(); this.port?.close(); if (linger) { this.el.style.pointerEvents = 'none'; /* a press is meant for the one that takes its place */ setTimeout(() => this.el.remove(), linger); } else this.el.remove(); this.show(null); }
 
   async become() {
@@ -90,7 +92,7 @@ export class Frame {
     if (m.wheel) return host.wheel(this, m.wheel);
     if (m.key) return host.key(m.key, this);
     if (m.grab || m.drag || m.drop) return host.grab(this, m);
-    if (Array.isArray(m.take)) return this.trial ? null : host.take(m.take.filter((x) => x instanceof Blob), m.on && host.fromPiece(this, m.on));
+    if (Array.isArray(m.take)) return this.trial ? null : host.take(m.take.filter((x) => x instanceof Blob), m.on && host.fromPiece(this, m.on), !!m.on && this.code === host.kit?.files.code);
     if (m.do) return this.does(m);
   }
   /** Somebody has pressed something in it, or typed. It says so itself, and the browser is asked whether that can be: of a finger it may know a moment later. Much hangs on it, such as whether a file may be saved without a question. */
@@ -153,7 +155,9 @@ export class Frame {
       case 'build': return answer(() => host.buildFor(this, String(a[0]), a[1], a[2] === true, Number.isFinite(a[3]) ? a[3] : null));
       case 'hand': return answer(() => host.work.hand(this, a[0], a[1]));
       case 'stop': return host.stopWork(a[0], this);
-      case 'panel': return host.panel(a[0]);
+      case 'panel':
+        if (String(a[0]).startsWith('steer:') && (this.id !== BAR || !host.ours(this.code))) return;
+        return host.panel(a[0]);
       case 'large': return answer(() => host.largeFor(this, a[0] === true));
       case 'place': return answer(() => host.placeFor(this, String(a[0]), a[1]));
       case 'close': return answer(() => host.closeFor(this, String(a[0])));
@@ -168,12 +172,20 @@ export class Frame {
   feed(what, id) {
     if (typeof what !== 'string') return;
     if (what === 'thinking') {
+      this.activity?.cancel.abort(); this.thinking = null;
       const activity = this.activity = { id, cancel: new AbortController() };
       return void this.host.thinkingFor(this, activity).catch(() => {
         if (this.activity === activity) this.post({ feed: ['thinking', [], id] });
       });
     }
-    this.feeds.add(what); this.post({ feed: [what, this.host.feedOf(what)] });
+    this.feeds.add(what); this.sendFeed(what, this.host.feedOf(what));
+  }
+  /** Only the stock bar needs private requests, to restore them for the person
+   * who typed them. Other tools can publish anything in their work feed. */
+  sendFeed(what, value) {
+    if (what === 'work' && value?.list && (this.id !== BAR || !this.host.ours(this.code)))
+      value = { ...value, list: value.list.filter((w) => !w.mine) };
+    this.post({ feed: [what, value] });
   }
 
   /** The first write goes at once; a run of them goes together a few times a second, as one change. `was`: what the texts in it were made from. */
@@ -182,7 +194,7 @@ export class Frame {
     if (bad) { this.trouble(bad); return this.post({ saved: n, records: Object.keys(Object(v)).map((id) => [id, host.row(id)]) }); }
     if (host.looking && !this.trial) { if (Date.now() - this.lastInput < 1500) host.refused(BACK); return this.post({ saved: n, records: Object.keys(v).map((id) => [id, host.row(id)]) }); }
     if (this.trial || this.quiet) return void this.held.push([v, was]);
-    for (const [id, fields] of Object.entries(v)) { for (const f of Object.keys(fields)) { const k = `${id}|${f}`, x = was?.[id]?.[f]; if (typeof x !== 'string') this.based.delete(k); else if (!(f in (this.out[id] ?? {}))) this.based.set(k, x); } this.out[id] = { ...this.out[id], ...fields, ...(this.out[id]?.$gone === true && !('$gone' in fields) && { $gone: false }) }; }
+    for (const [id, fields] of Object.entries(v)) { for (const f of Object.keys(fields)) { const k = `${id}|${f}`, x = was?.[id]?.[f]; if (typeof x !== 'string' && typeof x !== 'boolean') this.based.delete(k); else if (!(f in (this.out[id] ?? {}))) this.based.set(k, x); } this.out[id] = { ...this.out[id], ...fields, ...(this.out[id]?.$gone === true && !('$gone' in fields) && { $gone: false }) }; }
     for (const id of Object.keys(v)) if (host.space.state.get(id)) this.knew.add(id); else this.knew.delete(id);
     this.upto = n;
     if (!this.timer) { this.flush(); this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 300); }
@@ -193,7 +205,25 @@ export class Frame {
     if (!this.timer) this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 300);
     const told = new Map(Object.keys(v).map((id) => [id, 0])); this.going.add(told); // until this is saved the tool goes by what it wrote. If somebody else changes the same meanwhile, it has to be told once more
     // What others typed in a text meanwhile, and the tool did not know of yet, stays: right before it is written, both are put together
-    const both = () => { for (const [k, x] of was) { const i = k.lastIndexOf('|'), id = k.slice(0, i), f = k.slice(i + 1), now = this.host.space.state.value(id, f); if (typeof now !== 'string' || typeof v[id]?.[f] !== 'string' || now === x) continue; const { text } = weave(x, v[id][f], now); if (text !== v[id][f]) { v[id][f] = text; told.set(id, 2); } } return true; };
+    const both = () => {
+      for (const [k, x] of was) {
+        const i = k.lastIndexOf('|'), id = k.slice(0, i), f = k.slice(i + 1), state = this.host.space.state;
+        if (typeof x === 'boolean') {
+          // A bound checkbox is not a request to recreate a deleted record
+          // or turn somebody's replacement text back into a boolean.
+          if (typeof v[id]?.[f] === 'boolean' && typeof state.get(id)?.[f] !== 'boolean') {
+            delete v[id][f]; if (!Object.keys(v[id]).length) delete v[id];
+            told.set(id, 2);
+          }
+          continue;
+        }
+        const now = state.value(id, f);
+        if (typeof now !== 'string' || typeof v[id]?.[f] !== 'string' || now === x) continue;
+        const { text } = weave(x, v[id][f], now);
+        if (text !== v[id][f]) { v[id][f] = text; told.set(id, 2); }
+      }
+      return Object.keys(v).length > 0;
+    };
     const done = await this.host.space.set(v, this.name, true, both, knew).catch((e) => { this.trouble('Not saved: ' + e.message); if (!this.host.space.may('set', v)) this.host.refused(e.message); return null; }); this.going.delete(told);
     const again = [...told].filter(([, times]) => done === null || times > 1); this.post({ saved: n, ...(again.length && { records: again.map(([id]) => [id, this.host.row(id)]) }) });
   }
@@ -218,7 +248,15 @@ export class Frame {
     const list = ids.filter((id) => this.kinds.has(kindOf(id))).map((id) => [id, this.host.row(id)]); if (list.length) this.post({ records: list });
   }
   whole() { const out = {}; for (const kind of this.kinds) out[kind] = this.host.hidden(kind) ? [] : this.host.rows(kind); this.post({ whole: out }); }
-  request(what, most = 3000, more = {}) { const n = 'q' + ++this.n; return new Promise((ok) => { this.looks.set(n, ok); this.post({ [what]: n, ...more }); setTimeout(() => { if (this.looks.delete(n)) ok(null); }, most); }); }
+  request(what, most = 3000, more = {}) {
+    if (this.dead) return Promise.resolve(null);
+    const n = 'q' + ++this.n;
+    return new Promise((ok) => {
+      const timer = setTimeout(() => { this.looks.delete(n); ok(null); }, most);
+      this.looks.set(n, (value) => { clearTimeout(timer); ok(value); });
+      this.post({ [what]: n, ...more });
+    });
+  }
   look() { return this.request('look'); }
   /** A subscription to trial examples is not permission for the real feed. */
   real() {

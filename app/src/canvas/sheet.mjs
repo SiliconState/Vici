@@ -6,10 +6,13 @@ import { packFiles, verifyFiles } from './backup.mjs';
 import { homesOf } from '../core/connect.mjs'; import { MEET } from '../core/meet.mjs'; import { homeOf } from '../core/jobs.mjs'; import { hereAt, isNear, parse } from '../core/near.mjs';
 import { greet, handOver, readPair } from '../core/pair.mjs';
 import { shortId } from '../core/space.mjs';
-import { later } from '../core/state.mjs';
+import { later, samePins } from '../core/state.mjs';
 import { automatic, powerName } from './permissions.mjs';
+import { sourcesFor } from './sources.mjs';
 import { relayServer } from '../core/relay.mjs';
 import { reviewRecords } from './review.mjs';
+import { importRecords } from './intake.mjs';
+import { chooseTool, sendTool } from './handoff.mjs';
 import { examplesFor, checkChange, checkConnection } from './checks.mjs';
 import { el, listed, marksAll, toClipboard } from './canvas.mjs'; import { Floating } from './float.mjs'; import { choose, chosen } from './look.mjs'; import { houseLink } from './front.mjs'; import { ask } from './nearby.mjs'; import { mute } from './reach.mjs';
 import { Code } from './code.mjs'; import { Find, LENS } from './find.mjs'; import { Chat } from './chat.mjs'; import { Work } from './work.mjs'; import { Loans } from './lend.mjs'; import { Choice } from './choose.mjs';
@@ -19,6 +22,7 @@ const when = (at) => { const d = new Date(at), today = new Date().toDateString()
 const wide = (u) => { const h = parse(u)?.hostname; return !!h && h[0] !== '[' && !isNear(h); }; // of those written with numbers and colons, routers at home let nobody in
 /** The web version this page came from, if it did: one that anybody's browser can open. */
 const own = () => (location.protocol === 'https:' && wide(location.href) && !FORMER.includes(location.origin) ? new URL('./', location.href).href.replace(/\/$/, '') : null);
+const webTest = typeof WEB_TEST !== 'undefined' && WEB_TEST;
 const LOOKS = { auto: 'As this device', light: 'Light', dark: 'Dark' };
 const ROLE = { admin: 'admin', member: 'member', guest: 'guest', viewer: 'looks on' };
 /** Whom a link is for, and what they may do then. */
@@ -33,20 +37,28 @@ export class Sheet {
     this.head.append(el('i', { className: 'dots' }), this.name, el('span', { className: 'grow' }), Object.assign(this.button('', () => this.float.widen(), 'plain columns'), { title: 'One or two columns', ariaLabel: 'One or two columns' }), this.button('×', () => { this.toggle(false); this.home.focus(); }, 'plain'));
     canvas.onDot = () => { this.toggle(true); this.el.focus(); }; canvas.onEscape = () => this.escape(); canvas.onTouch = () => this.aside(); canvas.onHand = () => this.find?.close(); /* a tool that has just been made comes to the front by itself, and must not take the box from whoever types in it */ canvas.onPanel = (what) => { if (what === 'borrow') return void this.loans.borrow(); if (what === 'plan') return void this.choice.gpt.way(); if (what === 'chat') return void this.chat.toggle(true); if (what !== 'back' && this.el.classList.contains('brief')) canvas.look(null); this.toggle(true); if (what === 'who') what = 'people'; else if (what === 'people') return this.chooseInvite(); this.el.querySelector(`[data-part=${what}]`)?.scrollIntoView({ block: 'start' }); }; canvas.onUse = (name) => { const r = READY.find((x) => x.name === name); return r && this.add(r); }; canvas.onTools = () => this.handy(); canvas.onVersions = (p) => this.versions(p); canvas.onCode = (p) => this.writing.open(p); canvas.onBoth = (p, others) => this.both(p, others); canvas.onLost = (d) => this.lost(d);
     canvas.onPermissions = (p) => this.permissions(p);
+    canvas.onPhone = (p) => this.phone(p);
     // Other tabs get a notice only. Permission checks still read the disk.
     const rules = new BroadcastChannel('tool-approvals:' + space.address);
     canvas.onApprovalChange = () => rules.postMessage('changed');
-    rules.onmessage = async () => {
+    rules.onmessage = async ({ data }) => {
+      if (data === 'deleted') {
+        canvas.forgotten = true;
+        for (const kind of ['helps', 'free', 'paid']) canvas.setSharing(kind, false);
+        return;
+      }
       try { await canvas.refreshRules(); } catch { return; }
       canvas.tellThinkingNow();
       const toggle = this.body.querySelector('[data-part=permissions] input');
       if (toggle) toggle.checked = !!automatic(canvas);
+      this.renew();
     };
     addEventListener('pagehide', () => { canvas.onApprovalChange = null; rules.close(); }, { once: true });
     canvas.onCopy = (p) => this.copyTool(p);
+    canvas.onReview = (p) => reviewRecords(this, null, p);
     canvas.onExamples = (p) => examplesFor(this, p);
     canvas.onConnection = (p) => checkConnection(this, p);
-    canvas.checkChange = (piece, code, signal) => checkChange(this, piece, code, signal);
+    canvas.checkChange = (piece, code, signal, dependencies) => checkChange(this, piece, code, signal, dependencies);
     this.house = houseLink(HOUSE.name, true); canvas.work = new Work(this); this.loans = canvas.loans = new Loans(this); this.choice = new Choice(this); Object.assign(this, { copy, when }); this.writing = new Code(this);
     let clock = null; const soon = () => { clearTimeout(clock); clock = setTimeout(() => this.renew(), 150); }, later = () => { if (this.missed) soon(); }, free = () => { this.pressed = false; later(); };
     this.el.addEventListener('focusout', later); this.el.addEventListener('pointerdown', () => { this.pressed = true; }); this.el.addEventListener('pointerleave', free); addEventListener('pointerup', free); addEventListener('pointercancel', free); // a button let go over a tool is not heard of here, but that the pointer has left is
@@ -57,7 +69,7 @@ export class Sheet {
   }
   /** Somebody goes on to something else. Under the name it is a menu, and closes then. Taken from there it is a window, and stays until it is closed. */
   aside() { if (!this.el.hidden && !this.canvas.looking && !this.float.moved) this.toggle(false); }
-  toggle(on = this.el.hidden) { if (on) { this.canvas.large.close(); this.find?.close(); } this.el.hidden = !on; this.home.classList.toggle('open', on); this.home.ariaExpanded = String(on); if (on) { this.chat?.front(false); this.float.lay(); this.canvas.layAll(); this.models.look(); this.draw(); } else if (this.canvas.looking) { this.canvas.look(null); this.brief(); } }
+  toggle(on = this.el.hidden) { if (!on) clearTimeout(this.sliding); if (on) { this.canvas.large.close(); this.find?.close(); } this.el.hidden = !on; this.home.classList.toggle('open', on); this.home.ariaExpanded = String(on); if (on) { this.chat?.front(false); this.float.lay(); this.canvas.layAll(); this.models.look(); this.draw(); } else if (this.canvas.looking) { this.canvas.look(null); this.brief(); } }
   /** On a phone the panel lies over everything. While somebody looks back, only the part for that stays, at the bottom, so that they see what they look at. It shrinks when their finger lets go, and not under it. */
   brief() { const { canvas, body } = this, is = this.el.classList, on = canvas.narrow && !!canvas.looking; if (this.pressed || is.contains('brief') === on) return; if (on) this.from = body.scrollTop; is.toggle('brief', on); body.scrollTop = on ? 0 : this.from; }
   /** Escape closes what was opened last: a question or a list, then the panel. In a field with something in it, it leaves the field first, so that no single press throws away what was typed. */
@@ -92,7 +104,7 @@ export class Sheet {
     const role = space.role === 'viewer' ? 'Read only. ' : space.role === 'guest' ? 'Guest: you can edit records, not shared tools. ' : '';
     this.body.replaceChildren(el('p', { className: 'small', textContent: role + state }), el('button', { className: 'seek', innerHTML: `${LENS}<span>Find something here</span>`, onclick: () => this.find.toggle(true) }), el('div', { className: 'half' }, ...[
       this.part('people', 'People', ...this.crowd(boss), this.inviting ?? (may ? this.row(this.button('Invite someone', () => this.chooseInvite())) : null)),
-      may && this.part('ready', 'Ready-made tools', this.cells(3, READY.map((r) => [r.name, () => this.add(r)])), el('p', { className: 'small', textContent: 'Use one as it is, or click it and say what it should do differently.' })),
+      may && this.part('ready', 'Ready-made tools', this.cells(3, READY.map((r) => [r.name, () => this.add(r)])), this.button('Review a tool file', () => chooseTool(this), 'plain'), el('p', { className: 'small', textContent: 'Use one as it is, or review a Blueprint file before adding a tool.' })),
       canvas.work.part(),
       this.back()].filter(Boolean)), el('div', { className: 'half' }, ...[
       this.choice.part(company),
@@ -101,9 +113,9 @@ export class Sheet {
       this.heavy(),
       this.part('permissions', 'Tool permissions', this.tick('Auto-approve my tools', !!automatic(canvas), (on) => this.approvals(on)),
         el('p', { className: 'small', textContent: 'Only on this canvas, in this browser. Other people’s tools, local network requests and live inputs still ask.' })),
-      this.part('canvas', 'This canvas', this.cells(2, [['New canvas', () => this.create()], ['Open one', () => { this.opening = this.field('Paste an invite', 'Open', async (v) => { readLink(v); this.open(findLink(v)); }); this.draw(); }], ['Switch', () => this.pick()], ['Leave this canvas', () => this.leave()], ['Save a copy', () => this.confirmSave()], ['Load a copy', () => this.load()], ['Review records', () => reviewRecords(this)], space.files.list.length && ['Send a file', () => this.handoff()]]), this.opening ?? null, may && space.state.get(MEET) ? this.tick('Can be found from other places, with a link', space.state.get(MEET).on === true, (on) => canvas.put({ [MEET]: { on } }, on ? 'Can be found from other places' : 'Can no longer be found from other places', false)) : null),
+      this.part('canvas', 'This canvas', this.cells(2, [['New canvas', () => this.create()], ['Open one', () => { this.opening = this.field('Paste an invite', 'Open', async (v) => { readLink(v); this.open(findLink(v)); }); this.draw(); }], ['Switch', () => this.pick()], ['Leave this canvas', () => this.leave()], ['Save a copy', () => this.confirmSave()], ['Load a copy', () => this.load()], ['Review records', () => reviewRecords(this)], may && !canvas.looking && ['Import table', () => importRecords(this)], space.files.list.length && ['Send a file', () => this.handoff()]]), this.opening ?? null, may && space.state.get(MEET) ? this.tick('Can be found from other places, with a link', space.state.get(MEET).on === true, (on) => canvas.put({ [MEET]: { on } }, on ? 'Can be found from other places' : 'Can no longer be found from other places', false)) : null),
       this.part('look', 'Look', this.cells(3, Object.entries(LOOKS).map(([v, text]) => [text, () => { choose(v); this.draw(); }]), LOOKS[chosen()]), may ? this.row(this.button('Plain bar and background', () => canvas.put(SHELL, 'Put back the plain bar and background')), TOKENS.some((k) => typeof space.state.get('_theme:main')?.[k] === 'string') && this.button('Plain colours', () => canvas.put({ '_theme:main': Object.fromEntries(TOKENS.map((k) => [k, null])) }, 'Put back the plain colours'))) : null)].filter(Boolean)),
-      el('footer', {}, el('small', { textContent: `${NAME} ${VERSION} · ${space.history.log.size} changes · you are ${canvas.nameOf(space.me.pub)}, ${ROLE[space.role] ?? (space.outside === 'copy' ? 'looking at a copy' : 'no longer in it')}` }), el('span', { className: 'ways' }, this.page ? this.program('Desktop app') : null, el('a', { href: `${SITE}/tour`, target: '_blank', rel: 'noopener', textContent: 'Examples' }), el('a', { href: `${SOURCE}/tree/main/docs`, target: '_blank', rel: 'noopener', textContent: 'Help' }), el('a', { href: `${SOURCE}/tree/v${VERSION}`, target: '_blank', rel: 'noopener', textContent: 'Source' }), el('a', { href: 'licenses.txt', target: '_blank', rel: 'noopener', textContent: 'Apache 2.0' }), this.house)));
+      el('footer', {}, el('small', { textContent: `${NAME} ${webTest ? 'web test' : VERSION} · ${space.history.log.size} changes · you are ${canvas.nameOf(space.me.pub)}, ${ROLE[space.role] ?? (space.outside === 'copy' ? 'looking at a copy' : 'no longer in it')}` }), el('span', { className: 'ways' }, this.page ? this.program('Desktop app') : null, el('a', { href: `${SITE}/tour`, target: '_blank', rel: 'noopener', textContent: 'Examples' }), el('a', { href: `${SOURCE}/tree/main/docs`, target: '_blank', rel: 'noopener', textContent: 'Help' }), el('a', { href: `${SOURCE}/tree/v${VERSION}`, target: '_blank', rel: 'noopener', textContent: webTest ? 'Release source' : 'Source' }), el('a', { href: 'licenses.txt', target: '_blank', rel: 'noopener', textContent: 'Apache 2.0' }), this.house)));
     this.body.scrollTop = scroll; back?.(); this.brief();
   }
   /** Where the keyboard is in the panel. What it returns puts it there again once everything is drawn anew: on the same button of the same part. */
@@ -157,7 +169,7 @@ export class Sheet {
   /** What is being worked out for the tools right now, and whether this computer does its part for others. Drawn on its own, because it changes all the time. */
   heavy() {
     const { together, mine } = this.canvas, { space } = this; if (!together.lines().length && mine.helps !== true && !space.everyone().some((p) => !p.machine && !space.isMe(p.pub))) return null; // there is nobody to help yet: a word less for whoever has just come
-    return this.part('heavy', 'Heavy work', ...together.lines().map((l) => this.row(el('span', { className: 'grow', textContent: l.text }), el('small', { textContent: l.small }), this.button('Stop', l.stop))), this.tick('This computer helps others', mine.helps === true, (on) => together.helps(on)), el('p', { className: 'small', textContent: 'When a tool has a lot to work out, the computers that help share it, with up to half their power. The work is sealed off: it cannot see your files or reach the web. Your own devices always help each other.' }));
+    return this.part('heavy', 'Heavy work', ...together.lines().map((l) => this.row(el('span', { className: 'grow', textContent: l.text }), el('small', { textContent: l.small }), this.button('Stop', l.stop))), this.tick('This computer helps others until this tab closes or reloads', mine.helps === true, (on) => together.helps(on)), el('p', { className: 'small', textContent: 'When a tool has a lot to work out, the computers that help share it, with up to half their power. The work is sealed off: it cannot see your files or reach the web. Your own devices always help each other. Switching off stops help in all tabs here.' }));
   }
   async addModel(v) { await this.choice.byAddress(v); this.draw(); }
 
@@ -176,44 +188,68 @@ export class Sheet {
     const { canvas } = this, list = el('div', { className: 'list' });
     const refresh = () => {
       const grants = canvas.mine.grants[id] ?? {}, paused = canvas.frames.get(id)?.declined;
-      const keys = new Set([...Object.keys(grants), ...(paused?.keys() ?? [])]);
+      const auto = canvas.frames.get(id)?.autoUsed;
+      const keys = new Set([...Object.keys(grants), ...(paused?.keys() ?? []), ...(auto?.keys() ?? [])]);
       list.replaceChildren();
       if (!keys.size) list.textContent = 'No permissions remembered for this tool.';
       for (const power of keys) {
-        const grant = grants[power], allowed = power === 'all' || grant?.ok, status = !grant ? 'Not now' : allowed ? 'Allowed' : 'Blocked';
+        const grant = grants[power], used = auto?.get(power), allowed = power === 'all' || grant?.ok;
+        const version = grant && allowed && canvas.versionLabel(id, grant.change);
+        const status = grant && !allowed ? 'Blocked' : version === 'this version' ? 'Allowed'
+          : used ? 'Auto-approved this session' : version ? `Saved for ${version}` : 'Not now';
         // Merely removing an explicit grant would immediately auto-approve it again.
-        const block = automatic(canvas) && allowed && power !== 'all';
+        const block = (!grant && used) || (automatic(canvas) && allowed && power !== 'all');
         list.append(this.item(`${powerName(power)} · ${status}`, this.button(block ? 'Block' : allowed ? 'Revoke' : 'Reconsider', async () => {
           try {
-            if (grant) await canvas.changeGrant(id, power, grant, block ? { ...grant, ok: false } : null);
-            paused?.delete(power);
+            if (grant || used) await canvas.changeGrant(id, power, grant, block ? { ...(grant ?? used), ok: false } : null);
+            auto?.delete(power); paused?.delete(power);
           } catch (e) { canvas.note(e.message); }
           refresh();
         })));
       }
     };
-    refresh(); this.dialog(`Permissions · ${name}`, automatic(canvas) && el('p', { textContent: 'Auto-approval is on for your tools. Turn it off under Tool permissions to ask again.' }), list, el('p', { className: 'small', textContent: 'Reconsider clears a decision. The next request follows your current settings. Revoking permission to run applies the next time the tool opens. This does not undo earlier actions.' }));
+    refresh(); this.dialog(`Permissions · ${name}`, sourcesFor(this, id), automatic(canvas) && el('p', { textContent: 'Auto-approval is on for your tools. Turn it off under Tool permissions to ask again.' }), list, el('p', { className: 'small', textContent: 'Reconsider clears a decision. The next request follows your current settings. Revoking permission to run applies the next time the tool opens. This does not undo earlier actions.' }));
   }
 
   // --- letting others in
-  chooseInvite(role = 'viewer') {
+  phone(p) {
+    // A phone's localhost is the phone. Prefer the site used by invitations
+    // from this computer, respecting a self-hosted site or --site none.
+    const local = hereAt(location.href) || !/^https?:$/.test(location.protocol);
+    const site = local ? this.inviteRoute().base : null;
+    const base = local ? site && !hereAt(site) && `${site}/` : location.origin + location.pathname;
+    const url = base && `${base}#large=${this.address.slice(0, 12)}/${encodeURIComponent(p.id)}`;
+    const invite = (role) => { d.remove(); this.toggle(true); this.chooseInvite(role, p); };
+    const d = this.dialog(`Open ${p.name} on a phone`,
+      p.mine && el('p', { className: 'small', textContent: 'Personal changes stay here. The phone uses its own version.' }),
+      el('b', { textContent: 'New to this canvas?' }),
+      this.space.may('invite') ? el('div', {},
+        el('p', { className: 'small', textContent: 'Join the whole canvas and go straight to this tool. Keep this device online until the phone joins.' }),
+        this.row(this.button('Someone else’s phone', () => invite('viewer')), this.button('My phone', () => invite('device'), 'primary')))
+        : el('p', { className: 'small', textContent: 'Ask a member to open this tool’s menu and choose Open on phone → Someone else’s phone.' }),
+      el('b', { textContent: 'Already joined?' }),
+      el('p', { className: 'small', textContent: url ? 'Open this shortcut in the browser that has the canvas at this site. It grants no access.' : 'This address works on this computer only. Open the canvas on the phone and tap the tool.' }),
+      url && this.row(marksAll(el('input', { value: url, readOnly: true, ariaLabel: 'Large link' })), this.button('Copy shortcut', (b) => copy(url, b))));
+    d.classList.add('phone');
+  }
+  chooseInvite(role = 'viewer', tool = null) {
     if (!this.space.may('invite')) return this.canvas.note('Only members can let others in.');
-    const pick = el('select', { ariaLabel: 'Whom the link is for', onchange: () => this.chooseInvite(pick.value) }, Object.entries(PASS).map(([k, [textContent]]) => el('option', { value: k, textContent, selected: k === role })));
+    const pick = el('select', { ariaLabel: 'Whom the link is for', onchange: () => this.chooseInvite(pick.value, tool) }, Object.entries(PASS).map(([k, [textContent]]) => el('option', { value: k, textContent, selected: k === role })));
     const create = this.button('Create link', async () => {
       if (!create.isConnected || create.disabled) return;
       create.disabled = pick.disabled = true; this.pass = role;
-      try { await this.invite(); } catch (e) { this.canvas.note(e.message); create.disabled = pick.disabled = false; }
+      try { await this.invite(tool); } catch (e) { this.canvas.note(e.message); create.disabled = pick.disabled = false; }
     }, 'primary');
     const order = ['viewer', 'guest', 'member', 'device'];
     const stronger = this.space.history.who.invites().filter(({ v }) => !['machine', 'agent'].includes(v.kind) && order.indexOf(v.kind === 'device' ? 'device' : v.role) > order.indexOf(role));
-    this.inviting = el('div', {}, this.row(pick), el('p', { className: 'small', textContent: `Whole canvas: all records, files and history. ${PASS[role][1]} ${['viewer', 'guest'].includes(role) ? 'They cannot invite others. ' : ''}Existing links stay open until ended.` }),
+    this.inviting = el('div', {}, tool && el('b', { textContent: `Open ${tool.name} Large after joining` }), this.row(pick), el('p', { className: 'small', textContent: `Whole canvas: all records, files and history. ${PASS[role][1]} ${['viewer', 'guest'].includes(role) ? 'They cannot invite others. ' : ''}Existing links stay open until ended.` }),
       stronger.length > 0 && el('p', { className: 'small bad', textContent: `Stronger links still open: ${stronger.length}.` }), this.row(this.button('Cancel', () => { this.inviting = null; this.draw(); }), create), this.space.files.list.length ? this.row(this.button('Send a file instead', () => this.handoff())) : null);
-    this.draw(); pick.focus({ preventScroll: true }); pick.scrollIntoView({ block: 'nearest' });
+    this.draw(); pick.focus({ preventScroll: true }); this.inviting.scrollIntoView({ block: 'nearest' });
   }
   handoff() {
     const files = this.space.files.list;
     if (!files.length) return this.canvas.note('There are no files to send.');
-    this.dialog('Send just one file', el('p', { className: 'small', textContent: 'Check the file before you send it. It gives no access to the canvas.' }),
+    const d = this.dialog('Send just one file', el('p', { className: 'small', textContent: 'Check the file before you send it. It gives no access to the canvas.' }),
       el('div', { className: 'list' }, files.map((f) => {
         const save = this.button('Download', async () => {
           save.disabled = true;
@@ -222,19 +258,48 @@ export class Sheet {
           finally { save.disabled = false; }
         });
         save.ariaLabel = `Download ${f.name}`;
-        return this.item(String(f.name), save);
+        const make = this.canvas.shapes && !this.canvas.looking && this.button('Make with this', () => { d.remove(); this.toggle(false); this.canvas.refer(f.id); });
+        return this.item(String(f.name), el('div', { className: 'file-actions' }, make, save));
       })));
   }
   /** One after the other: whoever presses twice gets one link, and not two that are open. */
-  invite() { const p = (this.asking ?? Promise.resolve()).then(() => this.link()); this.asking = p.catch(() => {}); return p; }
-  async link() {
-    const { space } = this, homes = homesOf(space), urls = homes.flatMap((h) => h.urls), open_ = urls.find((u) => wide(u) && u.startsWith('https:')) ?? urls.find(wide) ?? null, meet = space.state.get(MEET); this.far ??= meet ? meet.on === true : true;
-    const far = this.far && !open_, web = far ? own() ?? this.site : null, base = open_ ?? web ?? urls.find((u) => !hereAt(u)) ?? null; // an address at home is of use there, and does no harm elsewhere: what counts comes after the #
-    if (!space.may('invite')) return this.canvas.note('Only members can let others in. Ask one of them.'); this.pass ??= 'member'; this.passes ??= new Map(Object.entries((await this.kv.get('links:' + this.address)) ?? {})); const who = this.pass, open = new Set(space.history.who.invites().map((i) => i.id)), old = this.passes.get(who);
-    if (!old || !open.has(old.id)) { const link = await space.invite({ ...(who === 'device' ? { kind: 'device' } : { role: who }), hints: { name: this.title, ...(urls.length && { homes: urls.slice(0, 4) }), ...(who === 'device' && { as: { name: space.people.get(space.me.pub)?.called ?? space.me.name, color: space.me.color ?? null } }) } }), id = space.history.who.invites().filter((i) => !open.has(i.id) && i.by === space.me.pub).at(-1)?.id; this.passes.set(who, { link, id }); await this.kv.set('links:' + this.address, Object.fromEntries(this.passes)); } // kept, so that asking again gives the same link and not one more that is open
-    const kept = this.passes.get(who).link, link = far ? withHints(kept, { meet: meet?.at?.length ? meet.at : 1 }) : kept, text = base ? `${base}/#${link}` : link, message = web ? `Come to my canvas “${this.title}”. It opens in any browser.\n\n${text}` : far ? `Come to my canvas “${this.title}”. ${base ? 'If this address does not open where you are,' : 'To come in,'} open ${NAME}, press the name at the top left, then “Open one”, and paste this whole message.\n\n${text}` : text, used = () => { if (far && space.state.get(MEET)?.on !== true) space.set({ [MEET]: { on: true } }, 'Can be found from other places', false).catch((e) => this.canvas.note(e.message)); }, b = this.button('Copy', () => { used(); copy(message, b); }, 'primary'), pick = el('select', { ariaLabel: 'Whom the link is for', onchange: () => this.chooseInvite(pick.value) }, Object.entries(PASS).map(([k, [t]]) => el('option', { value: k, textContent: t, selected: k === who })));
-    this.inviting = el('div', {}, this.row(pick), el('p', { className: 'small', textContent: `${web ? 'This link opens the canvas in any browser, while one of you or a machine that holds this canvas is online. ' : `${base ? `This link opens the canvas in any browser${open_ ? '' : ' on the same network'}. ` : ''}${far ? `${base ? 'Elsewhere they' : 'They'} paste it into ${NAME}, under “Open one”, while one of you or a machine that holds this canvas is online. ` : base ? '' : 'Nobody else can use this link yet. Tick the box, or add a machine. '}`}${PASS[who][1]}` }), this.row(marksAll(el('input', { value: text, readOnly: true, oncopy: used })), b),
-      ...(open_ ? [] : [this.tick('It works in other places too', far, (on) => { this.far = on; this.invite(); }), far ? el('p', { className: 'small', textContent: 'By default you meet through public servers run by others, the ones BitTorrent uses. They see network addresses and a shared identifier, not the canvas contents. If direct connections fail, use a machine both can reach or a TURN relay.' }) : null]), who === 'member' ? this.loans.welcome() : null); this.draw();
+  invite(tool = null) {
+    const role = this.pass ?? 'member', from = this.inviting;
+    const p = (this.asking ?? Promise.resolve()).then(() => this.link(role, tool, from));
+    this.asking = p.catch(() => {}); return p;
+  }
+  inviteRoute() {
+    const urls = homesOf(this.space).flatMap((h) => h.urls), meet = this.space.state.get(MEET);
+    const open_ = urls.find((u) => wide(u) && u.startsWith('https:')) ?? urls.find(wide) ?? null;
+    const far = (this.far ?? (!meet || meet.on === true)) && !open_;
+    const web = far ? own() ?? this.site : null;
+    return { urls, meet, open_, far, web, base: open_ ?? web ?? urls.find((u) => !hereAt(u)) ?? null };
+  }
+  async link(who, tool, from) {
+    const { space } = this;
+    if (!space.may('invite')) return this.canvas.note('Only members can let others in. Ask one of them.');
+    this.pass ??= who;
+    this.passes ??= new Map(Object.entries((await this.kv.get('links:' + this.address)) ?? {}));
+    if (from !== this.inviting) return;
+    const open = new Set(space.history.who.invites().map((i) => i.id)), old = this.passes.get(who);
+    if (!old || !open.has(old.id)) {
+      const link = await space.invite(who === 'device' ? { kind: 'device' } : { role: who });
+      const id = space.history.who.invites().filter((i) => !open.has(i.id) && i.by === space.me.pub).at(-1)?.id;
+      this.passes.set(who, { link, id });
+      await this.kv.set('links:' + this.address, Object.fromEntries(this.passes));
+    }
+    if (from !== this.inviting) return;
+    // Reuse the invitation, not a stale route, name or previous destination.
+    const { urls, meet, open_, far, web, base } = this.inviteRoute();
+    const link = withHints(this.passes.get(who).link, {
+      name: this.title, homes: urls.length ? urls.slice(0, 4) : undefined,
+      as: who === 'device' ? { name: space.people.get(space.me.pub)?.called ?? space.me.name, color: space.me.color ?? null } : undefined,
+      meet: far ? meet?.at?.length ? meet.at : 1 : undefined, large: tool?.id,
+    });
+    const text = base ? `${base}/#${link}` : link, message = web ? `Come to my canvas “${this.title}”. It opens in any browser.\n\n${text}` : far ? `Come to my canvas “${this.title}”. ${base ? 'If this address does not open where you are,' : 'To come in,'} open ${NAME}, press the name at the top left, then “Open one”, and paste this whole message.\n\n${text}` : text, used = () => { if (far && space.state.get(MEET)?.on !== true) space.set({ [MEET]: { on: true } }, 'Can be found from other places', false).catch((e) => this.canvas.note(e.message)); }, b = this.button('Copy', () => { used(); copy(message, b); }, 'primary'), pick = el('select', { ariaLabel: 'Whom the link is for', onchange: () => this.chooseInvite(pick.value, tool) }, Object.entries(PASS).map(([k, [t]]) => el('option', { value: k, textContent: t, selected: k === who })));
+    this.inviting = el('div', {}, tool && el('b', { textContent: `Join this canvas and open ${tool.name} Large` }), this.row(pick), el('p', { className: 'small', textContent: `${web ? 'This link opens the canvas in any browser, while one of you or a machine that holds this canvas is online. ' : `${base ? `This link opens the canvas in any browser${open_ ? '' : ' on the same network'}. ` : ''}${far ? `${base ? 'Elsewhere they' : 'They'} paste it into ${NAME}, under “Open one”, while one of you or a machine that holds this canvas is online. ` : base ? '' : 'Nobody else can use this link yet. Tick the box, or add a machine. '}`}${PASS[who][1]}` }), this.row(marksAll(el('input', { value: text, readOnly: true, oncopy: used })), b),
+      ...(open_ ? [] : [this.tick('It works in other places too', far, (on) => { this.far = on; this.invite(tool).catch((e) => this.canvas.note(e.message)); }), far ? el('p', { className: 'small', textContent: 'By default you meet through public servers run by others, the ones BitTorrent uses. They see network addresses and a shared identifier, not the canvas contents. If direct connections fail, use a machine both can reach or a TURN relay.' }) : null]), who === 'member' ? this.loans.welcome() : null, tool && this.row(this.button('Done', () => { this.inviting = null; this.draw(); }))); this.draw();
+    if (tool) this.inviting.scrollIntoView({ block: 'nearest' });
   }
   get title() { const { name } = this.space.state.get('_canvas:main') ?? {}; return (typeof name === 'string' && name.replace(/\s+/g, ' ').trim().slice(0, 60)) || 'Canvas'; } // any member can write it, and it goes into what others are sent
 
@@ -264,8 +329,31 @@ export class Sheet {
     const { space } = this, p = this.keyholder(h), own = p && p.owner === space.self(space.me.pub), x = own && this.loans.mine().find((m) => m.pub === p.pub), run = () => { d.remove(); this.dropMachine(h).catch((e) => this.canvas.note(e.message)); };
     const remove = !p || own || space.role === 'admin';
     const d = this.dialog(h.name, el('p', { textContent: p ? `${own ? 'Your machine' : `${this.canvas.nameOf(p.owner)}’s machine`}. It holds this canvas and can read it.` : 'It keeps a sealed copy of this canvas and cannot read it.' }), ...(x ? (this.loans.switches(x).length ? this.loans.switches(x) : [el('p', { className: 'small', textContent: 'It has no model to lend.' })]) : own ? [el('p', { className: 'small', textContent: 'It is away now. What it lends to the others here can be changed when it is back.' })] : []),
+      this.button('Check this machine', () => { d.remove(); this.checkMachine(h); }),
       p && !own && el('p', { className: 'small', textContent: 'Only the owner can use its private models and ChatGPT plan or change what it lends.' }),
       el('p', { className: 'small', textContent: !remove ? 'Only the owner or an admin can take it out.' : p ? 'If you take it out, it no longer holds this canvas, and cannot read what is written from then on.' : 'If you stop using it, nothing more is sent there.' }), remove && this.row(this.button(p ? 'Take it out' : 'Stop using it', run, 'bad')));
+  }
+  checkMachine(h) {
+    const result = el('p', { role: 'status' });
+    const read = () => {
+      const link = this.net.homes.get(h.id);
+      const status = !homesOf(this.space).some((m) => m.id === h.id) ? 'No longer on this canvas.' :
+        !link ? 'No connection from here. Check the address and browser settings.' :
+        link.state !== 'open' ? 'Not connected. Check the machine and its address.' :
+        link.no ? link.no : link.machine && !h.id.endsWith(link.machine) ? 'A different machine is answering at this address.' :
+        link.full ? 'The machine has no room for more files.' :
+        !link.saved || link.left ? 'Connected. Still saving changes or files.' : 'Connected. This copy has finished sending its changes.';
+      result.textContent = status;
+    };
+    const line = (textContent) => el('p', { className: 'small', textContent });
+    const d = this.dialog(`Check ${h.name}`, result,
+      line(h.urls.some((u) => wide(u) && u.startsWith('https:')) ? 'This machine has an HTTPS address. Check it from both networks.' : 'These addresses may work only on one network. Use a reachable HTTPS address for a remote machine.'),
+      line('1. Add a test record. Wait for saving to finish, then close this device’s canvas.'),
+      line('2. On another network, open this canvas on a device already in it. Check the record and open a file. Edit the record and wait for saving to finish.'),
+      line('3. Close that copy and reopen this one. Check the edit. A connection here alone cannot prove remote access.'),
+      this.button('Check again', read));
+    const off = this.space.on('links', read), close = d.remove;
+    d.remove = () => { off(); close(); }; read();
   }
   /** A machine that has the key is taken out for good, by an admin or by its owner. One that only keeps a sealed copy is simply no longer used. */
   async dropMachine(h) {
@@ -287,7 +375,7 @@ export class Sheet {
   }
   /** Deletes a canvas from this browser, and only from here. */
   forget(s) {
-    const only = s.address === this.address && this.space.everyone().every((p) => space_(p)), d = this.dialog(`Delete “${s.name ?? 'Canvas'}” from this computer?`, el('p', { textContent: `${this.desktop?.remove ? 'It goes from this browser and the desktop list. A machine holding it keeps its copy.' : 'It goes from this browser and nowhere else.'}${only ? ' Nobody else has it, so unless a machine of yours keeps it, it is gone for good. Save a copy first if you are not sure.' : ' Others keep theirs.'}` }), this.row(this.button('Cancel', () => d.remove()), this.button('Delete it here', async () => { try { await this.desktop?.remove?.(s.address); } catch (e) { this.canvas.note(e.message); return; } this.net.tell({ forget: s.address }); if (s.address === this.address) { this.canvas.forgotten = true; this.net.close?.(); await this.space.close(); } await this.spaces.remove(s.address); for (const k of ['notes:', 'links:']) await this.kv.set(k + s.address, undefined); d.remove(); if (s.address === this.address) this.open(''); else this.pick(); }, 'bad')));
+    const only = s.address === this.address && this.space.everyone().every((p) => space_(p)), d = this.dialog(`Delete “${s.name ?? 'Canvas'}” from this computer?`, el('p', { textContent: `${this.desktop?.remove ? 'It goes from this browser and the desktop list. A machine holding it keeps its copy.' : 'It goes from this browser and nowhere else.'}${only ? ' Nobody else has it, so unless a machine of yours keeps it, it is gone for good. Save a copy first if you are not sure.' : ' Others keep theirs.'}` }), this.row(this.button('Cancel', () => d.remove()), this.button('Delete it here', async () => { try { await this.desktop?.remove?.(s.address); } catch (e) { this.canvas.note(e.message); return; } this.net.tell({ forget: s.address }); const notice = new BroadcastChannel('tool-approvals:' + s.address); notice.postMessage('deleted'); notice.close(); if (s.address === this.address) { this.canvas.forgotten = true; this.net.close?.(); await this.space.close(); } await this.spaces.remove(s.address); for (const k of ['notes:', 'links:']) await this.kv.set(k + s.address, undefined); d.remove(); if (s.address === this.address) this.open(''); else this.pick(); }, 'bad')));
     function space_(p) { return p.me || p.machine; }
   }
   /** The ready-made tools that are not here yet, the most useful first: what somebody without a model can begin with. */
@@ -309,14 +397,18 @@ export class Sheet {
       const n = numberOf(r, p.saved);
       return n && apart(r, n) === p.saved;
     });
-    const copy = (separate) => {
+    const copy = async (separate) => {
       d.remove();
+      let texts;
+      try { texts = await canvas.forSharing(p); }
+      catch (e) { return canvas.note(e.message); }
+      if (!texts) return;
       const all = canvas.pieces(), [x, y] = canvas.spot(p.w, p.h);
       const code = separate ? apart(starter, free(starter, all, canvas.state.kinds(), true)) : p.saved;
       const tool = { name: another(p.name + ' copy', all.map((o) => o.name)), code, ...(p.libs && { libs: p.libs }), x, y, w: p.w, h: p.h };
-      return canvas.put({ ['_piece:' + shortId()]: tool }, `Copied ${p.name}`, true, () => {
+      return canvas.put({ ...texts, ['_piece:' + shortId()]: tool }, `Copied ${p.name}`, true, () => {
         const now = canvas.piece(p.id);
-        if (canvas.looking || now?.saved !== p.saved || now.mine !== p.mine || JSON.stringify(now.libs) !== JSON.stringify(p.libs))
+        if (canvas.looking || now?.saved !== p.saved || now.mine !== p.mine || !samePins(now.libs, p.libs))
           throw Error('The tool changed. Check it before copying.');
         return true;
       });
@@ -388,7 +480,7 @@ export class Sheet {
     const { space, canvas } = this, order = space.history.order(), n = canvas.looking ? order.findIndex((e) => e.id === canvas.looking.last) + 1 : order.length, range = el('input', { type: 'range', min: 1, max: Math.max(order.length, 2), value: n, ariaLabel: 'Look back' }), said = el('p', { className: 'small' });
     const tell = (k) => { range.style.setProperty('--at', `${(100 * (k - 1)) / Math.max(order.length - 1, 1)}%`); const e = order[k - 1]; said.textContent = k >= order.length ? `Now. ${order.length} changes so far.` : `${when(e.at)} · ${space.people.get(e.by)?.name ?? 'Someone'}: ${e.why || (e.do === 'join' ? 'came in' : 'a change')}`; }; tell(n);
     range.oninput = () => { tell(+range.value); clearTimeout(this.sliding); this.sliding = setTimeout(() => { canvas.look(+range.value >= order.length ? null : +range.value, order); this.acts.hidden = !canvas.looking; this.brief(); }, 90); }; range.onchange = () => this.brief();
-    const may = space.may('set', { '_piece:x': 1 }), boss = space.role === 'admin'; const acts = this.row(may && this.button('Bring all of it back', () => canvas.bringBack(canvas.looking.n, null, true).then(() => this.draw())), may && this.button('Tools and theme only', () => canvas.bringBack(canvas.looking.n, ['_piece', '_theme']).then(() => this.draw())), boss && this.button('Erase this for good…', () => this.erase(space.history.order().find((e) => e.id === canvas.looking?.last))), this.button('Back to now', () => { canvas.look(null); this.draw(); }, 'primary')); this.acts = acts; /* it may be drawn anew while the slider is still settling */ acts.hidden = !canvas.looking;
+    const may = space.may('set', { '_piece:x': 1 }), boss = space.role === 'admin'; const acts = this.row(may && this.button('Bring all of it back', () => canvas.bringBack(canvas.looking.n, null, true).then(() => this.draw())), may && this.button('Tools and theme only', () => canvas.bringBack(canvas.looking.n, ['_piece', '_theme']).then(() => this.draw())), boss && this.button('Erase this for good…', () => this.erase(space.history.order().find((e) => e.id === canvas.looking?.last))), this.button('Back to now', () => { clearTimeout(this.sliding); canvas.look(null); this.draw(); }, 'primary')); this.acts = acts; /* it may be drawn anew while the slider is still settling */ acts.hidden = !canvas.looking;
     return this.part('back', 'Look back', range, said, acts, this.row(this.button('Undo', () => canvas.undo()), this.button('Redo', () => canvas.undo({ again: true }))));
   }
   /** What one change wrote, with everything that was ever in the same records, is erased from every copy. */
@@ -404,8 +496,14 @@ export class Sheet {
     this.canvas.cards.append(d); new Floating(d, { head: d.firstChild, narrow: () => this.canvas.narrow, hold: (on) => this.canvas.grabbing(on) }); if (!/^(IFRAME|INPUT|TEXTAREA|SELECT)$/.test(from?.tagName)) d.focus({ preventScroll: true }); return d;
   }
   versions(p) {
-    const { canvas } = this, list = canvas.versions(p.id), all = canvas.shapes && !p.mine, use = (v) => { d.remove(); if (all) canvas.put({ [p.id]: { code: v.code, ...(v.libs && { libs: v.libs }) } }, `Back to an earlier ${p.name}`); else canvas.wear(p.id, v.code, v.libs); }; // whoever has a version of their own, or may change nothing for the others, changes what they see themselves
-    const d = this.dialog(`Versions of ${p.name}`, el('p', { className: 'small', textContent: 'Changing the tool version does not undo later changes to its records.' }), el('div', { className: 'list' }, list.map((v, i) => el('div', { className: 'item' }, el('span', { className: 'grow' }, el('b', { textContent: v.why || 'A change' }), el('small', { textContent: `${this.canvas.nameOf(v.by)}, ${when(v.at)}` })), v.code === p.code && i === list.findIndex((x) => x.code === p.code) ? el('small', { textContent: 'in use' }) : this.button(all ? 'Use this' : 'Use it for me', () => use(v)), this.button('What changed', () => { d.remove(); this.writing.open(p, v.change); })))));
+    const { canvas } = this, list = canvas.versions(p.id), all = canvas.shapes && !p.mine, use = (v) => { d.remove(); if (all) canvas.put({ [p.id]: { code: v.code, ...(v.libs && { libs: v.libs }) } }, `Back to an earlier ${p.name}`); else canvas.wear(p.id, v.code, v.libs, v.change); }; // whoever has a version of their own, or may change nothing for the others, changes what they see themselves
+    const change = canvas.author(p.id, true).change;
+    const active = list.findIndex((v) => v.code === p.code && samePins(v.libs, p.libs));
+    const files = !p.dock && !canvas.looking && el('details', { className: 'tool-files' },
+      el('summary', { textContent: 'Send or review a tool file' }),
+      this.row(this.button('Send a tool file', () => { d.remove(); sendTool(this, p, change); }),
+        this.button('Review a tool file', () => { d.remove(); chooseTool(this, p); })));
+    const d = this.dialog(`Versions of ${p.name}`, files, el('p', { className: 'small', textContent: 'Changing the tool version does not undo later changes to its records.' }), el('div', { className: 'list' }, list.map((v, i) => el('div', { className: 'item' }, el('span', { className: 'grow' }, el('b', { textContent: v.why || 'A change' }), el('small', { textContent: `${this.canvas.nameOf(v.by)}, ${when(v.at)}` })), i === active ? el('small', { textContent: 'in use' }) : this.button(all ? 'Use this' : 'Use it for me', () => use(v)), this.button('What changed', () => { d.remove(); this.writing.open(p, v.change); })))));
   }
   /** Two people changed one piece at the same moment. Neither version is lost; a model can make one of the two. */
   both(p, others) {

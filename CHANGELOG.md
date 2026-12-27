@@ -1,10 +1,20 @@
 # Changelog
 
-## Not released yet
+## 0.0.12 (2026-12-27)
 
 - Vici now uses the [Apache License, Version 2.0](LICENSE). Earlier releases keep their original terms.
 - Switch between DeepSeek **Flash** and **Pro** on one line with one key. The **Effort** slider goes up to **Max** on both.
 - **Connection options** has labeled relay fields with room between them. Username and password sit side by side when they fit.
+- **Versions** can send or review a Blueprint with saved libraries, optional samples and Examples. Compare an update or a personal proposal and try it offline before accepting it.
+- Preview a CSV or JSON table before adding records, keep a browser-only note, or save one verified record as a printable page. **Review records** can start a request about one row. Choose a file by ID or try a local **Example** before keeping it.
+- **Open on phone** offers a shortcut or an explicit invitation to join the canvas and open the selected tool Large. The shorter tool menu groups **Code & checks** and **Organize**.
+- **Steer** one Make request or one part at a time, as often as you need. Concurrent requests keep separate drafts. Small screens have more room for chat, questions and dialogs.
+- When a browser can’t read a site, **Permissions** lists failed reads by their full address, including filters. Choose a one-time file, a compatible HTTPS source or a draft to change the tool. No automatic forwarding.
+- Answer simultaneous questions separately, check a machine’s status or bind a checkbox to a true/false field.
+- Fixed duplicate drops on Files, grouped text undo, a late jump back into history, the audience of a returned draft, and missing records on follow-up requests. Repair details no longer stay in the saved summary.
+- Browser lending and help for others last until the tab closes or reloads. Turning either off stops it in other tabs here. **Permissions** shows automatic use and lets you block it. A personal Make no longer publishes new libraries.
+- Desktop recovery starts on a canvas you can open and remembers your choice while the list updates. Make, Look back and Undo keep a tool’s saved library versions with its code, even when only a library changed.
+- Make checks a bounded sample once per kind. Catching up on a short run of changes and moving a canvas between sites take less work.
 
 ## 0.0.11 (2026-12-26)
 

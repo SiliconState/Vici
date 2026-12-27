@@ -41,6 +41,9 @@ There is no framework and no bundler configuration to learn. [esbuild](https://e
 node test/all.mjs          # everything, about five minutes; needs Chrome
 node test/all.mjs quick    # what needs no browser
 node test/canvas.mjs ice   # one part of one suite
+node test/landscape.mjs    # offline tool files, intake and phone handoff
+node test/steer.mjs        # concurrent Make requests and late replies
+node test/sources.mjs      # failed web reads and local choices, with a stand-in site
 ```
 
 More than 1,000 checks run the real thing: several people in real browsers, machines that are killed in the middle of a change, simulated home routers, hostile tools that try to get out. A bug that is fixed gets a check that fails without the fix.
@@ -105,6 +108,8 @@ node publish.mjs         # looks for anything personal in it, and says what diff
 node publish.mjs --go    # puts it there, then compares every file and every header
 node test/live.mjs       # tries it there as strangers would
 ```
+
+For a web test between releases, set `WEB_TEST=1` for the build and tests. The canvas and notices will distinguish the test from the release linked on the downloads page. Do not distribute the programs built for this check. For continuity, set `PREVIOUS_WEB` to the absolute path of the previous trusted build’s `dist` directory. Check that build against the live site first. The new site keeps the inventoried `part-*.js` files for open tabs and `vici-source-*.zip` files for earlier source offers. It does not add those extra files to the offline installation.
 
 `publish.mjs` checks the staged site against `dist/web-files.json` before contacting the host. Rebuild and retest if a file changed. The inventory guards against accidental edits and extra files; it is not signed and does not protect against a compromised builder.
 

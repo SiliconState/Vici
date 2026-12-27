@@ -25,6 +25,18 @@ export function brought(hash = location.hash) {
 }
 /** Which canvas the address asks for: a link someone sent, one this browser already has, or none. `lost`: it asks for one that cannot be opened with it. */
 async function asked() {
+  // An existing-member shortcut is not an invitation. Parse it before
+  // looking for embedded links, even when a tool has an unusual ID.
+  const large = /^#large=([\w-]{12})\/(.+)$/.exec(location.hash);
+  if (large) {
+    const all = await spaces.all(), matches = all.filter((s) => s.address.startsWith(large[1]));
+    if (matches.length === 1) {
+      let id;
+      try { id = decodeURIComponent(large[2]); } catch { /* no such tool */ }
+      return { have: matches[0], large: id };
+    }
+    return { have: all.sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0], lost: 'phone' };
+  }
   let h = brought() ? '' : location.hash.slice(1); try { h = decodeURIComponent(h); } catch { /* cut off in the middle of a sign */ } const text = findLink(h); if (text) { const link = readLink(text); return { address: link.address, text, link }; }
   const all = (await spaces.all()).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)), own = h.length > 5 ? all.find((s) => s.address.startsWith(h)) : null; return { have: own ?? all[0], lost: own ? null : astray(h) };
 }
@@ -114,7 +126,35 @@ export async function boot({ root = document.body, frameUrl, boxed = false, sour
   addEventListener('pageshow', (e) => { if (e.persisted && left) Promise.race([left, sleep(1500)]).then(() => location.reload()); }); // back from another page, and the browser had kept this one as it was: it let go of everybody when it was left, so it begins afresh
   addEventListener('hashchange', async () => { const h = location.hash.slice(1); if (!h || h === address.slice(0, 12)) return; const { lost } = await asked(); if (!lost) return location.reload(); history.replaceState(null, '', bar); canvas.note(LOST[lost].note, null, null, 20_000); }); // another link was pasted into the address of this very tab, or it is the way back to the canvas before: a browser loads nothing anew for that
   space.on('note', (t) => canvas.note(t)); space.on('trouble', (t) => canvas.note(t, null, null, 20_000)); if (want.lost && !front.told) canvas.note(`${LOST[want.lost].note}${fresh ? '' : ' Here is the one you had open last.'}`, null, null, 20_000); sheet.choice.gpt.back(); if (back?.key) sheet.choice.arrive(back.key); else if (back) canvas.note(back.wrong);
-  const app = { space, net, models, canvas, sheet, me, address }; globalThis.app = app; root.classList.add('ready'); Promise.race([canvas.settled(), sleep(1500)]).then(() => { front.leave(); sheet.light(); canvas.large.again(); if (notice) canvas.note(notice, null, null, 20_000); if (brings?.make) { if (!separate && takes && canvas.bar) canvas.key({ key: 'k' }); else canvas.write(null, null, null, false, brings.make); } });
+  const app = { space, net, models, canvas, sheet, me, address }; globalThis.app = app; root.classList.add('ready');
+  // Only an explicit navigation chooses a tool. An old hint in a saved invite
+  // must not reopen it on every visit, or take the place of joining.
+  const destination = want.have?.address === address ? want.large : want.address === address && want.link?.hints.large;
+  const shortcut = space.member && typeof destination === 'string' && destination.startsWith('_piece:') && destination;
+  // Prioritize an offscreen tool on a phone. Do not open it belatedly over
+  // somebody else's choice if startup times out.
+  canvas.shortcut = shortcut;
+  Promise.race([canvas.settled(), sleep(1500)]).then(() => {
+    canvas.shortcut = null; front.leave(); sheet.light();
+    // A shortcut and a reload are both automatic. Neither should dismiss a
+    // panel, move focus out of a field or close a new draft after a slow start.
+    const busy = canvas.went || canvas.focused || canvas.box || canvas.large.id || canvas.looking || canvas.menu ||
+      !sheet.el.hidden || !sheet.find.el.hidden || canvas.chat?.el.contains(canvas.where) || canvas.cards.querySelector('.dialog');
+    if (busy) {
+      if (!canvas.large.id && history.state?.large) history.replaceState(null, '');
+    } else if (shortcut && space.member) {
+      const open = () => {
+        if (canvas.box || canvas.large.id || canvas.looking || !space.member) return;
+        canvas.large.open(shortcut);
+        if (!canvas.large.id) canvas.note('That tool is not available. Here is the canvas.');
+      };
+      const waiting = canvas.coming.get(shortcut);
+      if (waiting && !canvas.frames.has(shortcut)) canvas.note(`${waiting.name} is still starting.`, 'Show it', () => {
+        if (canvas.frames.has(shortcut)) open(); else canvas.show(shortcut);
+      }, 20_000);
+      else open();
+    } else canvas.large.again();
+    if (notice) canvas.note(notice, null, null, 20_000); if (brings?.make) { if (!separate && takes && canvas.bar) canvas.key({ key: 'k' }); else canvas.write(null, null, null, false, brings.make); } });
   if (brings?.tool && !fresh && canvas.shapes) canvas.note(`${brings.tool.name}: put one on this canvas?`, 'Put it here', () => sheet.add(brings.tool), 30_000); // a link alone changes nothing in a canvas that is there already
   return app;
 }

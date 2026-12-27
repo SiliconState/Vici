@@ -1,6 +1,7 @@
 // The examples stay in local notes, separate from the tool, records, chat and model context.
-import { compareExamples, connection, describe } from './examples.mjs';
+import { compareExamples, connection, describe, observe } from './examples.mjs';
 import { el } from './canvas.mjs';
+import { samePins } from '../core/state.mjs';
 
 const label = (textContent) => el('p', { className: 'small', textContent });
 const field = (name, tag = 'input', props = {}) => el(tag, { placeholder: name, ariaLabel: name, maxLength: 100_000, ...props });
@@ -13,14 +14,18 @@ const reports = (results) => results.map(({ example, before, after }) => el('det
 
 export function examplesFor(sheet, p) {
   const { canvas } = sheet, { id } = p;
+  const unchanged = (before) => {
+    const latest = canvas.piece(id);
+    return latest?.code === before.code && latest.saved === before.saved && samePins(latest.libs, before.libs);
+  };
   const examples = canvas.mine.examples ??= {}, list = el('div'), results = el('div'), notice = label('');
-  const input = field('Type this into its first field', 'textarea'), button = field('Press this button, if any'), expected = field('Then it must show this'), count = field('How many records it writes, if that matters', 'input', { type: 'number', min: 0 });
+  const input = field('Type this into its first field', 'textarea'), button = field('Press this button, if any'), expected = field('Then it must show this'), count = field('Records written (optional)', 'input', { type: 'number', min: 0 });
   const url = field('The address, exactly', 'input', { type: 'url' }), response = field('What the page answers', 'textarea');
   const clear = sheet.tick('Clear the first field if the input above is blank', false, () => {});
   const exact = sheet.tick('Match a whole line of output', false, () => {});
   let testing, shown;
   const refresh = () => {
-    testing?.abort(); testing = null;
+    testing?.abort(); testing = null; tryOne.disabled = false;
     shown = JSON.stringify(examples[id] ?? []);
     list.replaceChildren(...(examples[id] ?? []).map((x, i) => sheet.item(`${told(x)}${x.url ? ' · with a saved page' : ''}`, sheet.button('Remove', () => {
       save(examples[id]?.filter((_, j) => i !== j) ?? []);
@@ -49,17 +54,34 @@ export function examplesFor(sheet, p) {
     if (!saved) notice.textContent = 'The examples changed. Check the list again.';
     return saved;
   };
+  const fields = [input, button, expected, count, url, response], flags = [clear.firstChild, exact.firstChild];
+  const form = () => JSON.stringify([...fields.map((e) => e.value), ...flags.map((e) => e.checked)]);
+  const action = () => ({ input: input.value, button: button.value.trim(), url: url.value, response: response.value, ...(!input.value && clear.firstChild.checked && { clear: true }) });
+  const tryOne = sheet.button('Try on a copy', async () => {
+    const now = canvas.piece(id), before = form();
+    if (!now) { notice.textContent = 'The tool has been removed.'; return; }
+    testing?.abort(); testing = new AbortController(); const { signal } = testing;
+    results.replaceChildren(); notice.textContent = 'Trying…';
+    try {
+      const r = await observe(canvas, now, action(), signal);
+      if (signal.aborted) return;
+      if (before !== form() || !unchanged(now)) { notice.textContent = 'Something changed. Try again.'; return; }
+      results.append(el('pre', { textContent: describe(r) }));
+      const line = r.ok && r.output.split(/\r?\n/).map((s) => s.trim()).findLast(Boolean);
+      if (line && !expected.value && line.length <= expected.maxLength) { expected.value = line; exact.firstChild.checked = true; }
+      if (r.ok && !count.value) count.value = r.writes.length;
+      notice.textContent = r.ok ? 'Check the expected result before keeping it.' : r.problem;
+    } catch (e) { if (!signal.aborted) notice.textContent = e.message; }
+  });
   const add = sheet.button('Keep this example', async () => {
     if (!expected.value.trim()) return expected.focus();
     if (!count.checkValidity()) return count.reportValidity();
     if (url.value && (!url.checkValidity() || !/^https?:\/\//i.test(url.value))) { notice.textContent = 'Give the whole address, with https:// in front.'; return url.focus(); }
-    const example = { input: input.value, button: button.value.trim(), expected: expected.value.trim(), count: count.value === '' ? null : count.valueAsNumber, url: url.value, response: response.value };
+    const example = { ...action(), expected: expected.value.trim(), count: count.value === '' ? null : count.valueAsNumber };
     if (exact.firstChild.checked) example.exact = true;
-    if (!example.input && clear.firstChild.checked) example.clear = true;
     const next = [...(examples[id] ?? []), example];
     if (next.length > 8 || JSON.stringify(next).length > 500_000) { notice.textContent = 'A tool can have 8 examples, and 500,000 characters in all.'; return; }
-    const fields = [input, button, expected, count, url, response], flags = [clear.firstChild, exact.firstChild];
-    const form = () => JSON.stringify([...fields.map((e) => e.value), ...flags.map((e) => e.checked)]), before = form();
+    const before = form();
     add.disabled = true;
     try {
       if (!await save(next)) return;
@@ -70,25 +92,24 @@ export function examplesFor(sheet, p) {
   const run = sheet.button('Try them now', async () => {
     if (!current()) return;
     const now = canvas.piece(id); if (!now) { notice.textContent = 'The tool has been removed.'; return; }
-    testing = new AbortController(); const { signal } = testing;
-    run.disabled = true; results.replaceChildren(); notice.textContent = 'Checking…';
+    testing?.abort(); testing = new AbortController(); const { signal } = testing;
+    tryOne.disabled = run.disabled = true; results.replaceChildren(); notice.textContent = 'Checking…';
     try {
       await canvas.refreshRules();
       if (signal.aborted || !current()) return;
       const tested = await compareExamples(canvas, { ...now, code: now.saved }, now.code, structuredClone(examples[id]), signal);
       await canvas.refreshRules();
       if (signal.aborted || !current()) return;
-      const latest = canvas.piece(id);
-      if (latest?.code !== now.code || latest.saved !== now.saved) { notice.textContent = 'The tool changed. Test it again.'; return; }
+      if (!unchanged(now)) { notice.textContent = 'The tool changed. Test it again.'; return; }
       results.replaceChildren(...reports(tested)); notice.textContent = tested.every((r) => r.after.ok) ? 'All of them work' : 'Not all of them work';
     } catch (e) { if (!signal.aborted) notice.textContent = e.message; }
-    finally { if (!signal.aborted) { testing = null; run.disabled = !examples[id]?.length; } }
+    finally { if (!signal.aborted) { testing = null; tryOne.disabled = false; run.disabled = !examples[id]?.length; } }
   }, 'primary');
   refresh();
-  const d = sheet.dialog(`Examples · ${p.name}`, label(`What ${p.name} must still do, whatever is changed in it. Each time, this is tried on a copy of what is here, so nothing real is touched. No model is told of it.`),
-    list, el('div', { className: 'examples' }, input, button, expected, count,
+  const d = sheet.dialog(`Examples · ${p.name}`, label(`What must still work after a change? Try it on a copy. No records change and no model sees the test.`),
+    neighbors(canvas, p), list, el('div', { className: 'examples' }, input, button, expected, count,
       clear, exact, el('details', {}, el('summary', { textContent: 'It reads a page on the web' }), label('The page is not asked: this is what it answers here. From then on this tool may reach only the addresses you save here, on this device. Put no secrets in.'), url, response)),
-    sheet.row(add, run), notice, results);
+    sheet.row(tryOne, add, run), notice, results);
   const close = d.remove; d.remove = () => { testing?.abort(); close(); };
 }
 
@@ -122,15 +143,20 @@ export function checkConnection(sheet, source) {
   const close = d.remove; d.remove = () => { stop.abort(); close(); };
 }
 
+function neighbors(canvas, p) {
+  const names = canvas.sharing(p).map((o) => o.name);
+  return names.length ? label(`Also uses these records: ${names.join(', ')}. Check before changing fields.`) : null;
+}
+
 /** Await a real decision, even on success. Closing or stopping never publishes. */
-export async function checkChange(sheet, piece, code, signal) {
+export async function checkChange(sheet, piece, code, signal, dependencies) {
   const { canvas } = sheet, examples = canvas.mine.examples?.[piece.id];
   if (!examples?.length) return null;
   const saved = JSON.stringify(examples);
-  const tested = await compareExamples(canvas, piece, code, structuredClone(examples), signal);
+  const tested = await compareExamples(canvas, piece, code, structuredClone(examples), signal, dependencies);
   const passed = tested.every((r) => r.after.ok);
   return new Promise((resolve) => {
-    const d = sheet.dialog(passed ? 'It still does what it must' : 'Something no longer works', label(piece.name), ...reports(tested),
+    const d = sheet.dialog(passed ? 'It still does what it must' : 'Something no longer works', label(piece.name), neighbors(canvas, piece), ...reports(tested),
       sheet.row(sheet.button('Leave it as it was', () => d.remove()), passed && sheet.button('Take the change', () => finish(true), 'primary')));
     const close = d.remove, finish = (yes) => {
       signal?.removeEventListener('abort', d.remove); close();

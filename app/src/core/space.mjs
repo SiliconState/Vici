@@ -156,6 +156,12 @@ export class Space {
     for (const [id, fields] of Object.entries(v)) {
       const r = this.state.records.get(id);
       out[id] = Object.fromEntries(Object.keys(fields).map((f) => [f, (r && this.state.value(id, f)) ?? (f === '$gone' ? false : null)]));
+      // Pins belong to the change that wrote the code, not to a separate
+      // last writer of `libs`. Undo and redo must carry the pair together.
+      if (kindOf(id) === '_piece' && 'code' in fields) {
+        const pins = r?.fields.get('code')?.[0]?.e.v[id].libs;
+        if (pins || 'libs' in fields) out[id].libs = pins ?? null;
+      }
       if (!r) out[id].$gone = true;
     }
     return out;
@@ -204,14 +210,27 @@ export class Space {
     for (const [id, fields] of Object.entries(step.v)) {
       const all = this.state.records.get(id)?.fields ?? new Map();
       if (fields.$gone === true && [...all.values()].some((live) => live.some((w) => !this.own.has(w.e.id) && w.e.t >= step.t))) continue;
-      const ours = Object.entries(fields).filter(([f, x]) => typedIn(x) || (all.get(f) ?? []).every((w) => this.origin(w.e.id, id, f) === step.needs[id][f])); if (ours.length) v[id] = Object.fromEntries(ours);
+      const ours = Object.entries(fields).filter(([f, x]) => {
+        const key = f === 'libs' && 'code' in fields && kindOf(id) === '_piece' ? 'code' : f;
+        return typedIn(x) || (all.get(key) ?? []).every((w) => this.origin(w.e.id, id, key) === step.needs[id][key]);
+      });
+      if (ours.length) v[id] = Object.fromEntries(ours);
     }
     return v;
   }
   /** Old values that came in one by one may be too much to go back in one change. */
   split(v) {
     if (weight(v) < ROOM) return [v]; const parts = [{}]; let size = 0;
-    for (const [id, fields] of Object.entries(v)) for (const [f, x] of Object.entries(fields)) { const n = weight({ [id]: { [f]: x } }); if (size && size + n > ROOM) { parts.push({}); size = 0; } (parts.at(-1)[id] ??= {})[f] = x; size += n; }
+    for (const [id, fields] of Object.entries(v)) {
+      const pair = kindOf(id) === '_piece' && 'code' in fields && 'libs' in fields;
+      for (const [f, x] of Object.entries(fields)) {
+        if (pair && f === 'libs') continue;
+        const group = pair && f === 'code' ? { code: x, libs: fields.libs } : { [f]: x };
+        const n = weight({ [id]: group });
+        if (size && size + n > ROOM) { parts.push({}); size = 0; }
+        Object.assign(parts.at(-1)[id] ??= {}, group); size += n;
+      }
+    }
     return parts;
   }
   write(what, v, why) { return this.next(() => this.put(what, v, why)); }

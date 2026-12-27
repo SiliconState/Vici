@@ -61,6 +61,8 @@ If you have no model, the bar offers to ask somebody in the canvas who has. They
 
 To lend yours to everyone in a canvas, open the panel on the machine that has it and choose so under **Machines**. Your own questions always come first, and nobody else can have more than eight waiting. Whoever only looks cannot use it. The terms of some paid models forbid lending. That is between you and them.
 
+Lending from the browser lasts only until that tab closes or reloads. Switching it off also stops lending that kind of model in other tabs of this browser on the same canvas at the same address. It stops queued and running work for others, but cannot take back anything already sent. Desktop settings are separate.
+
 ## A model that Vici does not know
 
 Write a file `models.json` into the folder where the desktop program keeps its things (`~/.vici`):

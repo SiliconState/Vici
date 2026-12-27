@@ -1,5 +1,27 @@
 // Records that several people type in at once: every word stays, on every copy, whatever arrives when. `node test/typing.mjs 60` goes on for a minute from a new place.
 import assert from 'node:assert/strict'; import { check, done } from './check.mjs'; import { begin, give, sleep, welcome } from './crowd.mjs'; import { History } from '../src/core/history.mjs'; import { Space } from '../src/core/space.mjs';
+import { State } from '../src/core/state.mjs';
+await check('a cut that lost its target does not hold the rest of a grouped undo hostage', () => {
+  for (const absent of [{}, { bare: true }, { void: true }]) {
+    const state = new State(new Map());
+    const write = (id, body, more) => {
+      const e = { id, after: [...state.heads], t: state.log.size + 1, by: 'A', do: 'set', v: { 'note:a': { body } }, ...more };
+      state.log.set(id, e); state.apply(e);
+    };
+    write('base', 'x', absent);
+    write('cut', { $text: { add: [], cut: [['base', 0, 0, 1]] } });
+    write('add', { $text: { add: [['', 0, 0, 'y']], cut: [] } });
+    write('undo', { $text: { undo: ['cut', 'add'] } });
+    assert.equal(state.value('note:a', 'body'), absent.bare || absent.void ? '' : 'x');
+    if (absent.bare) {
+      const full = new State(state.log); state.log.get('base').bare = false;
+      for (const e of state.log.values()) full.apply(e);
+      assert.equal(full.value('note:a', 'body'), 'x');
+    }
+    write('redo', { $text: { undo: 'undo' } });
+    assert.equal(state.value('note:a', 'body'), 'y');
+  }
+});
 const secs = +(process.argv[2] ?? 0), N = 'note:1', body = (s) => s.state.get(N)?.body ?? null, meet = async (...all) => { for (let i = 0; i < 2; i++) for (const a of all) for (const b of all) if (a !== b) await give(a, b); };
 const two = async () => { const { a } = await begin(), b = await welcome(a, 'Bo'); await give(a, b); return [a, b]; }, close = (...all) => Promise.all(all.map((s) => s.close()));
 

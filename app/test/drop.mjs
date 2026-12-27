@@ -1,6 +1,6 @@
 // Files, the way people meet them: dropped on the canvas, seen by the others, there when the machine is off, and gone when erased.
 import assert from 'node:assert/strict'; import fs from 'node:fs'; import path from 'node:path'; import zlib from 'node:zlib';
-import { sleep, until } from './chrome.mjs'; import { fakeModel } from './fake-model.mjs'; import { check, done } from './check.mjs'; import { here, html, tmp, visit } from './visit.mjs';
+import { ONE, sleep, until } from './chrome.mjs'; import { fakeModel } from './fake-model.mjs'; import { check, done } from './check.mjs'; import { here, html, tmp, visit } from './visit.mjs';
 const sections = {}, only = process.argv.slice(2), SHOTS = process.env.SHOTS, put = (name, data) => { const f = path.join(tmp, name); fs.writeFileSync(f, data); return f; };
 /** A real picture, w by h, in one colour. */
 function png(w, h, [r, g, b]) { const row = Buffer.concat([Buffer.from([0]), ...Array.from({ length: w }, () => Buffer.from([r, g, b]))]), crc = (d) => { let c = ~0; for (const x of d) { c ^= x; for (let i = 0; i < 8; i++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return ~c >>> 0; }, part = (t, d) => { const n = Buffer.alloc(4), x = Buffer.concat([Buffer.from(t), d]), c = Buffer.alloc(4); n.writeUInt32BE(d.length); c.writeUInt32BE(crc(x)); return Buffer.concat([n, x, c]); }, head = Buffer.alloc(13); head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head[8] = 8; head[9] = 2; return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), part('IHDR', head), part('IDAT', zlib.deflateSync(Buffer.concat(Array.from({ length: h }, () => row)))), part('IEND', Buffer.alloc(0))]); }
@@ -10,6 +10,22 @@ const link = (x, role) => x.p.run(async (role) => { app.sheet.pass = role; app.s
 const shown = (x, name) => x.p.inside(name, () => { const i = document.querySelector('img'); return i?.complete ? i.naturalWidth : 0; }).catch(() => 0), kept = (x) => until('kept at home', () => x.p.run(() => [...app.net.homes.values()].some((h) => h.state === 'open' && h.saved && !h.left))), spare = (x) => x.p.run(() => { const r = document.querySelector('#stage').getBoundingClientRect(); for (let y = 120; y < r.height - 160; y += 40) for (let X = 60; X < r.width - 60; X += 60) if (document.elementFromPoint(X, y)?.id === 'stage') return [X, y]; return [30, 120]; });
 const disk = (n) => fs.readdirSync(path.join(tmp, n, 'canvases'), { recursive: true }).filter((f) => /\.files[\\/][\w-]{43}$/.test(f));
 
+sections.ownership = async () => {
+  const a = await visit('drop-owner', { flags: ONE }), { p } = a;
+  try {
+    await check('a drop belongs to Files once with or without a preceding press; a custom handler can claim it', async () => {
+      const file = put('once.txt', 'again'), count = () => p.run(() => app.space.files.list.length);
+      await drop(a, await spare(a), file); await until('Files opens', () => a.seen('Files')); await a.fit();
+      for (const n of [2, 3]) {
+        const at = await p.find('Files', '#sum'); if (n === 3) await p.click(...at);
+        await drop(a, at, file); await until('drop', async () => await count() >= n); await sleep(300); assert.equal(await count(), n);
+      }
+      await p.run(() => app.space.set({ '_piece:catch': { name: 'Catcher', x: 0, y: 0, w: 300, h: 220, code: `<p>Waiting</p><script>addEventListener('drop', e => { e.preventDefault(); document.querySelector('p').textContent = 'Caught'; });</script>` } }));
+      await p.run(() => app.canvas.show('_piece:catch')); await a.still(); await until('catcher', () => a.seen('Catcher'));
+      await drop(a, await p.find('Catcher', 'p'), file); await until('claimed', async () => (await a.seen('Catcher')).includes('Caught')); assert.equal(await count(), 3);
+    });
+  } finally { await a.end(); }
+};
 sections.share = async () => {
   const model = await fakeModel([[/photo wall/i, html('Wall | 500x400', `<h2>Wall</h2><input type="file" id="f"><div id="w"></div><script>const w = document.getElementById('w'); document.getElementById('f').onchange = async (e) => { const id = await space.addFile(e.target.files[0]); space.add('photo', { file: id }); }; space.watch('photo', (l) => { w.innerHTML = l.map((p) => '<img width=80 data-record="' + p.id + '" data-file="' + p.file + '">').join(''); });</script>`)]]);
   const a = await visit('share', { model }); await a.p.run((l) => app.sheet.pair(l), a.home.line); await a.fit(); let b;

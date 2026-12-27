@@ -2,18 +2,20 @@
 // canvas, model, library loader, jobs, shared store or access to the person's notes.
 import { Frame, readsSite } from './frame.mjs';
 import { guardPage } from './loops.mjs';
-import { findLibraries } from './libraries.mjs';
+import { offlineLibraries, putIn } from './libraries.mjs';
+import { dressOf } from './theme.mjs';
 
 const kindOf = (id) => id.split(':')[0];
 const fail = (problem) => ({ ok: false, problem, output: '', writes: [], actions: [] });
 
 class ExampleFrame extends Frame {
-  constructor(canvas, piece, example, snapshot) {
+  constructor(canvas, piece, example, snapshot, libraries) {
     const host = {
       frameUrl: canvas.frameUrl, boxed: canvas.boxed, large: {}, narrow: canvas.narrow,
       state: { kinds: () => snapshot }, rows: (kind) => snapshot.get(kind) ?? [], hidden: () => false,
       meFor: () => ({ id: 'example', name: 'Example', role: 'member' }), keptFor: () => ({}),
-      theme: canvas.theme, dressed: async () => ({ code: guardPage(piece.code), problems: [] }),
+      theme: piece.blueprint ? dressOf(null, false) : canvas.theme,
+      dressed: async () => ({ code: putIn(guardPage(piece.code), libraries).code, problems: [] }),
       trouble() {}, starting() {},
     };
     super(host, piece, { trial: true, later: true });
@@ -74,13 +76,17 @@ export function guardExamples(canvas, ids) {
 const hasLine = (output, expected) => output.split(/\r?\n/).some((s) => s.trim() === expected);
 async function run(canvas, p, example, snapshot, signal) {
   signal?.throwIfAborted();
-  if (findLibraries(p.code).length) return fail('External libraries are disabled in examples.');
-  const frame = new ExampleFrame(canvas, p, example, snapshot), stop = () => frame.close();
+  let libraries;
+  try { libraries = await offlineLibraries(canvas, p); }
+  catch (e) { return fail(e.message); }
+  signal?.throwIfAborted();
+  const frame = new ExampleFrame(canvas, p, example, snapshot, libraries), stop = () => frame.close();
   frame.el.classList.add('trying'); canvas.stage.append(frame.el); canvas.lay(p, frame);
   signal?.addEventListener('abort', stop, { once: true });
+  let timeout;
   try {
     signal?.throwIfAborted();
-    const drawn = await Promise.race([frame.shown, new Promise((ok) => setTimeout(ok, 6500, null))]);
+    const drawn = await Promise.race([frame.shown, new Promise((ok) => { timeout = setTimeout(ok, 6500, null); })]);
     if (!drawn) return fail(frame.problems[0]?.text ?? 'Could not render the example.');
     const { input, button, clear } = example;
     if (example.connection && button) {
@@ -96,7 +102,7 @@ async function run(canvas, p, example, snapshot, signal) {
       (example.expected && !(example.exact ? hasLine(output, example.expected) : output.includes(example.expected)) && 'Expected output missing.') ||
       (example.count != null && writes.length !== example.count && `Expected ${example.count} record writes.`);
     return { ok: !error, problem: error || '', output, writes, actions };
-  } finally { signal?.removeEventListener('abort', stop); stop(); }
+  } finally { clearTimeout(timeout); signal?.removeEventListener('abort', stop); stop(); }
 }
 
 // Freeze one view for both runs. No internal notes, chat, drafts or file bytes.
@@ -104,6 +110,22 @@ function records(canvas) {
   const snapshot = new Map();
   for (const kind of canvas.state.kinds().keys()) if (kind && !kind.startsWith('_')) snapshot.set(kind, structuredClone(canvas.rows(kind)));
   return snapshot;
+}
+
+/** Observe one action on a local copy. No rule is saved by trying it. */
+export function observe(canvas, piece, example, signal) {
+  return run(canvas, piece, example, records(canvas), signal);
+}
+
+/** A file gets no canvas records unless the reviewer names one. */
+export function previewTool(canvas, piece, rows, signal, example = {}) {
+  const sample = new Map();
+  for (const row of rows) {
+    const kind = kindOf(row.id);
+    if (!sample.has(kind)) sample.set(kind, []);
+    sample.get(kind).push(row);
+  }
+  return run(canvas, piece, example, sample, signal);
 }
 
 /** One local rehearsal. Only ordinary field additions and updates are modeled;
@@ -140,11 +162,11 @@ export async function connection(canvas, source, reader, button, expected, signa
   return { ok: hasLine(after, expected), before, after, action };
 }
 
-export async function compareExamples(canvas, p, code, examples, signal) {
+export async function compareExamples(canvas, p, code, examples, signal, dependencies) {
   const snapshot = records(canvas), results = [];
   for (const example of examples) {
     const before = await run(canvas, p, example, snapshot, signal);
-    const after = code === p.code ? before : await run(canvas, { ...p, code }, example, snapshot, signal);
+    const after = code === p.code && !dependencies ? before : await run(canvas, { ...p, code, ...dependencies }, example, snapshot, signal);
     signal?.throwIfAborted(); results.push({ example, before, after });
   }
   return results;

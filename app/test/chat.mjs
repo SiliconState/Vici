@@ -39,7 +39,7 @@ sections.thread = async () => {
   const a = await visit('thread', { ...size, model }), b = await joined('thread-bo', a); let id;
   await check('what somebody asks for can be read by everyone at once, and who is at it', async () => {
     wait = new Promise((ok) => { go = ok; }); const asked = a.p.run(() => { void app.canvas.build('a list for dinner', null, null, false, true); }); await until('Bo hears of it', async () => (await folded(b)).join() === 'A,a list for dinner,', 5000); await open(b); await open(a);
-    const [mine, his] = [await turn(a, 'a list for dinner'), await turn(b, 'a list for dinner')]; assert.deepEqual([mine.who, his.who], ['You', 'Ana']); assert.match(his.says, /^Thinking…/); assert.deepEqual([mine.acts, his.acts], [['Stop'], []], 'only who has asked can stop it'); await asked;
+    const [mine, his] = [await turn(a, 'a list for dinner'), await turn(b, 'a list for dinner')]; assert.deepEqual([mine.who, his.who], ['You', 'Ana']); assert.match(his.says, /^Thinking…/); assert.deepEqual([mine.acts, his.acts], [['Steer', 'Stop'], []], 'only who has asked can steer or stop it'); await asked;
   });
   await check('what came of it stands under it: all of the answer, and the tool, which one press goes to', async () => {
     go(); await a.idle(); const t = await until('Bo has it', async () => { const t = await turn(b, 'a list for dinner'); return t?.made.length ? t : null; }); id = (await a.piece('Dinner')).id;

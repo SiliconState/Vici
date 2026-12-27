@@ -163,7 +163,7 @@ sections.phone = async () => {
       });
       assert.deepEqual(files, [3, true, true]);
       assert.deepEqual(await p.run(async () => {
-        const buttons = document.querySelectorAll('.dialog .item button'), calls = [];
+        const buttons = document.querySelectorAll('.dialog .item button[aria-label^="Download "]'), calls = [];
         app.canvas.saveFile = async (id) => { calls.push(id); };
         try {
           buttons[1].click(); buttons[1].click(); await Promise.resolve();
@@ -277,7 +277,7 @@ sections.boxes = async () => {
     await asked(p); assert.deepEqual(await p.run(pills), []); await enter(p, 'Ana'); await p.run(() => app.sheet.toggle(true)); await p.run(() => [...document.querySelectorAll('#sheet button')].find((b) => b.textContent === 'Invite someone').click()); await p.run(() => [...document.querySelectorAll('#sheet button')].find((b) => b.textContent === 'Create link').click()); await until('a link', () => p.run(() => !!document.querySelector('#sheet input[readonly]'))); assert.deepEqual(await p.run(pills), []); await p.run(() => app.sheet.toggle(false)); await p.run(() => app.canvas.note('Something', 'Undo', () => {}, 60_000)); assert.deepEqual(await p.run(pills), []); await p.run(() => [...document.querySelectorAll('#cards button')].at(-1).click());
   });
   await check('none in the ready-made tools either', async () => {
-    const names = await p.run(() => { app.sheet.toggle(true); const all = [...document.querySelectorAll('#sheet [data-part=ready] button')].map((b) => b.textContent); app.sheet.toggle(false); return all; }), bad = []; assert(names.length > 8);
+    const names = await p.run(() => { app.sheet.toggle(true); const all = [...document.querySelectorAll('#sheet [data-part=ready] .cells button')].map((b) => b.textContent); app.sheet.toggle(false); return all; }), bad = []; assert(names.length > 8);
     for (const n of names) { if (n !== 'Board') await p.run((n) => { app.sheet.toggle(true); [...document.querySelectorAll('#sheet [data-part=ready] button')].find((b) => b.textContent === n).click(); app.sheet.toggle(false); }, n); await until(n, () => p.run((n) => { const q = app.canvas.pieces().find((q) => q.name === n); return !!q && !!app.canvas.frames.get(q.id)?.seen; }, n)); bad.push(...(await p.inside(n, pills)).map((t) => `${n}: ${t}`)); }
     for (const n of ['Bar', 'People']) bad.push(...(await p.inside(n, pills)).map((t) => `${n}: ${t}`)); assert.deepEqual(bad, []); return `${names.length} tools`;
   });

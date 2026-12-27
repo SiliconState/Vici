@@ -221,6 +221,16 @@ try {
       await c.fetchFor(c.frames.get(id), 'https://read.example/items', {});
       return redirect;
     }, id), 'manual');
+    await p.run((id) => {
+      app.sheet.permissions(app.canvas.piece(id));
+      const row = [...document.querySelectorAll('.dialog .item')].find((e) => e.innerText.includes('read.example'));
+      if (row.innerText.includes('Auto-approved this session')) row.querySelector('button').click();
+    }, id);
+    await until('block an automatic use', () => p.run((id) => app.canvas.mine.grants[id]['site:https://read.example']?.ok === false, id));
+    await p.run(async (id) => {
+      document.querySelector('.dialog').remove(); const c = app.canvas, key = 'site:https://read.example';
+      await c.changeGrant(id, key, c.mine.grants[id][key], null);
+    }, id);
     for (const [power, title] of [['site:http://127.0.0.1', 'LAN?'], ['model', 'Other author?'], ['model', 'Previous version?'], ['model', 'Unpinned library?']]) {
       await p.run((id, power, title) => {
         const c = app.canvas, f = c.frames.get(id);

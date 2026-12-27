@@ -1,5 +1,6 @@
 // What must not go out with a release or onto the web is found before it does, also inside of what is packed.
 import assert from 'node:assert/strict'; import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import { check, done } from './check.mjs'; import { personal } from '../desktop/personal.mjs'; import { unzip, zip } from '../desktop/zip.mjs'; import { SOURCE } from '../src/name.mjs';
 const who = [['user name', 'anab'], ['home folder', '/home/anab'], ['computer', 'anas-laptop'], ['git name', 'Ana Beispiel'], ['git address', 'ana@example.org']], text = (s) => Buffer.from(s), bare = (s) => Buffer.concat([Buffer.from([0, 1, 2, 0]), Buffer.from(s, 'latin1')]), look = (b, more) => personal(b, { who, ...more });
 await check('whoever builds it is found in text by every name, whole words only', () => {
@@ -22,5 +23,18 @@ await check('inventory names match the pin and web URLs, even on Windows', async
   const web = files(root + '/dist/web').filter((f) => f !== '_headers');
   assert(web.includes('get/index.html'));
   assert.deepEqual(web, Object.keys(JSON.parse(fs.readFileSync(root + '/dist/web-files.json'))).sort());
+});
+await check('an optional earlier web build keeps its public source archive and lazy imports out of the offline install', () => {
+  const at = import.meta.dirname + '/../dist/web/', worker = fs.readFileSync(at + 'offline.js', 'utf8');
+  const earlier = process.env.PREVIOUS_WEB;
+  if (earlier) {
+    const inventory = JSON.parse(fs.readFileSync(earlier + '/web-files.json'));
+    for (const [name, hash] of Object.entries(inventory)) {
+      if (!/^(?:part-[A-Z0-9]+\.js|vici-source-[a-f0-9]+\.zip)$/.test(name)) continue;
+      const bytes = fs.readFileSync(at + name);
+      assert.equal(createHash('sha256').update(bytes).digest('hex'), hash, name);
+    }
+  }
+  assert(!worker.includes('vici-source-'));
 });
 done();

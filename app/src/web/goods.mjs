@@ -22,8 +22,8 @@ export async function lacks(store, keys) { const have = new Set((await shelves.k
 // A new site needs its own confirmation, even for the same signing key.
 // Check both ends of the move: either page could still be an older version.
 function portable(store, key, value) {
-  if (store === 'kv' && /^notes:/.test(key) && value?.approvals) {
-    const { approvals, ...notes } = value; return notes;
+  if (store === 'kv' && /^notes:/.test(key) && (value?.approvals || value?.sharing || value?.sources || value?.scratch || value?.helps || value?.lends)) {
+    const { approvals, sharing, sources, scratch, helps, lends, ...notes } = value; return notes;
   }
   return value;
 }

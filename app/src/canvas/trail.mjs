@@ -27,13 +27,19 @@ export class Trail {
   /** The answer so far. Some models think aloud in it, between two marks. */
   writes(all) {
     const [, thought = '', rest = all] = /^\s*<think>([\s\S]*?)(?:<\/think>([\s\S]*)|$)/.exec(all) ?? [], text = thought || /^\s*<think>/.test(all) ? rest === all ? '' : rest : all;
-    if (thought.trim()) { let s = this.steps.findLast((s) => s.do === 'think' && s.round === this.round); if (!s) s = this.add('think', '', '', { on: true, aloud: true }); if (s.aloud) s.text = thought.trim(); }
+    if (thought.trim()) {
+      // A steered attempt starts at round one again. Never reach past the
+      // update to replace the previous attempt's thoughts.
+      let s = this.steps.findLast((s) => s.do !== 'write');
+      if (s?.do !== 'think' || s.round !== this.round) s = this.add('think', '', '', { on: true, aloud: true });
+      if (s.aloud) s.text = thought.trim();
+    }
     if (!text.trim()) return this.heard(); const s = this.last; if (s?.do === 'write' && s.on) s.text = text; else this.add('write', '', text, { on: true, was: this.was }); this.heard();
   }
   /** The answer is whole now, and this is what it turned out to be. */
   wrote(name, did) { if (this.last?.do === 'write') this.rest({ name, did }); else this.rest(); }
   /** What stays when the page is closed. */
-  kept() { return this.steps.map(({ guide, seen, was, on, text, ...s }) => ({ ...s, ...(seen && { seen: stays(seen) }), text: s.do === 'read' ? '' : text.length > MOST ? `${text.slice(0, MOST)}\n…` : text })); }
+  kept() { return this.steps.map(({ guide, seen, was, on, text, ...s }) => ({ ...s, ...(seen && { seen: stays(seen) }), text: s.do === 'read' || s.do === 'tell' ? '' : text.length > MOST ? `${text.slice(0, MOST)}\n…` : text })); }
 }
 
 /** The trails of one canvas in this browser. Without a disk, as in a tour, they are only there while the page is. */
@@ -44,7 +50,11 @@ export class Trails {
   get(id, then = null) { if (this.open.has(id) || !this.disk || !this.ids.has(id)) return this.open.get(id) ?? null; this.open.set(id, null); this.disk.get(id).then((steps) => { if (steps) this.open.set(id, new Trail(steps)); else { this.ids.delete(id); this.open.delete(id); } then?.(); }, () => this.open.delete(id)); return null; }
   /** A new one. `round`: it goes on with that round after the page was loaded again, and what came before that is still known. */
   async begin(id, heard, round = 0) {
-    const old = round > 0 && this.disk ? await this.disk.get(id).catch(() => null) : null, t = new Trail((old ?? []).filter((s) => s.round < round), heard);
+    const old = (round > 0 && this.disk ? await this.disk.get(id).catch(() => null) : null) ?? [];
+    // Round numbers restart with each update. Only the current attempt will
+    // replay its in-progress steps when the model connection is restored.
+    const start = old.findLastIndex((s) => s.do === 'read');
+    const t = new Trail(old.filter((s, i) => i < start || s.round < round), heard);
     t.save = () => this.keep(id); this.ids.add(id); this.open.set(id, t); return t;
   }
   keep(id) { const t = this.open.get(id); return t && this.disk ? this.disk.put(id, t.kept(), KEPT).catch(() => {}) : Promise.resolve(); }

@@ -86,7 +86,7 @@ sections.parts = async () => {
   });
   await check('a model at home that does one thing at a time is given one at a time, and the others are said to wait', async () => {
     await clean(); wait.clear(); await a.p.run(() => { for (const r of app.models.all) r.lines = 1; }); await ask(a, 'seven tools'); await until('the first', () => wait.size === 1); await sleep(250); assert.deepEqual([...wait.keys()], ['Tool 1']); const of = async () => (await turn(a, 'seven tools')).parts.map((p) => p[1]); assert.deepEqual((await of()).slice(1), Array(6).fill('Waits its turn…')); assert.match((await turn(a, 'seven tools')).doing, /^7 things, one after the other/, 'and nobody is told that it is all done at once');
-    await a.p.run(() => document.querySelectorAll('#chat .turn:last-child .part')[1].querySelector('.quiet').click()); await until('one that waits can be stopped', async () => (await of())[1] === 'not done'); go('Tool 1'); await until('the next one that still wants to', () => wait.has('Tool 3')); assert(!wait.has('Tool 2'));
+    await a.p.run(() => document.querySelectorAll('#chat .turn:last-child .part')[1].querySelector('[title="Stop Tool 2"]').click()); await until('one that waits can be stopped', async () => (await of())[1] === 'not done'); go('Tool 1'); await until('the next one that still wants to', () => wait.has('Tool 3')); assert(!wait.has('Tool 2'));
     await a.p.run(() => document.querySelector('#chat .turn:last-child .doing > .quiet').click()); await a.idle(); for (const k of [...wait.keys()]) go(k); await a.p.run(() => { for (const r of app.models.all) delete r.lines; });
   });
   await check('more than can be done at once is refused, and nobody is told that it is being done', async () => {

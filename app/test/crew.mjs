@@ -11,6 +11,22 @@ await part('core', async () => {
   const crew = (s, log, { cores = 2, all = true, ...how } = {}) => { s.offers = { crew: cores, ...(all && { all: true }) }; return new Crew(s, { engine: engine(log, how), cores: () => cores, helps: () => all }); };
   const items = (n) => Array.from({ length: n }, (_, i) => i), square = '(x, d) => x * x + d', right = (n, d = 1) => items(n).map((x) => x * x + d), run = async (c, n, more = {}) => { const out = []; let how; await c.spread({ code: square, items: items(n), data: 1, onGot: (got, h) => { for (const [i, v] of got) out[i] = v; how = h; }, ...more }); return { out, how }; };
 
+  await check('an incomplete part arriving just before a sweep expires without more traffic', async () => {
+    const [space] = await crowd(), c = crew(space, {});
+    try {
+      c.parts.set('old', { at: performance.now() - 121_000 });
+      c.parts.set('recent', { at: performance.now() - 119_900 });
+      c.sweep(); assert.deepEqual([...c.parts.keys()], ['recent']);
+      await until('parts expire', () => !c.parts.size); assert.equal(c.sweeping, null);
+    } finally { c.close(); await space.close(); }
+  });
+  await check('empty work reports completion once, without starting an engine or leaving a job', async () => {
+    const [space] = await crowd(), log = {}, c = crew(space, log), got = [];
+    try {
+      const job = c.spread({ code: square, items: [], onGot: (...args) => got.push(args) }); job.stop(); await job;
+      assert.deepEqual(got, [[[], { done: 0, of: 0, helpers: [] }]]); assert.equal(c.jobs.size, 0); assert.deepEqual(log, {});
+    } finally { c.close(); await space.close(); }
+  });
   await check('everything a worker can give back arrives as it was', async () => {
     const x = { a: [1, -0, NaN, -Infinity, null, undefined, 1e300], s: 'ü\u0000"', b: new Uint8ClampedArray([1, 2, 255]), f: new Float32Array([0.5, -1.25]), big: 12n, d: new Date(5), m: new Map([[1, { z: [new Set(['q'])] }]]), buf: new Uint16Array([1, 2, 3]).buffer, part: new Uint8Array([9, 8, 7, 6]).subarray(1, 3), ['__proto__x']: 1 };
     assert.deepEqual(unpack(pack(x)), x); assert.equal(Object.is(unpack(pack(-0)), -0), true); assert.throws(() => pack(() => 1)); assert.equal(unpack('{"__proto__":{"evil":1}}').evil, undefined); assert.equal(({}).evil, undefined);
@@ -190,6 +206,8 @@ draw();</script>`;
     const out = await b.p.run(async () => { const e = await app.canvas.together.crew.engine({ code: '(x) => { if (x) for (;;); return "fine"; }', data: null, cores: 1, limit: 500 }), t = performance.now(), first = e.run([[0, 1]]), next = e.run([[1, 0]]), got = [await first, await next], took = performance.now() - t; e.share(3); const more = await Promise.all([2, 3, 4].map((k) => e.run([[k, 0]]))); e.stop(); return { got, took, more: more.map((r) => r.got[0][1]) }; });
     assert.deepEqual([out.got[0].late, out.got[0].got, out.got[1].got], [true, [[0, null, 'It took too long.']], [[1, 'fine']]]); assert(out.took > 450 && out.took < 3000, `${out.took}`); assert.deepEqual(out.more, ['fine', 'fine', 'fine']);
     const two = await b.c.open(await b.p.run(() => location.href), { width: 1000, height: 800 }); await until('a second page', () => two.run(() => !!globalThis.app?.canvas.together && app.space.member).catch(() => false), 20_000); const turn = (p) => p.run(async () => { const back = await app.canvas.together.turn(); (globalThis.backs ??= []).push(back); return !!back; }), back = (p) => p.run(() => { for (const f of globalThis.backs.splice(0)) f?.(); });
+    assert.equal(await turn(two), false, 'a new page has not offered to help');
+    await two.run(() => app.canvas.together.helps(true));
     assert.deepEqual([await turn(b.p), await turn(b.p), await turn(two)], [true, true, false]); await back(b.p); await until('its turn', () => turn(two)); assert.equal(await turn(b.p), false); await back(two); await two.close();
   }, 60_000);
   await check('stopped by the tool, and when the tool is closed, nothing goes on in the background', async () => { const jobs = () => a.p.run(() => app.canvas.together.crew.jobs.size); await a.p.inside('Primes', () => document.querySelector('#go').click()); await until('works', async () => (await jobs()) === 1); await a.p.inside('Primes', () => document.querySelector('#stop').click()); await until('stopped', async () => (await text(a, 'Primes', '#p')) === 'AbortError'); await a.p.inside('Primes', () => document.querySelector('#go').click()); await until('works', async () => (await jobs()) === 1); await a.p.run(() => app.canvas.remove(app.canvas.pieces().find((p) => p.name === 'Primes').id)); await until('stopped', async () => (await jobs()) === 0); });

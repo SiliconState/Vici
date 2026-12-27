@@ -172,11 +172,24 @@ export class Work {
     return { j, a, step };
   }
   questions() {
-    const { sheet: s, canvas, space } = this;
-    const asking = space.state.list('_job').filter((j) => j.state === 'asking').map((j) => this.question(j)).filter(Boolean), ask = asking.find((q) => q.step.last === this.shown) ?? asking[0]; // the one that is being answered stays, though an older job asks too by now
-    if (this.card && ask?.step.last === this.shown) return;
-    this.card?.remove(); this.card = null; if (!ask) return;
-    const { j, a, step } = ask, { row } = step, unknown = row.state === 'unknown', free = row.do === 'ask';
+    const asking = this.space.state.list('_job').filter((j) => j.state === 'asking').map((j) => this.question(j)).filter(Boolean);
+    // One card per signed step, not per job or message arrival. Never rebuild
+    // a sibling's text field when a question is answered or cancelled.
+    const pending = this.pendingCards ??= new Map();
+    const live = new Set(asking.map((q) => q.step.last));
+    for (const [step, card] of pending) if (!live.has(step)) {
+      card.remove(); pending.delete(step);
+    }
+    if (!asking.length) { this.group?.remove(); return; }
+    const group = this.group ??= el('div', { className: 'agent-questions', role: 'group', ariaLabel: 'Agent questions' });
+    for (const q of asking) if (!pending.has(q.step.last)) {
+      const card = this.questionCard(q);
+      pending.set(q.step.last, card); group.append(card);
+    }
+    if (!group.isConnected) this.canvas.cards.append(group);
+  }
+  questionCard({ j, a, step }) {
+    const { sheet: s, canvas, space } = this, { row } = step, unknown = row.state === 'unknown', free = row.do === 'ask';
     const reply = el('textarea', { placeholder: 'Your answer', ariaLabel: 'Your answer', maxLength: 12000, style: 'width:100%' });
     const give = async (ok, always = false) => {
       if (ok === '') return reply.focus();
@@ -190,12 +203,10 @@ export class Work {
     };
     const actions = s.row(s.button('Stop job', () => this.stop(j.id)), s.button('No', () => give(false)), free ? s.button('Answer', () => give(reply.value.trim()), 'primary') : unknown ? s.button('Yes, it went through', () => give(true), 'primary') : [s.button('Allow once', () => give(true), 'primary'), s.button(j.by === this.me ? 'Always for this site' : `Always, when ${canvas.nameOf(j.by)} asks`, () => give(true, true))]);
     const home = machine(space.state, j.on);
-    this.shown = step.last;
-    this.card = el('div', { className: 'card question', style: 'max-height:70vh;overflow:auto;overflow-wrap:anywhere' },
+    return el('div', { className: 'card question' },
       el('b', { textContent: a.name }), small(`On ${home?.name}, for ${j.by === this.me ? 'you' : canvas.nameOf(j.by)}: ${words(j.ask).slice(0, 200)}`),
       el('p', { textContent: free ? row.what.question : unknown ? `Did this reach ${site(row.what.url)}? The line broke before it could tell. It is not sent again.` : row.do === 'send' ? `Wants to send this to ${site(row.what.url)}:` : `Wants to read a page on ${site(row.what.url)}:` }),
       free ? reply : el('pre', { textContent: request(row) }),
       small('Everyone in this canvas can see the answer.'), actions);
-    canvas.cards.append(this.card);
   }
 }

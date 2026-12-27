@@ -2,9 +2,56 @@
 import { el } from './canvas.mjs';
 import { decide, review, verifiedCSV } from './decisions.mjs';
 
-export function reviewRecords(sheet, selected = null) {
+// A separate editor, never the note on a public review decision. A stale
+// screen cannot overwrite a newer note from another tab.
+function personal(sheet, id) {
+  const { canvas } = sheet, key = 'row:' + id;
+  const input = el('textarea', { ariaLabel: 'Note in this browser', maxLength: 4000, disabled: true });
+  const status = el('small', { role: 'status' });
+  let before;
+  const save = sheet.button('Save here', async () => {
+    save.disabled = input.disabled = true;
+    try {
+      let saved = false;
+      await canvas.saveNow((notes) => {
+        if (!d.isConnected || (notes.scratch?.[key] ?? '') !== before) return;
+        if (input.value) (notes.scratch ??= {})[key] = input.value;
+        else if (notes.scratch) delete notes.scratch[key];
+        saved = true;
+      });
+      if (saved) d.remove();
+      else status.textContent = 'Not saved. Copy your words and reopen the note to check the other edit.';
+    } catch (e) { status.textContent = e.message; }
+    finally { save.disabled = input.disabled = false; }
+  }, 'primary');
+  save.disabled = true;
+  const d = sheet.dialog('My note · ' + id, el('p', { textContent: 'Only in this browser profile. Not shared with people, tools or models. Not encrypted here. Save it empty to remove it.' }),
+    el('div', { className: 'examples' }, input), status, sheet.row(sheet.button('Cancel', () => d.remove()), save));
+  canvas.keep.get().then((notes) => {
+    if (!d.isConnected) return;
+    input.value = before = notes.scratch?.[key] ?? '';
+    input.disabled = save.disabled = false; input.focus();
+  }, (e) => { status.textContent = e.message; });
+}
+
+// Only visible ordinary fields of the reviewed revision. Construct text nodes
+// so the saved page contains no executable markup or external resources.
+function page(fields, kind) {
+  const doc = document.implementation.createHTMLDocument(kind);
+  doc.head.prepend(el('meta', { charset: 'utf-8' }), el('meta', { httpEquiv: 'Content-Security-Policy', content: "default-src 'none'; style-src 'unsafe-inline'" }));
+  doc.head.append(el('meta', { name: 'viewport', content: 'width=device-width,initial-scale=1' }),
+    el('style', { textContent: 'body{max-width:42em;margin:3em auto;padding:0 1em;font:16px/1.5 system-ui;overflow-wrap:anywhere}dt{font-weight:bold}dd{margin:0 0 1em;white-space:pre-wrap}' }));
+  doc.body.append(el('h1', { textContent: kind }), fields.cloneNode(true));
+  const url = URL.createObjectURL(new Blob(['<!doctype html>', doc.documentElement.outerHTML], { type: 'text/html;charset=utf-8' }));
+  el('a', { download: 'record.html', href: url }).click(); setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+export function reviewRecords(sheet, selected = null, tool = null) {
   const { space, canvas } = sheet;
-  const kinds = () => [...space.state.kinds()].filter(([k]) => k && !k.startsWith('_') && k !== 'file');
+  const kinds = () => {
+    const used = tool && canvas.recordKinds(canvas.piece(tool.id) ?? tool);
+    return [...space.state.kinds()].filter(([k]) => k && !k.startsWith('_') && k !== 'file' && (!used || used.includes(k)));
+  };
   if (!kinds().length) return canvas.note('There are no records to review yet.');
   const body = el('div', { className: 'review' }), dialog = sheet.dialog('Review records', body);
   const drafts = new Map(); // Unsent notes stay with their record until this dialog closes.
@@ -27,6 +74,7 @@ export function reviewRecords(sheet, selected = null) {
   function browse() {
     update = null;
     const all = kinds();
+    if (!all.length) return show(small('There are no records to review now.'), sheet.button('Refresh', browse));
     if (all.length === 1) return records(all[0][0]);
     show(sheet.row(small(all.length ? 'Choose a kind of record.' : 'No records to review.'), sheet.button('Refresh', browse, 'plain')),
       el('div', { className: 'list kinds' }, all.map(([kind, n]) => entry(kind, count(n), () => records(kind)))));
@@ -140,7 +188,21 @@ export function reviewRecords(sheet, selected = null) {
       const choose = (v) => sheet.button(v, () => write(() => decide(space, seen, v, note.value)));
       details.append(small('This takes the place of what was decided before. Once a field changes, it has to be looked at again.'), note, sheet.row(choose('Verified'), choose('Flagged')));
     }
-    show(sheet.row(back('Records', () => { remember(); records(kind, id); }), badge), details);
+    const archive = seen.status === 'Verified' && sheet.button('Save printable page', () => {
+      if (!space.state.get(id) || JSON.stringify(review(space.state, id)) !== JSON.stringify(seen)) {
+        status.textContent = 'This changed. Review it again before exporting.'; return;
+      }
+      page(fields, kind);
+    });
+    details.append(sheet.row(sheet.button('My note', () => personal(sheet, id), 'plain'), archive));
+    const others = canvas.showing(kind).filter((p) => !p.dock && p.id !== tool?.id).map((p) => p.name);
+    if (others.length) details.prepend(small(`Also used by ${others.join(', ')}`));
+    const ask = may && sheet.button('Ask about this', () => {
+      remember();
+      if (drafts.size) { status.textContent = 'Finish your review note first.'; return; }
+      dialog.remove(); canvas.refer(id, tool?.id);
+    });
+    show(sheet.row(back('Records', () => { remember(); records(kind, id); }), badge, ask), details);
   }
   const kind = selected?.split(':')[0];
   if (kind && kinds().some(([k]) => k === kind)) inspect(kind, selected);

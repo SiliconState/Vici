@@ -69,6 +69,9 @@ export async function session(canvas, id, context, { just, recent, near, target 
   // change to schema-only mode must invalidate even a single part's receipt.
   const about = part ? [part.of, text, !!context.schemaOnly] : [messages[0]];
   if (part && just) about.push(tools[0]?.code);
+  // The HTML doesn't say which copy of a library a personal version runs.
+  if (just) for (const p of tools) if (p.libs && Object.keys(p.libs).length)
+    about.push([p.id, Object.keys(p.libs).sort().map((url) => [url, p.libs[url]])]);
   const stamp = await fingerprint(JSON.stringify([canvas.space.me.pub, id, just, system, ...about, tools.map((p) => [p.id, p.from])]));
   if (saved && saved.stamp !== stamp) throw Error('The canvas or request context changed during reload. Check it before trying again.');
   let finish;

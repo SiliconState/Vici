@@ -122,6 +122,14 @@ Colour on the canvas belongs to people: use `person.color` where something is so
 
 It fills and saves itself, and everybody's letters end up in the right place.
 
+**Checkboxes** can show a true/false field that already exists on an ordinary record:
+
+```html
+<label><input type="checkbox" data-field="task:1.done"> Done</label>
+```
+
+Use `kind:id.field`, with a lowercase kind and a field name like `done` or `is_ready`. This watches the record and changes just that field when you tick it. You don’t need a separate click handler. The usual undo and sharing rules apply. It’s disabled for viewers, missing records and non-boolean values. On older clients it’s just a checkbox; use `space.watch` and `space.set` instead if those clients must be able to edit it.
+
 **Files** stay with the canvas. Each is also a record: `{ id: 'file:…', name, type, size }`.
 
 | Write | What it does |
@@ -162,6 +170,8 @@ These reach outside of the canvas, so the person is asked before a tool may do t
 | `space.watch(job, run)` | how the job is doing: `state`, `step` and `says` |
 | `space.open(url)` | offers to open a page in a new tab |
 | `await space.build(text)` | has the person's model make or change a tool, with separate permission from asking a question or changing the layout |
+
+For a web read, preserve the requested address and filters, check the HTTP status and validate the response before replacing a good result. Show when the data was last updated and offer a retry with the same URL. A browser network error can mean a lost connection, a wrong address or a site refusing cross-origin reads (CORS). Never invent a result or forward the URL to a proxy. For public HTTPS GETs without headers or a body, the person using the tool can [supply a file once or choose an equivalent source](using.md#if-a-tool-cannot-read-a-site). Handle that response just like the original one. If the format or query syntax differs, change the tool instead.
 
 ## Heavy work
 
@@ -230,7 +240,7 @@ The bar at the bottom, the people at the top and the background are tools too, a
 | Call | What it does |
 | :--- | :--- |
 | `space.pieces(run)` | the tools on the canvas, and where they stand |
-| `space.work(run)` | what is being made right now |
+| `space.work(run)` | what is being made right now. Only Vici’s unmodified bar receives requests marked **Only for me** |
 | `space.stop(id)` | stops one of those |
 | `space.camera(run)`, `space.theme(run)` | where one is looking, and the look in force |
 | `space.show(id)`, `space.aim(id)` | goes to a tool, and makes it the one that is meant |

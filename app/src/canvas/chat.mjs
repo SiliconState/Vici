@@ -17,7 +17,7 @@ const seconds = (ms) => (ms < 9950 ? (ms / 1000).toFixed(1) : ms < 100_000 ? Mat
 
 export class Chat {
   constructor(sheet) {
-    const { canvas, space, kv } = sheet, was = canvas.keptFor('_chat'), now = Date.now(); Object.assign(this, { sheet, canvas, space, kv, most: STEP, rows: new Map(), steps: new Map(), held: [], opened: new Map(), thinks: false, draft: null, mark: null, low: 14 }); canvas.chat = this;
+    const { canvas, space, kv } = sheet, was = canvas.keptFor('_chat'), now = Date.now(); Object.assign(this, { sheet, canvas, space, kv, most: STEP, steering: new Map(), rows: new Map(), steps: new Map(), held: [], opened: new Map(), thinks: false, draft: null, mark: null, low: 14 }); canvas.chat = this;
     Object.assign(this, { first: was.first ?? now, seen: was.at ?? now, late: new Set(was.late ?? []), known: null }); // see news()
     this.box = el('button', { id: 'folded', onclick: () => this.toggle(true) });
     this.fold = Object.assign(sheet.button('', () => this.toggle(false), 'plain less'), { title: 'Fold it away', ariaLabel: 'Fold it away' }); this.head = el('header', { title: 'Drag it where you want it' }, el('i', { className: 'dots' }), el('b', { className: 'grow', textContent: 'Chat' }), this.mind = el('button', { type: 'button', className: 'quiet', hidden: true, onclick: () => this.think(!this.thinks) }), this.fold);
@@ -94,7 +94,7 @@ export class Chat {
     const steps = new Map(), jobs = state.list('_job'); if (jobs.length) for (const s of state.list('_step')) if (s.do === 'make' && s.state === 'done' && typeof s.out?.id === 'string') steps.set(s.job, [...(steps.get(s.job) ?? []).filter((m) => m.id !== s.out.id), { id: s.out.id, name: word(s.out.name, 60) || 'A tool', new: null }]);
     for (const j of jobs) { const first = request(state, j.id), { ask, to } = first.v?.[j.id] ?? {}, p = people.get(first.by), who = word(state.get(to)?.name, 60) || 'An agent', { over, says } = outcome(state, j); if (typeof ask === 'string') out.push({ key: j.id, by: p?.machine ? p.owner : space.self(first.by), at: first.at, end: over && Number.isFinite(j.ended) ? Math.min(j.ended, now) : first.at, text: ask.slice(0, 4000), agent: who, planned: !!p?.machine, job: j.id, says: over ? word(says, 4000) : '', state: over ? null : { waiting: `${who} has it`, working: `${who} is on step ${Number(j.step) || 1}`, asking: `${who} has a question` }[j.state] ?? word(j.state, 40), ok: j.state !== 'failed', made: steps.get(j.id) ?? [] }); }
     const has = new Set(out.map((i) => i.key)), more = (id, i) => { const key = `_said:${id}`; if (!has.has(key)) { has.add(key); out.push({ key, made: [], says: '', ...i }); } }, me = space.self(space.me.pub);
-    for (const w of canvas.works) if (w.on && !w.job && !w.parts) more(w.id, { by: me, at: w.at, end: now, text: w.title, live: w.id, state: w.state, just: w.just, of: w.of ?? null, n: w.n ?? 0 });
+    for (const w of canvas.works) if (w.on && !w.job && !w.parts) more(w.id, { by: me, at: w.at, end: now, text: w.title, live: w.id, steer: !!w.steer, target: w.name, state: w.state, just: w.just, of: w.of ?? null, n: w.n ?? 0 });
     for (const o of canvas.others.values()) for (const x of o.asks ?? []) more(x.id, { by: space.self(o.by), at: Math.min(x.at, now), end: now, text: x.text, state: x.state || 'Working on it', of: x.of ?? null, n: x.n ?? 0 });
     for (const [id, x] of Object.entries(canvas.mine.asked ?? {})) if (!x.on) more(id, { ...x, by: me, end: x.at + (x.took ?? 0), own: id });
     // What was asked for at once stands under the request it belongs to. Only one's own can: nobody puts a word under somebody else's.
@@ -112,8 +112,9 @@ export class Chat {
   /** What tools are told of it, so that a bar or a list can show it in its own way: all that everybody can read here. What only this person has stays out, because a tool can write
    * down what it is told where others see it. */
   told(all = this.items()) {
-    const one = (i) => ({ id: i.key, by: this.canvas.nameOf(i.by), me: this.space.isMe(i.by), color: this.color(i.by), at: i.at, text: i.text, says: i.says ?? '', made: i.made.map((m) => ({ id: m.id, name: this.space.state.value(m.id, 'name') ?? m.name, new: m.new === true })), talk: !!i.talk, to: i.to ? this.canvas.nameOf(i.to) : i.agent ?? null, state: i.state ?? null, ...(i.parts && { parts: i.parts.map(one) }) });
-    return all.filter((i) => i.text && !i.own && !i.just).slice(-TOLD).map(one);
+    const shared = (i) => !i.own && !i.just;
+    const one = (i) => ({ id: i.key, by: this.canvas.nameOf(i.by), me: this.space.isMe(i.by), color: this.color(i.by), at: i.at, text: i.text, says: i.says ?? '', made: i.made.map((m) => ({ id: m.id, name: this.space.state.value(m.id, 'name') ?? m.name, new: m.new === true })), talk: !!i.talk, to: i.to ? this.canvas.nameOf(i.to) : i.agent ?? null, state: i.state ?? null, ...(i.parts && { parts: i.parts.filter(shared).map(one) }) });
+    return all.filter((i) => i.text && shared(i)).slice(-TOLD).map(one);
   }
   /** What somebody else has said, and this person has not seen. `late`: it was said before they last looked, on a computer that was offline then. When they first came here, nothing was new. */
   news(all) {
@@ -137,7 +138,14 @@ export class Chat {
     clearTimeout(this.clock); this.clock = null; const all = this.items(), { open, body } = this, news = this.news(all), looks = this.inView && this.atEnd; if (looks) this.saw(all); this.small(looks ? [] : news);
     if (this.canvas.running().some((f) => f.feeds.has('chat'))) { const told = this.told(all), is = JSON.stringify(told); if (is !== this.heard) { this.heard = is; this.canvas.tellAll('chat', told); } }
     if (!open) { this.rows.clear(); this.list.replaceChildren(); return; }
-    const focused = document.activeElement, end = this.atEnd, shown = all.slice(-this.most), want = [], rows = new Map(), tools = new Map(this.canvas.pieces().map((p) => [p.id, p])), keep = (key, says, make) => { const was = this.rows.get(key), r = was?.says === says ? was : { says, ...make() }; rows.set(key, r); want.push(r.el); return r; }; let day = null;
+    // A long request can slide off the first page as new messages arrive.
+    // Keep the row with its actual draft field mounted, including a part's parent.
+    if (this.steering.size) {
+      const draft = (i) => i.key.startsWith('_said:') && this.steering.has(i.key.slice(6));
+      const first = all.findIndex((i) => draft(i) || i.parts?.some(draft));
+      if (first >= 0) this.most = Math.max(this.most, all.length - first);
+    }
+    const focused = document.activeElement, editing = focused?.closest('.steering'), end = !editing && this.atEnd, shown = all.slice(-this.most), want = [], rows = new Map(), tools = new Map(this.canvas.pieces().map((p) => [p.id, p])), keep = (key, says, make) => { const was = this.rows.get(key), r = was?.says === says ? was : { says, ...make() }; rows.set(key, r); want.push(r.el); return r; }; let day = null;
     if (all.length > shown.length) keep('earlier', '', () => ({ el: el('button', { className: 'plain earlier', textContent: 'Show earlier', onclick: () => { const h = body.scrollHeight; this.most += STEP; this.draw(); body.scrollTop += body.scrollHeight - h; } }) }));
     for (const i of shown) {
       if (dayOf(i.at) !== day) { day = dayOf(i.at); const name = dayName(i.at); keep(`day ${day} ${i.key}`, name, () => ({ el: el('h3', { textContent: name }) })); }
@@ -145,25 +153,103 @@ export class Chat {
       const sign = ({ state, end: _, parts, ...rest }) => [rest, !!state, this.has(rest), rest.made?.map((m) => tools.get(m.id)?.name ?? null), parts?.map(sign)];
       const r = keep(i.key, JSON.stringify([sign(i), this.name(i.by), this.color(i.by), i.to && this.name(i.to)]), () => (i.event ? this.event(i) : this.turn(i, tools))), now = new Map([i, ...(i.parts ?? [])].map((x) => [x.key, x])); for (const h of r.hows ?? []) { const x = now.get(h.key); h.tell(x.state && !x.live ? this.doing(x.state) : null); }
     }
+    // A finished request can be removed here or on another device, or age
+    // out of the local list. Keep just the unsent field, not the removed text.
+    for (const [id, { field }] of this.steering) {
+      const key = `_said:${id}`;
+      if (field.value && !shown.some((i) => i.key === key || i.parts?.some((p) => p.key === key)))
+        keep(`unsent ${id}`, '', () => ({ el: this.slot({ key }) }));
+    }
     if (this.draft) { const d = this.coming(); keep('draft', d.says, () => this.unsent(d)); this.steps.get('draft')?.show(d.steps); }
     if (!all.some((i) => i.text)) keep('empty', '', () => ({ el: el('p', { className: 'small empty', textContent: 'Everything that is asked for in the bar is kept here, with what came of it.' }) }));
     const fresh = this.rows.size > 0 && shown.slice(-3).some((i) => i.text && this.rows.get(i.key)?.says !== rows.get(i.key).says); let at = this.list.firstChild; for (const e of want) { if (e === at) at = at.nextSibling; else this.list.insertBefore(e, at); } while (at) { const next = at.nextSibling; at.remove(); at = next; }
     const hows = (all) => [...all.values()].flatMap((r) => r.hows ?? []), was = hows(this.rows).find((h) => h.line && h.line === focused)?.key; if (was && !focused.isConnected) hows(rows).find((h) => h.key === was)?.line?.focus?.({ preventScroll: true }); for (const back of this.held.splice(0)) back();
-    this.rows = rows; for (const key of this.steps.keys()) if (key !== 'draft' && ![...rows.values()].some((r) => r.hows?.some((h) => h.key === key))) this.steps.delete(key);
+    this.rows = rows;
+    // A sibling part finishing can replace the whole row. Move the actual
+    // field back, including its selection, instead of reconstructing a draft.
+    for (const entry of this.steering.values()) {
+      this.attach(entry);
+      if (entry.box === editing && entry.box.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
+    }
+    for (const key of this.steps.keys()) if (key !== 'draft' && ![...rows.values()].some((r) => r.hows?.some((h) => h.key === key))) this.steps.delete(key);
     this.mind.hidden = !this.thinks && !all.some((i) => i.text && (this.has(i) || i.parts?.some((p) => this.has(p)))); this.mind.textContent = this.thinks ? 'Hide thinking' : 'Show thinking'; this.mind.title = this.thinks ? 'Only the answers again' : 'What the models are given, what they think, write and try, for everything here';
-    this.foot.hidden = !this.space.may('set', { '_said:x': 1 }) || !(this.field.value || this.space.everyone().some((p) => !p.machine && !this.space.isMe(p.pub))); if (end) this.toEnd(); else if (fresh) this.below.hidden = false;
+    const folded = this.foot.hidden;
+    this.foot.hidden = !this.space.may('set', { '_said:x': 1 }) || !(this.field.value || this.space.everyone().some((p) => !p.machine && !this.space.isMe(p.pub)));
+    if (folded && !this.foot.hidden) this.grow();
+    if (end) this.toEnd(); else if (fresh) this.below.hidden = false;
   }
   face(pub) { const i = el('i', { className: 'face', textContent: ([...this.canvas.nameOf(pub).trim()][0] ?? '?').toUpperCase() }); i.style.setProperty('--c', this.color(pub)); return i; }
   event(i) { const dot = el('i', { className: 'dot' }); dot.style.setProperty('--c', this.color(i.by)); return { el: el('p', { className: 'event' }, dot, el('span', {}, el('b', { textContent: this.name(i.by) }), ` ${i.event}`), el('time', { textContent: clock(i.at), title: new Date(i.at).toLocaleString() })) }; }
+  /** One local field per request, never the field that writes to everyone.
+   * Nothing typed here follows a later selection, or goes to tools. */
+  steer(id) {
+    if (!id) {
+      const first = this.canvas.works.find((w) => w.on && w.steer);
+      if (first) this.to(`_said:${first.id}`);
+      return;
+    }
+    const w = this.canvas.works.find((w) => w.id === id && w.on && w.steer);
+    if (!w) return this.canvas.note('That request has finished.');
+    this.to(`_said:${id}`);
+    if (!this.steering.has(id)) {
+      const field = el('textarea', { rows: 2, placeholder: 'What should change?', ariaLabel: `Steer ${w.name || w.title.slice(0, 60)}` });
+      const status = el('small', { role: 'status' });
+      field.oninput = () => {
+        if (w.on && w.steer && status.textContent !== this.steerHint(w)) status.textContent = this.steerHint(w);
+      };
+      const close = () => { this.steering.delete(id); box.remove(); };
+      const send = () => {
+        if (!field.value.trim()) return field.focus();
+        if (!w.on || !w.steer) { status.textContent = 'Already finished. Start a follow-up instead.'; return; }
+        try { w.steer(field.value); } catch (e) { status.textContent = e.message; return; }
+        close(); this.draw();
+      };
+      const apply = el('button', { type: 'button', textContent: 'Update', onclick: send });
+      const box = el('div', { className: 'steering' }, field, status, el('div', { className: 'row' },
+        el('button', { type: 'button', className: 'quiet', textContent: 'Cancel', onclick: close }), apply));
+      field.onkeydown = (e) => {
+        if (e.isComposing) return;
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); apply.click(); }
+        if (e.key === 'Escape') { e.stopPropagation(); this.body.focus({ preventScroll: true }); }
+      };
+      this.steering.set(id, { w, field, box, status, apply, close });
+    }
+    const entry = this.steering.get(id); this.attach(entry);
+    entry.field.focus({ preventScroll: true }); entry.box.scrollIntoView({ block: 'nearest' });
+  }
+  attach({ w, field, box, status, apply, close }) {
+    const slot = [...this.list.querySelectorAll('[data-request]')].find((e) => e.dataset.request === w.id);
+    if (!slot) { if (!field.value && !w.on) close(); return; }
+    if (box.parentNode !== slot) slot.append(box);
+    if (!w.steer || !w.on) {
+      if (!field.value) return close();
+      status.textContent = `${w.name ? w.name + ' · ' : ''}${w.just ? 'Only for you' : 'Shared'} · This request ended. Review your words before sending a new one.`;
+      apply.textContent = 'Follow up';
+      apply.onclick = () => {
+        const piece = this.canvas.piece(w.piece);
+        if (w.piece && !piece) return this.canvas.note('The original tool is gone.');
+        if (this.canvas.box) return this.canvas.note('Finish the open draft first.');
+        const made = w.made?.length === 1 && this.canvas.piece(w.made[0]);
+        this.canvas.write(piece || made || null, null, null, w.just, field.value); close();
+      };
+    } else if (!status.textContent) status.textContent = this.steerHint(w);
+  }
+  steerHint(w) {
+    return `${w.name ? w.name + ' · ' : ''}${w.just ? 'Only for you' : 'Shared'} · Restarts this request. The model may charge again.`;
+  }
+  slot(i) {
+    if (!i.key.startsWith('_said:')) return null;
+    const node = el('div', { className: 'steer-slot' }); node.dataset.request = i.key.slice(6); return node;
+  }
   /** One thing that was said: who, their words, and what came of it. */
   turn(i, tools) {
     const { canvas, space } = this, me = space.isMe(i.by), quiet = (text, title, run) => el('button', { type: 'button', className: 'quiet', textContent: text, title, onclick: run }), again = () => canvas.begin(i.whole ?? i.text, i.piece ?? (i.made.length === 1 && i.made[0].new === false ? i.made[0].id : null), !!i.just), bad = i.ok === false && !i.state;
     const acts = [!i.state && !i.talk && !i.job && !(bad && me) && quiet('Use again', 'Puts these words into the bar', again), !i.state && (i.own || (me && i.change)) && quiet('×', i.own ? 'Forget it' : 'Take it out of the chat. The history of the canvas still has it.', () => this.drop(i))];
     const line = [i.just && 'Only for you', i.agent && !i.state && i.agent, i.model, i.took > 0 && i.says && seconds(i.took)].filter(Boolean).join(' · ');
     const how = i.state || i.says || i.made.length || this.has(i) ? this.how(i, line) : null, parts = (i.parts ?? []).map((p) => this.part(p, tools)), stop = i.live ? () => canvas.stopWork(i.live) : i.job && i.state && (me || space.role === 'admin') ? () => canvas.work.stop(i.job) : null, things = i.made.map((m) => { const p = tools.get(m.id); return el('button', { type: 'button', disabled: !p, title: p ? `Go to ${p.name}` : '', onclick: () => canvas.show(m.id) }, el('b', { textContent: p?.name ?? m.name }), el('small', { textContent: !p ? 'no longer here' : m.new === null ? '' : m.new ? 'new' : 'changed' })); });
-    const mend = bad && me && !i.job && quiet('Try again', 'Puts these words into the bar', again), first = how && (i.state ? el('p', { className: 'doing', ariaLive: 'off' }, el('i', { className: 'beat' }), how.line, stop && quiet('Stop', 'Stop it', stop)) : (how.line || mend) && el('p', { className: 'by' }, how.line, mend));
-    const answer = first || i.says || things.length || parts.length ? el('div', { className: 'answer' }, first, how?.box, i.says && el('div', { className: bad ? 'says bad' : 'says' }, written(i.says)), things.length > 0 && el('div', { className: 'things' }, things), parts.length > 0 && el('div', { className: 'things parts' }, parts.map((p) => p.el))) : null;
-    return { hows: [how, ...parts.map((p) => p.how)].filter(Boolean), el: el('article', { className: 'turn' }, this.face(i.by), el('div', {}, el('p', { className: 'from' }, el('b', { textContent: this.name(i.by) }), i.planned && el('small', { textContent: 'as planned' }), el('span', { className: 'acts' }, acts), el('time', { textContent: clock(i.at), title: new Date(i.at).toLocaleString() })), el('p', { className: 'words', dir: 'auto' }, (i.to || i.agent) && el('b', { textContent: `@${i.to ? canvas.nameOf(i.to) : i.agent} ` }), linked(i.text)), answer)) };
+    const mend = bad && me && !i.job && quiet('Try again', 'Puts these words into the bar', again), first = how && (i.state ? el('p', { className: 'doing', ariaLive: 'off' }, el('i', { className: 'beat' }), how.line, i.steer && quiet('Steer', `Update ${i.target || 'this request'}`, () => this.steer(i.live)), stop && quiet('Stop', 'Stop it', stop)) : (how.line || mend) && el('p', { className: 'by' }, how.line, mend));
+    const answer = first || i.says || things.length || parts.length ? el('div', { className: 'answer' }, first, this.slot(i), how?.box, i.says && el('div', { className: bad ? 'says bad' : 'says' }, written(i.says)), things.length > 0 && el('div', { className: 'things' }, things), parts.length > 0 && el('div', { className: 'things parts' }, parts.map((p) => p.el))) : null;
+    return { hows: [how, ...parts.map((p) => p.how)].filter(Boolean), el: el('article', { className: 'turn' }, this.face(i.by), el('div', {}, el('p', { className: 'from' }, el('b', { textContent: i.steer && i.target ? `${this.name(i.by)} → ${i.target}` : this.name(i.by) }), i.planned && el('small', { textContent: 'as planned' }), el('span', { className: 'acts' }, acts), el('time', { textContent: clock(i.at), title: new Date(i.at).toLocaleString() })), el('p', { className: 'words', dir: 'auto' }, (i.to || i.agent) && el('b', { textContent: `@${i.to ? canvas.nameOf(i.to) : i.agent} ` }), linked(i.text)), answer)) };
   }
   /** Whether this browser knows how something was worked out: one's own requests, and what an agent did, which everybody can read. */
   has(i) { return i.job ? this.space.state.list('_step').some((s) => s.job === i.job) : !!i.key?.startsWith('_said:') && !!i.by && this.space.isMe(i.by) && this.canvas.trails.has(i.key.slice(6)); }
@@ -185,7 +271,7 @@ export class Chat {
   part(i, tools) {
     const { canvas } = this, me = this.space.isMe(i.by), m = i.made[0], p = m && tools.get(m.id), cut = i.text.indexOf(':'), name = p?.name ?? m?.name ?? (cut > 0 ? i.text.slice(0, cut) : i.text.slice(0, 60)), bad = i.ok === false && !i.state, quiet = (text, title, run) => el('button', { type: 'button', className: 'quiet', textContent: text, title, onclick: run });
     const how = this.how(i, m ? (p ? (m.new ? 'new' : 'changed') : 'no longer here') : bad ? 'not done' : 'answered', name), said = i.says && (bad || !m) ? el('div', { className: bad ? 'says bad' : 'says' }, written(i.says)) : null;
-    return { how, el: el('div', { className: 'part', title: cut > 0 ? i.text.slice(cut + 1).trim() : i.text }, el('div', { className: 'row' }, i.state && el('i', { className: 'beat' }), el('button', { type: 'button', className: 'to', disabled: !p, title: p ? `Go to ${p.name}` : '', onclick: () => canvas.show(m.id) }, el('b', { textContent: name })), how.line, i.live && quiet('Stop', `Stop ${name}`, () => canvas.stopWork(i.live)), bad && me && quiet('Try again', 'Puts these words into the bar', () => canvas.begin(i.whole ?? i.text, i.piece ?? null, !!i.just))), said, how.box) };
+    return { how, el: el('div', { className: 'part', title: cut > 0 ? i.text.slice(cut + 1).trim() : i.text }, el('div', { className: 'row' }, i.state && el('i', { className: 'beat' }), el('button', { type: 'button', className: 'to', disabled: !p, title: p ? `Go to ${p.name}` : '', onclick: () => canvas.show(m.id) }, el('b', { textContent: name })), how.line, i.steer && quiet('Steer', `Update ${name}`, () => this.steer(i.live)), i.live && quiet('Stop', `Stop ${name}`, () => canvas.stopWork(i.live)), bad && me && quiet('Try again', 'Puts these words into the bar', () => canvas.begin(i.whole ?? i.text, i.piece ?? null, !!i.just))), this.slot(i), said, how.box) };
   }
   /** The request as it would go out now: see ahead(). */
   coming() {
@@ -209,7 +295,7 @@ export class Chat {
   scrolled() { if (this.open && this.body.clientHeight === this.tall) this.end = this.atEnd; if (this.inView && this.atEnd) { this.below.hidden = true; this.saw(); } }
 
   // --- saying something to the people here: in the field below, or in the bar with “@everyone …” or “@Bo …”. No model reads it.
-  grow() { const { field } = this, end = this.atEnd; this.foot.classList.toggle('some', !!field.value.trim()); field.style.height = ''; field.style.height = `${Math.min(field.scrollHeight, 128)}px`; if (end) this.toEnd(); }
+  grow() { const { field } = this, end = this.atEnd; this.foot.classList.toggle('some', !!field.value.trim()); field.style.height = ''; if (field.scrollHeight) field.style.height = `${Math.min(field.scrollHeight, 128)}px`; if (end) this.toEnd(); }
   send() {
     const { field } = this, text = field.value.trim(), back = (e) => { this.canvas.note(e.message); field.value = [text, field.value].filter(Boolean).join('\n'); this.grow(); this.keepDraft(); }; if (!text) return; field.value = ''; this.grow(); this.keepDraft();
     const at = text[0] === '@' ? this.meant(text) : null, job = text[0] === '@' && !at ? this.canvas.work.meant(text) : null; (job ? this.canvas.work.hand(this.canvas.bar, job.name, job.text, true) : this.tell(at?.words ?? text, at?.to)).then(() => this.toEnd(), back);

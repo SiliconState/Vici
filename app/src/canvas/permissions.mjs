@@ -47,7 +47,7 @@ export async function permission(canvas, frame, power, ask, { change, own, by, s
     };
     const check = async () => { await canvas.refreshRules(); return inNotes(canvas.mine); };
     check.inNotes = inNotes;
-    return { check, automatic: !!token };
+    return { check, automatic: !!token, revision: change, current };
   };
   const denied = () => Error('This was not allowed. See Permissions in the tool menu.');
   if (!current()) throw denied();
@@ -63,7 +63,10 @@ export async function permission(canvas, frame, power, ask, { change, own, by, s
   const first = !waiting.has(key);
   if (first && grant?.ok !== false) {
     const token = autoFor(canvas, frame, power, by, canvas.mine);
-    if (token) return approval(grant, token);
+    if (token) {
+      (frame.autoUsed ??= new Map()).set(power, { by, change });
+      return approval(grant, token);
+    }
   }
   if (first) {
     const answer = canvas.ask({ ...ask, frame, choices: true, who: own ? null : canvas.nameOf(by) }).then(async (decision) => {

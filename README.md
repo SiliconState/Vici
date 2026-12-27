@@ -57,15 +57,17 @@ The people on that page are played by it, and the answers were written beforehan
 2. Type what you want and press **Make**. The first time, it asks which model should build it. No model at hand? A board, a whiteboard, a vote and seven more are ready-made, and the bar offers them.
 3. To share the whole canvas, press **Invite**, choose a role (read-only by default), then **Create link**. To send just one attachment, use **Send a file** instead.
 
-Before pressing **Make**, preview what goes to the model. In the model settings you can limit requests to this device or leave record samples out. Under ··· on a tool, [keep an example](docs/using.md#checking-a-change) to try the next change before you accept it.
+Before pressing **Make**, preview what goes to the model. In the model settings you can limit requests to this device or leave record samples out. Under **··· → Code & checks** on a tool, [keep an example](docs/using.md#checking-a-change) to try the next change before you accept it.
 
 ## What makes it different
 
-**You can talk back to it.** Click a tool and say what should be different. It knows what was said before, so *the same for breakfast* will do. Tick *Only for me* and the change is yours alone, while you all go on sharing what is in it.
+**You can talk back to it.** Click a tool and say what should be different. It knows what was said before, so *the same for breakfast* will do. Tick *Only for me* and the change is yours alone, while you all go on sharing what is in it. While several tools are being made, press **Steer** beside one request in Chat to give it another direction without stopping the others.
 
 **It is live, like a document.** You see each other's pointers, type in the same text and vote at the same time. Tools share what is in the canvas, so a calendar can show the tasks from the board. A chat beside them keeps what everyone has asked for and what came of it.
 
-**It works on a phone.** The tools stand one under another, and one tap gives any of them the whole screen. One more brings it back.
+**You can [send just one tool](docs/using.md#passing-on-one-tool).** A Blueprint carries its saved code and libraries without inviting someone to your canvas. They can try it offline with optional sample records, compare it to their version and decide whether to use it.
+
+**It works on a phone.** The tools stand one under another, and one tap gives any of them the whole screen. One more brings it back. [Open on phone](docs/using.md#open-on-phone) offers a shortcut if you’ve already joined, or an invitation to the whole canvas if you haven’t.
 
 **It lives on your computers.** Everybody in a canvas can read all of it. Changes are signed and encrypted before syncing. A sealed machine can keep a copy without reading it. Back up your work: changes that haven't synced yet can be lost. [See what web hosts, meeting servers and model providers can see.](docs/security.md)
 
@@ -73,7 +75,7 @@ Before pressing **Make**, preview what goes to the model. In the model settings 
 
 **Nothing is hidden.** Every tool is one page of HTML. Open the window with its code and what you write runs as you write it. Every earlier version is kept.
 
-**Tools run in separate frames.** They can read canvas records and attached files, not arbitrary files on your computer. Check the permission card before letting a tool contact a website or use a device.
+**Tools run in separate frames.** They can read canvas records and attached files, not arbitrary files on your computer. Check the permission card before letting a tool contact a website or use a device. If a site won’t let a browser read it, [try a file or a compatible source](docs/using.md#if-a-tool-cannot-read-a-site).
 
 ## Get it
 

@@ -186,6 +186,19 @@ await check('a machine can hand a finished turn back to the returning device, wh
     on['say:unthink'](turn, now); assert.equal(lend.running.size, 0); assert.equal(calls, 1);
   } finally { close(); }
 });
+await check('stopping a loan ends active and queued requests but leaves the owner’s turn alone', async () => {
+  const on = {}, heard = [], space = { address: 'one', me: { pub: 'Me' }, people: new Map(), self: (k) => k, inside: () => true,
+    takesPart: () => true, on: (k, f) => { on[k] = f; return () => delete on[k]; }, say: async (_, d) => { heard.push(d); } };
+  const lend = new Lending(); let active;
+  lend.routes.set('m', { free: false, think: ({ signal }) => new Promise((ok) => { active = signal; signal.addEventListener('abort', () => ok({})); }) });
+  const close = lend.serve(space, () => true);
+  try {
+    for (const by of ['Ana', 'Bo', 'Me']) on['say:think']({ id: by, model: 'm', messages: [] }, { by, sid: by });
+    lend.revoke(space, 'free'); assert.equal(lend.running.size, 3);
+    lend.revoke(space, 'paid'); assert(active.aborted); assert.equal(lend.running.size, 1);
+    assert.deepEqual(heard.filter((x) => x.error).map((x) => x.id), ['Ana', 'Bo']);
+  } finally { close(); }
+});
 await check('a request waiting its turn cannot use a model that is no longer lent to it', async () => {
   const on = {}, heard = [], space = { address: 'one', me: { pub: 'Me' }, people: new Map(), self: (k) => k, inside: () => true,
     takesPart: () => true, on: (k, f) => { on[k] = f; return () => delete on[k]; }, say: async (_, d) => { heard.push(d); } };

@@ -35,14 +35,16 @@ export class Together {
   offer() { const { space } = this.canvas, { crew, all, ...rest } = space.offers ?? {}; space.offers = { ...rest, ...(!this.tired && { crew: this.cores(true) }), ...(this.canvas.mine.helps === true && { all: this.cores(false) }) }; space.here(); }
   /** One page of this browser at a time works for others: two of them would take twice of what was promised. Whoever it helps then shares that page's turn. */
   async turn() {
+    await this.canvas.refreshRules(); if (!this.canvas.mine.helps) return null;
     const { locks } = navigator; if (!locks) return () => {}; this.turns ??= { n: 0, held: new Promise((got) => { locks.request('heavy-work', { ifAvailable: true }, (lock) => (lock ? new Promise((end) => got(end)) : got(null))).catch(() => got(() => {})); }) };
     const t = this.turns; t.n++; const end = await t.held, back = () => { if (--t.n > 0) return; if (this.turns === t) this.turns = null; end?.(); }; if (end) return back; back(); return null;
   }
-  helps(yes) { this.canvas.mine.helps = yes; this.canvas.saveMine(); this.offer(); if (!yes) for (const h of [...this.crew.helping.values()]) if (!h.own) this.crew.drop(h, true); }
+  helps(yes) { return this.canvas.shareHere('helps', yes); }
+  changedHelp() { this.offer(); if (!this.canvas.mine.helps) for (const h of [...this.crew.helping.values()]) if (!h.own) this.crew.drop(h, true); }
   who(by) { return this.canvas.nameOf(this.canvas.space.self(by)); }
   asked({ by, name }) {
     if (this.canvas.mine.helps === true || this.tired || Date.now() - (this.askedAt ?? -1e9) < 3_600_000 || !this.canvas.space.inside(by)) return; this.askedAt = Date.now();
-    this.canvas.note(`${this.who(by)}’s “${name}” has a lot to work out. This computer can help. It works sealed off: it cannot see your files, or reach the web.`, 'Help', () => { this.helps(true); this.canvas.note('Your computer helps with heavy work in this canvas now. You can change that in the settings, under Heavy work.'); }, 45_000);
+    this.canvas.note(`${this.who(by)}’s “${name}” has a lot to work out. This tab can help until you close or reload it. It works sealed off: it cannot see your files, or reach the web.`, 'Help', () => { this.helps(true); this.canvas.note('This tab helps with heavy work until you close or reload it. You can change that in the settings, under Heavy work.'); }, 45_000);
   }
   /** Someone whose computer is working for others sees that, and can stop it. */
   changed(x) {

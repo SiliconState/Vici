@@ -55,19 +55,35 @@ function embedded(name, type, bytes) {
   return [name, type, (gzip ? gzipSync(bytes) : bytes).toString('base64'), gzip];
 }
 async function web() {
-  const dir = fresh(path.join(out, 'web')); await bundle({ ...small, entryPoints: { canvas: at('src/web/main.mjs') }, outdir: dir, format: 'esm', splitting: true, chunkNames: 'part-[hash]', plugins: [given()] }); await common(dir); put(dir, 'index.html', page.replace('<title>', `${about}\n<title>`).replace('</title>', () => `</title>\n${again}`).replace('<meta name="viewport"', `<meta http-equiv="Content-Security-Policy" content="${WEB_CSP.replace(" frame-ancestors 'none';", '')}">\n<meta name="viewport"`).replace('<link rel="icon"', '<link rel="manifest" href="app.webmanifest">\n<link rel="icon"')); for (const f of ['icon.svg', 'touch.png']) fs.copyFileSync(at('src/web', f), path.join(dir, 'icons', f)); // so a browser can install it as an app
+  const webTest = process.env.WEB_TEST === '1', previous = process.env.PREVIOUS_WEB;
+  if (previous && fs.existsSync(path.join(out, 'web')) && fs.realpathSync(path.join(previous, 'web')) === fs.realpathSync(path.join(out, 'web')))
+    throw Error('Keep the previous web build in a separate directory.');
+  const dir = fresh(path.join(out, 'web')); await bundle({ ...small, define: { WEB_TEST: String(webTest) }, entryPoints: { canvas: at('src/web/main.mjs') }, outdir: dir, format: 'esm', splitting: true, chunkNames: 'part-[hash]', plugins: [given()] }); await common(dir); put(dir, 'index.html', page.replace('<title>', `${about}\n<title>`).replace('</title>', () => `</title>\n${again}`).replace('<meta name="viewport"', `<meta http-equiv="Content-Security-Policy" content="${WEB_CSP.replace(" frame-ancestors 'none';", '')}">\n<meta name="viewport"`).replace('<link rel="icon"', '<link rel="manifest" href="app.webmanifest">\n<link rel="icon"')); for (const f of ['icon.svg', 'touch.png']) fs.copyFileSync(at('src/web', f), path.join(dir, 'icons', f)); // so a browser can install it as an app
   put(dir, 'app.webmanifest', JSON.stringify({ name: NAME, short_name: NAME, start_url: './', display: 'standalone', background_color: DESK, theme_color: DESK, icons: [{ src: 'icons/icon.svg', sizes: 'any', type: 'image/svg+xml' }, { src: 'icons/icon-128.png', sizes: '128x128', type: 'image/png' }] }));
   const pageNotices = ['In the page', inPage()];
-  put(dir, 'licenses.txt', licenses([pageNotices])); put(dir, 'frame.html', frame); const keep = files(dir).filter((f) => f === 'licenses.txt' || !f.endsWith('.txt')).map((f) => (f === 'index.html' ? './' : f === 'frame.html' ? frameUrl : f));
+  put(dir, 'licenses.txt', licenses([pageNotices], '', webTest)); put(dir, 'frame.html', frame); const keep = files(dir).filter((f) => f === 'licenses.txt' || !f.endsWith('.txt')).map((f) => (f === 'index.html' ? './' : f === 'frame.html' ? frameUrl : f));
   await bundle({ ...small, entryPoints: { offline: at('src/web/offline.mjs') }, outdir: dir, format: 'iife', define: { STAMP: JSON.stringify(createHash('sha256').update(files(dir).map((f) => hash(path.join(dir, f))).join()).digest('hex').slice(0, 12)) }, plugins: [given(keep)] });
   const type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' }, list = files(dir).map((f) => embedded(f, type[path.extname(f)], fs.readFileSync(path.join(dir, f))));
   const programFiles = (runtime) => {
-    const notices = licenses([pageNotices, ['In the program', inProgram(runtime)]]);
+    const notices = licenses([pageNotices, ['In the program', inProgram(runtime)]], '', webTest);
     return list.map((file) => file[0] === 'licenses.txt' ? embedded(file[0], file[1], Buffer.from(notices)) : file);
   };
   await bundle({ ...small, target: 'node22', platform: 'node', entryPoints: [at('src/home/home.mjs')], outfile: path.join(out, 'home.mjs'), format: 'esm', plugins: [given(programFiles())] }); fs.chmodSync(path.join(out, 'home.mjs'), 0o755);
   put(dir, 'carry.html', fs.readFileSync(at('src/web/carry.html'), 'utf8').replace('%CSP%', CARRY_CSP).replace('%NAME%', NAME).replace(/%(DAY|NIGHT)(INK)?%/g, (_, when, ink) => dressOf(null, when === 'NIGHT')[ink ? 'soft' : 'desk'])); await bundle({ ...small, entryPoints: { carry: at('src/web/carry.mjs') }, outdir: dir, format: 'esm' });
   await tour(dir); put(dir, '_headers', HOST_FILE); put(dir, 'vercel.json', vercelFile(SITE)); fs.copyFileSync(at('src/web/card.jpg'), path.join(dir, 'card.jpg')); await downloads(path.join(dir, 'get')); // for whoever puts this folder on the web
+  // A tab running yesterday's build may still request a lazy import. Keep
+  // those URLs and any previous source offer out of the new offline cache,
+  // desktop programs and downloads, but inside the checked web inventory.
+  if (previous) {
+    const inventory = JSON.parse(fs.readFileSync(path.join(previous, 'web-files.json'), 'utf8'));
+    for (const [name, digest] of Object.entries(inventory)) {
+      if (!/^(?:part-[A-Z0-9]+\.js|vici-source-[a-f0-9]+\.zip)$/.test(name)) continue;
+      const from = path.join(previous, 'web', name), to = path.join(dir, name);
+      if (!fs.lstatSync(from).isFile() || hash(from) !== digest) throw Error(`Changed in the previous build: ${name}`);
+      if (!fs.existsSync(to)) fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL);
+      else if (hash(to) !== digest) throw Error(`Two builds disagree about ${name}`);
+    }
+  }
   // Keep the inventory outside the web root. Publication checks the staged copy
   // against these exact bytes, including the host configuration.
   put(out, 'web-files.json', JSON.stringify(Object.fromEntries(files(dir).filter((f) => f !== '_headers').map((f) => [f, hash(path.join(dir, f))])), null, 2));

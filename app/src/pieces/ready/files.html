@@ -49,7 +49,8 @@ function draw() {
 async function add(list) { if (viewer) return; let n = 0; const many = [...list]; for (const f of many) { busy.hidden = false; busy.textContent = `Adding ${f.name}${many.length > 1 ? ` (${++n} of ${many.length})` : ''}…`; try { await space.addFile(f); } catch (e) { busy.textContent = e.message; await new Promise((r) => setTimeout(r, 4000)); } } busy.hidden = true; }
 document.getElementById('add').onclick = () => pick.click(); pick.onchange = () => { add(pick.files); pick.value = ''; }; find.oninput = draw;
 addEventListener('dragenter', () => document.body.classList.add('over')); addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('over'); });
-addEventListener('drop', (e) => { document.body.classList.remove('over'); if (e.dataTransfer.files.length) { e.preventDefault(); add(e.dataTransfer.files); } });
+// Leave the actual drop to the host. A drop need not be preceded by a click.
+addEventListener('drop', () => document.body.classList.remove('over'));
 addEventListener('sought', (e) => { if (find.value && !shown.has(e.detail)) { find.value = ''; draw(); } });
 space.people((list) => {
   const was = viewer; viewer = (list.find((p) => p.me)?.role ?? space.me.role) === 'viewer';

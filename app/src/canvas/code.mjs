@@ -2,6 +2,7 @@
 // them alone, as long as nothing goes wrong in it; the others get it when it is saved. Nothing written is lost: closed without saving, it is there again next time.
 import { el } from './canvas.mjs'; import { Floating } from './float.mjs'; import { changes, join } from '../core/lines.mjs';
 import { guardExamples } from './examples.mjs';
+import { samePins } from '../core/state.mjs';
 const PAUSE = 450, FREE = { top: 66, low: 96, side: 14 }, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** If the editor cannot be fetched, a plain box does for it. */
@@ -81,39 +82,50 @@ export class Code {
       for (;;) { // what is saved has been tried out just as it is: again, if meanwhile somebody has written on, here or elsewhere
         if (this.tried !== this.text) { this.tell(); await this.try(); for (let i = 0; i < 60 && this.busy; i++) await sleep(200); } if (shut() || Date.now() > late) return; // somebody else has changed the same lines, or taken it away: then the one who writes decides
         ({ text } = this); const { base } = this; if (this.tried !== text) { await sleep(50); continue; } /* a change is there a moment before anybody is told of it: that word must be able to get through */ if (text === base) return; if (this.faults.length && !this.anyway) { this.anyway = true; return; }
-        const p = canvas.piece(id), f = canvas.frames.get(id), { texts, libs } = canvas.keeps(f?.code === text ? f : null); if (!p) return;
+        const p = canvas.piece(id), f = canvas.frames.get(id); if (!p) return;
+        if (f?.code === text && !samePins(f.libs, p.libs)) { this.tried = null; continue; }
+        const tried = f?.code === text, { texts, libs } = canvas.keeps(tried ? f : null);
+        // A forced save has no successful frame to supply the pins. Keep a
+        // matching saved dependency or explain why it cannot be saved.
+        if (!tried && p.libs) libs.libs = p.libs;
         const sameExamples = guardExamples(canvas, [id]), shared = canvas.author(id, true).change;
         // A personal version hides changes to the shared tool from follow().
         // Compare against what will be replaced, and never overwrite a newer one.
         const ready = (notes) => {
           sameExamples(notes);
-          if (shut() || canvas.piece(id)?.saved !== base) return false;
+          const latest = canvas.piece(id);
+          if (shut() || latest?.saved !== base) return false;
+          if (latest.mine !== p.mine || !samePins(latest.libs, p.libs)) throw Error('The version changed. Check it before saving again.');
           if (!just && p.mine && canvas.author(id, true).change !== shared) throw Error('The shared version changed. Check it before saving for everyone.');
           return true;
         };
         if (canvas.mine.examples?.[id]?.length) {
-          if (!await canvas.checkChange({ ...p, code: just ? base : p.shared }, text, saving.signal) || shut()) return;
+          const before = just ? { ...p, code: base } : { ...p, code: p.shared, libs: canvas.pins(id), mine: false };
+          if (!await canvas.checkChange(before, text, saving.signal, { libs: libs.libs, texts }) || shut()) return;
           if (this.text !== text || this.base !== base) continue;
         }
+        const verified = await canvas.forSharing({ ...p, saved: text, libs: libs.libs, fetched: texts, just }, saving.signal);
+        if (!verified || shut()) return;
+        if (this.text !== text || this.base !== base) continue;
         this.sent = text;
         if (just) {
-          if (!await canvas.savePersonal([{ id, was: p, code: text, ...libs }], ready)) return;
+          if (!await canvas.savePersonal([{ id, was: p, code: text, texts: verified, ...libs }], ready)) return;
           break;
         }
         const current = async () => {
           if (p.mine) {
             await canvas.saveNow(); // merge the latest personal version before replacing it
-            if (canvas.mine.lens[id]?.code !== base) {
+            if (canvas.mine.lens[id]?.code !== base || !samePins(canvas.mine.lens[id].libs, p.libs)) {
               canvas.refresh(); this.follow();
               throw Error('Your personal version changed. Check it before saving for everyone.');
             }
           } else await canvas.refreshRules();
           return ready();
         };
-        if (await space.set({ ...texts, [id]: { code: text, ...libs } }, `Edited ${p.name} by hand`, true, current)) {
+        if (await space.set({ ...verified, [id]: { code: text, ...libs } }, `Edited ${p.name} by hand`, true, current)) {
           if (p.mine) {
             // Another tab can still write while the shared change goes to disk.
-            await canvas.saveNow((n) => { if (n.lens[id]?.code === base) delete n.lens[id]; });
+            await canvas.saveNow((n) => { if (n.lens[id]?.code === base && samePins(n.lens[id].libs, p.libs)) delete n.lens[id]; });
             canvas.refresh(); canvas.onWhen?.();
           }
           break;

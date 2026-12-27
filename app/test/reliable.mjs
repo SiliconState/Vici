@@ -1,6 +1,6 @@
 // Quiet ways to lose something, each found by a second pair of eyes and proved before it was mended.
 import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { setTimeout as sleep } from 'node:timers/promises'; import { mock } from 'node:test';
-import { newKey } from '../src/core/crypto.mjs'; import { newSpace } from '../src/core/invite.mjs'; import { direct, holder } from '../src/core/links.mjs'; import { Space, memory } from '../src/core/space.mjs'; import { notesFor } from '../src/core/store-web.mjs';
+import { newKey } from '../src/core/crypto.mjs'; import { newSpace } from '../src/core/invite.mjs'; import { direct, holder } from '../src/core/links.mjs'; import { Space, memory } from '../src/core/space.mjs'; import { notesFor, shelves } from '../src/core/store-web.mjs';
 import { Canvas } from '../src/canvas/canvas.mjs'; import { Frame } from '../src/canvas/frame.mjs'; import { Holder } from '../src/home/holder.mjs'; import { Lend } from '../src/home/lend.mjs'; import { Models, chat } from '../src/models/models.mjs'; import { check, done } from './check.mjs'; import { welcome } from './crowd.mjs';
 globalThis.addEventListener ??= () => {}; globalThis.removeEventListener ??= () => {};
 const person = async (name = 'Ana') => ({ ...(await newKey()), name }), folder = (run) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reliable-')); return Promise.resolve(run(dir)).finally(() => fs.rmSync(dir, { recursive: true, force: true })); }, give = (a, b) => b.receive(a.history.missing(b.history.heads).map((e) => e.s), {}), began = (s) => [s.history.began.root, s.history.began.door];
@@ -12,7 +12,10 @@ await check('a disk that takes only part of a write gets the rest, from the very
   const again = new Holder({ dir }), b = await Space.open({ link, me, store: memory((await again.room(a.address)).list) }); again.close(); assert(cut); assert.equal(ack, 2); assert.equal(b.state.get('note').title, 'First');
 }));
 await check('two tabs of one person each keep what they noted for themselves', async () => {
-  const db = new Map(); globalThis.indexedDB = { open() { const q = { result: { transaction() { const tx = { objectStore: () => ({ get(k) { const r = { result: structuredClone(db.get(k)) }; queueMicrotask(() => r.onsuccess?.()); return r; }, put(v, k) { db.set(k, structuredClone(v)); return {}; } }) }; setImmediate(() => tx.oncomplete()); return tx; } } }; queueMicrotask(() => q.onsuccess()); return q; } };
+  let transactions = 0; const db = new Map(); globalThis.indexedDB = { open() { const q = { result: { transaction() { transactions++; const tx = { objectStore: () => ({ get(k) { const r = { result: structuredClone(db.get(k)) }; queueMicrotask(() => r.onsuccess?.()); return r; }, put(v, k) { db.set(k, structuredClone(v)); return {}; } }) }; setImmediate(() => tx.oncomplete()); return tx; } } }; queueMicrotask(() => q.onsuccess()); return q; } };
+  db.set('a', 1); db.set('b', 2);
+  assert.deepEqual(await shelves.values('kv', ['b', 'absent', 'a', 'b']), [2, undefined, 1, 2]);
+  assert.deepEqual(await shelves.values('kv', []), []); assert.equal(transactions, 1);
   const open = async () => { const keep = notesFor('shared'), saved = await keep.get(); return canvas({ keep, saved, mine: { lens: {}, kept: {}, grants: {}, cam: null, ...structuredClone(saved) } }); }, a = await open(), b = await open();
   a.wear('_piece:x', 'mine alone'); await sleep(330); b.keepFor('_piece:y', { page: 3 }); await sleep(330); const now = await notesFor('shared').get(); assert.equal(now.lens['_piece:x'].code, 'mine alone'); assert.equal(now.kept['_piece:y'].page, 3); b.wear('_piece:x', null); await sleep(330); assert.equal((await notesFor('shared').get()).lens['_piece:x'], undefined);
 });

@@ -68,10 +68,10 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     stirred.add(id).add(kind);
   }, tellFeed = (f) => { if (busy_()) { feeds.add(f); return tellOf(); } for (const run of f.runs) safely(() => run(clone(f.now))); lookOut(); };
   function lay(id, r) { const s = shelf(kindOf(id)), old = s.get(id); for (const f of new Set([...Object.keys(old ?? {}), ...Object.keys(r ?? {})])) if (typeof (old?.[f] ?? r?.[f]) === 'string' && old?.[f] !== r?.[f]) aged(id, f, old?.[f]); if (r) s.set(id, r); else { s.delete(id); if (old) for (const b of [...texts.values()]) if (b.id === id) orphan(b); } stir(id); }
-  function change(v, made = false) {
+  function change(v, made = false, from = {}) {
     if (!made) for (const [id, fields] of Object.entries(v)) if (tooLate(id, fields)) delete v[id]; if (!Object.keys(v).length) return;
     if (within) { if (loops || echoes > 6) { if (!loops) { loops = true; trouble(Error('It changes records inside space.watch, which runs it again, over and over. Change records only when a person does something.')); } return; } wrote = true; }
-    if (held_ > 1) hauls = true; const n = ++seq, at = Date.now(), shared = new Map(), from = {}; if (/^(input|change)$/.test(W.event?.type) && W.event.target === desk?.a) { wroteAt = clock(); if (begins && W.event.type === 'input') hints = true; }
+    if (held_ > 1) hauls = true; const n = ++seq, at = Date.now(), shared = new Map(); if (/^(input|change)$/.test(W.event?.type) && W.event.target === desk?.a) { wroteAt = clock(); if (begins && W.event.type === 'input') hints = true; }
     const kept_ = drafts.get(/^(input|change|blur|focusout)$/.test(W.event?.type) ? W.event.target : echo ? typedIn : null); if (kept_) { kept_.put = clock(); kept_.as = Object.entries(v).flatMap(([id, fields]) => Object.entries(fields).filter(([, x]) => x === +kept_.now.replace(',', '.')).map(([f, x]) => [id, f, x])); } // it has made something of what they have written there, be it a day or an amount; `as`: where it has saved the very number they wrote
     for (const [id, fields] of Object.entries(v)) for (const [f, x] of Object.entries(fields)) { const now = !made && typeof x === 'string' && f[0] !== '$' ? typed(id, f, x, (was, text) => { (from[id] ??= {})[f] = was; fields[f] = text; }) : null; if (now !== null) shared.set(id + '.' + f, now); }
     const { type: why_, target: from_ } = W.event ?? {}; if (drafts.size && (why_ === 'submit' || (/^key/.test(why_) && W.event.key === 'Enter' && isWritten(from_)))) for (const e of [...drafts.keys()]) if (e === from_ || (why_ === 'submit' && e.form === from_)) { drafts.delete(e); spent.set(e, e.value); }
@@ -380,7 +380,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   }
   /** This is the new version, and goes on from there. What it has no field for is told to the canvas. */
   function goOn({ words, ticks = [], on, rolls, page }) {
-    for (const t of ticks) { const e = like(t); if (!e) continue; ticked.set(e, { on: t.on, at: clock() }); if (e.checked !== t.on) e.click(); }
+    for (const t of ticks) { const e = like(t); if (!e || e.hasAttribute('data-field')) continue; ticked.set(e, { on: t.on, at: clock() }); if (e.checked !== t.on) e.click(); }
     const homeless = [], tell = (e, whats) => { const path = pathTo(e), { value } = e; for (const what of whats) { const to = e.isConnected ? e : at(path); if (to?.value === value) safely(() => to.dispatchEvent(new Event(what, { bubbles: true }))); } }; for (const d of words) {
       const e = like(d), { was, now } = d; if (d.sort === 'free') { // its words alone, for the rest of it could be a script by somebody else; and into an empty field alone, for they would replace what has a form of its own there
         const own = d.record && !e ? D.querySelector(`[data-record="${CSS.escape(d.record)}"]`) : null; if ([e, own, ...(own?.querySelectorAll('*') ?? [])].some((x) => x && flat(x.innerText ?? '') === flat(now))) continue; // it is saved, and stands there
@@ -481,6 +481,26 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     const why = W.event?.type; if (fields.$gone !== undefined || shelf(kindOf(id)).has(id) || (why && !/^(input|compositionend|change|blur|focusout|message|load)$/.test(why))) return false;
     for (const [f, x] of Object.entries(fields)) { if (typeof x !== 'string' || !past.has(key(id, f))) continue; const b = parted.get(key(id, f)), now = clock(); if (!(b && now - b.left < 5000 && hadIt(b, x) >= 0) && !(now - (parting.get(flat(x)) ?? -1e9) < 5000)) continue; if (!b || hadIt(b, x) > hadIt(b, b.given)) call('type', [id, f, x, b?.given ?? past.get(key(id, f)).at(-1).value, null, true]).catch(() => {}); if (b) b.given = x; return true; } return false;
   }
+  // Bound ticks reflect an existing boolean. Never seed a missing record, or
+  // carry a pending choice from an ordinary checkbox into a new binding.
+  const flags = new Map();
+  function flag(el) {
+    const old = flags.get(el);
+    if (old) { old.off(); flags.delete(el); el.disabled = old.disabled; }
+    if (!el.matches('input[type=checkbox][data-field]')) return;
+    ticked.delete(el);
+    const [, id, field] = /^([a-z][a-z0-9_-]{0,59}:.+)\.([a-zA-Z][\w-]*)$/.exec(el.dataset.field) ?? [];
+    const disabled = el.disabled;
+    const show = (row) => {
+      const value = row?.[field];
+      el.disabled = disabled || typeof value !== 'boolean' || ['out', 'viewer'].includes(info.me.role);
+      el.indeterminate = typeof value !== 'boolean'; el.checked = value === true;
+    };
+    const binding = { id, field, show, disabled, off() {} };
+    flags.set(el, binding);
+    if (!id || id.startsWith('file:')) { binding.id = null; show(null); return; }
+    binding.off = space.watch(id, show);
+  }
   /** <textarea data-text="note:x.body">: filled, saved and shared without another line of code. */
   function attach(el) {
     const [, id, f] = /^([^\s:]+:.*)\.([^.]+)$/.exec(el.dataset.text ?? '') ?? [], old = texts.get(el); if (old && old.said && old.id === id && old.f === f) return; if (old) release(old); if (!id || !box(el)) return;
@@ -510,8 +530,24 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
         drew = true; if (letter) answer = clock(); if (idle < 2 && clock() - Math.max(typedAt, steps, due) > 900 && out.some((n) => n.matches?.('input, textarea') || n.querySelector?.('input, textarea'))) idle++; check(!!desk?.a && out.some((n) => n.contains(desk.a)));
       }
       if (out.length) { if (hand && out.some((n) => n.contains(hand.el))) hand.gone = true; for (const b of texts.values()) if (!b.el.isConnected) release(b); for (const e of drafts.keys()) if (!e.isConnected) drafts.delete(e); for (const e of scrolled) if (!e.isConnected) scrolled.delete(e); for (const e of unsaved.keys()) if (!e.isConnected) unsaved.delete(e); for (const e of ticked.keys()) if (!e.isConnected) ticked.delete(e); }
-      for (const m of list) if (m.type === 'attributes') { if (m.target.isConnected) attach(m.target); } else for (const n of m.addedNodes) if (n instanceof HTMLElement && n.isConnected) { if (n.dataset.text) attach(n); for (const e of n.querySelectorAll('[data-text]')) attach(e); }
-    }; eye = new MutationObserver((list) => happened(list)); eye.observe(D, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-text'] });
+      if (out.length) for (const [el, binding] of flags) if (!el.isConnected) { binding.off(); el.disabled = binding.disabled; flags.delete(el); }
+      const bindFields = (el) => { if (el.dataset.text) attach(el); if (el.hasAttribute('data-field')) flag(el); };
+      for (const m of list) if (m.type === 'attributes') {
+        if (!m.target.isConnected) continue;
+        if (m.attributeName === 'data-text') attach(m.target);
+        else if (flags.has(m.target) || m.target.hasAttribute('data-field')) flag(m.target);
+      } else for (const n of m.addedNodes) if (n instanceof HTMLElement && n.isConnected) {
+        bindFields(n); for (const e of n.querySelectorAll('[data-text],[data-field]')) bindFields(e);
+      }
+    }; eye = new MutationObserver((list) => happened(list)); eye.observe(D, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-text', 'data-field', 'type'] });
+    on_('change', ({ target: el }) => {
+      const bound = flags.get(el);
+      if (!bound) return;
+      const { id, field, show } = bound, row = id && look(id), was = row?.[field];
+      if (el.disabled || el.type !== 'checkbox' || typeof was !== 'boolean' || el.dataset.field !== id + '.' + field) return show(row);
+      if (el.checked !== was) change({ [id]: { [field]: el.checked } }, false, { [id]: { [field]: was } });
+    });
+    on_('reset', ({ target }) => later_(() => { for (const [el, b] of flags) if (el.form === target) b.show(b.id && look(b.id)); }));
     // where the cursor is: whoever goes into a field is busy there from now on, and whoever leaves it is not any more. But a field that a script has taken out of the page nobody has left
     on_('focusin', () => { if (!leaving && !mending && (!desk?.a || desk.a.isConnected)) desk = survey(); }); on_('focusout', ({ target: e }) => later_(() => { if (!leaving && !mending && e.isConnected) { happened(eye.takeRecords()); if (desk?.a === e && D.activeElement !== e) desk = survey(); } }));
     on_('selectionchange', () => { const { a, free, value, words } = desk ?? {}; if (a && D.activeElement === a && (free ? a.textContent === words : a.value === value)) note(); });
@@ -521,7 +557,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     }, true);
     for (const what of ['click', 'submit']) D.addEventListener(what, ({ target: el }) => { pressed = { at: clock(), el }; }, true); D.addEventListener('keydown', (e) => { if (keyOf(e) === 'Enter' || ctrlOf(e) || metaOf(e)) pressed = { at: clock(), el: null }; }, true);
     D.addEventListener('input', ({ target: e }) => { letters.set(e, clock()); spent.delete(e); const b = texts.get(e); if (!b) return; b.local = e.value; keepWhat(b, e.value); if (b.said) { const r = shelf(kindOf(b.id)).get(b.id); if (r) lay(b.id, { ...r, [b.f]: e.value }); soon(b, true); } paint(b); }, true);
-    D.addEventListener('change', ({ target: e, isTrusted }) => { if (isTrusted && isTick(e) && !(did.e === e && clock() - did.at < 1000)) ticked.set(e, { on: e.checked, at: clock() }); }, true);
+    D.addEventListener('change', ({ target: e, isTrusted }) => { if (isTrusted && isTick(e) && !flags.has(e) && !(did.e === e && clock() - did.at < 1000)) ticked.set(e, { on: e.checked, at: clock() }); }, true);
     D.addEventListener('focusin', ({ target: e }) => settle(e), true); for (const what of ['compositionstart', 'compositionupdate']) D.addEventListener(what, ({ target: e }) => { composing = e; composed = clock(); }, true);
     D.addEventListener('compositionend', ({ target: e }) => { composing = null; if (stirred.size || feeds.size) late(tellOf, 0); /* Firefox says only after this that there is a new letter */ const b = texts.get(e); if (!b) return; b.local = e.value; keepWhat(b, e.value); if (b.waits !== null && b.waits !== undefined) { meet(b, b.base, b.waits); show(b); } if ((b.said ? b.local : b.given) !== b.base) soon(b); }, true);
     let told = null; const tell = () => { const b = texts.get(D.activeElement), now = b && D.hasFocus() ? [b.id, b.f, b.el.selectionStart, b.el.selectionEnd, b.el.value === b.raw ? null : b.el.value] : null; if (JSON.stringify(now) !== told) { told = JSON.stringify(now); send({ do: 'caret', args: now ?? [] }); } };
@@ -754,8 +790,9 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     on('pointerdown', (e) => { if (e.pointerType === 'touch') { send({ finger: true }); clearTimeout(soon); soon = late(down, 300); } else down(); if (e.target.closest?.('[data-grab]') && !e.target.closest('button,a,input,textarea,select,[contenteditable]')) { grab = [e.screenX, e.screenY]; e.target.setPointerCapture?.(e.pointerId); send({ grab: true }); } }, true);
     const drop = () => { if (grab) { grab = null; send({ drop: true }); } }; on('pointerup', () => { if (soon) down(); drop(); }, true); on('pointercancel', () => { clearTimeout(soon); soon = 0; drop(); }, true);
     on('wheel', (e) => { if (e.defaultPrevented) return; if (e.ctrlKey || e.metaKey) { e.preventDefault(); return send({ wheel: [e.deltaX, e.deltaY, true, e.clientX, e.clientY] }); } for (let x = e.target; x instanceof Element; x = x.parentElement) { const s = getComputedStyle(x), y = Math.abs(e.deltaY) >= Math.abs(e.deltaX); if (y ? x.scrollHeight > x.clientHeight + 1 && /auto|scroll/.test(s.overflowY + (x === D.documentElement ? 'auto' : '')) : x.scrollWidth > x.clientWidth + 1 && /auto|scroll/.test(s.overflowX)) return; } send({ wheel: [e.deltaX, e.deltaY, false, e.clientX, e.clientY] }); }, { passive: false });
-    on('keydown', (e) => { const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable, key = keyOf(e).toLowerCase(); if (key === 'escape' || ((ctrlOf(e) || metaOf(e)) && (key === 'k' || (key === 'f' && info?.finds && !shiftOf(e) && !e.altKey && !e.defaultPrevented) || (!typing && key === 'z' && !e.defaultPrevented)))) { /* a tool with an undo of its own has done it by now */ if (key !== 'escape') e.preventDefault(); send({ key: { key, shift: shiftOf(e), held: e.repeat } }); } });
+    on('keydown', (e) => { const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable, key = keyOf(e).toLowerCase(); if (key === 'escape' || ((ctrlOf(e) || metaOf(e)) && (key === 'k' || (key === 'f' && info?.finds && !shiftOf(e) && !e.altKey && !e.defaultPrevented) || (!typing && (key === 'z' || (key === 'y' && ctrlOf(e) && !e.altKey)) && !e.defaultPrevented)))) { /* a tool with an undo of its own has done it by now */ if (key !== 'escape') e.preventDefault(); send({ key: { key, shift: shiftOf(e), held: e.repeat } }); } });
     on('keyup', (e) => { if (keyOf(e) === 'Escape') send({ key: { key: 'escape', up: true } }); });
+    on('blur', () => send({ key: { key: 'escape', up: true } }));
   }
   /** A picture from the web comes through the host, which asks the person once for each site. */
   async function picture(el) { const src = el.getAttribute?.('src'); if (!/^https?:/.test(src ?? '') || el.tagName === 'SCRIPT' || el.dataset.asked) return; el.dataset.asked = '1'; try { const r = await call('fetch', [src, {}]); el.src = URL.createObjectURL(new Blob([r.body], { type: r.headers['content-type'] })); } catch { /* stays empty */ } }
@@ -768,7 +805,9 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
   }
   function files() {
     new MutationObserver((list) => { for (const m of list) if (m.type === 'attributes') display(m.target); else for (const n of m.addedNodes) if (n instanceof HTMLElement) { if (n.dataset.file) display(n); for (const e of n.querySelectorAll('[data-file]')) display(e); } }).observe(D, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-file'] });
-    // a file dropped or pasted where the piece has no use for it goes to the canvas
+  }
+  // Install after the tool's own window listeners so it can claim a drop or paste.
+  function fileFallback() {
     W.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
     for (const [what, from] of [['drop', 'dataTransfer'], ['paste', 'clipboardData']]) W.addEventListener(what, (e) => { const f = e.isTrusted ? [...(e[from]?.files ?? [])] : []; if (!f.length || e.defaultPrevented) return; e.preventDefault(); send({ take: f, on: what === 'drop' ? [e.clientX, e.clientY] : null }); });
   }
@@ -890,6 +929,7 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     D.open(); let mute = false; W.addEventListener('error', (e) => { e.preventDefault(); e.stopImmediatePropagation(); mute = !e.lineno; top = Math.max(0, e.lineno - 1); }, { capture: true, once: true }); listen(); files(); shared(); furnish(); dress(m.theme);
     D.write(`<!doctype html><meta charset="utf-8"><style>${FACES}${m.base}</style>\n<script>throw 0</script>`); D.scripts[0]?.remove(); dress(m.theme); // which shows how this browser counts, and whether it says anything
     if (mute) speakUp(m.code); page = placed(m.code, { whole: top > 0, away: mute ? (js) => URL.createObjectURL(new Blob([js], { type: 'text/javascript;charset=utf-8' })) : null }); D.write(page.html); D.close();
+    fileFallback();
     const shown = () => late(() => { dress(info.theme); send({ shown: seen() }); }, 60);
     if (D.readyState === 'complete') shown(); else W.addEventListener('load', shown, { once: true });
   }
@@ -922,14 +962,17 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
     if (m.feed) { const f = told.get(m.feed[0]); if (f && f.id === m.feed[2]) { theirs = outside = clock(); f.now = m.feed[1]; tellFeed(f); } }
     if (m.theme) { info.theme = m.theme; dress(m.theme); } if ('column' in m) { info.column = m.column; dress(info.theme); } // one tool under another, as on a phone
     if ('large' in m && m.large !== large) { large = m.large; D.documentElement.toggleAttribute('data-expanded', large); D.dispatchEvent(new Event('fullscreenchange')); }
-    if (m.me && info) info.me = m.me; // before become, the initial snapshot will include it
+    if (m.me && info) {
+      info.me = m.me; // before become, the initial snapshot will include it
+      for (const b of flags.values()) b.show(b.id && look(b.id));
+    }
     if (m.real) info.trial = false; // it was tried out, and is the tool itself now
     if (m.look) send({ answer: m.look, value: seen() }); if (m.thing) sized(m.size).then(() => thing(m.at)).catch(() => null).then((value) => send({ answer: m.thing, value: value ?? false })); // no answer at all is something else than that there is nothing of the kind
     if (m.example && info.trial) example(m).catch((e) => ({ output: '', problem: String(e.message) })).then((value) => send({ answer: m.example, value }));
     if (m.poke) poke().then((did) => send({ answer: m.poke, value: did }));
   }
   /** Somebody looks for one of the records that this tool shows. It hears of it first, so that it can turn to the page that it is on. */
-  const tagged = (id) => [...D.querySelectorAll('[data-record]')].find((x) => x.dataset.record === id && x.getClientRects().length);
+  const tagged = (id) => [...D.querySelectorAll(id.startsWith('file:') ? '[data-record],[data-file]' : '[data-record]')].find((x) => (x.dataset.record === id || x.dataset.file === id) && x.getClientRects().length);
   function seek(id, answer, n = 0) {
     if (!n) W.dispatchEvent(new CustomEvent('sought', { detail: id }));
     const e = tagged(id);

@@ -16,9 +16,13 @@
 
 ## Making and changing tools
 
-**Make one:** type what you want into the bar. **Change one:** click it and say what should be different. If you click nothing, the model works out from your words which tool you mean. **Rename one:** double-click its name, or choose **Rename** under ··· above it.
+**Make one:** type what you want into the bar. **Change one:** click it and say what should be different. If you click nothing, the model works out from your words which tool you mean. **Rename one:** double-click its name, or choose **··· → Organize → Rename**. **Organize** is also where you copy, combine or remove tools.
 
 **Several things at once:** just say them. “A timer, a packing list, and give every card a due date” is one request, and the model shares it out: each part is done at the same time as the others. In the chat they stand under your request, each with how far it is. You can stop one and leave the rest, and if one fails, the others are not held up. Up to five are done at once. A model on your computer may be set to do fewer, and then the others wait their turn. You can also send the next request while the last one is still being worked on, as always.
+
+**Change your mind mid-request?** Press **Steer** in the bar, or find the request in **Chat**. When several are running, choose **Steer** beside the right one, even if it’s part of a larger request. In a tool’s Large view, look under **···**. Type a direction like “Only show weekday trains” and press **Update**. You can do this again. Each update adds to the earlier directions for that request, with the same tool and audience. It restarts that part, not the others. Your provider may charge for both attempts.
+
+Steering drafts are separate from one another and from **Write to everyone**. They stay in the open tab until you send, cancel or reload. If the request finishes while you type, **Follow up** opens your words for review; it doesn’t send them. Even if the finished request leaves Chat, your unsent direction stays at the bottom. Under **Saw** you can check what went to the model on each attempt. Steering is for your own Make requests, not agent jobs or requests made by custom tools.
 
 You can go on using everything while a tool is being made. If the new version fails, the one that works stays, and what went wrong goes back to the model so that it can mend it.
 
@@ -42,7 +46,21 @@ By default, a custom tool asks before it can use your model, contact a website o
 
 **Tool permissions → Auto-approve my tools** is off by default. Turn it on only if you trust the tools saved here, including future edits made by a model. They can send data to websites, spend money on models, post as you and start jobs, even in response to changes from other people. This setting applies only to this canvas and browser identity at this address. It does not override blocks, approve other authors’ tools, or grant access to live inputs or recognized local-network addresses. [Read the limits first](security.md#what-a-tool-can-do).
 
+When several tools ask at once, answer each one separately. **Permissions** also shows what was auto-approved while that tool has been running. **Block** stops it asking for that action again, even with auto-approval on.
+
 Turn it off in the same panel to stop automatic approvals, including queued actions. Earlier explicit approvals still stand. Nothing can take back data already sent.
+
+### If a tool cannot read a site
+
+Check the address and your connection first. A site may open in a tab but not let another page read it. Browsers call this rule **CORS** and often report the same error as a lost connection. Vici doesn’t send the request through a proxy. The Chrome extension can ask for site access separately.
+
+After a failed public HTTPS read, try **Options** in the notice or **··· → Permissions** while the tool is still running. If several reads failed, expand the address with the right filters. This list shows the full queries, so check it before sharing your screen.
+
+- **Ask for a change** starts a draft. For example, ask to keep the last successful result with its date, show a Retry button and let you load a file. Check the draft before sending it.
+- **Use a file once** supplies a saved response (up to 25 MB) on the next identical read in this tab. Retry in the tool. Choose **Forget file** before picking a different file. This doesn’t attach the file to the canvas, but the tool can read and share all of it.
+- **Use a compatible HTTPS source** if you know another address that allows browser reads and returns the same format. For example, a timetable mirror must understand the same station and date filters. Enter the address without a query. Every query for that exact path will go to the new site instead, so use only trusted sites and never include secrets. Retry in the tool. Choose **Remove source** to go back.
+
+This choice stays in this browser for that tool version. A source marked **another version** doesn’t apply to the tool you’re running. Both sites need permission. It applies only to plain GET reads without headers or a body. It won’t change a write, follow a redirect from the alternate site or override addresses pinned in Examples. Other browsers and older versions still ask the original site.
 
 ## Checking a change
 
@@ -50,21 +68,31 @@ A request from a link waits for you to check and submit. If you already have a d
 
 A generated tool is tried before you get it: does it start, draw something and keep showing what it showed? Vici checks tagged rows by ID, not just similar text. A missing row in a view does not mean the data was deleted. **Tools tried separately** does not mean they work together. **No tool made** means the model gave none.
 
-To check two tools, choose **··· → Check a connection** on the one with the button. Pick the reader, name the button and enter a new line it should show. **Try on copies** compares the reader before and after applying ordinary record writes to a snapshot. It rejects a line already there, startup writes, removals and file operations. It isn't a saved rule or a test of live services or synchronization.
+To check two tools, choose **··· → Code & checks → Check a connection** on the one with the button. Pick the reader, name the button and enter a new line it should show. **Try on copies** compares the reader before and after applying ordinary record writes to a snapshot. It rejects a line already there, startup writes, removals and file operations. It isn't a saved rule or a test of live services or synchronization.
 
-For a tool that has to stay right, choose **Examples** under ···. There you say what it must still do, whatever is changed in it: what to type into its first field, which button to press, and what it must show then. You can also say how many records it writes, with none for something that is wrong. Leave the input blank to press a button without editing a field, or explicitly choose to clear it. **Match a whole line of output** distinguishes “Bay 4” from “Bay 4-WRONG”; otherwise the text only has to appear somewhere. Press **Keep this example**, then **Try them now**. Examples stay in this browser, and no model is told of them.
+For a tool that has to stay right, choose **··· → Code & checks → Examples**. There you say what it must still do, whatever is changed in it: what to type into its first field, which button to press, and what it must show then. You can also say how many records it writes, with none for something that is wrong. Leave the input blank to press a button without editing a field, or explicitly choose to clear it. **Match a whole line of output** distinguishes “Bay 4” from “Bay 4-WRONG”; otherwise the text only has to appear somewhere. Not sure what to expect? **Try on a copy** fills in the last nonempty line and the number of records written if you left those fields blank. Check them, change them if needed, then press **Keep this example** and **Try them now**. Examples stay in this browser unless you choose to include them in a [Blueprint](#passing-on-one-tool). They aren’t sent to the model.
 
 If you change the examples before saving, the change is tried again. Switching **Only for me** on or off while saving a hand edit cancels the pending save. Press **Save** again for the new audience.
 
-Each replay starts from a separate copy of the same records. It checks the result after a quarter of a second. It cannot run jobs, contact live services, use external libraries, download anything or read existing file bytes. If the tool reads a page on the web, you say what that page answers, and nobody is asked. **From then on the tool may reach only the addresses in its examples, on this device.** Never put a secret there. Remove an example to drop its restriction.
+Each replay starts from a separate copy of the same records. It checks the result after a quarter of a second. It can use the exact libraries saved with the tool, but cannot fetch missing ones, run jobs, contact live services, download anything or read existing file bytes. If the tool reads a page on the web, you say what that page answers, and nobody is asked. **From then on the tool may reach only the addresses in its examples, on this device.** Never put a secret there. Remove an example to drop its restriction.
 
 With examples saved here, a model change or a save in the code editor must pass them and get your approval. You see what came out before and after, and press **Take the change** or **Leave it as it was**. That speaks only for those examples. This is not a rule on other people's devices, other ways to change versions or the contents of a live website. Going back to another tool version does not roll back record edits.
 
 ## Reviewing records
 
+**This canvas → Import table** lets members and admins choose a UTF-8 CSV with headings or a JSON array of objects. The preview stays in this browser. Check every row, the record kind and the source label (initially the filename). **Add for everyone** creates new records with fresh IDs and a `sourceFile` label, not an attachment. Tools can read them immediately. Importing twice adds two sets; Undo takes back one import.
+
+Use up to 1 MB, 1,000 rows and 100 fields per row. CSV cells are text. JSON values can also be numbers or true/false. Put long numbers such as ticket numbers in quotes to preserve every digit. Use distinct headings and leave out `id`, `sourceFile` and names starting with `$`. A column saying “Verified” doesn’t count as a review.
+
 In the panel under **This canvas**, open **Review records**. Choose a kind if there’s more than one, then open a record to see its fields. Members and admins can mark it **Verified** or **Flagged** with a shared note. You can look at another record and come back to finish your note. Closing **Review records** discards unsent notes.
 
+You can also open **··· → Code & checks → Review records** on a tool. Vici looks for record names in the code to narrow the list and suggest other tools that use them. It can miss names assembled at runtime. **Ask about this** opens a separate request for that tool with the record ID, not the text on your screen. Use the eye to check what the model will see, including any samples. Nothing is sent until you submit.
+
 A review is separate from any status field a tool writes. The review covers every field, so changing even one means reviewing it again. If two people decide offline, you see both decisions and notes after they reconnect. Resolve conflicting field values, then decide again. Refresh to see new changes.
+
+**My note** is separate from the shared decision. Press **Save here** to keep it in this browser profile, or save it empty to remove it. It isn’t encrypted on this device. It doesn’t go into shared history, backups, exports or model requests. It can be lost if you clear the browser’s data or move to another site.
+
+**Save printable page** saves a single verified record as a static HTML file. Open it offline to read or print it. It contains the fields on display, not a running tool, attached files, browser notes or an invitation. Anyone with the file can read it.
 
 Go back to **Records** for the count eligible for export. Refresh if rows were added, removed or renamed. **Save as a table** looks at the records once more. It leaves out unreviewed, changed, flagged and conflicting rows. A tool's own export does not do this automatically. Cells that could start spreadsheet formulas are prefixed with a single quote.
 
@@ -115,11 +143,13 @@ Like the panel, it is a window: drag it by its top, and pull any edge or corner.
 
 Tick **Only for me** in the bar and the change is yours alone. Everyone else keeps their version, and you all go on sharing what is in it. Your tool says **Yours**; press that to give your version to everyone, or to return to theirs. Until then it stays on this device, and nobody else is told what is in it. If you then ask for a change for everyone, it starts from everyone's version, not from yours. If you tick **Only for me** yourself, clearing the tool with × keeps the tick with your draft. If the words come back into the bar because something went wrong, so does the tick.
 
+New libraries for a personal edit stay in your browser. If a copy or shared version needs one of them, you’ll be asked before the library code goes into shared history.
+
 **Give everyone my version** replaces shared code, including edits made while you worked privately. Check the shared version first. Vici asks for confirmation and checks any saved examples. Undo restores the shared code, not the personal version. To keep both, make a copy for everyone instead.
 
 ## The code behind a tool
 
-Every tool is one page of HTML. Right-click it, or press ··· above it, and choose **See its code**.
+Every tool is one page of HTML. Right-click it, or press ··· above it, and choose **Code & checks → See its code**. For the bar itself, choose **See its code** directly.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/code-dark.png">
@@ -138,7 +168,7 @@ Drag the window by its top, pull any edge or corner, or double-click the top to 
 
 Everything is kept: every tool, every version of it, and everything in it.
 
-- **Undo** with `Ctrl+Z`. It takes back your own last change, not somebody else's. What a tool writes in one go counts as one change, however much it is.
+- **Undo** with `Ctrl+Z`, redo with `Ctrl+Shift+Z` or `Ctrl+Y`. It takes back your own last change, not somebody else's. What a tool writes in one go counts as one change, however much it is.
 - **Look back** at the whole canvas as it was at any moment: open the panel and move through its history. **Tools and theme only** leaves your records alone. **Bring all of it back** can remove newer records and files. Check the counts before confirming. If more edits arrive, check the restore again. As long as you look, nothing you do in a tool changes the canvas of today, and what you had begun to write waits until you are back. On a phone the panel makes room for what you look at.
 - **Erase for good** when something must not stay in the history, such as a password that ended up in a note. The copies of everyone else erase it too, as soon as they hear of it.
 
@@ -159,7 +189,7 @@ For the whole canvas:
 
 The same place shows who is in. There you can end a link, take somebody out, or make them an admin. Until a link is ended, whoever has it can come in.
 
-Only **Invite** makes such a link. The address at the top of your browser is none: it holds no key, and opens the canvas only in the browser that has it already.
+**Open on phone** uses the same invitation choices. The address at the top of your browser is not an invitation. It holds no key and opens the canvas only in a browser that has it already.
 
 **Your name** is what the others see. Press it in the panel to change it, on whichever of your devices you like: all of them go by the name you chose last, and what you have made stays yours.
 
@@ -177,6 +207,30 @@ If you have copies from before version 0.0.7, delete them and save new ones. [Th
 
 Drop them on the canvas, up to 2 GB each. Pictures, sound and video show themselves, and tools can read whatever is there. Files travel between your computers like everything else.
 
+Under **This canvas → Send a file**, use **Make with this** to start a request that names one file by ID. You can change the words or cancel. It does not attach the file bytes to the request.
+
+## Passing on one tool
+
+A **Blueprint** is a JSON file for one saved tool. It’s not an invitation or a backup. It carries no permissions. You can pass it between canvases offline.
+
+1. Choose **··· → Versions**, expand **Send or review a tool file**, then choose **Send a tool file**. Read the code for private words, addresses or data. Check you have the right to share each library and tick it to include its exact saved copy. If one is missing, save the tool with its libraries first. The file must fit in 4 MB.
+2. Optionally select individual Examples. Ones with recorded web pages aren’t offered. Under **Include sample records** you can write up to 20 made-up rows, for instance `[{"id":"task:1","title":"Walk","done":false}]`. Real records aren’t collected. Anyone who gets the file can read everything you include.
+3. To update an earlier copy on another canvas, select the version the other person started from. Their shared code and saved library versions must still match it. For a personal **Only for me** proposal, Vici uses the shared revision you started from. **Download tool** saves the file without changing the shared tool.
+
+**To receive it**, choose **Ready-made tools → Review a tool file** for a new tool, or open **··· → Versions → Send or review a tool file** on the tool to replace and choose **Review a tool file**. Read the code, changes and libraries. Opening the file doesn’t run it. **Try on a copy** starts with no records. You can instead name one ordinary record by ID or choose the supplied samples. The tool’s writes stay on that copy. Included Examples run there too. Neither sample rows nor supplied Examples become part of your canvas.
+
+Only members and admins can accept it. Turn off auto-approval. For a replacement, check any saved local Examples separately on copies of your records. If the starting version doesn’t match or you have personal edits, don’t overwrite it. A separate tool can still use the same records.
+
+Press **Trust and save** only for code you trust. The file doesn’t prove who sent it, and passing a check doesn’t make code safe. A saved tool runs for everyone and can read and change shared records. Restoring an older version doesn’t undo those changes.
+
+### Open on phone
+
+Choose **··· → Open on phone** on the tool. If the phone already has the canvas in the same browser at the same site, use **Copy shortcut**. The shortcut grants no access. A localhost address works only on this computer. The desktop app uses the invitation site when available, so the phone needs to have joined there.
+
+For a new phone, choose **My phone** only for a device you control: whoever opens that link acts as you. Otherwise choose **Someone else’s phone**, which starts at read-only. Check the role before you press **Create link**. Even read-only invites the person into the **whole canvas**, including files and history. Send the link privately, keep a device with the canvas online while they join, and end the link under **People** when done. If you can’t invite people, ask a member.
+
+The phone opens the tool Large after joining unless you’ve already started something else. Go back to see the canvas. If the tool is still starting, choose **Show it** when it’s ready. If it’s missing, you get the canvas instead. Personal edits stay in the browser where you made them. To share only the tool without canvas access, send a Blueprint instead.
+
 ## Microphone, camera and screen
 
 Press the button in the tool that starts listening or recording. The canvas names the tool and the input. Choose **Not now** or **Allow once**. Your browser may ask too. For screen sharing, choose a tab, window or screen in the browser and decide whether to include its sound, if offered.
@@ -191,7 +245,7 @@ On the web, open the canvas in its own tab over HTTPS or on localhost. On a mana
 
 ## Agents
 
-An agent does a job on its own, on a machine that stays on, and carries on when every laptop is closed. Refreshing the page brings back the same job, its questions and **Stop**. You don’t need to ask again. Look under **Agents & jobs** for its steps and result.
+An agent does a job on its own, on a machine that stays on, and carries on when every laptop is closed. Refreshing the page brings back the same job, its questions and **Stop**. You don’t need to ask again. Look under **Agents & jobs** for its steps and result. If several agents ask at once, each has its own question. You can answer them in either order without losing what you’ve typed in another. One answer never approves another step.
 
 Add one in the panel, on a machine that lends a model. Then type `@`, its name and the job into the bar:
 
@@ -205,7 +259,7 @@ A job can be ended by whoever gave it, by the owner of the agent, and by an admi
 
 A tool with a lot to work out can share that among computers. Your own devices take part by themselves, and somebody else's after they have said yes. Two ready-made tools show it: **Deep zoom**, and **Studio**, where you build a 3D scene together and every computer helps to photograph it.
 
-You see when your computer helps, and can stop it at any time. For others it gives at most half of its processor, in all your canvases together.
+When you offer help to other people from a browser, only this tab helps, until you close or reload it. Switching help off stops it for this canvas in other tabs of the same browser at this address too. You see when your computer helps, and can stop it at any time. For others it gives at most half of its processor, in all your canvases together.
 
 ## The panel, the look and the keyboard
 

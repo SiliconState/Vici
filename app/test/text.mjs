@@ -4,6 +4,14 @@ import { check, done } from './check.mjs';
 
 let serial = 0;
 function stamp(by = 'Ana', t = serial + 1) { return { id: (++serial).toString(36).padStart(43, '0'), t, by }; }
+await check('a grouped undo waits for a missing cut, but can settle an erased one out of order', () => {
+  const cut = stamp(), add = stamp(), undo = stamp(), redo = stamp(), text = new Text();
+  text.apply({ undo: [cut.id, add.id] }, undo);
+  text.apply({ add: [['', 0, 0, 'retained']], cut: [] }, add);
+  assert.equal(text.toString(), 'retained');
+  text.empty(cut); assert.equal(text.toString(), '');
+  text.apply({ undo: undo.id }, redo); assert.equal(text.toString(), 'retained');
+});
 const wire = (v) => JSON.parse(JSON.stringify(v));
 function take(text, message) { text.apply(message.edit, message.stamp); }
 function copy(...messages) {
@@ -130,6 +138,16 @@ await check('places stick to the chosen side, including at the edges, among repe
   assert.deepEqual(where(text), [[0, 0, 0, 0, 0], [0, 0, 0, 0, 0]]);
 });
 
+await check('shared text works without the recent isWellFormed method and still rejects lone surrogates', () => {
+  const native = String.prototype.isWellFormed;
+  try {
+    String.prototype.isWellFormed = undefined;
+    const text = new Text(), edit = text.edit('a🌍b');
+    assert(Text.fits(edit)); text.apply(edit, stamp()); assert.equal(text.toString(), 'a🌍b');
+    assert.equal(text.edit('a\ud800'), null);
+    assert(!Text.fits({ add: [['', 0, 0, '\udc00']], cut: [] }));
+  } finally { String.prototype.isWellFormed = native; }
+});
 await check('UTF-16 counts match a textarea and never leave half an emoji in an edit or a place', () => {
   const text = new Text();
   write(text, 'a🙂b🌷');

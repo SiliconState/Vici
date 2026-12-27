@@ -24,7 +24,7 @@ function textsOf(r) {
   texts.push(r.id);
   return texts;
 }
-const tags = (p) => /data-record|dataset\.record|sought/.test(p.code);
+const tags = (p) => /data-record|dataset\.record|data-file|dataset\.file|sought/.test(p.code);
 
 export class Find {
   constructor(sheet) {
@@ -81,6 +81,10 @@ export class Find {
   // kind without showing any of its rows. Ask for an acknowledgement, not text.
   async reveal(record, choices) {
     const { canvas, sheet } = this, state = canvas.state, token = this.selection = {};
+    if (record.startsWith('file:')) {
+      const exact = canvas.pieces().filter((p) => !p.dock && /data-file/.test(p.code) && p.code.includes(record));
+      choices = [...new Set([...exact.map((p) => p.id), ...choices.map((p) => p.id)])].map((id) => canvas.piece(id)).filter(Boolean);
+    }
     const live = choices.filter((p) => canvas.frames.get(p.id)?.seen);
     const shown = live.length && (choices.length > 1 || !tags(live[0])) ? await Promise.all(live.map((p) => canvas.frames.get(p.id).request('tagged', 300, { record }))) : [];
     if (token !== this.selection || canvas.state !== state) return;
@@ -94,7 +98,8 @@ export class Find {
     if (!row) return canvas.note('The record is no longer here.');
     const fields = Object.fromEntries(Object.entries(row).filter(([k]) => !k.startsWith('$')));
     const review = !canvas.looking && record.split(':')[0] !== 'file' && sheet.button('Review this record', () => { d.remove(); reviewRecords(sheet, record); });
-    const d = sheet.dialog(record, el('p', { textContent: 'No tool showed this record. Here is what is saved.' }), el('pre', { textContent: JSON.stringify(fields, null, 2) }), review);
+    const ask = !canvas.looking && canvas.shapes && record.startsWith('file:') && sheet.button('Make with this file', () => { d.remove(); canvas.refer(record); });
+    const d = sheet.dialog(record, el('p', { textContent: 'No tool showed this record. Here is what is saved.' }), el('pre', { textContent: JSON.stringify(fields, null, 2) }), review || ask);
   }
   draw() {
     const value = this.field.value.trim(), all = this.look(value); this.hits = []; this.list.replaceChildren(...all.flatMap(([title, some, count]) => [el('h3', { textContent: title }), ...some.map(({ text, note, run }) => { const h = el('button', { type: 'button', id: `found-${this.hits.length}`, role: 'option', tabIndex: -1, onclick: () => { this.close(); run(); } }, el('span', {}, text.map((t, i) => (i % 2 ? el('b', { textContent: t }) : t))), note && el('small', { textContent: note })); this.hits.push(h); return h; }), count > some.length && el('p', { className: 'small', textContent: `${count - some.length} more. Another word finds them.` })].filter(Boolean)));

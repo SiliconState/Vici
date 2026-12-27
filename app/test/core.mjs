@@ -3,6 +3,23 @@ import assert from 'node:assert/strict'; import fs from 'node:fs';
 import { b64, toBytes, unb64 } from '../src/core/bytes.mjs'; import * as C from '../src/core/crypto.mjs'; import plain, { agree } from '../src/core/crypto-plain.mjs'; import { sha256 } from '../src/core/crypto.mjs';
 import { History } from '../src/core/history.mjs'; import { findLink, linkOf, newInvite, newSpace, proveInvite, readLink } from '../src/core/invite.mjs'; import { check, done } from './check.mjs'; import { Copy, person, same, show, sync, trio } from './copies.mjs'; import { begin, give, welcome } from './crowd.mjs'; import { Space } from '../src/core/space.mjs'; import { both, follow, news, noted } from '../src/core/notes.mjs';
 
+await check('nearby peer replies agree with complete ancestry, including forks, merges, unsettled entries and bare refills', () => {
+  const h = new History({});
+  const compare = (heads) => {
+    const known = new Set(heads), all = [...h.log.values()];
+    for (const e of all.toReversed()) if (known.has(e.id)) for (const parent of e.after) known.add(parent);
+    assert.deepEqual(h.missing(heads), all.filter((e) => !known.has(e.id)));
+  };
+  for (let i = 0; i < 340; i++) {
+    const id = String(i), after = i === 0 ? [] : i === 3 ? ['1'] : i === 5 ? ['2', '4'] : [String(i - 1)];
+    const e = { id, after, i, s: 'entry ' + i }; h.log.set(id, e);
+    compare([...h.state.heads]); h.state.apply(e);
+    for (const heads of [[], [id], ['1'], ['3', '2'], [id, id], [String(i - 1), 'unknown'], ['6', '0']]) compare(heads);
+  }
+  const sent = []; Space.prototype.give.call({ history: h }, { send: (m) => sent.push(m) }, h.heads, ['2']);
+  assert.deepEqual(sent, [{ has: ['entry 2'], end: true }]);
+});
+
 /** A change made by hand, as somebody might who does not use this program: the signed part as it is given, and any content. */
 const forge = async (h, seed, o, { v = Object(o).hasOwnProperty('v') ? o.v : {}, what = 'change', kid = h.kid, swap = null } = {}) => { const text = JSON.stringify({ v, x: 'salt' }), body = JSON.stringify(o === null || typeof o !== 'object' || Array.isArray(o) ? o : { p: b64(await sha256(toBytes(text))), ...o, v: undefined }); return `${await h.wrap(seed, what, body, kid)}.${b64(await C.seal(h.keys.get(kid), toBytes(swap ?? text)))}`; };
 
@@ -93,6 +110,15 @@ await check('all devices of a person go by one name, and whoever lost the first 
   await pass(own, a, phone, pad); for (const s of [a, own, phone, pad]) assert.deepEqual(names(s), ['Ana 2', 'Ana 2', 'Ana 2'], 'with the same number everywhere, and not by what a new device was called before'); await as(own, 'Zoe'); assert.deepEqual(names(phone), ['Zoe', 'Zoe', 'Zoe']); await as(phone, 'Yara'); await as(own, 'Zoe'); assert.deepEqual(names(pad), ['Zoe', 'Zoe', 'Zoe'], 'what was chosen last holds, also when it was said before'); await as(phone, 'Yara'); assert.deepEqual(names(a), ['Yara', 'Yara', 'Yara']);
   assert.deepEqual(rows(a).map(([n, r]) => [n, r]), [['Ana', 'admin'], ['Yara', 'member'], ['Yara', 'device'], ['Yara', 'device']]); await a.turn({ out: [own.me.pub] }, 'Took out a device'); await pass(a, phone, pad); for (const s of [a, phone, pad]) { assert.deepEqual(rows(s), [['Ana', 'admin', a.me.pub], ['Yara', 'member', phone.me.pub], ['Yara', 'device', pad.me.pub]]); assert.deepEqual([own, phone, pad].map((x) => s.takesPart(x.me.pub)), [false, true, true]); assert(s.isMe(phone.me.pub) === (s !== a)); } assert.equal(a.everyone()[2].owner, phone.me.pub);
   await a.turn({ out: [phone.me.pub] }, 'Took out another'); assert.deepEqual(rows(a), [['Ana', 'admin', a.me.pub], ['Yara', 'member', pad.me.pub]]);
+});
+await check('identical HTML with two concurrent library versions is a choice, not an agreement', async () => {
+  const a = await Copy.start('Ana'), b = await a.welcome('Bo'), id = '_piece:chart';
+  const code = '<script src="https://cdn.jsdelivr.net/chart.js"></script>';
+  const version = (pin) => ({ [id]: { code, libs: { 'https://cdn.jsdelivr.net/chart.js': pin } } });
+  await a.set(version('one')); await b.set(version('two')); await sync(a, b);
+  for (const copy of [a, b]) assert.equal(copy.h.state.others(id, 'code').length, 1);
+  await a.set(version('one')); await b.set(version('one')); await sync(a, b);
+  for (const copy of [a, b]) assert.equal(copy.h.state.others(id, 'code').length, 0);
 });
 await check('two people change one thing at once: both copies agree, and neither change is lost', async () => {
   const a = await Copy.start('Ana'), b = await a.welcome('Bo'); await a.set({ '_piece:1': { code: 'v1', x: 0 } }); await b.from(a);

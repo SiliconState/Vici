@@ -1,5 +1,44 @@
-import assert from 'node:assert/strict'; import { Trail } from '../src/canvas/trail.mjs'; import { brief, complaint, drift, edited, isQuestion, readAnswer, speaksOf } from '../src/canvas/guide.mjs'; import { asLook, colour, contrast, dressOf } from '../src/canvas/theme.mjs'; import { grewFrom, mistaken, nameFor } from '../src/canvas/make.mjs'; import fs from 'node:fs'; import { check, done } from './check.mjs';
+import assert from 'node:assert/strict'; import { Trail } from '../src/canvas/trail.mjs'; import { brief, complaint, drift, edited, isQuestion, readAnswer, speaksOf, wantsWords } from '../src/canvas/guide.mjs'; import { asLook, colour, contrast, dressOf } from '../src/canvas/theme.mjs'; import { grewFrom, mistaken, nameFor } from '../src/canvas/make.mjs'; import fs from 'node:fs'; import { check, done } from './check.mjs';
 const F = '```';
+await check('drift samples each kind once for this check only', () => {
+  const writes = Array.from({ length: 10 }, (_, i) => ({ ['row:' + i]: { n: 'no' }, ['other:' + i]: { n: 'yes' } }));
+  let calls = 0, n = 1;
+  const run = () => drift(writes, () => { calls++; return [{ n }, { n }]; }, () => ['Neighbor']);
+  assert.equal(drift([{ 'ab:x': { c: 'bad' }, 'a:x': { bc: 'bad' } }], () => [{ c: 1, bc: 1 }, { c: 1, bc: 1 }], () => []).length, 2);
+  assert.equal(run().length, 2); assert.equal(calls, 2); n = 'now'; assert.deepEqual(run(), []); assert.equal(calls, 4);
+});
+await check('repair separators must stand alone and an existing replacement does not hide a unique indented line', () => {
+  const old = '<h2>Totals ===== today</h2>', now = '<h2>Sum</h2>';
+  const { edits } = readAnswer([F + 'edit', '<<<<<<< OLD', old, '=======', now, '>>>>>>> NEW', F].join('\n'));
+  assert.deepEqual(edits.map((e) => [e.old, e.now]), [[old, now]]);
+  assert.equal(edited(`  ${old}\n${now}`, [{ old: '    ' + old, now }]), `${now}\n${now}`);
+});
+await check('an ambiguous or unfinished repair never applies just the part that parsed', () => {
+  const edit = ['<<<<<<< OLD', 'one', '=======', 'two', '>>>>>>> NEW'];
+  for (const rest of [edit.slice(0, -1), [...edit.slice(0, -1), '=======', 'three', '>>>>>>> NEW']]) {
+    const read = readAnswer([F + 'edit', '<!-- piece: A -->', ...edit, ...rest, F].join('\n'));
+    assert.equal(read.badEdit, true); assert.deepEqual(read.edits, []); assert.deepEqual(read.pieces, []);
+  }
+  assert.equal(edited('two', [{ old: 'missing', now: 'two' }]), null);
+  assert.equal(readAnswer(['````edit', ...edit, F].join('\n')).badEdit, true);
+  const text = ['````html', '<!-- piece: A -->', '<pre>', F + 'edit', ...edit, F, '</pre>', '````'].join('\n');
+  assert.match(readAnswer(text).pieces[0].code, /<<<<<<< OLD/);
+});
+await check('steering can refine a question or explicitly change what kind of answer will do', () => {
+  const question = 'When is the train?\n\nUpdate: Weekdays only\n\nUpdate: After five';
+  assert(isQuestion(question)); assert(wantsWords(question));
+  assert(!wantsWords(question + '\n\nUpdate: Make a timetable instead'));
+  assert(!wantsWords('Explain this\n\nUpdate: Could you fix it?'));
+  assert(wantsWords('Build a timetable\n\nUpdate: Just explain the route'));
+  assert(wantsWords('Build a timetable\n\nUpdate: Could you just explain the route instead?'));
+  assert(wantsWords('Can you please tell me when the train leaves'));
+  assert(!wantsWords('When is the train?\n\nUpdate: Please could you add a clock?'));
+  assert(!wantsWords('Can you make a tool to explain this?'));
+});
+await check('repair feedback stays live but is not written to the durable trail', () => {
+  const t = new Trail(); t.add('tell', 'what went wrong', 'private sample');
+  assert.equal(t.kept()[0].text, ''); assert.equal(t.last.text, 'private sample');
+});
 await check('reads a tidy answer', () => { const a = readAnswer(`Here is a timer.\n${F}html\n<!-- piece: Timer | 300x200 -->\n<b>hi</b>\n${F}\nEnjoy.`); assert.equal(a.pieces.length, 1); assert.deepEqual([a.pieces[0].name, a.pieces[0].w, a.pieces[0].h, a.pieces[0].code.trim()], ['Timer', 300, 200, '<b>hi</b>']); assert.match(a.says, /timer/); });
 await check('a place at an edge is the middle of it or, with a second word, a corner', () => { for (const [said, dock, align] of [['top 300x60', 'top', null], ['top right 300x60', 'top', 'end'], ['300x60 | right top', 'top', 'end'], ['bottom left', 'bottom', 'start'], ['left bottom', 'bottom', 'start'], ['top middle', 'top', 'middle'], ['left 200x400', 'left', null], ['right, middle', 'right', null], ['300x60', null, null], ['back', 'back', null]]) { const { pieces: [p] } = readAnswer(`${F}html\n<!-- piece: A | ${said} -->\n<p>a</p>\n${F}`); assert.deepEqual([p.dock, p.align], [dock, align], said); } });
 await check('reads several pieces, a dock, quotes, thinking and Windows lines', () => { const a = readAnswer(`<think>${F}html\n<p>no\n${F}</think>Two.\r\n${F}html\r\n<!-- piece: "A" | bottom 600x80 -->\r\n<p>a\r\n${F}\r\n${F}html\r\n<!-- piece: B -->\r\n<p>b\r\n${F}`); assert.deepEqual(a.pieces.map((p) => [p.name, p.dock, p.w]), [['A', 'bottom', 600], ['B', null, null]]); });
@@ -87,4 +126,20 @@ await check('which addresses are close by: this computer, and what is on the sam
   assert.deepEqual(['http://bad:port:here', 'http://', 'http://a b', 'http://a/b', 'http://a?b', 'http://me@a', 'ftp://a', 'javascript:1', 'http://%', `http://${'a'.repeat(400)}`, null, 5, 'http://a', 'https://a.b:4747', 'http://[::1]:80'].filter(isPlace), ['http://a', 'https://a.b:4747', 'http://[::1]:80']);
 });
 await check('a theme can only set known colours, never break out of CSS', () => { const d = dressOf({ accent: 'red', card: 'x;}body{display:none', font: 'url(http://x)', nope: '1', scheme: 'dark' }, false); assert.equal(d.accent, 'red'); assert.equal(d.card, '#19191d'); assert(!('nope' in d)); assert(!d.font.includes('http')); });
+await check('a Blueprint with a saved library opens on browsers without URL.parse or String.isWellFormed', async () => {
+  const { readBlueprint } = await import('../src/canvas/handoff.mjs');
+  const { Canvas } = await import('../src/canvas/canvas.mjs');
+  const { sha256 } = await import('../src/core/crypto.mjs');
+  const { b64, toBytes } = await import('../src/core/bytes.mjs');
+  const url = 'https://cdn.jsdelivr.net/chart.js', text = 'window.title="🌍"', hash = b64(await sha256(toBytes(text)));
+  const canvas = Object.assign(Object.create(Canvas.prototype), { renewed: (s) => s, space: { state: { get() {} } } });
+  const native = URL.parse, check = String.prototype.isWellFormed;
+  try {
+    URL.parse = String.prototype.isWellFormed = undefined;
+    const data = { name: 'Chart', base: null, code: `<script src="${url}"></script>`, libraries: [{ url, text, hash }] };
+    const tool = await readBlueprint(canvas, data);
+    assert.deepEqual(await canvas.forSharing({ saved: tool.code, libs: tool.libs, fetched: tool.texts }), tool.texts);
+    await assert.rejects(readBlueprint(canvas, { ...data, code: '\ud800' }));
+  } finally { URL.parse = native; String.prototype.isWellFormed = check; }
+});
 done();

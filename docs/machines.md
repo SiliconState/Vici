@@ -125,6 +125,12 @@ In the same house nothing is needed. From other places, there are three ways:
 2. **A cloud server.** Start it with the address people reach it at: `--url https://canvas.example.com`. Give it a certificate with `--cert` and `--key`, or put [a web server in front](#a-web-server-in-front) that has one.
 3. **A tunnel** to a machine at home, such as Cloudflare Tunnel or Tailscale. Again, name its address with `--url`.
 
+**Check a machine from two networks.** Use a test canvas with just that machine. Open **Machines → ··· → Check this machine**. The status is for this device only. Use an HTTPS address reachable from both networks. Have both devices join before the test.
+
+1. On Wi-Fi, add a distinctive record and a small file. Wait for saving to finish. Close this canvas on every device, leaving only the machine running.
+2. On another network, such as mobile data with Wi-Fi off, open the canvas, check that record and open the file. Change the record. Wait for saving to finish, then close that copy.
+3. Reopen the first device and look for the change. If it’s missing, check the machine’s address and status from each side before relying on it. A direct connection while both browsers are open doesn’t test storage on the machine.
+
 **If direct connections fail:** a [sealed machine](#a-sealed-machine) that both people can reach will pass on changes, even when they are online at different times. For live connections you can also use an authenticated TURN server. Vici does not provide one. In a secure browser context, open **Machines → Connection options**. Enter the provider’s address (for example `turns:relay.example.com:5349?transport=tcp`), username and a short-lived password. Do this before inviting or joining. The relay does not replace the meeting server or keep an offline copy.
 
 By default the browser tries direct paths too. **Use only the relay** limits new WebRTC connections to relay candidates. If the credentials expire, renew them or choose **Forget relay**. This setting is for all canvases at this browser address; credentials are stored locally, not encrypted separately, and are not put into invites. Existing connections stay open. It does not route web, model or storage requests through the relay.

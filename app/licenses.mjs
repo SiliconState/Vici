@@ -55,8 +55,8 @@ export const inProgram = (runtime = []) => [
 export const inNode = (version, text) => [[`Node.js ${version}, and what is in it`, 'MIT and others', text.replaceAll('\r', '').trim()]];
 
 /** The whole file. `parts`: [what it is about, its list]. */
-export const licenses = (parts, more = '') => `${NAME} ${VERSION} — Apache License, Version 2.0 (Apache-2.0)
-Release source: ${SOURCE}/tree/v${VERSION}
+export const licenses = (parts, more = '', webTest = false) => `${NAME} ${VERSION} — Apache License, Version 2.0 (Apache-2.0)
+${webTest ? 'Unreleased web test. The following links describe the previous release, not this build.\nPrevious release' : 'Release'} source: ${SOURCE}/tree/v${VERSION}
 Build instructions: ${SOURCE}/blob/v${VERSION}/docs/develop.md
 
 ${fs.readFileSync(at('..', 'LICENSE'), 'utf8')}

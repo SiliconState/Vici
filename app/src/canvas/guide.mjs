@@ -23,6 +23,7 @@ space.list('task'); space.get(id)          // a record: { id, ...your fields, $b
 "task" is the kind: one lowercase word you choose. Use the kinds and fields that exist already when they fit. For a single thing (settings, whose turn it is) use a fixed id, and watch that: space.set('game:main', { turn: 1 }); space.watch('game:main', game => ...) gives the one record, or null before there is one. Watching a kind always gives a list.
 A number that people add to (a count, points, money) is never one field: of two who press at the same moment, one would be lost. Each time is a record of its own, and the total is worked out: button.onclick = () => space.add('visit', { n: 1 }); space.watch('visit', all => { total.textContent = all.reduce((sum, v) => sum + v.n, 0); }). To take one back, remove it; to begin again, remove all.
 Long text: <textarea data-text="note:1.body"></textarea> fills and saves itself, and several people can type in it at once.
+Checkbox: <input type="checkbox" data-field="task:1.done"> watches and saves an existing boolean. No extra handler.
 What only this person sees (a filter, an open tab): piece.keep({ filter: 'mine' }), later piece.kept.filter.
 
 LIVE AND MORE
@@ -31,7 +32,7 @@ space.chat(list => ...)                    // all that was asked for and said on
 space.thinking(list => ...)                // how this person's own requests are being worked out, live, oldest first: [{ id, text, on, state, steps: [{ do, name, text, on, ok }] }]. do is read, think, write, try, tell, ask or share. The chat shows this already, and space.panel('thinking') opens it there
 space.say('ping', data); space.hear('ping', (data, from) => ...)  // reaches everyone now, not saved: games, pointers
 await space.ask('Summarise: ' + text)      // this person's model, with permission; ask on user action, handle denial. Add { json: true } to get a value
-await space.fetch('https://...')           // like fetch; ask on user action. Keep exact URLs and filters. Reads and sends need separate consent.
+await space.fetch('https://...')           // like fetch; ask on user action. Keep exact URLs and filters. Reads and sends need separate consent. On network/CORS failure show the error, retry button and last good result with date. Never invent a proxy or data.
 LINUX_CAPABILITY
 const id = await space.hand('Scout', text) // give a job to an existing agent by name or id; asks permission first
 space.watch(id, job => draw(job))          // job.state, job.step and job.says.
@@ -102,10 +103,16 @@ export function shapeOf(rows) {
 const shapeText = (rows, schemaOnly) => Object.entries(shapeOf(rows)).map(([f, s]) => `${f} ${s.few && !schemaOnly ? [...s.values].map((v) => JSON.stringify(v)).join(' | ') : s.type}${s.in < rows.length ? ` (in ${s.in})` : ''}`).join(', ');
 /** Where a piece writes a field as something other than what it is in the records that exist: other tools would stumble over it. */
 export function drift(writes, rowsOf, usedBy) {
-  const out = [], said = new Set();
+  const out = [], said = new Set(), samples = new Map();
   for (const v of writes) for (const [id, fields] of Object.entries(v)) {
     if (/^(undefined|null|NaN)(:|$)|:(undefined|null|NaN|\[object \w+\])$/.test(id)) { if (!said.has('')) out.push(`It calls space.${fields.$gone ? 'remove' : 'set'} with the id “${id}”: at that moment it has none. Take the id from the record that is meant, and do nothing as long as there is no such record.`); said.add(''); continue; }
-    const kind = id.split(':')[0], rows = rowsOf(kind); if (rows.length < 2) continue; const shape = shapeOf(rows); for (const [f, x] of Object.entries(fields)) { const was = shape[f]; if (!was || was.types.size > 1 || x === null || f[0] === '$' || typeOf(x) === was.type || said.has(kind + f)) continue; said.add(kind + f); const by = usedBy(kind); out.push(`It writes ${kind}.${f} as ${typeOf(x)} (${JSON.stringify(x).slice(0, 40)}), but it is ${was.type} in the ${rows.length} records that exist${by.length ? `, which ${by.join(' and ')} use${by.length > 1 ? '' : 's'}` : ''}. Keep it ${was.type}, or use another field.`); }
+    const kind = id.split(':')[0];
+    if (!samples.has(kind)) {
+      const rows = rowsOf(kind);
+      samples.set(kind, { count: rows.length, shape: rows.length < 2 ? null : shapeOf(rows) });
+    }
+    const { count, shape } = samples.get(kind); if (!shape) continue;
+    for (const [f, x] of Object.entries(fields)) { const was = shape[f]; if (!was || was.types.size > 1 || x === null || f[0] === '$' || typeOf(x) === was.type || said.has(kind + ':' + f)) continue; said.add(kind + ':' + f); const by = usedBy(kind); out.push(`It writes ${kind}.${f} as ${typeOf(x)} (${JSON.stringify(x).slice(0, 40)}), but it is ${was.type} in the ${count} records that exist${by.length ? `, which ${by.join(' and ')} use${by.length > 1 ? '' : 's'}` : ''}. Keep it ${was.type}, or use another field.`); }
   }
   return out;
 }
@@ -142,10 +149,15 @@ function saidText(before, room) {
   }
   return out;
 }
-/** Whether the person asks something instead of asking for something. */
-export const isQuestion = (text) => /[?？؟]\s*$/.test(text) && !/^\s*(?:(?:can|could|would|will) (?:you|we)\b|(?:please\s+)?(?:make|build|create|change|add|fix|update|replace|revise|design|implement|remove)\b)/i.test(text);
+/** An update like “Only the express” qualifies a question; it doesn't turn it
+ * into a request for a tool. An explicit new direction can change either way. */
+const change = /^\s*(?:please\s+)?(?:(?:can|could|would|will) (?:you|we)\b|(?:make|build|create|change|add|fix|update|replace|revise|design|implement|remove)\b)/i;
+const words = /^\s*(?:please\s+)?(?:(?:can|could|would|will) (?:you|we)\s+(?:please\s+)?)?(?:just talk|(?:just\s+)?(?:explain|describe|tell me|summari[sz]e|compare|list the)|what (?:is|are)|how (?:do|does|can))\b/i;
+const question = (s) => /[?？؟]\s*$/.test(s) && (!change.test(s) || words.test(s));
+const intent = (text) => text.split('\n\nUpdate: ').findLast((s) => change.test(s) || words.test(s) || question(s)) ?? '';
+export const isQuestion = (text) => question(intent(text));
 /** Words alone are an answer to a question or a request for words, never proof of a change. */
-export const wantsWords = (text) => isQuestion(text) || /^\s*(?:please\s+)?(?:just talk|explain|describe|tell me|summari[sz]e|compare|list the|what (?:is|are)|how (?:do|does|can))\b/i.test(text);
+export const wantsWords = (text) => { const s = intent(text); return question(s) || words.test(s); };
 
 /** How much each piece has to do with what was said: the words they share, those that few pieces have counting more. */
 function about_(text, pieces) {
@@ -167,9 +179,10 @@ export function brief({ text, pieces, kinds, people, target, recent = null, befo
   for (const p of named.length ? [...named.toSorted(first(target?.id)), ...last] : usable.toSorted((a, b) => first(recent?.id)(a, b) || !!a.dock - !!b.dock || like.get(b) - like.get(a) || a.code.length - b.code.length)) if (p.code.length <= left && (full.length < 12 || named.length)) { full.push(p); left -= p.code.length; }
   if (target && !full.some((p) => p.id === target.id)) throw Error(`${target.name} is too large for this model: it would not see all of it, and make something else instead. Choose a larger model.`);
   const where = (p) => (p.dock ? { back: 'behind everything, full screen, cannot be clicked', over: 'over everything, full screen, cannot be clicked' }[p.dock] ?? `fixed to the ${p.dock}${{ start: ' left', end: ' right' }[p.align] ?? ' edge'}, ${p.w}x${p.h}` : `${p.w}x${p.h}`);
-  const lines = ['THE CANVAS NOW', pieces.length ? 'Pieces:\n' + pieces.map((p) => `- ${p.name} (${where(p)})${p.id === recent?.id ? ', made or changed for this person just now, so they may mean this one' : ''}`).join('\n') : 'No pieces yet.', kinds.length ? 'Records in it:\n' + kinds.map((k) => `- ${k.kind} (${k.count}): ${shapeText(k.rows, schemaOnly)}.${k.used?.length ? ` Used by ${k.used.join(', ')}.` : ''}`).join('\n') : 'No records yet.', schemaOnly ? 'People omitted.' : `People: ${people.map((p) => p.name).join(', ')}`, ...(look ? [`Its look: ${JSON.stringify(look)}`] : [])];
+  const fields = kinds.map((k) => shapeText(k.rows, schemaOnly));
+  const lines = ['THE CANVAS NOW', pieces.length ? 'Pieces:\n' + pieces.map((p) => `- ${p.name} (${where(p)})${p.id === recent?.id ? ', made or changed for this person just now, so they may mean this one' : ''}`).join('\n') : 'No pieces yet.', kinds.length ? 'Records in it:\n' + kinds.map((k, i) => `- ${k.kind} (${k.count}): ${fields[i]}.${k.used?.length ? ` Used by ${k.used.join(', ')}.` : ''}`).join('\n') : 'No records included in this request.', schemaOnly ? 'People omitted.' : `People: ${people.map((p) => p.name).join(', ')}`, ...(look ? [`Its look: ${JSON.stringify(look)}`] : [])];
   const about = new Set(named.map((p) => p.name)), rows = schemaOnly ? '' : rowsText(kinds, Math.min(isQuestion(text) ? 60_000 : 6000, budget / 3), (k) => Number(text.toLowerCase().includes(k.kind) || !!k.used?.some((n) => about.has(n))));
-  const seen = [{ what: 'words', text, about: target?.name ?? null }, { what: 'canvas', tools: pieces.toSorted((a, b) => !!a.dock - !!b.dock).map((p) => [p.name, where(p)]), kinds: kinds.map((k) => [k.kind, k.count, shapeText(k.rows, schemaOnly)]), people: schemaOnly ? null : people.map((p) => p.name), look }];
+  const seen = [{ what: 'words', text, about: target?.name ?? null }, { what: 'canvas', tools: pieces.toSorted((a, b) => !!a.dock - !!b.dock).map((p) => [p.name, where(p)]), kinds: kinds.map((k, i) => [k.kind, k.count, fields[i]]), people: schemaOnly ? null : people.map((p) => p.name), look }];
   if (rows?.text) { lines.push(`THE RECORDS (today is ${new Date().toISOString().slice(0, 10)})\n${rows.text}`); seen.push({ what: 'records', kinds: rows.which }); }
   if (full.length) lines.push(`CODE NOW${full.length < usable.length ? ' (of the pieces that matter here)' : ''}`, ...full.map((p) => `Piece ${p.name}:\n\`\`\`html\n${p.code}\n\`\`\``)); seen.push(...full.map((p) => ({ what: 'code', id: p.id, name: p.name, code: p.code })));
   const said = schemaOnly ? [] : saidText(before, Math.min(2400, budget / 12)); if (said.length) { lines.push(`SAID BEFORE (all of it is done; only for you to understand the request)\n${said.join('\n')}`); seen.push({ what: 'said', said }); }
@@ -204,21 +217,48 @@ function partsIn(text, out) {
   }
   return out;
 }
+/** A separator is a whole line. A missing or extra one makes the entire answer ambiguous. */
+function editsIn(body, name, at, edits) {
+  const lines = body.split('\n');
+  let start = null, split = null, found = false;
+  for (const [i, line] of lines.entries()) {
+    if (/^<{5,} ?OLD\s*$/.test(line)) {
+      if (start !== null) return false;
+      start = i + 1;
+    } else if (/^={5,}\s*$/.test(line)) {
+      if (start === null || split !== null) return false;
+      split = i;
+    } else if (/^>{5,} ?NEW\s*$/.test(line)) {
+      if (split === null) return false;
+      const old = lines.slice(start, split).join('\n'), now = lines.slice(split + 1, i).join('\n');
+      if (!old.trim()) return false;
+      if (!edits.some((x) => x.name === name && x.old === old && x.now === now)) edits.push({ name, old, now, at });
+      found = true; start = split = null;
+    } else if (start === null && line.trim()) return false;
+  }
+  return found && start === null;
+}
 /** Reads an answer: the sentence, the pieces, the edits, the parts it is to be done in, a look for the canvas. Forgiving, because small models are not tidy. */
 export function readAnswer(answer, { open = false, again = false } = {}) {
   let look = null, thinking = null; const parts = [], pieces = [], edits = [], text = String(answer).replace(/\r/g, '').replace(/<think>[\s\S]*?(<\/think>|$)/g, ''), says = [];
   const block = /^[ \t]*(`{3,})([\w-]*)[^\n]*\n([\s\S]*?)(?:^[ \t]*\1[ \t]*$|$(?![\s\S]))/gm; let at = 0, m;
   while ((m = block.exec(text))) {
     says.push(text.slice(at, m.index)); at = block.lastIndex;
-    let closed = /`{3,}[ \t]*$/.test(m[0].trimEnd()) && m[0].trimEnd().length > m[1].length + m[2].length + 2, code = m[3]; const kind = m[2].toLowerCase();
+    const fenced = m[0].length > m[0].indexOf('\n') + 1 + m[3].length;
+    let closed = fenced, code = m[3]; const kind = m[2].toLowerCase();
     if (!closed && !open) { code = code.replace(/`+\s*$/, ''); const end = /^([\s\S]*<\/[a-z][\w-]*>)[ \t]*\n[ \t]*\n([^<>{}]*)$/i.exec(code); if (end) { [, code] = end; says.push(end[2]); closed = true; } } // somebody forgot to close the block, and went on talking
     const head = /^\s*<!--\s*piece:\s*([^|\n]*?)\s*(?:\|([^\n]*?))?-->[ \t]*\n?/i.exec(code), name = head?.[1].trim().replace(/^["'“]|["'”]$/g, '').slice(0, 60) || null, size = /(\d{2,4})\s*[x×]\s*(\d{2,4})/.exec(head?.[2] ?? ''), { dock, align } = placeOf(head?.[2] ?? '');
     if (kind === 'parts') { partsIn(code, parts); continue; }
     if (kind === 'look') thinking = { true: true, false: false }[/["']?thinking["']?\s*:\s*["']?(true|false)/.exec(code)?.[1]] ?? thinking;
     const wears = kind === 'look' || kind === 'json' ? lookIn(code, kind === 'look') : null; if (wears) { look = { ...look, ...wears }; continue; } if (kind === 'look') continue;
-    if (/^<{5,} ?OLD/m.test(code)) { for (const e of code.matchAll(/^<{5,} ?OLD[^\n]*\n([\s\S]*?)\n?={5,}[^\n]*\n([\s\S]*?)\n?>{5,} ?NEW[^\n]*$/gm)) if (!edits.some((x) => x.name === name && x.old === e[1] && x.now === e[2])) edits.push({ name, old: e[1], now: e[2], at: m.index }); continue; }
+    const body = head ? code.slice(head[0].length) : code;
+    if (kind === 'edit' || /^\s*<{5,} ?OLD/.test(body)) {
+      if ((!fenced || !editsIn(body, name, m.index, edits)) && !open)
+        return { pieces: [], edits: [], parts: [], look: null, thinking: null, says: '', badEdit: true };
+      continue;
+    }
     if (['json', 'text', 'bash', 'sh', 'python', 'md', 'markdown'].includes(kind) || !/<[a-z!][^>]*>/i.test(code)) { says.push(kind === 'json' ? { code } : !closed && (kind === 'html' || kind === 'edit' || /^\s*</.test(code)) ? '' : code); continue; }
-    const now = { name, w: size ? +size[1] : null, h: size ? +size[2] : null, dock, align, code: head ? code.slice(head[0].length) : code, whole: closed, at: m.index };
+    const now = { name, w: size ? +size[1] : null, h: size ? +size[2] : null, dock, align, code: body, whole: closed, at: m.index };
     const twin = pieces.findIndex((x) => (name ? x.name?.toLowerCase() === name.toLowerCase() : x.code === now.code)); if (twin >= 0) pieces.splice(twin, 1); // models repeat themselves, or give a draft first: the last one counts
     pieces.push(now);
   }
@@ -230,10 +270,14 @@ export function readAnswer(answer, { open = false, again = false } = {}) {
 
 /** Puts edits in place. Null when one does not fit exactly one spot: then the whole piece is asked for. */
 export function edited(code, edits) {
-  for (const { old, now } of edits) {
-    if (!old.trim()) return null;
-    let i = code.indexOf(old);
-    if (now.trim() && code.includes(now) && (i < 0 || (now !== old && now.includes(old)))) continue; // said twice: it is in already
+  const applied = [];
+  for (const e of edits) {
+    const { old, now } = e;
+    if (!old.trim() || old === now) return null;
+    if (applied.some((x) => x.old === old && x.now === now)) continue;
+    applied.push(e);
+    const i = code.indexOf(old);
+    if (now.includes(old) && code.includes(now)) return null;
     if (i >= 0 && code.indexOf(old, i + 1) >= 0) return null;
     if (i < 0) { // the same lines with other spaces at their ends or starts
       const want = old.split('\n').map((l) => l.trim()), lines = code.split('\n'), hits = [];

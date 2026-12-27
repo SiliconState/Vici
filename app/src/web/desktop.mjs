@@ -117,12 +117,13 @@ export async function desktop(front, machine, el) {
             const labels = rows.map(label);
             if (rows.length !== options.length || rows.some((r, i) => options[i].value !== r.address || options[i].textContent !== labels[i])) {
               options.replaceChildren(...rows.map((r, i) => el('option', { value: r.address, textContent: labels[i] })));
-              if (picked && last) {
-                const next = rows.find((r) => r.address === last) ?? rows.find((r) => r.ready && r.allowed);
-                if (next) options.value = next.address;
-              }
-              options.hidden = !rows.length;
             }
+            // Availability can change without changing a label. If a chosen
+            // row vanished, the fallback is automatic, not a new user choice.
+            picked = picked && rows.some((r) => r.address === last);
+            const next = picked ? last : (rows.find((r) => r.ready && r.allowed) ?? rows[0])?.address;
+            if (next && next !== options.value) options.value = next;
+            options.hidden = !rows.length;
             const select = () => {
               selected = rows[options.selectedIndex];
               warning.hidden = !selected?.ready || !selected.allowed || selected.known;

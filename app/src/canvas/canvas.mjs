@@ -5,14 +5,16 @@ import { Frame, addKept, readsSite } from './frame.mjs';
 import { dressOf } from './theme.mjs'; import { isDark, onLook } from './look.mjs';
 import { make } from './make.mjs'; import { apart, targets, tooMany } from './parts.mjs'; import { Trails } from './trail.mjs';
 import { permission } from './permissions.mjs';
+import { failedRead, sourceFor } from './sources.mjs';
 import { guardExamples } from './examples.mjs';
 import { MOST, tooLong } from './request.mjs';
 import { forgetTurn, interrupted, receipt } from './session.mjs';
-import { findLibraries, putIn } from './libraries.mjs';
+import { findLibraries, putIn, LIBRARIES } from './libraries.mjs';
+import { samePins } from '../core/state.mjs';
 import { guardPage } from './loops.mjs';
 import { b64, toBytes } from '../core/bytes.mjs';
 import { sha256 } from '../core/crypto.mjs';
-import { shortId } from '../core/space.mjs'; import { isNear } from '../core/near.mjs'; import { follow, news, noted } from '../core/notes.mjs';
+import { shortId } from '../core/space.mjs'; import { isNear, parse } from '../core/near.mjs'; import { follow, news, noted } from '../core/notes.mjs';
 import { ownKind } from '../core/jobs.mjs'; import { TOO_DEEP, trim } from '../core/deep.mjs';
 import { weave } from '../core/text.mjs'; import { Together } from './crew.mjs'; import { Large } from './large.mjs';
 
@@ -38,10 +40,10 @@ const briefly = (text) => (text.length > SAID ? `${text.slice(0, SAID - 2)} …`
 /** A few names as one says them. */
 export const listed = (names) => { const all = [...new Set(names)], some = all.length > 3 ? [...all.slice(0, 2), `${all.length - 2} more`] : all; return some.length > 1 ? `${some.slice(0, -1).join(', ')} and ${some.at(-1)}` : some[0] ?? ''; };
 /** Whether this code reads or writes records of that kind, as far as it says so itself: in what it asks the canvas for, or on what it shows. */
-const works = (code, kind) => new RegExp(`(?:\\b(?:watch|watchChanges|list|get|add|set|remove)\\(\\s*(?:\\{\\s*\\[)?['"\`]|\\bdata-(?:text|record)=["']?)${kind.replace(/[^\w-]/g, '\\$&')}(?=['"\`:])`).test(code);
+const works = (code, kind) => new RegExp(`(?:\\b(?:watch|watchChanges|list|get|add|set|remove)\\(\\s*(?:\\{\\s*\\[)?['"\`]|\\bdata-(?:text|record|field)=["']?)${kind.replace(/[^\w-]/g, '\\$&')}(?=['"\`:])`).test(code);
 
 /** Where libraries come from, and how large one, or an answer from the web, may be. */
-const LIBRARIES = new Set(['cdn.jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com']), LIBRARY = 3_500_000, ANSWER = 25_000_000;
+const LIBRARY = 3_500_000, ANSWER = 25_000_000;
 /** All of an answer, or none of it once it has become too large: a site that sends without end must not fill the memory first. Most say beforehand how much it will be, and then nobody has to wait for that. `head`: only that was asked for. */
 async function whole(r, most, head = false) {
   const parts = [], from = r.body?.getReader(); let n = 0; if (!from) return new Uint8Array(0); if (!head && +r.headers.get('content-length') > most) { from.cancel().catch(() => {}); throw Error('it is too large'); }
@@ -50,7 +52,7 @@ async function whole(r, most, head = false) {
 }
 
 /** What a person's own notes about a canvas are made of. Two tabs may write them, so each part goes by itself. */
-const PARTS = ['grants', 'examples', 'kept', 'lens', 'rest', 'drafts', 'asked', 'once'];
+const PARTS = ['grants', 'examples', 'sources', 'kept', 'lens', 'rest', 'drafts', 'asked', 'once'];
 /** How many of the requests that only this person knows of are remembered. */
 const OWN = 40;
 /** How long a request may be, and how much of it people read in the chat and in the history. */
@@ -67,7 +69,7 @@ export class Canvas {
     root.append(this.stage, this.hand, this.zoomBox, this.cards, this.voice); this.home = root.querySelector('#home'); this.large = new Large(this);
   }
   async open() {
-    this.saved = await this.keep.get(); this.mine = { ...this.mine, ...structuredClone(this.saved) }; if (this.mine.cam) this.cam = { ...this.mine.cam }; await this.remains(); document.addEventListener('visibilitychange', () => this.starting());
+    this.saved = await this.keep.get(); this.mine = { ...this.mine, ...structuredClone(this.saved) }; this.mine.helps = false; this.mine.lends = {}; if (this.mine.cam) this.cam = { ...this.mine.cam }; await this.remains(); document.addEventListener('visibilitychange', () => this.starting());
     const { space } = this;
     space.on('change', (ids) => this.changed([...ids]));
     let me = this.meFor();
@@ -97,7 +99,9 @@ export class Canvas {
     this.layAll(); setInterval(() => this.beat(), 2500); this.pickUp();
   }
   /** Opens the host's own panel at a part of it, for a piece that has a button for that. */
-  panel(what) { if (what === 'preview') return this.chat?.ahead('bar', () => { const { draft = '', about } = this.keptFor('_piece:bar'); return { text: draft, piece: about?.piece ?? null, just: !!about?.mine }; }); if (what === 'thinking') { this.large.close(); this.chat?.toggle(true); return this.chat?.think(true); } this.large.close(); if (['people', 'who', 'ready', 'model', 'machines', 'back', 'borrow', 'plan', 'chat'].includes(what)) this.onPanel?.(what); }
+  panel(what) {
+    if (typeof what === 'string' && what.startsWith('steer:')) return this.chat?.steer(what.slice(6));
+    if (what === 'preview') return this.chat?.ahead('bar', () => { const { draft = '', about } = this.keptFor('_piece:bar'); return { text: draft, piece: about?.piece ?? null, just: !!about?.mine }; }); if (what === 'thinking') { this.large.close(); this.chat?.toggle(true); return this.chat?.think(true); } this.large.close(); if (['people', 'who', 'ready', 'model', 'machines', 'back', 'borrow', 'plan', 'chat'].includes(what)) this.onPanel?.(what); }
   /** Pieces are asked now and then whether they are there. One that no longer answers is put to rest. Where the browser runs all of
    * them in one process it holds up the others too: then all are started again, but for the one that did it. */
   beat() {
@@ -144,6 +148,7 @@ export class Canvas {
       if (this.forgotten) return;
       const mine = structuredClone(this.mine), d = news(this.saved, mine, PARTS);
       const now = await this.keep.change((there) => { const next = noted(there, d); change?.(next); return next; });
+      this.checkSharing(now);
       this.saved = structuredClone(now); follow(this.mine, mine, now, PARTS);
       this.mine.approvals = now.approvals;
     };
@@ -172,15 +177,31 @@ export class Canvas {
     this.onApprovalChange?.();
     this.tellThinkingNow();
   }
+  // A yes lasts in this tab only. Store only stops, never allowances, so an
+  // older tab can't re-enable lending when it saves its own notes or closes.
+  shareHere(kind, on) {
+    this.setSharing(kind, on);
+    if (on) return;
+    return this.saveNow((notes) => { (notes.sharing ??= {})[kind] = shortId(); })
+      .then(() => this.onApprovalChange?.(), () => this.note('Stopped in this tab. Check the other tabs too: the stop could not be saved.'));
+  }
+  setSharing(kind, on) {
+    if (kind === 'helps') { this.mine.helps = on; this.together.changedHelp(); }
+    else { this.mine.lends = { ...this.mine.lends, [kind]: on }; this.loans.changedLoan(kind, on); }
+  }
+  checkSharing(now) {
+    for (const k of ['helps', 'free', 'paid']) if (this.saved?.sharing?.[k] !== now.sharing?.[k] && (k === 'helps' ? this.mine.helps : this.mine.lends?.[k])) this.setSharing(k, false);
+  }
   /** Another tab may have revoked a permission or changed the examples.
    * Refresh just those notes without publishing or replacing local edits. */
   async refreshRules() {
     if (!this.keep?.get) return;
     const before = this.saved, now = await this.keep.get();
     if (before !== this.saved) return this.refreshRules(); // a concurrent save may have finished from an older snapshot
-    follow(this.mine, before ?? {}, now, ['grants', 'examples']);
+    follow(this.mine, before ?? {}, now, ['grants', 'examples', 'sources']);
     this.mine.approvals = now.approvals;
-    this.saved = { ...before, grants: now.grants, examples: now.examples, approvals: now.approvals };
+    this.checkSharing(now);
+    this.saved = { ...before, sharing: now.sharing, grants: now.grants, examples: now.examples, sources: now.sources, approvals: now.approvals };
   }
   /** The page goes away. What was changed last is not left to a disk that wants to be asked first. */
   leave() { this.gone = true; this.capture?.stop(); for (const f of this.running()) f.modelCalls?.abort(); this.starting(); const d = news(this.saved, this.mine, PARTS); if (!this.forgotten && Object.values(d.parts).some((x) => Object.keys(x).length)) this.keep.leave?.(d); return this.saveNow(); }
@@ -194,12 +215,12 @@ export class Canvas {
   hidden(kind) { return SYSTEM.has(kind); }
   nameOf(pub) { return this.space.people.get(pub)?.name ?? 'Someone'; }
   shape(r) { const { born, nth } = this.state.records.get(r.id), { key, parts, step, ...plain } = r; return { ...(r.id.startsWith('file:') ? plain : r), $by: this.nameOf(r.$by), $n: born.t + nth / 1e5 }; } // how a file is kept is nothing a tool needs to know
-  rows(kind) { return this.state.list(kind).map((r) => this.shape(r)); }
+  rows(kind, last) { return this.state.list(kind, last).map((r) => this.shape(r)); }
   row(id) { if (this.hidden(kindOf(id))) return null; const r = this.state.get(id); return r ? this.shape(r) : null; }
   pieces(state = this.state) { return state.list('_piece').filter((p) => typeof p.code === 'string').map((p) => this.tool(p, state)); }
   /** One of them. This is asked at every step of the pointer, so it does not go through all that is here. */
   piece(id) { const p = typeof id === 'string' && kindOf(id) === '_piece' ? this.state.get(id) : null; return typeof p?.code === 'string' ? this.tool(p, this.state) : null; }
-  tool(p, state) { return { id: p.id, name: typeof p.name === 'string' ? p.name : 'Piece', code: (state === this.space.state && (this.written.get(p.id) ?? this.mine.lens[p.id]?.code)) || this.renewed(p.code), saved: (state === this.space.state && this.mine.lens[p.id]?.code) || this.renewed(p.code), unsaved: state === this.space.state && this.written.has(p.id), mine: state === this.space.state && !!this.mine.lens[p.id], shared: this.renewed(p.code), libs: (state === this.space.state && this.mine.lens[p.id]?.libs) || this.pins(p.id, state), dock: DOCKS.has(p.dock) ? p.dock : null, align: ENDS.has(p.align) ? p.align : this.shell[p.id]?.align ?? 'middle', x: num(p.x, 0), y: num(p.y, 0), w: clamp(num(p.w, 440), 80, 4000), h: clamp(num(p.h, 520), 40, 4000), z: num(p.z, 0), $by: p.$by, $at: p.$at }; }
+  tool(p, state) { return { id: p.id, name: typeof p.name === 'string' ? p.name : 'Piece', code: (state === this.space.state && (this.written.get(p.id) ?? this.mine.lens[p.id]?.code)) || this.renewed(p.code), saved: (state === this.space.state && this.mine.lens[p.id]?.code) || this.renewed(p.code), unsaved: state === this.space.state && this.written.has(p.id), mine: state === this.space.state && !!this.mine.lens[p.id], shared: this.renewed(p.code), libs: state === this.space.state && this.mine.lens[p.id] ? this.mine.lens[p.id].libs ?? null : this.pins(p.id, state), dock: DOCKS.has(p.dock) ? p.dock : null, align: ENDS.has(p.align) ? p.align : this.shell[p.id]?.align ?? 'middle', x: num(p.x, 0), y: num(p.y, 0), w: clamp(num(p.w, 440), 80, 4000), h: clamp(num(p.h, 520), 40, 4000), z: num(p.z, 0), $by: p.$by, $at: p.$at }; }
   /** Who wrote the code that is there now, in which change. What runs may be another version still: see whose(). */
   author(id, shared = false) { if (!shared && !this.looking && (this.written.has(id) || this.mine.lens[id])) return { by: this.space.me.pub, change: 'mine' }; const w = this.state.records.get(id)?.fields.get('code')?.[0]; return w ? { by: w.e.by, change: w.e.id } : { by: null, change: null }; }
   /** Which text of each library belongs to a tool, by its fingerprint: { url: hash }. It is noted in the very change that brought the code, and only there it counts: otherwise others could put something else into a tool that is trusted. */
@@ -207,7 +228,7 @@ export class Canvas {
   /** Whose code runs in a frame, and in which change it came. This is what a person has said yes to, or no. Where somebody else kept a library that is in it (see shelved), it is the work of both. */
   whose(f) { const { by, change } = f.from, l = f.lent; return l ? { by: this.space.isMe(by) ? l.by : by, change: `${change}+${l.hash}` } : { by, change }; }
   /** This person's own version of a piece: other code over the same records. Everyone else goes on with theirs. Null goes back to the one everyone has. */
-  wear(id, code, libs = null) { if (code === null) delete this.mine.lens[id]; else this.mine.lens[id] = { code, ...(libs && { libs }), at: Date.now() }; this.saveMine(); this.refresh(); this.onWhen?.(); }
+  wear(id, code, libs = null, base = null) { if (code === null) delete this.mine.lens[id]; else this.mine.lens[id] = { code, base, ...(libs && { libs }), at: Date.now() }; this.saveMine(); this.refresh(); this.onWhen?.(); }
   /** A checked edit can wait a long time for a decision. Compare and replace
    * all its personal versions in one transaction, not in a later saveMine. */
   async savePersonal(edits, ready) {
@@ -216,11 +237,15 @@ export class Canvas {
       try {
         if (!ready(notes)) return;
         for (const { id, was } of edits) {
-          if (notes.lens[id]?.code !== (was.mine ? was.saved : undefined))
+          const local = notes.lens[id];
+          if (local?.code !== (was.mine ? was.saved : undefined) || !samePins(local?.libs, was.mine ? was.libs : null))
             throw Error(`${was.name} changed meanwhile. Check your version before saving again.`);
         }
       } catch (e) { problem = e; return; }
-      for (const { id, code, libs } of edits) notes.lens[id] = { code, ...(libs && { libs }), at: Date.now() };
+      for (const { id, code, libs, texts, was } of edits) {
+        const base = notes.lens[id] ? notes.lens[id].base : was.from ?? this.author(id, true).change;
+        notes.lens[id] = { code, base, ...(libs && { libs }), ...(texts && Object.keys(texts).length && { texts }), at: Date.now() };
+      }
       saved = true;
     });
     this.refresh(); this.onWhen?.();
@@ -239,8 +264,10 @@ export class Canvas {
       if (!await this.ask({ title: `Replace everyone’s version of ${name}?`, text: `The last shared edit was by ${this.nameOf(this.author(id, true).by)}. Your saved version will replace the shared code, including changes made since you started yours. Undo restores the shared version, not your personal one. Make a copy instead to keep both.`, yes: 'Replace for everyone', no: 'Cancel' })) return;
       await this.saveNow(); current();
       const same = guardExamples(this, [id]);
-      if (this.mine.examples?.[id]?.length && !await this.checkChange({ ...p, code: p.shared }, saved)) return;
-      const done = await this.space.set({ [id]: { code: saved, ...(libs && { libs }) } }, `Shared a version of ${name}`, true, async () => {
+      if (this.mine.examples?.[id]?.length && !await this.checkChange({ ...p, code: p.shared, libs: this.pins(id), mine: false }, saved, undefined, { libs, texts: this.mine.lens[id]?.texts })) return;
+      const texts = await this.forSharing(p);
+      if (!texts) return;
+      const done = await this.space.set({ ...texts, [id]: { code: saved, ...(libs && { libs }) } }, `Shared a version of ${name}`, true, async () => {
         await this.saveNow(); current(); same(); return true;
       });
       // A different tab can still save a newer personal draft during publication.
@@ -261,9 +288,33 @@ export class Canvas {
   /** Back to the one that is saved. */
   undraft(id) { if (this.drafting?.id === id) { this.drafting.close(); if (this.coming.get(id) === this.drafting) this.coming.delete(id); this.drafting = null; } if (this.written.delete(id)) { this.free(id); this.refresh(); this.tellOthers(); } else this.due(id); }
   /** What was tried has become the tool: nothing of it is held back any longer. */
-  free(id) { const f = this.frames.get(id); if (f?.quiet && f.code === this.piece(id)?.saved) f.free(); }
+  free(id) {
+    const f = this.frames.get(id), p = this.piece(id);
+    if (!f || f.code !== p?.saved || !samePins(f.pins, p.libs)) return;
+    f.libs = p.libs;
+    if (f.quiet) f.free();
+  }
   /** The libraries that a version runs with, to be saved along with it. `texts`: those that are not in the canvas yet. `libs`: which text belongs to which address, for the tool itself. */
-  keeps(f) { const there = (l) => this.space.state.get('_lib:' + l.hash)?.text === l.text, texts = this.shapes ? (f?.brought ?? []).filter((l) => !there(l)) : []; return { texts: Object.fromEntries(texts.map((l) => ['_lib:' + l.hash, { url: l.url, text: l.text }])), libs: Object.keys(f?.pins ?? {}).length ? { libs: f.pins } : {} }; }
+  keeps(f) { const there = (l) => this.space.state.get('_lib:' + l.hash)?.text === l.text, texts = (f?.brought ?? []).filter((l) => !there(l)); return { texts: Object.fromEntries(texts.map((l) => ['_lib:' + l.hash, { url: l.url, text: l.text }])), libs: Object.keys(f?.pins ?? {}).length ? { libs: f.pins } : {} }; }
+  /** A pin alone doesn't make a copy work offline. Never publish a local text by accident. */
+  async forSharing({ id, saved, libs, mine, fetched, just = false }, signal) {
+    const texts = {}, local = mine && this.mine.lens[id]?.texts;
+    for (const { url, kind } of findLibraries(saved)) {
+      if (kind === 'module') throw Error('Use a classic script, not a module.');
+      const address = parse(url);
+      if (!address) throw Error(`Invalid address for a library: ${url}`);
+      if (kind === 'style' && !LIBRARIES.has(address.hostname)) continue;
+      const pin = libs?.[url], key = '_lib:' + pin;
+      const shared = this.space.state.get(key);
+      if (typeof pin === 'string' && shared && await this.genuine(shared)) continue;
+      const l = fetched?.[key] ?? local?.[key];
+      if (!l || typeof pin !== 'string' || !await this.genuine({ ...l, id: key }))
+        throw Error(`Missing a saved copy of ${url}. Check the library before sharing.`);
+      texts[key] = { url, text: l.text };
+    }
+    if (mine && !just && Object.keys(texts).length && !await this.ask({ title: 'Share these libraries too?', text: `Their code will be saved for everyone. Share only what you have the right to share. ${Object.values(texts).map((l) => l.url).join(', ')}`, yes: 'Share libraries', no: 'Cancel', signal })) return null;
+    return texts;
+  }
   /** The keyboard has left `t`: a field of this page, or a tool (`own`). If somebody was busy there a moment ago (`ago`, in ms), and another tool has taken it for itself, they get it back at once, unless they have gone
    * there with the pointer, a finger or Tab. A tool that does it again and again is put to rest. After a pause it may go where it goes, since a screen reader leads from field to field without a press or a key that a page
    * could hear of. `keep`: they get it back after any pause, for it was a field for a key ('key'), or the window was left in between ('away'). What nobody can see never keeps it: nobody can have gone there. */
@@ -318,8 +369,7 @@ export class Canvas {
     // The same HTML can run different code if a library pin changed. Keep
     // the old frame's provenance until the replacement is actually running.
     const fits = (f, p) => f?.code === p.code && !(f.past && !this.looking) &&
-      (f.libs === p.libs || JSON.stringify(f.libs) === JSON.stringify(p.libs) ||
-        (p.libs && !f.lent && JSON.stringify(f.pins) === JSON.stringify(p.libs))); // just saved from a trial
+      (samePins(f.libs, p.libs) || (p.libs && !f.lent && samePins(f.pins, p.libs))); // just saved from a trial
     for (const [id, f] of this.frames) if (!ids.has(id)) { if (this.looking && f.asked) { f.el.style.visibility = 'hidden'; f.asked.finally(() => f.close()); } /* it has something to say yet: see aside() */ else f.close(); this.frames.delete(id); this.stale.delete(id); if (this.focused === id) this.focused = null; if (this.aim === id) this.aim = null; if (this.hovered === id) this.hovered = null; }
     for (const [id, f] of this.coming) { const p = now.find((x) => x.id === id); if (!f.trial && (!p || (!fits(f, p) && fits(this.frames.get(id), p)))) { this.coming.delete(id); f.close(); } } // taken away again, or taken back, before it had started
     for (const p of now) {
@@ -329,7 +379,13 @@ export class Canvas {
       if (this.tried(p.id)) continue; // a wish is trying out its own version of it just now, and says when it has finished
       if (!fits(f, p) && !fits(this.coming.get(p.id), p) && !fits(this.stale.get(p.id), p)) this.bring(p, f);
       else if (fits(f, p)) this.stale.delete(p.id);
-      for (const x of [f, this.coming.get(p.id)]) if (fits(x, p) && !x.trial) x.from = this.author(p.id); // the same words, in a newer change
+      for (const x of [f, this.coming.get(p.id)]) if (fits(x, p) && !x.trial) {
+        const from = this.author(p.id); // the same words, in a newer change
+        if (from.change !== x.from.change) {
+          delete x.sample; delete x.failedReads; delete x.autoUsed;
+        }
+        x.from = from;
+      }
     }
     this.capture?.check(); this.layAll(); this.tellAll('pieces');
   }
@@ -338,7 +394,7 @@ export class Canvas {
   /** Makes way for something else that is to be tried in its place. */
   instead(id) { if (!this.tried(id)) this.coming.get(id)?.close(); }
   /** Nothing is being tried for it any more. If what runs is not what should be there, that is brought now. */
-  due(id) { const p = this.piece(id); if (p && this.frames.get(id)?.code !== p.code) this.refresh(); }
+  due(id) { const p = this.piece(id), f = this.frames.get(id); if (p && (f?.code !== p.code || !samePins(f.libs, p.libs))) this.refresh(); }
   /** Runs a version of a piece out of sight, and puts it in place once it has drawn itself. One that fails leaves the last good one where it was. */
   async bring(p, now = null, { pause = 3500, most = 60_000, again = 2 } = {}) {
     this.coming.get(p.id)?.close(); this.stale.delete(p.id); const past = !!this.looking, back = past || !!now?.past;
@@ -352,7 +408,7 @@ export class Canvas {
     if (good && !f.dead) return this.settle(p, f, begun); // dead: it was turned away meanwhile
     f.close(); this.stale.set(p.id, { code: p.code, libs: p.libs, ...this.whose(f), problems: f.problems, started: !!f.port, refused: !!f.refused });
     if (!now && !f.refused && !this.frames.has(p.id)) { // nothing of it ever ran here: the newest earlier version that does
-      for (const v of this.versions(p.id)) if (v.code !== p.code) { const old = new Frame(this, { ...p, code: v.code, libs: v.libs ?? null, from: { by: v.by, change: v.change } }, { past, quiet: past }); this.stage.append(old.el); this.lay(p, old); const ok = await old.drawn(5000); if (!this.piece(p.id) || this.frames.has(p.id)) { old.close(); break; } if (ok?.things > 0) { this.settle(p, old); break; } old.close(); }
+      for (const v of this.versions(p.id)) if (v.code !== p.code || !samePins(v.libs, p.libs)) { const old = new Frame(this, { ...p, code: v.code, libs: v.libs ?? null, from: { by: v.by, change: v.change } }, { past, quiet: past }); this.stage.append(old.el); this.lay(p, old); const ok = await old.drawn(5000); if (!this.piece(p.id) || this.frames.has(p.id)) { old.close(); break; } if (ok?.things > 0) { this.settle(p, old); break; } old.close(); }
     }
     this.drawHands(); this.tellAll('pieces');
   }
@@ -361,7 +417,7 @@ export class Canvas {
    * whether it is ever looked at or not: it may be waiting for something, or keep the time. What is out of sight starts within the view as well, unseen (see lay): elsewhere it would take a second for every step. */
   startNext() {
     const all = [...this.coming.values()], left = all.filter((f) => f.later); if (!left.length) return; const odd = (f) => this.doubt.has(f.id), at_ = all.filter((f) => !f.later && !f.trial && !f.waiting); let busy = at_.length; if (busy >= 12 || at_.some(odd)) return void (this.narrow && this.standIns());
-    const { x, y, k } = this.cam, held = [this.aim, this.focused, this.large.id, history.state?.large], at = (f) => {
+    const { x, y, k } = this.cam, held = [this.aim, this.focused, this.large.id, this.shortcut, history.state?.large], at = (f) => {
       const p = this.piece(f.id); if (!p || held.includes(f.id)) return [false, 0]; const r = this.narrow ? (this.cardsFor?.get(f.id)?.card ?? f.el).getBoundingClientRect() : { left: x + p.x * k, top: y + p.y * k, right: x + (p.x + p.w) * k, bottom: y + (p.y + p.h) * k };
       return [r.right < 0 || r.left > innerWidth || r.bottom < 0 || r.top > innerHeight, Math.hypot((r.left + r.right - innerWidth) / 2, (r.top + r.bottom - innerHeight) / 2)];
     }, rows = left.map((f) => [f, ...at(f), odd(f)]).sort((a, b) => a[3] - b[3] || a[1] - b[1] || a[2] - b[2]), first = !rows[0][1] || all.some((f) => !f.later && !f.trial && !f.waiting && !f.el.classList.contains('trying') && Date.now() - f.made < 1400);
@@ -393,7 +449,7 @@ export class Canvas {
     const known = !!begun && !begun.secret, a = f.past ? null : this.setAside(p.id); if (a) begun = { rolls: [], page: [0, 0], ...begun, words: [...(begun?.words ?? []), ...a.words], ticks: [...(a.ticks ?? []), ...(begun?.ticks ?? [])], on: begun?.on ?? a.on };
     const old = this.frames.get(p.id), now = this.piece(p.id) ?? p, { classList: is, style } = f.el, had = !!old && old !== f && this.where === old.el; this.frames.set(p.id, f); f.name = now.name; for (const k of ['tabindex', 'aria-hidden']) f.el.removeAttribute(k);
     if (is.contains('trying')) { is.replace('trying', 'fresh'); this.lay(now, f); style.transition = 'none'; f.el.getBoundingClientRect(); style.transition = ''; } // it was tried out in a corner, unseen: it appears where it belongs, and does not fly there
-    const large = this.large.id === p.id && old !== f; if (large) is.add('sizing'); is.remove('fresh', 'stood'); this.lay(now, f); if (f.behind) f.post({ kept: this.keptFor(p.id) }); if (begun && old !== f) f.post({ takes: begun }); if (had && known) this.goTo(f.el); /* half a key is not for a version that may be by somebody else, and without an answer nobody knows whether it was one */ if (old && old !== f) old.close(large ? 3000 : this.narrow ? 0 : 300); if (large) this.large.anew(old); if (EDGES.has(now.dock) || this.narrow) this.layAll(); if (f.code === this.piece(p.id)?.code) this.stale.delete(p.id); this.drawHands();
+    const large = this.large.id === p.id && old !== f; if (large) is.add('sizing'); is.remove('fresh', 'stood'); this.lay(now, f); if (f.behind) f.post({ kept: this.keptFor(p.id) }); if (begun && old !== f) f.post({ takes: begun }); if (had && known) this.goTo(f.el); /* half a key is not for a version that may be by somebody else, and without an answer nobody knows whether it was one */ if (old && old !== f) old.close(large ? 3000 : this.narrow ? 0 : 300); if (large) this.large.anew(old); if (EDGES.has(now.dock) || this.narrow) this.layAll(); if (f.code === now.code && samePins(f.libs, now.libs)) this.stale.delete(p.id); this.drawHands();
     const l = this.looked; if (l?.id === p.id && this.went <= l.at && Date.now() - l.at < 15_000) this.look_(l.id, l.born);
   }
 
@@ -538,8 +594,9 @@ export class Canvas {
     const within = (f, e) => { const r = f.el.getBoundingClientRect(), k = r.width / (f.el.offsetWidth || 1); return [(e.clientX - r.left) / k, (e.clientY - r.top) / k]; }; on(window, 'mousedown', (e) => { const f = this.frameOf(e.target); if (!f || e.button) return; e.preventDefault(); this.goTo(f.el, within(f, e)); }, true); on(window, 'mouseup', (e) => { const f = this.frameOf(e.target); if (f && !e.button) f.post({ at: within(f, e), up: true }); }, true); let tab = 0; on(window, 'keydown', (e) => { if (/^(Tab|F6)$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) tab = Date.now(); }, true); on(window, 'focusin', () => { tab = 0; /* it has led here, and not out of here */ }, true); on(window, 'focus', () => this.backAgain()); on(window, 'beforeunload', () => { this.offAt = Date.now(); });
     on(this.root, 'focusout', (e) => { const now = Date.now(); if (!e.relatedTarget && now - tab > 1000) this.backTo(e.target, null, e.target.matches?.('input, textarea, [contenteditable=true]') ? now - (this.used ?? 0) : Infinity, e.target.type === 'password' && 'key'); });
     on(window, 'keydown', (e) => { if ((e.isComposing || e.keyCode === 229) && /^(Enter|Escape|Tab|Arrow)/.test(e.key)) e.stopImmediatePropagation(); }, { capture: true }); // it only ends a letter made of several keys; see runtime.js
-    on(window, 'keydown', (e) => { const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable, key = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey; if (e.defaultPrevented && e.target.closest?.('.code')) return; if (e.key === 'Escape' || (mod && (key === 'k' || (!typing && key === 'z')))) { if (e.key !== 'Escape') e.preventDefault(); this.key({ key, shift: e.shiftKey, held: e.repeat }); } else if (key === 'f' && mod && !e.shiftKey && !e.altKey && !e.defaultPrevented && !e.repeat && this.onFind?.()) e.preventDefault(); }); // pressed once more, it is the browser's own
+    on(window, 'keydown', (e) => { const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable, key = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey; if (e.defaultPrevented && e.target.closest?.('.code')) return; if (e.key === 'Escape' || (mod && (key === 'k' || (!typing && !e.defaultPrevented && (key === 'z' || (key === 'y' && e.ctrlKey && !e.altKey)))))) { if (e.key !== 'Escape') e.preventDefault(); this.key({ key, shift: e.shiftKey, held: e.repeat }); } else if (key === 'f' && mod && !e.shiftKey && !e.altKey && !e.defaultPrevented && !e.repeat && this.onFind?.()) e.preventDefault(); }); // pressed once more, it is the browser's own
     on(window, 'keyup', (e) => { if (e.key === 'Escape') this.key({ key: 'escape', up: true }); });
+    on(window, 'blur', () => this.key({ key: 'escape', up: true }));
   }
   /** Whose frame this is. `any`: also a copy that is only looked at or clicked through, and one that is just going. */
   frameOf(node, any = false) { const f = node?.tool; return f?.el === node && (any || this.frames.get(f.id) === f || this.coming.get(f.id) === f) ? f : null; }
@@ -570,25 +627,26 @@ export class Canvas {
     return false;
   }
   /** The other tools that work on the same records as this one: what is written or removed there is written or removed here. */
-  sharing(p) { const kinds = [...this.state.kinds().keys()].filter((k) => !ownKind(k) && works(p.code, k)); return this.pieces().filter((o) => o.id !== p.id && !o.dock && kinds.some((k) => works(o.code, k))); }
+  recordKinds(p) { return [...this.state.kinds().keys()].filter((k) => !ownKind(k) && works(p.code, k)); }
+  sharing(p) { const kinds = this.recordKinds(p); return this.pieces().filter((o) => o.id !== p.id && !o.dock && kinds.some((k) => works(o.code, k))); }
   /** Where one says what one wants, as long as somebody has not taken it away. */
   get bar() { return [...this.frames.values()].find((f) => EDGES.has(f.dock) && f.code.includes('space.build')) ?? null; }
   key({ key, shift, held, up }) {
     if (key === 'escape') {
       if (up) { clearTimeout(this.escape); this.escape = null; return; }
       if (held || this.escape) return;
-      this.escape = setTimeout(() => this.onDot?.(), 700);
-      const at = document.activeElement, q = [...this.cards.querySelectorAll('.asks')].at(-1);
+      this.escape = setTimeout(() => { this.escape = null; this.onDot?.(); }, 700);
+      const at = document.activeElement, q = at?.closest('.asks') ?? [...this.cards.querySelectorAll('.asks')].at(-1);
       // A preview opened over the draft closes first, even after focus has moved.
-      if (this.shut) this.shut();
+      if (this.shut) this.shut(true);
       else if (this.chat?.draft) this.chat.behind();
       else if (this.box && !this.cards.querySelector('.ask ~ .dialog')) this.box.close();
-      else if (q && !at?.closest('.dialog, #sheet, #chat, #finder')) { if (q.contains(at)) q.no(); else q.focus({ preventScroll: true }); }
+      else if (q && !at?.closest('.dialog, #sheet, #chat, #finder')) { if (q.contains(at)) q.no(); else { q.focus({ preventScroll: true }); q.scrollIntoView({ block: 'nearest' }); } }
       else if (this.large.id && !this.cards.querySelector('.dialog')) this.large.close();
       else this.onEscape?.();
       return;
     }
-    if (key === 'z') return this.undo({ again: shift }); if (key === 'f') return void (!held && this.onFind?.());
+    if (key === 'z' || key === 'y') return this.undo({ again: key === 'y' || shift }); if (key === 'f') return void (!held && this.onFind?.());
     if (key === 'k') { if (this.large.id) return this.write(this.piece(this.large.id), this.large.change.getBoundingClientRect()); const f = this.bar; if (f) { f.give(); f.post({ said: ['focus', null, null] }); } else this.write(null); }
   }
   /** `focused` is the piece that was pressed last. `aim` is the tool a request is about: it stays while somebody goes to the bar, or to another piece at the edge, to say what they want.
@@ -722,10 +780,52 @@ export class Canvas {
     e.style.left = keep(at.left ?? at.x, innerWidth - w); e.style.top = keep(under + h > innerHeight - 8 && over >= 8 ? over : under, innerHeight - h);
   }
   openMenu(p, by) {
-    this.shut?.(); const { id } = p, r = by.getBoundingClientRect(), item = (text, run, cls = '') => el('button', { textContent: text, className: cls, onclick: () => { shut(); const now = this.piece(id); if (now) run(now); } }), out = (e) => { if (!this.menu?.contains(e.target)) shut(); }, shut = (this.shut = () => { this.menu?.remove(); this.menu = this.shut = null; removeEventListener('pointerdown', out, true); });
+    this.shut?.();
+    const { id } = p, r = by.getBoundingClientRect(), menu = this.menu = el('div', { className: 'menu' });
+    const out = (e) => { if (!menu.contains(e.target)) shut(); };
+    const shut = this.shut = (back = false) => {
+      if (this.menu !== menu) return;
+      menu.remove(); this.menu = this.shut = null;
+      removeEventListener('pointerdown', out, true); removeEventListener('resize', lay);
+      if (back && by.isConnected) this.goTo(by);
+    };
+    const lay = () => this.beside(menu, r);
+    const item = (text, run, cls = '') => el('button', { textContent: text, className: cls, onclick: () => {
+      shut(); const now = this.piece(id); if (now) run(now);
+    } });
+    // Replace the list in place. No flyout to run off the edge of a phone.
+    const page = (items, focus) => {
+      menu.replaceChildren(...items.filter(Boolean)); menu.scrollTop = 0; lay();
+      if (focus) { focus.focus({ preventScroll: true }); focus.scrollIntoView({ block: 'nearest' }); }
+    };
+    const group = (name, ...items) => {
+      const back = el('button', { textContent: 'Back', className: 'back', onclick: () => page(main, more) });
+      const more = el('button', { textContent: name, className: 'more', onclick: () => page([back, ...items], back) });
+      return more;
+    };
     const other = !p.dock && this.pieces().some((o) => !o.dock && o.id !== id);
-    const also = p.dock ? [] : this.sharing(p); this.menu = el('div', { className: 'menu' }, also.length ? el('p', { className: 'small', textContent: `Shares its contents with ${listed(also.map((o) => o.name))}` }) : null, item('Versions', (p) => this.onVersions?.(p)), item('See its code', (p) => this.onCode?.(p)), item('Permissions', (p) => this.onPermissions?.(p)), !p.dock && item('Examples', (p) => this.onExamples?.(p)), other && item('Check a connection', (p) => this.onConnection?.(p)), ...(p.mine ? [this.shapes && item('Give everyone my version', (p) => this.shareVersion(p)), item('Back to everyone’s version', () => this.wear(id, null))] : [item('Change it only for me', (p) => this.write(p, r, null, true))]), this.shapes && !p.dock && item('Rename', () => this.rename(id)),
-      this.shapes && other && item('Combine with…', (p) => { this.large.close(); this.combine(p, r); }), this.shapes && !p.dock && item(p.mine ? 'Make a copy for everyone' : 'Make a copy', (p) => { this.large.close(); this.onCopy?.(p); }), this.shapes && item('Remove', () => this.remove(id), 'bad')); this.cards.append(this.menu); this.beside(this.menu, r); setTimeout(() => { if (this.shut === shut) addEventListener('pointerdown', out, true); });
+    const also = p.dock ? [] : this.sharing(p), code = item('See its code', (p) => this.onCode?.(p));
+    const remove = this.shapes && item('Remove', () => this.remove(id), 'bad');
+    const live = this.works.filter((w) => w.on && w.steer && w.piece === id);
+    const main = [
+      live.length > 0 && item(live.length === 1 ? 'Steer' : 'Steer…', () => {
+        if (live.length === 1) this.chat?.steer(live[0].id);
+        else this.chat?.to(`_said:${live[0].id}`);
+      }),
+      ...(p.mine ? [this.shapes && item('Give everyone my version', (p) => this.shareVersion(p)), item('Back to everyone’s version', () => this.wear(id, null))]
+        : [item('Change it only for me', (p) => this.write(p, r, null, true))]),
+      !p.dock && !this.looking && this.space.member && item('Open on phone', (p) => this.onPhone?.(p)),
+      item('Versions', (p) => this.onVersions?.(p)), item('Permissions', (p) => this.onPermissions?.(p)),
+      p.dock ? code : group('Code & checks', code,
+        !this.looking && this.recordKinds(p).some((k) => k !== 'file' && !k.startsWith('_')) && item('Review records', (p) => this.onReview?.(p)),
+        item('Examples', (p) => this.onExamples?.(p)), other && item('Check a connection', (p) => this.onConnection?.(p)),
+        also.length > 0 && el('p', { className: 'small', textContent: `Shares its contents with ${listed(also.map((o) => o.name))}` })),
+      p.dock ? remove : this.shapes && group('Organize', item('Rename', () => this.rename(id)),
+        item(p.mine ? 'Make a copy for everyone' : 'Make a copy', (p) => { this.large.close(); this.onCopy?.(p); }),
+        other && item('Combine with…', (p) => { this.large.close(); this.combine(p, r); }), remove),
+    ];
+    this.cards.append(menu); page(main, by === document.activeElement && main.find(Boolean));
+    addEventListener('resize', lay); addEventListener('pointerdown', out, true);
   }
   /** One press brings it back: that, and not whatever this person has done since. */
   async remove(id, only = null) { const p = this.piece(id), also = p ? this.sharing(p) : [], change = p && (await this.put({ [id]: { $gone: true } }, `Removed ${p.name}`, true, only)); if (change) this.note(`Removed ${p.name}.${also.length ? ` What was in it is still in ${listed(also.map((o) => o.name))}.` : ''}`, 'Undo', () => this.undo({ change })); }
@@ -761,7 +861,34 @@ export class Canvas {
     // What came of it goes into the chat, in the same change as the tool. What is only for this person, or came to nothing, is told to nobody else, and is kept in this browser.
     const open = !just && this.space.may('set', { '_said:x': 1 }), say = (says, made = []) => ({ text: w.title, says: String(says).slice(0, 4000), ...(w.by && { model: String(w.by).slice(0, 60) }), took: Date.now() - w.at, made, ...(w.of && { of: w.of, n: w.n }) }), tells = (says, made) => (open ? { [`_said:${w.id}`]: say(says, made) } : null);
     const keep = (ok, says, made) => { if (!typed && !title && !w.of && !made?.length) return; this.remember(w.id, { ...say(says, made), ...(typed && w.text !== w.title && { whole: w.text }), piece: w.piece, at: w.at, ok, just }); };
-    const end = !id && (typed || title) ? this.begun(w) : null, trail = await this.trails.begin(w.id, () => show({}), resume?.step.round ?? 0); w.trail = trail; show({}, true); this.tellOthers(); let turns = false;
+    const end = !id && (typed || title) ? this.begun(w) : null;
+    // Stop belongs to the request (or its parent). Steering interrupts just
+    // one attempt, without releasing a slot, changing audience or losing its ID.
+    let attempt, revision = 0, update;
+    const cancel = () => attempt?.abort();
+    stop.signal.addEventListener('abort', cancel, { once: true });
+    const committing = () => {
+      if (!w.steer) return;
+      w.steer = null;
+      this.chat?.soon(); this.tellAll('work');
+    };
+    if (typed && !checkPermission && !anyone && !createOnly) w.steer = (words) => {
+      if (!w.on || !w.steer || stop.signal.aborted || this.gone || this.looking) throw Error('This request can no longer be steered.');
+      const note = words.trim(); if (!note) throw Error('What should change?');
+      const text = `${w.text}\n\nUpdate: ${note}`;
+      if (text.length > MOST) throw Error(tooLong(text));
+      const heading = part && w.name ? `${w.name}: ` : '';
+      w.text = text; w.title = briefly(heading + text); update = note; revision++;
+      const saved = this.mine.asked?.[w.id];
+      if (saved?.on) {
+        this.mine.asked[w.id] = { ...saved, text: w.title, whole: w.text };
+        this.saveNow().catch(() => {});
+      }
+      cancel();
+      show({ words: 0, box: null, by: null, state: attempt ? 'Updating' : w.state }, true);
+      this.chat?.soon(); this.tellOthers();
+    };
+    const trail = await this.trails.begin(w.id, () => show({}), resume?.step.round ?? 0); w.trail = trail; show({}, true); this.tellOthers(); let turns = false;
     try {
       stop.signal.throwIfAborted();
       if (line) {
@@ -771,39 +898,67 @@ export class Canvas {
       // A receipt can restore an answer, not a tool's permission or an
       // audience restriction. Leave those requests as drafts on reload.
       const sessionId = typed && !checkPermission && !anyone ? w.id : null;
-      const done = await make(this, { text: w.text, words: w.title, target: piece, recent, near, just, anyone, signal: stop.signal, show, tells, sessionId, resume, checkPermission, freeOnly, createOnly, trail, part });
-      if (done.parts) {
-        const no = tooMany(done.parts.length); if (no) throw Error(no); // before anybody is told that they are being done
-        const parts = targets(this, w, done.parts);
-        // From here on the request itself is answered, and each part stands for itself: also after the page was loaded again.
-        const sent = open && await this.space.set(tells(done.whole, []), w.title, false, async () => { await checkPermission?.(); return !stop.signal.aborted && !this.gone; }).catch((e) => { if (e.interrupted) throw e; return null; });
-        stop.signal.throwIfAborted(); if (!sent) keep(true, done.whole); show({ room: null, box: null, words: 0 });
+      let done, parts;
+      for (;;) {
+        stop.signal.throwIfAborted();
+        if (this.gone) throw Error(interrupted);
+        const started = revision;
+        attempt = new AbortController();
+        if (revision) {
+          resume?.retire(); resume = null;
+          if (target && (!this.piece(target) || this.coming.get(target)?.waiting || this.stale.get(target)?.refused))
+            throw Error('This tool is no longer available to change.');
+          if (this.looking || (!just && !this.shapes)) throw Error('The canvas is no longer open for this change.');
+          trail.round = 0;
+          trail.add('tell', 'Updated request', update);
+        }
+        try {
+          const { signal } = attempt;
+          done = await make(this, { text: w.text, words: w.title, target: piece, recent, near, just, anyone, signal, show, tells, sessionId, resume, checkPermission, freeOnly, createOnly, trail, part, committing });
+          if (revision !== started) continue;
+          parts = null;
+          if (done.parts) {
+            const no = tooMany(done.parts.length); if (no) throw Error(no);
+            parts = targets(this, w, done.parts);
+          }
+          // Tool changes commit inside make(). Plain replies and split plans
+          // have their own write, still cancellable up to the same boundary.
+          if (open && done.ok && !done.pieces.length && !done.kept) {
+            const sent = await this.space.set(tells(done.whole, []), w.title, false, async () => {
+              await checkPermission?.();
+              if (signal.aborted || this.gone) return false;
+              committing();
+              return true;
+            }).catch((e) => { if (e.interrupted) throw e; return null; });
+            signal.throwIfAborted();
+            if (this.gone) throw Error(interrupted);
+            if (!sent) keep(true, done.whole);
+          } else if (!open || !done.ok) keep(done.ok, done.whole ?? done.says, done.made);
+          committing();
+          if (done.thinking != null) this.chat?.think(done.thinking);
+          break;
+        } catch (e) {
+          if (revision === started) throw e;
+        }
+      }
+      if (parts) {
+        stop.signal.throwIfAborted();
+        show({ room: null, box: null, words: 0 });
         const all = await apart(this, w, parts, (p, of, line) => this.build(p.piece ? p.what : p.line, p.piece?.id ?? null, null, just, typed, anyone, p.line, { checkPermission, freeOnly, part: of, line }));
         if (this.gone) return { ok: false, says: interrupted, pieces: [] };
         const { pieces } = all, away = this.went > w.at ? pieces.find((id) => !this.inView(id)) ?? null : null; if (!away && pieces.length) this.lookAt(pieces.at(-1), all.made.some((m) => m.new));
         Object.assign(w, { on: false, ok: all.ok, says: all.says, state: all.outcome, why: all.why, made: pieces, away, box: null, took: Date.now() - w.at }); return { ok: all.ok, says: all.says, pieces };
-      }
-      if (!open || !done.ok) keep(done.ok, done.whole ?? done.says, done.made);
-      else if (!done.pieces.length && !done.kept) {
-        // A plain answer has its own queued write, unlike one published with a tool.
-        const sent = await this.space.set(tells(done.whole, []), w.title, false, async () => {
-          await checkPermission?.(); return !stop.signal.aborted && !this.gone;
-        }).catch((e) => { if (e.interrupted) throw e; return null; });
-        if (!sent) {
-          stop.signal.throwIfAborted();
-          if (this.gone) throw Error(interrupted);
-          keep(true, done.whole);
-        }
       }
       if (done.pieces.length) this.recent = { id: done.pieces.at(-1), at: Date.now() };
       Object.assign(w, { on: false, ok: done.ok, says: done.says, state: done.outcome ?? (done.ok ? 'Done' : 'Not done'), made: done.pieces, away: done.away ?? null, box: null, took: Date.now() - w.at });
       return { ok: done.ok, says: done.says, pieces: done.pieces, made: done.made };
     }
     catch (e) {
+      committing();
       if (!this.gone && !stop.signal.aborted) await new Promise((r) => setTimeout(r, Date.now() - (this.offAt ?? 0) < 1000 ? 3000 : 400)); // Firefox and Safari cut the line to the model before they say that the page goes. Then what is written down stays for the next one (see pickUp)
       if (this.gone) return { ok: false, says: interrupted, pieces: [] };
       const quit = stop.signal.aborted; Object.assign(w, { on: false, ok: false, box: null, state: quit ? 'Stopped' : 'Not done', says: quit ? 'Stopped.' : String(e?.message ?? e), why: quit ? null : e?.why ?? null, ...(w.parts && { made: w.parts.flatMap((x) => x.made ?? []) }) }); if (!w.parts) keep(false, w.says); return { ok: false, says: w.says, pieces: [], why: w.why }; }
-    finally { if (turns) line.over(); trail.rest(); if (!this.gone) { this.trails.keep(w.id); forgetTurn(this, w.id); end?.(); } show({}, true); if (!w.ok && !w.made?.length && !w.of) this.spare(w); this.tellOthers(); if (piece && this.large.id === piece.id) this.large.done(w); }
+    finally { stop.signal.removeEventListener('abort', cancel); if (turns) line.over(); trail.rest(); if (!this.gone) { this.trails.keep(w.id); forgetTurn(this, w.id); end?.(); } show({}, true); if (!w.ok && !w.made?.length && !w.of) this.spare(w); this.tellOthers(); if (piece && this.large.id === piece.id) this.large.done(w); }
   }
   /** What the tabs of this browser call something that only one of them is to do. No such name may begin with a dash, and one address in sixty-four does. */
   turnOf(id) { return `canvas:${this.space.address}:${id}`; }
@@ -850,6 +1005,14 @@ export class Canvas {
    * be for one person alone would go to everyone. Such words it does not get back: they are in the chat, and this offers them. */
   fits({ piece, just }) { return !(just || this.piece(piece)?.dock) || this.ours(this.bar?.code); }
   spare(x) { if (x.typed && !x.waits && !this.fits(x)) this.note('Nothing came of it. What you wrote is still there.', 'Show it', () => this.begin(x.text, x.piece, x.just), 15_000); }
+  /** Point without replacing a pending draft or submitting anything. */
+  refer(id, tool = null) {
+    if (this.looking || !this.row(id) || (tool && !this.piece(tool))) return this.note('That selection is no longer here.');
+    if (this.box) return this.note('Finish the open request first.');
+    const p = this.piece(tool), just = !!p?.mine || !this.shapes;
+    const ref = /^[\p{L}\p{N}_-]+:[\p{L}\p{N}_-]+(?:[.:][\p{L}\p{N}_-]+)*$/u.test(id) ? id : JSON.stringify(id);
+    this.write(p, null, null, just, `For ${ref}, `);
+  }
   /** Puts words that were used before into the bar, for the same tool as then, and for the same people. A bar that somebody has made of it may not know what that is, and then there is a small box for them. */
   begin(text, piece = null, just = false) {
     const f = this.bar, p = this.piece(piece); if (!f || !this.ours(f.code)) return this.write(p, null, null, just, text);
@@ -871,6 +1034,18 @@ export class Canvas {
     for (const [id, fields] of Object.entries(v)) { if (!id || id.length > 200 || !/^[^\s:]{1,60}(:[^\n]*)?$/.test(id)) return `"${id.slice(0, 40)}" cannot be a record's id: use "kind:name".`; if (ownKind(kindOf(id))) return `"${kindOf(id)}" begins with _, as the canvas's own kinds do. Leave the _ out.`; if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) return 'A record needs fields.'; }
     const text = JSON.stringify(v); return text.length > 2_000_000 ? 'That is too much for one change (2 MB at most).' : trim(v, text, true) ? TOO_DEEP : null;
   }
+  /** Which version a saved choice describes, for the Permissions panel.
+   * A personal version's fingerprint may not be known until its first request. */
+  versionLabel(id, revision) {
+    const f = this.frames.get(id);
+    if (!f || typeof revision !== 'string') return 'a saved version';
+    const { change } = this.whose(f);
+    if (change === 'mine' || change?.startsWith('mine+')) {
+      if (!f.personalRevision && revision.startsWith(change + ':')) return 'a personal version';
+      if (f.personalRevision === revision) return 'this version';
+    } else if (change === revision) return 'this version';
+    return 'another version';
+  }
   /** Permissions follow the code that runs and asks, even if the shared version has changed. */
   async allow(frame, power, ask) {
     const { by, change } = this.whose(frame), own = this.space.isMe(by), stock = !frame.lent && this.ours(frame.code);
@@ -881,6 +1056,7 @@ export class Canvas {
     if (change === 'mine' || change?.startsWith('mine+')) {
       frame.revision ??= sha256(toBytes(JSON.stringify([frame.code, frame.libs, frame.pins]))).then(b64);
       revision = `${change}:${await frame.revision}`;
+      frame.personalRevision = revision;
     }
     return permission(this, frame, power, ask, { change: revision, own, by, source: change });
   }
@@ -888,13 +1064,27 @@ export class Canvas {
    * never puts a yes under anybody's fingers: Escape leads to it from anywhere, and once more says no. Whoever has answered is back where they were. */
   ask({ title, text = '', yes = 'Allow', no = 'Not now', who = null, frame = null, choices = false, signal = null }) {
     return new Promise((ok) => {
-      const from = this.where, more = who ? `This piece was last changed by ${who}.` : '', end = (v) => { signal?.removeEventListener('abort', card.no); const inside = card.contains(document.activeElement); frame?.questions?.delete(card); card.remove(); if (inside && from?.isConnected) this.goTo(from); ok(v); };
+      const from = this.where, more = who ? `This piece was last changed by ${who}.` : '';
+      const group = choices && (this.cards.querySelector('.questions') ?? el('div', { className: 'questions', role: 'group', ariaLabel: 'Tool permissions' }));
+      const end = (v) => {
+        signal?.removeEventListener('abort', card.no);
+        const inside = card.contains(document.activeElement);
+        frame?.questions?.delete(card); card.remove();
+        if (group && !group.childElementCount) group.remove();
+        if (inside && from?.isConnected) this.goTo(from);
+        ok(v);
+      };
       const card = el('div', { className: 'card asks', role: 'alertdialog', ariaLabel: title, tabIndex: -1 }, el('b', { textContent: title }), text && el('p', { textContent: text }), more && el('p', { className: 'small', textContent: more }), el('div', { className: 'row' }, el('button', { textContent: no, onclick: () => end(false) }), choices && el('button', { textContent: 'Block', onclick: () => end('block') }), choices && el('button', { textContent: 'Allow once', onclick: () => end('once') }), el('button', { className: 'primary', textContent: yes, title: choices ? 'Remember for this version of the tool' : yes, onclick: () => end(true) }))); card.no = () => end(false);
       if (signal?.aborted) return ok(false);
       signal?.addEventListener('abort', card.no);
       if (frame) (frame.questions ??= new Set()).add(card);
       if (choices) card.lastChild.before(el('p', { className: 'small', textContent: 'Allow or Block remembers this choice for this tool. Change it in Permissions.' }));
-      this.cards.append(card); this.voice.textContent = [title, text, more, 'Press Escape to answer.'].filter(Boolean).join(' '); if (!/^(IFRAME|INPUT|TEXTAREA|SELECT)$/.test(from?.tagName) && !from?.isContentEditable) card.focus({ preventScroll: true });
+      if (group) {
+        group.append(card);
+        if (!group.isConnected) this.cards.append(group);
+        if (!group.contains(document.activeElement)) group.scrollTop = group.scrollHeight;
+      } else this.cards.append(card);
+      this.voice.textContent = [title, text, more, 'Press Escape to answer.'].filter(Boolean).join(' '); if (!group?.contains?.(document.activeElement) && !/^(IFRAME|INPUT|TEXTAREA|SELECT)$/.test(from?.tagName) && !from?.isContentEditable) card.focus({ preventScroll: true });
     });
   }
   note(text, act = null, run = null, ms = 7000) { const n = el('div', { className: 'card note' }, el('span', { textContent: text }), act && el('button', { textContent: act, onclick: () => { n.remove(); run(); } })); this.cards.append(n); this.voice.textContent = text; setTimeout(() => n.remove(), ms); return n; }
@@ -926,11 +1116,11 @@ export class Canvas {
   async saveFile(id) { const slow = setTimeout(() => this.note('Fetching that file…'), 1500), file = await this.space.files.open(id).finally(() => clearTimeout(slow)), a = el('a', { href: URL.createObjectURL(new Blob([file], { type: 'application/octet-stream' })), download: file.name.replace(/[\\/:*?"<>|]/g, '-') || 'file' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60_000); }
   fromPiece(frame, [x, y]) { return this.screen(frame, num(x, 0), num(y, 0)); }
   /** Files dropped on the canvas: a few pictures, sounds or films lie where they were dropped; any others are in the Files tool. */
-  async take(files, on = null) {
+  async take(files, on = null, intoFiles = false) {
     const list = [...files].slice(0, 300); if (!list.length || this.looking) return; if (!this.space.may('set', { 'file:x': 1 })) return this.refused('You can look at this canvas, but not add to it.');
     let lie = 0, rest = 0; const start = on && !this.narrow ? this.world(...on) : null;
     for (const file of list) try {
-      const id = await this.keepFile(file), kind = /^(image|video|audio)\//.exec(file.type)?.[1]; if (!kind || list.length > 6 || !this.shapes) { rest++; continue; }
+      const id = await this.keepFile(file), kind = /^(image|video|audio)\//.exec(file.type)?.[1]; if (intoFiles) continue; if (!kind || list.length > 6 || !this.shapes) { rest++; continue; }
       const [w, h] = await extent(file, kind), name = file.name.replace(/\.\w+$/, '').slice(0, 40) || 'Picture', at = start ? [Math.round(start[0] - w / 2 + lie * 28), Math.round(start[1] - h / 2 + lie * 28)] : this.spot(w, h), safe = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`); lie++;
       await this.space.set({ ['_piece:' + shortId()]: { name, code: `${this.kit.picture}${{ image: `<img data-file="${id}" alt="${safe(name)}" data-grab>`, video: `<video data-file="${id}" controls playsinline></video>`, audio: `<p data-grab>${safe(name)}</p><audio data-file="${id}" controls></audio>` }[kind]}`, x: at[0], y: at[1], w, h } }, `Added ${name}`);
     } catch (e) { this.note(e.message); }
@@ -993,10 +1183,25 @@ export class Canvas {
     if (differs(current)) throw Error('The saved source changed. Check Examples and retry.');
     // Do not follow an automatic approval to an unchecked destination, even
     // on a read: a redirect can reach the local network before we see its URL.
-    const along = read && !allowed.automatic && !sources.length && !current.length, r = await (this.web ?? fetch)(u.href, { method, headers: o.headers, body: o.body, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: along ? 'follow' : 'manual' });
-    if (r.type === 'opaqueredirect' || (!along && (r.redirected || (r.url && r.url !== u.href)))) throw Error(`${u.host} sends this on to another address, and what a tool sends goes only where it was meant for. Ask for that address itself.`);
-    const to = r.url ? new URL(r.url) : u; if (to.origin !== u.origin) { if (isNear(to.hostname) && !near) { r.body?.cancel().catch(() => {}); throw Error(`${u.host} sent this on to a device on your own network. The tool was not told what that said.`); } await (await may(to)).check(); }
-    const body = await whole(r, ANSWER, method === 'HEAD').catch((e) => { throw e.message === 'it is too large' ? Error('That is too large to load.') : e; }); return { status: r.status, headers: Object.fromEntries(r.headers), body: body.buffer };
+    const get = read && method === 'GET', retry = get && f.failedReads?.get(u.href);
+    const alternate = get && !this.web && (f.sample || this.mine.sources) && await sourceFor(this, f, u, allowed, may);
+    const along = !alternate && read && !allowed.automatic && !sources.length && !current.length;
+    let r;
+    try {
+      r = alternate?.response ?? await (this.web ?? fetch)(u.href, { method, headers: o.headers, body: o.body, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: along ? 'follow' : 'manual' });
+    } catch (e) {
+      if (!get || this.web || !(e instanceof TypeError)) throw e;
+      failedRead(this, f, u, allowed);
+      throw Error(`Could not read ${u.host}. Check the connection, address and browser access (CORS). See Permissions in the tool menu.`);
+    }
+    const expected = alternate?.to ?? u;
+    if (r.type === 'opaqueredirect' || (!along && (r.redirected || (r.url && r.url !== expected.href)))) throw Error(`${u.host} sends this on to another address, and what a tool sends goes only where it was meant for. Ask for that address itself.`);
+    const to = r.url ? new URL(r.url) : expected; if (to.origin !== expected.origin) { if (isNear(to.hostname) && !near) { r.body?.cancel().catch(() => {}); throw Error(`${u.host} sent this on to a device on your own network. The tool was not told what that said.`); } await (await may(to)).check(); }
+    const body = await whole(r, ANSWER, method === 'HEAD').catch((e) => { throw e.message === 'it is too large' ? Error('That is too large to load.') : e; });
+    // An older in-flight read must not clear a newer failure, even when
+    // identical code let a newer revision reuse the very same frame.
+    if (retry && r.ok && (!alternate || alternate.to) && f.failedReads?.get(u.href) === retry) f.failedReads.delete(u.href);
+    return { status: r.status, headers: Object.fromEntries(r.headers), body: body.buffer };
   }
   /** A tool that asks for the whole screen gets it here, with the way back in sight, once somebody has pressed something in it. */
   largeFor(f, on) { if (!on) { if (this.large.id === f.id) this.large.close(); return true; } if (Date.now() - f.lastInput > 5000) throw Error('Somebody has to press a button for that.'); this.large.open(f.id); if (this.large.id !== f.id) throw Error('Not now.'); return true; }
@@ -1096,8 +1301,8 @@ export class Canvas {
     return null;
   }
   /** What a tool hears of one request of this person. */
-  workOf({ id, text, title = text, piece, name, state, words, says, on, ok, took, model, made, away, just, typed, waits, why, of, parts }) {
-    return { id, text: typed && !on && !ok ? text : title, piece: piece ?? null, name, state, words, says, on, ok: ok ?? null, took: took ?? null, model, made: made ?? [], away: away ?? null, why: why ?? null, mine: !!just, lost: !!typed && !on && !ok && !made?.length && !of && this.fits({ piece, just }), waits: !!waits, ...(parts && { parts: parts.map(this.workOf, this) }) }; // lost: nothing came of what they wrote, and it goes back into the bar
+  workOf({ id, text, title = text, piece, name, state, words, says, on, ok, took, model, made, away, just, typed, waits, why, of, parts, steer }) {
+    return { id, ...(steer && { steer: true }), text: typed && !on && !ok ? text : title, piece: piece ?? null, name, state, words, says, on, ok: ok ?? null, took: took ?? null, model, made: made ?? [], away: away ?? null, why: why ?? null, mine: !!just, lost: !!typed && !on && !ok && !made?.length && !of && this.fits({ piece, just }), waits: !!waits, ...(parts && { parts: parts.map(this.workOf, this) }) }; // lost: nothing came of what they wrote, and it goes back into the bar
   }
   /** How this person's own requests are being worked out, for a tool that shows it in its own way. What they asked only for themselves is left out, as in the chat, because a tool can write down what it is told
    * where others see it. One that is only being tried out gets an example. */
@@ -1122,15 +1327,24 @@ export class Canvas {
     if (!f.dead && f.thinking === approval) f.post({ feed: ['thinking', this.thinkingOf(f), f.activity.id] });
   }
   tellThinkingNow() { for (const f of this.running()) if (f.thinking && !f.trial) void this.sendThinking(f); }
-  tellAll(what, v) { for (const f of this.running()) if (f.feeds.has(what)) f.post({ feed: [what, (v ??= this.feedOf(what))] }); }
+  tellAll(what, v) { for (const f of this.running()) if (f.feeds.has(what)) f.sendFeed(what, v ??= this.feedOf(what)); }
   trouble(f, p) { if (!f.trial && !f.poke) { console.warn(`[${f.name}]`, p.text, p.line ?? ''); if (this.written.has(f.id)) this.onDraft?.(f.id, p); } }
 
   /** Whether a library is what its name says. It is kept under the fingerprint of its text, and anybody here may write in it. */
-  async genuine(l) { const all = (this.proved ??= new Map()), was = all.get(l.id); if (was?.text === l.text) return was.ok; const ok = typeof l.text === 'string' && l.id === '_lib:' + b64(await sha256(toBytes(l.text))); all.set(l.id, { text: l.text, ok }); return ok; }
+  async genuine(l) { const all = (this.proved ??= new Map()), was = all.get(l.id); if (was && was.text === l.text) return was.ok; const ok = typeof l.text === 'string' && l.id === '_lib:' + b64(await sha256(toBytes(l.text))); all.set(l.id, { text: l.text, ok }); return ok; }
   /** What the canvas keeps under the address of a library, for the code in this frame: { text, hash, by }. Which text it is the author of the tool has noted. Where they have not, as in all tools from before, it is one that
    * they kept themselves; or else somebody else's, and then `by` says whose: that person has a hand in what runs here. */
   async shelved(f, url) {
-    const pin = f.libs?.[url]; if (typeof pin === 'string') { const l = this.state.get('_lib:' + pin); return l && (await this.genuine(l)) ? { text: l.text, hash: pin, by: null } : null; }
+    const pin = f.libs?.[url];
+    if (typeof pin === 'string') {
+      const id = '_lib:' + pin, l = this.state.get(id);
+      if (l && await this.genuine(l)) return { text: l.text, hash: pin, by: null };
+      const local = !this.looking && f.from.change === 'mine' && this.mine.lens[f.id]?.texts?.[id];
+      if (!local || !await this.genuine({ ...local, id })) return null;
+      const copy = { url, text: local.text, hash: pin, by: null };
+      (f.brought ??= []).push(copy);
+      return copy;
+    }
     let other = null; for (const l of this.state.list('_lib')) if (l.url === url && (await this.genuine(l))) { const { by } = this.state.records.get(l.id).fields.get('url')[0].e, own = by === f.from.by || (this.space.isMe(by) && this.space.isMe(f.from.by)), it = { text: l.text, hash: l.id.slice(5), by: own ? null : by }; if (own) return it; other ??= it; }
     return other;
   }
@@ -1140,7 +1354,10 @@ export class Canvas {
   async dressed(f) {
     const text = new Map(), problems = [];
     for (const { url, kind } of findLibraries(f.code)) {
-      const at = new URL(url); if (kind === 'style' && !LIBRARIES.has(at.hostname)) { text.set(url, ''); continue; }
+      if (kind === 'module') { problems.push('Use a classic script, not a module.'); continue; }
+      let at;
+      try { at = new URL(url); } catch { problems.push(`Invalid address for a library: ${url}`); continue; }
+      if (kind === 'style' && !LIBRARIES.has(at.hostname)) { text.set(url, ''); continue; }
       const kept = await this.shelved(f, url), pin = f.libs?.[url]; let l = kept && !(kept.by && f.from.change === 'mine') ? kept : null;
       if (!l) try { const now = await this.library(url); if (typeof pin === 'string' && pin !== now.hash) throw Error('it is no longer the one this tool was made with'); (f.brought ??= []).push(now); l = { ...now, by: null }; } catch (e) { l = kept; if (!l) problems.push(`The library ${url} could not be loaded: ${e.message}`); }
       if (!l) continue; text.set(url, l.text); if (l.by) f.lent = this.lent(f, l); else f.pins[url] = l.hash;
@@ -1162,7 +1379,25 @@ export class Canvas {
   async bringBack(n, only = null, confirm = false) {
     const looking = this.looking, heads = JSON.stringify(this.space.history.heads);
     const then = this.looking?.n === n ? this.looking.state : this.space.history.past(n), now = this.space.state, v = {}; // what was seen, even when older changes have come in since
-    for (const id of new Set([...then.records.keys(), ...now.records.keys()])) { if (only && !only.includes(kindOf(id))) continue; const a = then.records.get(id), b = now.records.get(id), d = {}; if (!a) { if (b.fields.get('$gone')?.[0].v !== true) d.$gone = true; } else for (const f of new Set([...a.fields.keys(), ...b.fields.keys()])) { const x = then.value(id, f) ?? (f === '$gone' ? false : null), y = now.value(id, f) ?? (f === '$gone' ? false : null); if (JSON.stringify(x) !== JSON.stringify(y)) d[f] = x; } const libs = 'code' in d && this.pins(id, then); if (libs) d.libs = libs; /* the two belong together */ if (Object.keys(d).length) v[id] = d; }
+    for (const id of new Set([...then.records.keys(), ...now.records.keys()])) {
+      if (only && !only.includes(kindOf(id))) continue;
+      const a = then.records.get(id), b = now.records.get(id), d = {};
+      if (!a) {
+        if (b.fields.get('$gone')?.[0].v !== true) d.$gone = true;
+      } else for (const f of new Set([...a.fields.keys(), ...b.fields.keys()])) {
+        const x = then.value(id, f) ?? (f === '$gone' ? false : null), y = now.value(id, f) ?? (f === '$gone' ? false : null);
+        if (JSON.stringify(x) !== JSON.stringify(y)) d[f] = x;
+      }
+      if (a && kindOf(id) === '_piece') {
+        // A change to the library alone still needs a new code revision.
+        const pins = this.pins(id, then);
+        if ('code' in d || !samePins(pins, this.pins(id, now))) {
+          d.code = then.value(id, 'code') ?? null;
+          if (pins || 'libs' in d) d.libs = pins;
+        }
+      }
+      if (Object.keys(d).length) v[id] = d;
+    }
     const ids = Object.keys(v);
     if (confirm && ids.length) {
       const removed = ids.filter((id) => v[id].$gone === true && !now.removed(id));

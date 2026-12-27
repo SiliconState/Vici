@@ -8,6 +8,7 @@ const HEAD = () => ['A canvas that becomes ', el('em', { textContent: 'what you 
 /** For whoever comes with an address that opens nothing here: what the first screen says to them, and what they read on the canvas that is open instead. */
 export const LOST = {
   part: { title: () => ['This link is ', el('em', { textContent: 'not whole' }), '.'], lede: 'A piece of it got lost on the way. Ask whoever sent it to send it once more.', note: 'That link is not whole, so it opens nothing. Ask for it once more.' },
+  phone: { title: () => ['First, join the canvas.'], lede: 'On the original device, open the tool’s ··· menu, choose Open on phone, then My phone and Create link. Open that invitation here. For someone else’s canvas, ask them to invite you.', note: 'This shortcut needs the canvas first. On the original device, choose ··· → Open on phone → My phone → Create link. Or ask the owner to invite you.' },
   elsewhere: { title: () => ['This is ', el('em', { textContent: 'not an invitation' }), ' yet.'], lede: 'The address you have opens a canvas only in the browser it was copied from. Whoever has the canvas presses “Invite someone” and sends you a link.', note: 'That canvas is not in this browser, and its address alone lets nobody in. Whoever has it can send you a link: they press “Invite someone”.' },
 };
 export class Front {
