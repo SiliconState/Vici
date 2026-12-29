@@ -4,7 +4,8 @@ import { Frame } from './frame.mjs';
 import { samePins } from '../core/state.mjs';
 import { guardExamples } from './examples.mjs';
 import { reconnect, session } from './session.mjs';
-import { changes, join } from '../core/lines.mjs'; import { DECIDE_REPAIR, EITHER, NO_PIECE, ONE_PART, brief, complaint, drift, edited, readAnswer, speaksOf, wantsWords } from './guide.mjs';
+import { mergeReply, reverses } from './conflicts.mjs';
+import { DECIDE_REPAIR, EITHER, NO_PIECE, ONE_PART, brief, complaint, drift, edited, readAnswer, speaksOf, wantsWords } from './guide.mjs';
 import { compared } from './diff.mjs'; import { pace } from './parts.mjs'; import { Trail } from './trail.mjs'; import { shortId } from '../core/space.mjs'; import { TOKENS, asLook } from './theme.mjs'; import { listed } from './listed.mjs';
 const ROUNDS = 4, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), same = (a, b) => a?.trim().toLowerCase() === b?.trim().toLowerCase();
 
@@ -329,28 +330,6 @@ export function nameFor(code, text, taken) {
 }
 /** A model that reaches for a piece whose code it was not given can only invent it anew. So it gets to see it first. */
 const LOOK = (p) => `You have not seen the code of ${p.name} yet. This is it:\n\`\`\`html\n${p.code}\n\`\`\`\nNow answer the request again. Change this piece where it has to change and keep everything else in it. If you meant a new piece, give that a name of its own.`;
-
-// A Markdown closing fence must start on a fresh line. Don't count that
-// separator as an edit touching a peer's change on the last line.
-function mergeReply(base, reply, current) {
-  const mine = !base.endsWith('\n') && reply.endsWith('\n') ? reply.slice(0, -1) : reply;
-  return join(base, mine, current);
-}
-
-// A fresh model turn after a conflict is not proof it incorporated the new
-// version. Reject an unchanged retry or an exact reversal of a changed hunk.
-// Do not second-guess the meaning of newly written lines.
-function reverses({ base, rejected }, { was, code }) {
-  const clean = (s) => s.replace(/\n$/, '');
-  if (clean(was.code) === clean(base) || clean(code) === clean(was.code)) return false;
-  if (clean(code) === clean(rejected)) return true;
-  const [old, current, retry] = [base, was.code, code].map((s) => clean(s).split('\n'));
-  const edits = new Map(changes(current, retry).map(([i, j, a, b]) => [i, { j, a, b }]));
-  return changes(old, current).some(([a, b, i, j]) => {
-    const e = edits.get(i);
-    return e?.j === j && old.slice(a, b).join('\n') === retry.slice(e.a, e.b).join('\n');
-  });
-}
 
 /** The change that brought the code which everyone has now. */
 const madeIn = (host, id) => host.space.state.records.get(id)?.fields.get('code')?.[0]?.e.id ?? null;

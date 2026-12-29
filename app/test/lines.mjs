@@ -1,4 +1,5 @@
 // Comparing two texts by their lines, and bringing together what two people wrote: tried with many texts that nobody thought of.
+import { mergeReply, reverses } from '../src/canvas/conflicts.mjs';
 import assert from 'node:assert/strict'; import { changes, join } from '../src/core/lines.mjs'; import { between, compared, places, sideOf } from '../src/canvas/diff.mjs'; import { readAnswer } from '../src/canvas/guide.mjs'; import { coloured } from '../src/canvas/shown.mjs'; import { check, done } from './check.mjs';
 let seed = 7; const dice = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; }, text = (n, kinds) => Array.from({ length: dice(n) }, () => 'abcdefgh'[dice(kinds)]);
 const apply = (a, b, list) => { const out = []; let at = 0; for (const [p, q, r, s] of list) { out.push(...a.slice(at, p), ...b.slice(r, s)); at = q; } return [...out, ...a.slice(at)]; };
@@ -36,4 +37,24 @@ await check('code is coloured without losing a letter, and quickly, whatever a m
   for (const [name, code, kind] of [['one long word', 'a'.repeat(200_000), 'js'], ['a long word as a style', `<style>${'a'.repeat(200_000)}</style>`, 'html'], ['a long word in a tag', `<p ${'a'.repeat(200_000)}>`, 'html'], ['blanks after a sign', `<p x=${' '.repeat(200_000)}>`, 'html'], ['open quotes', '<a "'.repeat(20_000), 'html'], ['a small tool', '<style>\n  h2 { color: red; }\n</style>\n<h2 class="a">Tea</h2>\n<script>\n  const a = "b"; // c\n</script>', 'html']]) { const from = performance.now(), l = coloured(code, kind), took = performance.now() - from; assert.equal(l.map((x) => x.map(([, t]) => t).join('')).join('\n'), code, name); assert(took < 1500, `${name}: ${Math.round(took)} ms`); }
 });
 await check('a very large change is kept small enough to be kept, and says how much is missing', () => { const a = Array.from({ length: 900 }, (_, n) => `line ${n} ${'x'.repeat(60)}`), b = a.map((l, n) => (n % 6 ? l : `${l}!`)), [d] = compared({ edits: [], pieces: [{ name: 'A', code: b.join('\n'), at: 0 }] }, () => a.join('\n')); assert(JSON.stringify(d).length < 40_000); assert(d.left > 0); assert.equal(d.add, 150); assert.equal(d.places.length + d.left, 150); });
+await check('a closing fence is not an edit to the last line; overlapping changes still need a decision', () => {
+  for (const ending of ['', '\n']) {
+    const base = 'a\nb\nc' + ending, peer = 'a\nb\nC' + ending;
+    assert.equal(mergeReply(base, 'A\nb\nc\n', peer), 'A\nb\nC' + ending);
+    assert.equal(mergeReply(base, 'a\nb\nC\n', peer), peer);
+    assert.equal(mergeReply(base, 'a\nb\nother\n', peer), null);
+  }
+});
+await check('a retry cannot repeat a rejected version or exactly reverse a peer edit, insertion or deletion', () => {
+  const base = 'a\nb\nc', conflict = { base, rejected: 'old reply\n' };
+  const retry = (current, code) => reverses(conflict, { was: { code: current }, code });
+  assert(retry('a\nB\nc', 'old reply'));
+  assert(retry('A\nb\nc', 'a\nb\nC\n'));
+  assert(retry('extra\na\nb\nc', 'a\nb\nC'));
+  assert(retry('b\nc', 'a\nb\nC'));
+  assert(!retry('A\nb\nc', 'A\nb\nC'));
+  assert(!retry('A\nb\nc', 'A\nb\nc\n'));
+  assert(!retry(base, 'old reply'));
+  assert(!retry('A\nb\nc', 'new wording\nb\nc'));
+});
 done();
