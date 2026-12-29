@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'; import http from 'node:http'; import { billions, chat, claude, isHome, Models, ollama, servers, tokens, whose } from '../src/models/models.mjs'; import { asked as wanted, isClaude, offered, rowsOf } from '../src/models/providers.mjs'; import { joined, whole } from '../src/models/whole.mjs'; import { reach } from '../src/canvas/reach.mjs'; import { fakeModel } from './fake-model.mjs'; import { check, done } from './check.mjs';
 import { effortsFor } from '../src/models/effort.mjs';
 import { inWorker } from '../src/canvas/turn.mjs';
+import { followTurns } from '../src/models/turns.mjs';
 import { Lending } from '../src/models/lend.mjs';
 const LIST = [{ name: 'tiny:0.6b', details: { parameter_size: '751.63M', context_length: 40960 }, capabilities: ['completion'] }, { name: 'nomic-embed-text', details: { parameter_size: '137M', context_length: 2048 }, capabilities: ['embedding'] }, { name: 'vectors:8b', details: { parameter_size: '8B', context_length: 4096 }, capabilities: ['embedding'] },
   { name: 'plain:8b', details: { parameter_size: '8.0B', context_length: 131072 }, capabilities: ['completion'] }, { name: 'coder:30b', details: { parameter_size: '30B', context_length: 262144 }, capabilities: ['completion'] }, { name: 'huge-cloud', remote_model: 'huge', remote_host: 'https://ollama.com:443', details: { parameter_size: '1T', context_length: 262144 }, capabilities: ['completion'] }];
@@ -126,6 +127,56 @@ await check('an unsupported worker gets no prompt; only fresh requests can go di
     await inWorker(route, { ...user('private'), effort: 'off', turn: {}, signal: new AbortController().signal });
     assert.equal(direct, 2); assert.deepEqual(probes.at(-1), { op: 'canvas-turns?' });
   } finally { delete navigator.serviceWorker; }
+});
+await check('a long Max answer renews the worker without resending, even when window timers stall', async () => {
+  const { fetch, setInterval, clearInterval } = globalThis, now = Date.now;
+  const timers = new Map(), holds = new Set(), sent = [], asked = [], started = Promise.withResolvers();
+  let receive, finish, release;
+  const source = { type: 'window', frameType: 'top-level', url: 'https://example.org/', id: 'one' };
+  const controller = { postMessage(data, ports = []) {
+    sent.push(data);
+    receive({ source, data, ports, waitUntil(p) { holds.add(p); p.then(() => holds.delete(p)); } });
+  } };
+  const tick = async (ms) => { timers.get(ms)(); await new Promise((ok) => setImmediate(ok)); };
+  try {
+    globalThis.self = { addEventListener(_, run) { receive = run; } };
+    globalThis.location = new URL(source.url);
+    Object.defineProperty(navigator, 'serviceWorker', { value: { controller }, configurable: true });
+    globalThis.setInterval = (run, ms) => { timers.set(ms, run); return ms; };
+    globalThis.clearInterval = (id) => timers.delete(id);
+    globalThis.fetch = async (_, { body, signal }) => {
+      asked.push(JSON.parse(body)); started.resolve();
+      return new Promise((ok, no) => {
+        signal.addEventListener('abort', () => no(signal.reason));
+        finish = () => ok(new Response('data: {"choices":[{"delta":{"content":"Ready"}}]}\n\ndata: [DONE]\n\n'));
+      });
+    };
+    followTurns('/');
+    const route = { stream: () => ({ type: 'chat', options: { base: 'https://api.deepseek.com/v1', model: 'deepseek-v4-pro' } }) };
+    const turn = { keep(_, close) { release = close; } }, signal = new AbortController().signal;
+    const result = inWorker(route, { ...user('one'), effort: 'max', turn, signal, onText() {} });
+    await Promise.race([started.promise, result]);
+    assert.equal(asked[0].reasoning_effort, 'max');
+    assert.deepEqual(asked[0].thinking, { type: 'enabled' });
+    Date.now = () => now() + 90_000;
+    await tick(2000);
+    for (let i = 0; i < 28; i++) { // seven minutes, without any more window timers
+      const [last] = holds;
+      await tick(15_000);
+      assert.equal(holds.size, 1); assert(!holds.has(last));
+      assert.deepEqual(sent.at(-1), { op: 'canvas-turn:here', id: sent[1].id });
+    }
+    finish(); assert.deepEqual(await result, { text: 'Ready' });
+    release(); await new Promise((ok) => setImmediate(ok));
+    assert.equal(holds.size, 0); assert.equal(timers.size, 0); assert.equal(asked.length, 1);
+    // A closed window cannot renew the next turn. It must still expire.
+    controller.postMessage(sent[1], [new MessageChannel().port2]);
+    for (let i = 0; i < 5; i++) await tick(15_000);
+    assert.equal(holds.size, 0); assert.equal(timers.size, 0);
+  } finally {
+    release?.(); Object.assign(globalThis, { fetch, setInterval, clearInterval }); Date.now = now;
+    delete navigator.serviceWorker; delete globalThis.self; delete globalThis.location;
+  }
 });
 await check('tightening model privacy before a handoff or a repair prevents the next request', async () => {
   let calls = 0;

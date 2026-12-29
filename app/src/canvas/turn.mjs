@@ -31,10 +31,10 @@ export async function inWorker(route, q) {
   if (!worker && !turn.resume) return route.think(q);
   const old = turn.resume?.handle;
   const lost = () => Object.assign(Error('The browser lost the model session. Check before trying again.'), { interrupted: true });
-  if (!worker || (old && !old.call)) throw lost();
+  if (!worker || (turn.resume && !old?.call)) throw lost();
   const id = old?.call ?? crypto.randomUUID(), { port1, port2 } = new MessageChannel();
   return new Promise((ok, no) => {
-    let heard = false, seen = Date.now(), closed = false;
+    let heard = false, missed = 0, closed = false;
     const release = () => {
       if (closed) return;
       closed = true; clearInterval(beat); signal.removeEventListener('abort', stop);
@@ -42,12 +42,20 @@ export async function inWorker(route, q) {
     };
     const stop = () => { release(); no(signal.reason); };
     const beat = setInterval(() => {
-      if (Date.now() - seen > (heard ? 75_000 : 5000)) { release(); no(lost()); }
+      // A delayed timer (sleep or background throttling) is only one
+      // missed reply. Never cancel a live request on a wall-clock jump.
+      if (++missed > (heard ? 38 : 3)) { release(); no(lost()); }
       else port1.postMessage('here');
     }, 2000);
     port1.onmessage = async ({ data }) => {
       if (closed) return;
-      seen = Date.now(); heard = true;
+      missed = 0; heard = true;
+      if (data.renew) {
+        // A real worker event, not another generation. No prompt or key.
+        try { worker.postMessage({ op: 'canvas-turn:here', id }); }
+        catch { port1.postMessage('here'); } // being replaced
+        return;
+      }
       if (data.check) {
         try { await q.beforeSend?.(); if (!closed) port1.postMessage('proceed'); }
         catch (e) { release(); no(e); }
@@ -59,7 +67,9 @@ export async function inWorker(route, q) {
       if (data.done) ok({ text: data.text });
     };
     signal.addEventListener('abort', stop, { once: true });
-    turn.keep({ call: id }, release);
-    worker.postMessage({ op: 'canvas-turn', id, ...(!old && { start: { ...route.stream(), system, messages, effort: q.effort } }) }, [port2]);
+    try {
+      turn.keep({ call: id }, release);
+      worker.postMessage({ op: 'canvas-turn', id, ...(!old && { start: { ...route.stream(), system, messages, effort: q.effort } }) }, [port2]);
+    } catch (e) { release(); no(e); }
   });
 }
