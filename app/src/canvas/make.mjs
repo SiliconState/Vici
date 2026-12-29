@@ -5,9 +5,10 @@ import { samePins } from '../core/state.mjs';
 import { guardExamples } from './examples.mjs';
 import { reconnect, session } from './session.mjs';
 import { mergeReply, reverses } from './conflicts.mjs';
-import { DECIDE_REPAIR, EITHER, NO_PIECE, ONE_PART, brief, complaint, drift, edited, readAnswer, speaksOf, wantsWords } from './guide.mjs';
+import { DECIDE_REPAIR, EITHER, NO_PIECE, ONE_PART, breaksBoard, brief, complaint, drift, edited, readAnswer, speaksOf, wantsWords } from './guide.mjs';
 import { compared } from './diff.mjs'; import { pace } from './parts.mjs'; import { Trail } from './trail.mjs'; import { shortId } from '../core/space.mjs'; import { TOKENS, asLook } from './theme.mjs'; import { listed } from './listed.mjs';
 const ROUNDS = 4, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), same = (a, b) => a?.trim().toLowerCase() === b?.trim().toLowerCase();
+const BOARD_LANES = "This would move a card to Next. The starter Board uses task.state 'idea', 'next', 'doing' or 'done'. Change the label, not the saved state value.";
 const trialWrites = ({ frame, poke }) => [...frame.held, ...poke.held].map(([v]) => v);
 
 const ended = (s) => (/[.!?…]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
@@ -191,9 +192,14 @@ export async function make(host, { text, words = text, target = null, recent = n
       }
       for (let times = 1; ; times++) { // once more if somebody has changed the same tool meanwhile
         show({ state: 'Trying it out', words: answer.text.length }, true); trail.add('try', listed(plan.map((p) => p.name)), '', { on: true });
+        const starter = () => {
+          // Even a personal view edits the shared records.
+          if (!host.kit?.board || (!just && plan.some((p) => p.id === '_piece:board'))) return false;
+          return host.piece('_piece:board')?.shared === host.kit.board;
+        };
         signal.throwIfAborted();
         const live = plan.map(batch.start);
-        await Promise.all(live.map((t) => tryOut(host, t, signal, { first: round === 1, pieces })));
+        await Promise.all(live.map((t) => tryOut(host, t, signal, { first: round === 1, pieces, starter })));
         signal.throwIfAborted();
         const bad = live.filter((t) => t.problems.length), broken = live.filter((t) => t.broken), wrong = bad.flatMap((t) => t.problems.map((x) => x.text));
         trail.rest({ ok: !bad.length, name: `${listed(plan.map((p) => p.name))}: ${bad.length ? `${wrong.length === 1 ? 'one thing goes' : `${wrong.length} things go`} wrong` : 'it works'}`, text: wrong.join('\n') });
@@ -248,8 +254,11 @@ export async function make(host, { text, words = text, target = null, recent = n
               if (p?.code !== was.code || p.saved !== was.saved || p.mine !== was.mine || !samePins(p.libs, was.libs)) throw Error(`${name} changed meanwhile. Check your version before asking again.`);
             }
             moved = late();
-            if (!moved.length) committing();
-            return !moved.length;
+            if (moved.length) return false;
+            // Watchers can write again while a decision or the queue holds us up.
+            if (starter() && now.some((t) => breaksBoard(trialWrites(t), (id) => host.row(id)))) throw Error(BOARD_LANES);
+            committing();
+            return true;
           };
           if (Object.keys(v).length) {
             const current = async () => {
@@ -386,7 +395,7 @@ async function through(f, signal) {
 }
 
 /** Runs a piece twice, unseen: one copy to look at and keep, one to click through. What either writes goes nowhere yet. */
-async function tryOut(host, t, signal, { first, pieces }) {
+async function tryOut(host, t, signal, { first, pieces, starter }) {
   const { frame, poke } = t, ran = t.was && host.frames.get(t.id);
   const old = ran && ran.code === t.was.code && samePins(ran.libs, t.was.libs) ? ran : null;
   // Closing a frame settles drawn() and any outstanding requests.
@@ -409,6 +418,10 @@ async function tryOut(host, t, signal, { first, pieces }) {
   else if (seen.things === 0 && !t.dock) { t.broken = true; t.problems.push({ text: 'The page is empty: nothing was drawn.', line: null }); }
   if (seen && frame.problems.length && !seen.text.trim() && seen.things < 3) t.broken = true;
   const writes = trialWrites(t);
+  if (starter() && breaksBoard(writes, (id) => host.row(id))) {
+    t.broken = true;
+    t.problems.push({ text: BOARD_LANES, line: null });
+  }
   for (const x of drift(writes, (kind) => (host.hidden(kind) ? [] : host.rows(kind, 300)), (kind) => usedBy(pieces.filter((o) => o.id !== t.id), kind))) t.problems.push({ text: x, line: null });
   if (first && seen && !t.dock && seen.wide > 12) t.problems.push({ text: `What it shows is ${Math.round(seen.wide)} pixels wider than the piece (${t.w} pixels), so part of it is cut off. Make it fit, and scroll only where that is meant.`, line: null });
   if (old && seen) { const before = await old.look(), after = (await frame.look()) ?? seen; if (before) Object.assign(t, compare(host, old, before, after)); }

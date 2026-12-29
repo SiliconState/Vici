@@ -10,7 +10,7 @@ import { Models, machines, servers } from '../models/models.mjs'; import { Plans
 import { Canvas, el } from './canvas.mjs';
 import { inWorker } from './turn.mjs';
 import { Sheet } from './sheet.mjs';
-import { SHELL, STARTERS, firstBoard } from './start.mjs';
+import { SHELL, STARTERS, board, firstBoard } from './start.mjs';
 import { FILES, READY } from './ready.mjs'; import { isOurs, renewed } from './former.mjs'; import { reach } from './reach.mjs'; import { signedIn } from '../models/signin.mjs'; import PICTURE from '../pieces/picture.html';
 import { linkedRequest } from './request.mjs';
 import { settle } from './look.mjs'; import { Front, LOST, ready } from './front.mjs'; import { given } from './nearby.mjs';
@@ -109,7 +109,7 @@ export async function boot({ root = document.body, frameUrl, boxed = false, sour
     }
     return { ...n, kept: { ...n?.kept, '_piece:bar': { ...bar, wanted: null, draft: brings.make } } };
   }); // A link never extends, retargets or submits a draft.
-  const canvas = new Canvas({ space, root, keep: notesFor(address), models, starters: [...STARTERS, ...READY.map((r) => r.code)], shell: SHELL, renewed, isOurs, frameUrl, boxed, web, linux, near, kit: { files: FILES, picture: PICTURE } }); await canvas.open();
+  const canvas = new Canvas({ space, root, keep: notesFor(address), models, starters: [...STARTERS, ...READY.map((r) => r.code)], shell: SHELL, renewed, isOurs, frameUrl, boxed, web, linux, near, kit: { board, files: FILES, picture: PICTURE } }); await canvas.open();
   const sheet = new Sheet({ canvas, space, desktop, net, relay, models, plans, root, kv, spaces, address, here, beside: here ? (extras.pair ? here : null) : near, extras, doors, site, page: guest, open: go });
   if (fresh && extras.pair) sheet.pair(extras.pair, true).catch(() => {}); // started on the very computer that runs the program: it holds the canvas and lends its models without being asked
   if (joins) sheet.pair(joins.line).then(() => { if (joins.then === 'chatgpt') sheet.choice.gpt.soon(); }, (e) => canvas.note(e.message, null, null, 20_000));

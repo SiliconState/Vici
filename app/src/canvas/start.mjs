@@ -1,5 +1,6 @@
 // What a new canvas begins with. All of it is ordinary pieces: ask for something else and they become it.
 import backdrop from '../pieces/backdrop.html'; import bar from '../pieces/bar.html'; import board from '../pieces/board.html'; import cursors from '../pieces/cursors.html'; import people from '../pieces/people.html';
+export { board };
 export const STARTERS = [backdrop, bar, board, cursors, people];
 export const SHELL = {
   '_piece:backdrop': { name: 'Backdrop', code: backdrop, dock: 'back' }, '_piece:cursors': { name: 'Cursors', code: cursors, dock: 'over' },

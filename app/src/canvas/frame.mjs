@@ -1,5 +1,6 @@
 // One running piece, seen from outside: a sealed frame, a private line to it, and nothing else. What it asks for goes through the host.
 import { inputFor } from './inputs.mjs';
+import { breaksBoard } from './guide.mjs';
 import { BASE } from './theme.mjs'; import { weave } from '../core/text.mjs';
 const kindOf = (id) => { const i = id.indexOf(':'); return i < 0 ? id : id.slice(0, i); };
 
@@ -125,7 +126,7 @@ export class Frame {
     if (this.trial && m.do === 'say') return; if (this.waits && (this.trial ? HOLDS : QUIET).has(m.do) && !(this.trial && reads(m))) return void (this.waits.length < 300 && this.waits.push(m)); const a = Array.isArray(m.args) ? m.args : [], { host } = this, answer = (run) => Promise.resolve().then(run).then((value) => this.post({ answer: m.id, value }), (e) => this.post({ answer: m.id, error: String(e?.message ?? e), name: e?.name }));
     if (host.looking && (CHANGES.has(m.do) || (m.do === 'fetch' && !reads(m)))) { if (m.do !== 'say') return void answer(() => { host.refused(BACK); throw Error(BACK); }); if (this.past) return; } // what runs on from now may still say where it is
     switch (m.do) {
-      case 'set': return this.write(m.id, a[0], a[1]);
+      case 'set': return this.write(m.id, a[0], a[1], m.watching);
       case 'type': return void (this.sent = this.type(m.id, ...a));
       case 'caret': return this.trial ? null : host.caretFor(this, ...a);
       case 'untype': return this.trial ? null : host.untypeFor(this, String(a[0]), String(a[1]), a[2] === true);
@@ -195,18 +196,22 @@ export class Frame {
   }
 
   /** The first write goes at once; a run of them goes together a few times a second, as one change. `was`: what the texts in it were made from. */
-  write(n, v, was) {
+  write(n, v, was, watching = false) {
     const { host } = this, bad = host.wrongWrite(v);
     if (bad) { this.trouble(bad); return this.post({ saved: n, records: Object.keys(Object(v)).map((id) => [id, host.row(id)]) }); }
     if (host.looking && !this.trial) { if (Date.now() - this.lastInput < 1500) host.refused(BACK); return this.post({ saved: n, records: Object.keys(v).map((id) => [id, host.row(id)]) }); }
     if (this.trial || this.quiet) return void this.held.push([v, was, n]);
+    // A later press must not turn a pending automatic update into a manual one.
+    const automatic = watching || (!this.pressed && !this.lastInput);
+    if (this.automatic !== automatic && this.timer) this.flush();
+    this.automatic = automatic;
     for (const [id, fields] of Object.entries(v)) { for (const f of Object.keys(fields)) { const k = `${id}|${f}`, x = was?.[id]?.[f]; if (typeof x !== 'string' && typeof x !== 'boolean') this.based.delete(k); else if (!(f in (this.out[id] ?? {}))) this.based.set(k, x); } this.out[id] = { ...this.out[id], ...fields, ...(this.out[id]?.$gone === true && !('$gone' in fields) && { $gone: false }) }; }
     for (const id of Object.keys(v)) if (host.space.state.get(id)) this.knew.add(id); else this.knew.delete(id);
     this.upto = n;
     if (!this.timer) { this.flush(); this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 300); }
   }
   async flush() {
-    const v = this.out, n = this.upto, was = this.based; if (!Object.keys(v).length) return; this.out = {}; this.based = new Map(); const { knew } = this; this.knew = new Set(); // those that were still there when the tool wrote this: if somebody takes one away before it is written, it stays away
+    const v = this.out, n = this.upto, was = this.based, automatic = this.automatic; if (!Object.keys(v).length) return; this.out = {}; this.based = new Map(); const { knew } = this; this.knew = new Set(); // those that were still there when the tool wrote this: if somebody takes one away before it is written, it stays away
     if (!this.calm()) return;
     if (!this.timer) this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 300);
     const told = new Map(Object.keys(v).map((id) => [id, 0])); this.going.add(told); // until this is saved the tool goes by what it wrote. If somebody else changes the same meanwhile, it has to be told once more
@@ -227,6 +232,15 @@ export class Frame {
         if (typeof now !== 'string' || typeof v[id]?.[f] !== 'string' || now === x) continue;
         const { text } = weave(x, v[id][f], now);
         if (text !== v[id][f]) { v[id][f] = text; told.set(id, 2); }
+      }
+      // A watcher can fire after publication, including on another computer
+      // starting this revision. Check automatic writes against the shared
+      // starter Board at the head of the queue, not a private view of it.
+      const { kit, space } = this.host;
+      if (automatic && kit?.board && breaksBoard([v], (id) => space.state.get(id)) &&
+          space.state.get('_piece:board')?.code === kit.board) {
+        this.host.refused(`${this.name} tried to move a card to an unknown Board column. That change was not saved.`);
+        return false;
       }
       return Object.keys(v).length > 0;
     };

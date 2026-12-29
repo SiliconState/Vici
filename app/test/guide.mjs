@@ -1,5 +1,13 @@
-import assert from 'node:assert/strict'; import { Trail } from '../src/canvas/trail.mjs'; import { brief, complaint, drift, edited, isQuestion, readAnswer, speaksOf, wantsWords } from '../src/canvas/guide.mjs'; import { asLook, colour, contrast, dressOf } from '../src/canvas/theme.mjs'; import { grewFrom, mistaken, nameFor } from '../src/canvas/make.mjs'; import fs from 'node:fs'; import { check, done } from './check.mjs';
+import assert from 'node:assert/strict'; import { Trail } from '../src/canvas/trail.mjs'; import { breaksBoard, brief, complaint, drift, edited, isQuestion, readAnswer, speaksOf, wantsWords } from '../src/canvas/guide.mjs'; import { asLook, colour, contrast, dressOf } from '../src/canvas/theme.mjs'; import { grewFrom, mistaken, nameFor } from '../src/canvas/make.mjs'; import fs from 'node:fs'; import { check, done } from './check.mjs';
 const F = '```';
+await check('only an observed write moving an existing Board card outside its lanes is flagged', () => {
+  const breaks = (patch) => breaksBoard([patch], (id) => id === 'task:1' ? { state: 'done' } : null);
+  for (const state of ['filed', 'Done', null]) assert(breaks({ 'task:1': { state } }));
+  for (const state of ['idea', 'next', 'doing', 'done']) assert(!breaks({ 'task:1': { state } }));
+  assert(!breaks({ 'task:1': { state: null, $gone: true } }));
+  assert(breaks({ 'task:1': { state: null, $gone: 'false' } }));
+  assert(!breaks({ 'task:1': { title: 'New name' }, 'task:new': { state: 'new' }, 'event:1': { state: 'ended' } }));
+});
 await check('drift samples each kind once for this check only', () => {
   const writes = Array.from({ length: 10 }, (_, i) => ({ ['row:' + i]: { n: 'no' }, ['other:' + i]: { n: 'yes' } }));
   let calls = 0, n = 1;

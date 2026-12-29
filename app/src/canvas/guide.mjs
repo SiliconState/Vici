@@ -16,14 +16,15 @@ If the person only asks something, answer in a few plain words, with no piece. R
 DATA: \`space\` is already there. What is in it is shared with everyone, live, and kept.
 space.watch('task', tasks => draw(tasks))  // runs now, and after every change by anyone: draw from here
 space.watchChanges('task', ids => update(ids)) // for large lists instead: all IDs, then only changed ones; space.get(id) is null when removed
-const id = space.add('task', { title: 'Buy milk', done: false })
-space.set(id, { done: true })              // changes only the fields given
+const id = space.add('task', { title: 'Buy milk', state: 'next' })
+space.set(id, { state: 'done' })           // changes only the fields given
+The starter Board uses task.state: 'idea', 'next', 'doing', 'done'. Keep these values even when changing button labels.
 space.remove(id)
 space.list('task'); space.get(id)          // a record: { id, ...your fields, $by: 'Ana', $at: 1760000000000 }
 "task" is the kind: one lowercase word you choose. Use the kinds and fields that exist already when they fit. For a single thing (settings, whose turn it is) use a fixed id, and watch that: space.set('game:main', { turn: 1 }); space.watch('game:main', game => ...) gives the one record, or null before there is one. Watching a kind always gives a list.
 A number that people add to (a count, points, money) is never one field: of two who press at the same moment, one would be lost. Each time is a record of its own, and the total is worked out: button.onclick = () => space.add('visit', { n: 1 }); space.watch('visit', all => { total.textContent = all.reduce((sum, v) => sum + v.n, 0); }). To take one back, remove it; to begin again, remove all.
 Long text: <textarea data-text="note:1.body"></textarea> fills and saves itself, and several people can type in it at once.
-Checkbox: <input type="checkbox" data-field="task:1.done"> watches and saves an existing boolean. No extra handler.
+Checkbox: <input type="checkbox" data-field="item:1.checked"> watches and saves an existing boolean. No extra handler.
 What only this person sees (a filter, an open tab): piece.keep({ filter: 'mine' }), later piece.kept.filter.
 
 LIVE AND MORE
@@ -101,6 +102,13 @@ export function shapeOf(rows) {
   return out;
 }
 const shapeText = (rows, schemaOnly) => Object.entries(shapeOf(rows)).map(([f, s]) => `${f} ${s.few && !schemaOnly ? [...s.values].map((v) => JSON.stringify(v)).join(' | ') : s.type}${s.in < rows.length ? ` (in ${s.in})` : ''}`).join(', ');
+/** Only the unmodified starter Board has this contract. Do not infer an enum from sampled records. */
+const lanes = new Set(['idea', 'next', 'doing', 'done']);
+export function breaksBoard(writes, row) {
+  return writes.some((patch) => Object.entries(patch).some(([id, fields]) => (id === 'task' || id.startsWith('task:')) &&
+    fields.$gone !== true && Object.hasOwn(fields, 'state') && !lanes.has(fields.state) && lanes.has(row(id)?.state)));
+}
+
 /** Where a piece writes a field as something other than what it is in the records that exist: other tools would stumble over it. */
 export function drift(writes, rowsOf, usedBy) {
   const out = [], said = new Set(), samples = new Map();

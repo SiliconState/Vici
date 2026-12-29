@@ -4,7 +4,7 @@ const only = process.argv.slice(2), SHOTS = process.env.SHOTS;
 // one keeps the box and fills it unless someone is in it; one draws everything again after each change and saves a little later; one says what it wants
 const PLAIN = `<textarea id=t rows=6 style="width:100%"></textarea><p id=n></p><script>
 const t = document.querySelector('#t'); let id; space.watch('memo', (all) => { if (!all.length) return; id = all[0].id; if (document.activeElement !== t) t.value = all[0].body ?? ''; document.querySelector('#n').textContent = (all[0].body ?? '').length; });
-t.oninput = () => space.set(id, { body: t.value, touched: Date.now() });</script>`;
+t.oninput = () => id && space.set(id, { body: t.value, touched: Date.now() });</script>`;
 const REDRAW = `<div id=l></div><button id=a>Add</button><script>
 const l = document.querySelector('#l'); let wait; document.querySelector('#a').onclick = () => space.add('slip', { text: '' });
 space.watch('slip', (all) => l.replaceChildren(...all.map((s) => { const d = document.createElement('div'), t = document.createElement('textarea'); d.dataset.record = s.id; t.rows = 4; t.style.width = '100%'; t.value = s.text; t.oninput = () => { clearTimeout(wait); wait = setTimeout(() => space.set(s.id, { text: t.value }), 200); }; d.append(t); return d; })));</script>`;
@@ -24,7 +24,7 @@ const LINES = `<input data-text="verse:1.one"><textarea rows=5 data-text="verse:
 const LATER = `<textarea id=t rows=5 style="width:100%"></textarea><script>
 const t = document.querySelector('#t'); let id, wait, had = null; const save = () => { clearTimeout(wait); if (had === null) return; const body = had; had = null; space.set(id, { body }); };
 space.watch('sheet', (all) => { if (!all.length) return; id = all[0].id; if (document.activeElement !== t && had === null) t.value = all[0].body ?? ''; });
-t.oninput = () => { had = t.value; clearTimeout(wait); wait = setTimeout(save, 90); }; t.onblur = save;</script>`;
+t.oninput = () => { if (!id) return; had = t.value; clearTimeout(wait); wait = setTimeout(save, 90); }; t.onblur = save;</script>`;
 const DESK = `<div id=d></div><script>
 const d = document.querySelector('#d'), b = (text, run) => Object.assign(document.createElement('button'), { textContent: text, onclick: run }); let open = false;
 const draw = () => { const r = space.get('card:1'); if (!r) return; d.dataset.record = r.id; d.replaceChildren(Object.assign(document.createElement('p'), { textContent: r.text }), b('Edit', () => { const t = Object.assign(document.createElement('textarea'), { value: r.text }); open = true; d.replaceChildren(t, b('Save', () => { space.set(r.id, { text: t.value }); open = false; draw(); }), b('Cancel', () => { open = false; draw(); })); t.focus(); })); };
@@ -36,7 +36,14 @@ const FRESH = `<button>New</button><div></div><script>
 document.querySelector('button').onclick = () => { space.add('made', { at: Date.now() }); const id = space.add('jot', { text: '' }), t = document.createElement('textarea'); t.oninput = () => space.set(id, { text: t.value }); document.querySelector('div').replaceChildren(t); t.focus(); };</script>`;
 /** A total, kept word for word as a model is told to keep one. */
 const TALLY = `<button>+1</button> <b id=total></b><script>const button = document.querySelector('button'), total = document.querySelector('#total'); ${/button\.onclick = .*? 0\); \}\)/.exec(brief({ text: 'x', pieces: [], kinds: [], people: [] }).system)[0]}</script>`;
-const TOOLS = { Tally: TALLY, Plain: PLAIN, Redraw: REDRAW, Said: SAID, Pick: PICK, Post: FORM, Chess: CHESS, Lines: LINES, Later: LATER, Desk: DESK, Title: TITLE, Fresh: FRESH }, model = await fakeModel(Object.entries(TOOLS).map(([name, code]) => [new RegExp(`make ${name}`), html(`${name} | 420x260`, code)]));
+const filing = (state, label) => `<button onclick="space.set('task:check',{state:'${state}'})">${label}</button><p></p><script>space.watch('task:check', t => document.querySelector('p').textContent = t.state)</script>`;
+const TOOLS = { Filing: filing('done', 'Finish'), Tally: TALLY, Plain: PLAIN, Redraw: REDRAW, Said: SAID, Pick: PICK, Post: FORM, Chess: CHESS, Lines: LINES, Later: LATER, Desk: DESK, Title: TITLE, Fresh: FRESH }, model = await fakeModel([
+  [/add a delayed update/, html('Filing', filing('done', 'Filed') + `<script>space.watch('signal:go', r => { if (r) space.set('task:labels', { state:'filed' }) })</script>`)],
+  [/listen for later/, html('Filing', filing('done', 'Filed') + `<script>space.watch('signal:later', r => { if (r) space.set('task:labels', { state:'filed' }) })</script>`)],
+  [/rename Finish/, html('Filing', filing('filed', 'Filed'))],
+  [/starter Board uses task.state/, html('Filing', filing('done', 'Filed'))],
+  ...Object.entries(TOOLS).map(([name, code]) => [new RegExp(`make ${name}`), html(`${name} | 420x260`, code)]),
+]);
 const a = await visit('ana', { model }); await a.p.run((l) => app.sheet.pair(l), a.home.line); await until('kept', () => a.p.run(() => [...app.net.homes.values()].some((h) => h.saved))); const b = await visit('bo', { url: here(await a.p.run(() => app.space.invite()), a.home), who: 'Bo' });
 const make = async (name) => {
   const n = model.asked.length;
@@ -47,6 +54,102 @@ const make = async (name) => {
 const val = (v, name) => v.p.inside(name, () => document.querySelector('textarea')?.value ?? null), put = async (v, name, at) => { await v.p.click(...(await v.p.find(name, 'textarea'))); await v.p.inside(name, (at) => { const t = document.querySelector('textarea'); t.focus(); t.setSelectionRange(at < 0 ? t.value.length : at, at < 0 ? t.value.length : at); }, at); }, caret = (v, name) => v.p.inside(name, () => { const t = document.querySelector('textarea'); return [t.selectionStart, t.value.slice(0, t.selectionStart)]; });
 const field = (v, id, f) => v.p.run((id, f) => app.space.state.get(id)?.[f], id, f), slow = async (v, text) => { for (const c of text) { await v.p.type(c); await sleep(12); } };
 const part = async (n, run) => { if (!only.length || only.includes(n)) await run(); };
+await part('filing', async () => {
+  await check('revising a button preserves the Board lanes, count and unrelated card across offline work and reopen', async () => {
+    await a.p.run(() => app.space.set({
+      ...Object.fromEntries(app.space.state.list('task').map(({ id }) => [id, { $gone: true }])),
+      'task:check': { title: 'Archive receipts', state: 'doing' },
+      'task:print': { title: 'Print invoices', state: 'doing' },
+      'task:labels': { title: 'Label folders', state: 'done' },
+    }));
+    await make('Filing');
+    const view = (v) => v.p.inside('Board', () => [document.querySelector('header small').textContent,
+      ...['check', 'print', 'labels'].map((id) => document.querySelector(`[data-record="task:${id}"]`)?.closest('.col').dataset.state)]);
+    const lanes = (v, state) => until(`Board shows ${state}`, async () => {
+      const [count, check, print, labels] = await view(v);
+      return count === `${state === 'done' ? 2 : 1} of 3 done` && check === state && print === 'doing' && labels === 'done';
+    });
+    const { id } = await a.piece('Filing');
+    const result = await a.build('rename Finish to Filed', id); assert(result.ok, result.says);
+    assert.match(model.asked.at(-1).messages.at(-1).content, /starter Board uses task.state/);
+    assert.equal((await a.last()).state, 'Done');
+    await until('revised control', async () => (await b.seen('Filing')).includes('Filed'));
+    for (const v of [a, b]) await lanes(v, 'doing');
+    await b.p.run(() => app.net.close());
+    await until('Bo offline', () => a.p.run(() => !app.canvas.company()), 30_000);
+    await b.p.inside('Filing', () => document.querySelector('button').click());
+    await a.p.run(() => app.space.set({ 'task:check': { note: 'Include May' } }));
+    await lanes(b, 'done'); await lanes(a, 'doing');
+    await until('durable offline', () => b.p.run(() => app.space.state.get('task:check').state === 'done' && !app.space.unsaved.length));
+    await b.p.afresh();
+    await until('Bo reopened', () => b.p.run(() => globalThis.app?.canvas.frames.get('_piece:board')?.seen).catch(() => false), 20_000);
+    for (const v of [a, b]) {
+      await lanes(v, 'done');
+      await until('note synced', async () => await field(v, 'task:check', 'note') === 'Include May');
+      await until('other view agrees', async () => (await v.seen('Filing')).includes('done'));
+      assert.equal(await field(v, 'task:print', 'title'), 'Print invoices');
+    }
+  }, 60_000);
+  await check('a late trial write while waiting for approval cannot move a completed card out of Done', async () => {
+    const { id, code } = await a.piece('Filing');
+    await a.p.run(async (id) => {
+      const c = app.canvas;
+      await c.saveNow((n) => { n.examples[id] = [{ input: '', expected: 'Filed' }]; });
+      globalThis.decision = c.build('add a delayed update', id);
+    }, id);
+    await until('examples passed', () => a.p.run(() => [...document.querySelectorAll('.dialog button')].some((b) => b.textContent === 'Take the change')));
+    await a.p.run(() => app.space.set({ 'signal:go': { now: true } }));
+    await until('late trial write', () => a.p.run((id) => app.canvas.coming.get(id)?.held.some(([v]) => v['task:labels']?.state === 'filed'), id));
+    const result = await a.p.run(() => {
+      [...document.querySelectorAll('.dialog button')].find((b) => b.textContent === 'Take the change').click();
+      return decision;
+    });
+    assert(!result.ok); assert.match(result.says, /starter Board/);
+    assert.equal((await a.piece('Filing')).code, code);
+    for (const v of [a, b]) assert.equal(await field(v, 'task:labels', 'state'), 'done');
+  }, 30_000);
+  await check('a watcher firing after publication cannot reset a finished card on either copy', async () => {
+    const { id } = await a.piece('Filing');
+    const result = await a.p.run(async (id) => {
+      const c = app.canvas, previous = c.begunIn;
+      await c.saveNow((n) => { delete n.examples[id]; });
+      let seen = false;
+      c.begunIn = async function (key, ...args) {
+        if (key === id) {
+          await app.space.set({ 'signal:later': { now: true } });
+          const f = c.coming.get(id);
+          for (let i = 0; i < 100 && !f.held.length; i++) await new Promise((ok) => setTimeout(ok, 20));
+          seen = f.held.some(([v]) => v['task:labels']?.state === 'filed');
+        }
+        return previous.call(c, key, ...args);
+      };
+      try { return [(await c.build('listen for later', id)).ok, seen]; }
+      finally { c.begunIn = previous; }
+    }, id);
+    assert.deepEqual(result, [true, true]);
+    for (const v of [a, b]) {
+      await until('automatic change refused', () => v.p.run(() => document.body.innerText.includes('unknown Board column')));
+      assert.equal(await field(v, 'task:labels', 'state'), 'done');
+    }
+    // The same watcher can run again after the tool has been used.
+    for (const v of [a, b]) {
+      await v.p.run((id) => {
+        const c = app.canvas, f = c.frames.get(id), refused = c.refused;
+        f.pressed = f.lastInput = Date.now();
+        globalThis.refusals = 0;
+        c.refused = function (text) {
+          if (text.includes('unknown Board column')) { refusals++; c.refused = refused; }
+          return refused.call(c, text);
+        };
+      }, id);
+    }
+    await a.p.run(() => app.space.set({ 'signal:later': { now: false } }));
+    for (const v of [a, b]) {
+      await until('watcher checked again', () => v.p.run(() => refusals || app.space.state.get('task:labels').state !== 'done'));
+      assert.equal(await field(v, 'task:labels', 'state'), 'done');
+    }
+  }, 30_000);
+});
 await part('tally', async () => {
   await make('Tally'); const both = [a, b], total = (v) => v.p.inside('Tally', () => +document.querySelector('#total').textContent), press = (v, n) => v.p.inside('Tally', async (n) => { for (let i = 0; i < n; i++) { document.querySelector('button').click(); await new Promise((ok) => setTimeout(ok, 30)); } }, n), is = (n) => until(`both say ${n}`, async () => (await total(a)) === n && (await total(b)) === n).catch(async (e) => { throw Error(`${e.message}: ${await total(a)} and ${await total(b)}`); });
   await check('two people press at the same moment, eight times each, and every one of them counts', async () => { await press(a, 1); await is(1); await Promise.all(both.map((v) => press(v, 8))); await is(17); });
