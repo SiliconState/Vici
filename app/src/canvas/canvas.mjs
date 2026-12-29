@@ -2,6 +2,9 @@
 // sealed frame, asks the person before a piece reaches outside, and always keeps the last version that worked.
 // Everything else on screen, the bar you type in and the background too, is a piece that anyone can have changed.
 import { Frame, addKept, readsSite } from './frame.mjs';
+import { el, marksAll, toClipboard } from './dom.mjs';
+import { listed } from './listed.mjs';
+export { el, listed, marksAll, toClipboard };
 import { dressOf } from './theme.mjs'; import { isDark, onLook } from './look.mjs';
 import { make } from './make.mjs'; import { apart, targets, tooMany } from './parts.mjs'; import { Trails } from './trail.mjs';
 import { permission } from './permissions.mjs';
@@ -31,14 +34,8 @@ const isFirst = (name) => (globalThis.navigator?.locks ? new Promise((ok) => { n
 const hold = (name) => { let over = false, end = null; globalThis.navigator?.locks?.request(name, () => over || new Promise((ok) => { end = ok; })).catch(() => {}); return () => { over = true; end?.(); }; };
 /** Runs once nobody holds that name, and holds it as long as it runs. Where a browser knows nothing of this, or will not have it, that is now. */
 const whenFree = async (name, run) => { let began = false; const go = () => { began = true; return run(); }; try { if (globalThis.navigator?.locks) return await navigator.locks.request(name, go); } catch (e) { if (began) throw e; } return go(); };
-/** A field that is marked as a whole when somebody goes into it, to be copied or written over. Safari puts the cursor there only after the click, which takes the marks away again. */
-export const marksAll = (i) => { let since = -1e9; i.addEventListener('focus', () => { since = performance.now(); i.select(); }); i.addEventListener('click', () => { if (performance.now() - since < 800) setTimeout(() => { if (i.selectionStart === i.selectionEnd) i.select(); }); }); return i; };
-export const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) e.append(k); return e; };
-export const toClipboard = async (text) => { try { await navigator.clipboard.writeText(text); } catch { const t = el('textarea', { value: text }); document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); } };
 /** As much of a long text as people read of it in passing. */
 const briefly = (text) => (text.length > SAID ? `${text.slice(0, SAID - 2)} …` : text);
-/** A few names as one says them. */
-export const listed = (names) => { const all = [...new Set(names)], some = all.length > 3 ? [...all.slice(0, 2), `${all.length - 2} more`] : all; return some.length > 1 ? `${some.slice(0, -1).join(', ')} and ${some.at(-1)}` : some[0] ?? ''; };
 /** Whether this code reads or writes records of that kind, as far as it says so itself: in what it asks the canvas for, or on what it shows. */
 const works = (code, kind) => new RegExp(`(?:\\b(?:watch|watchChanges|list|get|add|set|remove)\\(\\s*(?:\\{\\s*\\[)?['"\`]|\\bdata-(?:text|record|field)=["']?)${kind.replace(/[^\w-]/g, '\\$&')}(?=['"\`:])`).test(code);
 

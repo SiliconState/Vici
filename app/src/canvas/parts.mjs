@@ -1,6 +1,6 @@
 // One request that is several things. The model that reads it says what they are (see SEVERAL in guide.mjs), and then each is a turn of its own, at the same time as the others: with
 // its own steps, its own change in the history, and its own way to go wrong. What somebody asked for stays one thing in the chat, with the parts under it.
-import { listed } from './canvas.mjs';
+import { listed } from './listed.mjs';
 /** How many run at once, for a browser holds only so many lines to one server open; the others wait their turn. And how many there may be. */
 const AT_ONCE = 5, MANY = 24;
 const lines = (canvas) => Math.min(AT_ONCE, canvas.models.first?.lines ?? AT_ONCE); // a model at home may say that it does fewer

@@ -1,0 +1,4 @@
+/** A field that is marked as a whole when somebody goes into it, to be copied or written over. Safari puts the cursor there only after the click, which takes the marks away again. */
+export const marksAll = (i) => { let since = -1e9; i.addEventListener('focus', () => { since = performance.now(); i.select(); }); i.addEventListener('click', () => { if (performance.now() - since < 800) setTimeout(() => { if (i.selectionStart === i.selectionEnd) i.select(); }); }); return i; };
+export const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) e.append(k); return e; };
+export const toClipboard = async (text) => { try { await navigator.clipboard.writeText(text); } catch { const t = el('textarea', { value: text }); document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); } };

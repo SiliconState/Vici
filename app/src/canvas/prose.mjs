@@ -1,5 +1,5 @@
 // Words that somebody, or a model, has written, as they are shown: addresses can be pressed, and the few marks that models like to write with stand for what they mean.
-import { el } from './canvas.mjs';
+import { el } from './dom.mjs';
 
 /** An address in what somebody wrote can be pressed. It is shown as it is, so that everyone sees where it leads. What ends the sentence is no part of it, nor is a bracket that was opened before it. */
 export const linked = (s) => s.split(/(https?:\/\/[^\s<>"'`“”‘’]+)/).flatMap((x, n) => {

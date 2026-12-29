@@ -1,6 +1,6 @@
 // One tool as large as the screen, and back: a game to play, a picture to look at, a list to go through with nothing else around it. That is how one person looks at it. On the canvas the tool keeps
 // its place and its size, nothing of this is saved, and the others go on seeing everything as it was.
-import { el } from './canvas.mjs';
+import { el } from './dom.mjs';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 /** How long it takes to get there and back; how much larger than usual words are shown at most, where there is much room for few of them; and how small a tool may become so that all of it can be seen at once. */

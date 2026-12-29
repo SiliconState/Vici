@@ -2,7 +2,7 @@
 // another source. A failed request never forwards itself or waits for a file.
 import { isNear } from '../core/near.mjs';
 import { shortId } from '../core/space.mjs';
-import { el } from './canvas.mjs';
+import { el } from './dom.mjs';
 
 const page = (u) => u.origin + u.pathname;
 const publicPage = (u) => u.protocol === 'https:' && !u.username && !u.password && !u.href.includes('#') && !isNear(u.hostname) && u.origin !== location.origin;

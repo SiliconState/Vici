@@ -1,6 +1,6 @@
 // What stands in a step of a trail (trail.mjs), the way people read it: words as words, a change as what was there and what is there now, code in its colours, records by what they
 // say, and what a model was given as the things it was given. Whatever is written while one looks is added to, never drawn anew: somebody may be reading it, or have marked it.
-import { el, listed, toClipboard } from './canvas.mjs'; import { compared } from './diff.mjs'; import { readAnswer } from './guide.mjs'; import { written } from './prose.mjs';
+import { el, toClipboard } from './dom.mjs'; import { listed } from './listed.mjs'; import { compared } from './diff.mjs'; import { readAnswer } from './guide.mjs'; import { written } from './prose.mjs';
 
 const counted = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`, says = (e, t) => { if (e.textContent !== t) e.textContent = t; };
 /** Puts `want`, [[key, what, make], …], into the box in this order. What is there already stays the element it is, and is only told when something in it is different. */

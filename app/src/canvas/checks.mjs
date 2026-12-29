@@ -1,6 +1,6 @@
 // The examples stay in local notes, separate from the tool, records, chat and model context.
 import { compareExamples, connection, describe, observe } from './examples.mjs';
-import { el } from './canvas.mjs';
+import { el } from './dom.mjs';
 import { samePins } from '../core/state.mjs';
 
 const label = (textContent) => el('p', { className: 'small', textContent });

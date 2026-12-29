@@ -2,7 +2,7 @@
 // somebody else's name. What somebody asked only for themselves, or what came to nothing, is shown to them alone. Folded away it is a small box in its corner that says
 // what is new. It belongs to the canvas itself, so it is there whatever anyone makes of the bar. How one's own requests are worked out (trail.mjs), and what an agent does on the way, can be
 // unfolded over each answer, or over all of them.
-import { el } from './canvas.mjs'; import { Floating } from './float.mjs'; import { given, prepare } from './make.mjs'; import { Steps } from './trail.mjs'; import { did } from './work.mjs'; import { linked, written } from './prose.mjs';
+import { el } from './dom.mjs'; import { Floating } from './float.mjs'; import { given, prepare } from './make.mjs'; import { Steps } from './trail.mjs'; import { did } from './work.mjs'; import { linked, written } from './prose.mjs';
 import { shortId } from '../core/space.mjs'; import { outcome, request } from '../core/jobs.mjs'; import { kindOf, later } from '../core/state.mjs';
 
 /** What the program calls a change of its own accord. Whatever else came with a tool is what somebody asked for. */

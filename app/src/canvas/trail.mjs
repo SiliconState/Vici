@@ -1,7 +1,7 @@
 // How a request was worked out: what the model was given, what it thought and wrote, what came of trying that, and what it was told then. It belongs to whoever asked, and stays on
 // their device: none of it goes into the history. What went out word for word is only there while the page is open, because samples of the records are in it, and those are kept, and
 // erased, elsewhere.
-import { el } from './canvas.mjs'; import { count, inside } from './shown.mjs';
+import { el } from './dom.mjs'; import { count, inside } from './shown.mjs';
 /** How much of one step is kept, and of how many requests. */
 const MOST = 60_000, KEPT = 60;
 
