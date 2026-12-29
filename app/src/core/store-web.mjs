@@ -16,7 +16,9 @@ const base = () => {
 export const opened = async () => { await base(); };
 const run = async (stores, mode, work, how) => { const db = await base(); return new Promise((ok, no) => { const all = [stores].flat(), tx = db.transaction(all, mode, how), r = work(...all.map((s) => tx.objectStore(s))); tx.oncomplete = () => ok(r?.result); tx.onerror = tx.onabort = () => no(tx.error ?? Error('The browser could not save.')); }); };
 export const kv = { get: (k) => run('kv', 'readonly', (s) => s.get(k)), set: (k, v) => run('kv', 'readwrite', (s) => s.put(v, k)),
-  /** Changes a value in one step, so two tabs never undo each other. Gives back what it is now. */
+  /** Changes a value in one step, so two tabs never undo each other. Gives back what it is now.
+   * @template T
+   * @param {string} k @param {(old: T | undefined) => T} change @returns {Promise<T>} */
   change: async (k, change) => { let now; await run('kv', 'readwrite', (s) => { const r = s.get(k); r.onsuccess = () => { now = change(r.result); s.put(now, k); }; return r; }); return now; } };
 export const spaces = {
   get: (address) => run('spaces', 'readonly', (s) => s.get(address)), all: () => run('spaces', 'readonly', (s) => s.getAll()),

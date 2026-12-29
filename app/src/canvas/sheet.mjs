@@ -364,7 +364,13 @@ export class Sheet {
       own && more.length ? el('p', { className: 'small', textContent: boss ? 'Lost one? Take it out here. From then on it sees nothing new.' : 'Lost one? Ask an admin to take it out. From then on it sees nothing new.' }) : null, !own && boss ? el('p', { className: 'small', textContent: `If you take ${p.name} out, they and their machines see nothing new from then on, and every link that is open now ends. What they already have stays with them.` }) : null, also, !own && boss ? this.row(this.button(`Take ${p.name} out`, () => run(space.turn({ out: [...new Set([...all, ...space.belongings(p.pub), ...(also?.querySelector('input').checked ? came.flatMap((x) => [x.pub, ...space.belongings(x.pub)]) : [])])] }, `Took out ${p.name}`)), 'bad')) : null);
   }
   /** From now on others call this person that: here at once, and elsewhere as soon as they come there (see boot in app.mjs). */
-  async rename(name) { const { space } = this; name = name.slice(0, 40).trim(); await this.kv.change('me', (me) => (me ? { ...me, name } : me)); space.me = { ...space.me, name }; await this.desktop?.rename?.().catch((e) => this.canvas.note(e.message)); await space.join(space.people.get(space.me.pub)?.called !== name); }
+  async rename(name) {
+    const { space } = this; name = name.slice(0, 40).trim();
+    await this.kv.change('me', (me) => (me ? { ...me, name } : me));
+    space.me = { ...space.me, name };
+    await Promise.all([space.join(space.people.get(space.me.pub)?.called !== name),
+      this.desktop?.rename?.().catch((e) => this.canvas.note(e.message))]);
+  }
   /** The machine as a member, if it is one: a sealed one is not. */
   keyholder(h) { return [...this.space.people.values()].find((x) => x.role !== 'out' && x.machine && x.pub.startsWith(homeOf(h.id))) ?? null; }
   /** One machine: what it does for the others here, and how to be rid of it. */

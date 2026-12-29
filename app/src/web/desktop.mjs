@@ -1,24 +1,39 @@
+// @ts-check
 // Only the owner window at localhost calls these. Never pass a link or a key
 // in the request URL, and never follow a redirect with the browser's identity.
 import { kv, spaces, dropped } from '../core/store-web.mjs';
+import { checkLink, entry as restore, fail, isId, person } from '../core/session.mjs';
 
-async function call(action, data = {}) {
+/** @import { DesktopCall, DirectoryEntry, Held, Identity, SaveOptions } from '../../types/desktop' */
+/** @type {DesktopCall} */
+const call = async (action, data = {}) => {
   const r = await fetch('/desktop/' + action, { method: 'POST', mode: 'same-origin', referrerPolicy: 'same-origin',
     redirect: 'error', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data), signal: AbortSignal.timeout(12_000) });
   if (!r.ok) throw Error(r.status === 403 ? 'This desktop cannot grant access. Ask a member for an invitation.' : r.status === 409 ? 'The desktop changed or is still loading. Reload and try again.' : 'The desktop session could not be updated.');
-  return r.json();
-}
+  const reply = await r.json();
+  if (action === 'read') {
+    if (!Array.isArray(reply?.held) || reply.held.some((row) => !isId(row?.address) || typeof row.name !== 'string' ||
+      !Number.isSafeInteger(row.at) || row.at < 0 || !Number.isSafeInteger(row.changes) || row.changes < 0 ||
+      typeof row.ready !== 'boolean' || typeof row.known !== 'boolean' || typeof row.allowed !== 'boolean')) fail();
+  } else if (action !== 'open' && reply?.ok !== true) fail();
+  return reply;
+};
+/** @returns {DirectoryEntry} */
 const entry = ({ address, link, name, at, older, me, copy }) => ({ address, link, name: typeof name === 'string' ? name : 'Canvas', at: at ?? 0, older: older ?? [], me, copy });
 
 const joining = 'Joining as a new member does not restore admin rights or machine ownership. In this canvas you won’t have the old owner’s private models, ChatGPT plan or lending controls.';
+/** @type {Intl.DateTimeFormat | undefined} */
+let dates;
+/** @param {Held} row */
 const label = (row) => {
   const { name, address, ready, at, changes } = row;
-  const time = at && at <= 8.64e15 ? new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
-  return [name, ready && time, ready && `${changes} ${changes === 1 ? 'change' : 'changes'}`, address.slice(0, 12)].filter(Boolean).join(' · ');
+  const time = ready && at > 0 && at <= 8.64e15 ? (dates ??= new Intl.DateTimeFormat([], { dateStyle: 'medium', timeStyle: 'short' })).format(at) : '';
+  return [name, time, ready && `${changes} ${changes === 1 ? 'change' : 'changes'}`, address.slice(0, 12)].filter(Boolean).join(' · ');
 };
 const held = async () => (await call('read', { held: true })).held;
 // The window may be open before the machine has read its local histories.
 // Refresh only the list, never the identity, and only while the picker is open.
+/** @param {() => boolean} visible @param {Held[] | null} [rows] */
 async function* watching(visible, rows = null) {
   rows ??= await held();
   for (let n = 0; visible(); n++) {
@@ -41,36 +56,51 @@ export async function desktop(front, machine, el) {
   // browser's signing key, or silently change to a different person.
   if (bound && bound !== machine) return { warning: 'This address now serves a different desktop. Your browser identity has not been copied to it.' };
   let saved;
-  try { saved = await call('read'); }
-  catch {
+  try {
+    saved = await call('read');
+    if (saved.version !== 1 || !Array.isArray(saved.spaces) || (saved.me === null && saved.spaces.length)) fail();
+    if (saved.me !== null) {
+      saved.me = await person(saved.me);
+      // Validate all the rows we'll restore before committing even the identity.
+      if (!local || local.pub === saved.me.pub) {
+        const have = new Set(mine.map((s) => s.address));
+        saved.spaces = await Promise.all(saved.spaces.filter((r) => !have.has(r.address) && !skipped.has(r.address)).map(restore));
+      }
+    }
+  } catch {
     if (local && mine.length) return { warning: 'Desktop recovery is unavailable. Changes to your canvas list will stay in this browser.' };
     front.open('Desktop recovery', ['Could not read the saved session.'], el('p', { className: 'lede', textContent: 'Nothing was replaced. Check the desktop program and try again.' }), refresh());
     return new Promise(() => {});
   }
-  if (saved.me && local && saved.me.pub !== local.pub) return { warning: 'This browser has a different identity. Its canvases are still here. Use Switch to add them to the desktop.',
+  const owner = saved.me;
+  if (owner && local && owner.pub !== local.pub) return { warning: 'This browser has a different identity. Its canvases are still here. Use Switch to add them to the desktop.',
     async import() {
       const rows = (await spaces.all()).map((r) => ({ ...entry(r), me: r.me ?? local }));
-      await call('import', { spaces: rows, pub: saved.me.pub });
+      await call('import', { spaces: rows, pub: owner.pub });
     } };
-  if (saved.me) {
-    const person = local ?? await kv.change('me', (now) => now ?? saved.me);
-    if (person.pub !== saved.me.pub) return { warning: 'Another identity was created in this browser. Reload before using desktop recovery.' };
-    const have = new Set(mine.map((s) => s.address));
+  if (owner) {
+    const person = local ?? await kv.change('me', (now) => now ?? owner);
+    if (person.pub !== owner.pub) return { warning: 'Another identity was created in this browser. Reload before using desktop recovery.' };
     // No change cursor from the other profile: the holder must send the entire log.
-    for (const row of saved.spaces) if (!have.has(row.address) && !skipped.has(row.address)) {
+    for (const row of saved.spaces) {
       await spaces.update(row.address, (old) => old ? null : { ...row, cursors: {}, recovering: true });
     }
   }
   if (!bound) await kv.set('desktop', machine);
+  /** @param {DirectoryEntry[]} rows @param {SaveOptions} [more] */
   const save = async (rows, more) => {
     const me = await kv.get('me');
     await call('save', { me, spaces: rows.map(entry), ...more });
     saved.me ??= me;
   };
+  /** @param {Held} row @param {Identity} [candidate] */
   const open = async (row, candidate) => {
+    /** @type {Identity | undefined} */
     const me = candidate ?? await kv.get('me');
+    if (!me) throw Error('Reload before using desktop recovery.');
     const { address, name } = row;
     const { link } = await call('open', { address, pub: me.pub, join: !row.known, ...(!saved.me && { me }) });
+    checkLink(link, address);
     const item = { address, name, link, at: Date.now(), older: [] };
     if (!saved.me) {
       // Only commit a new identity with a usable directory entry, after the
@@ -79,6 +109,7 @@ export async function desktop(front, machine, el) {
       const local = await kv.get('me');
       if (local && local.pub !== me.pub) throw conflict();
       await call('save', { me, spaces: [item] });
+      /** @type {Identity} */
       const person = await kv.change('me', (old) => old ?? me);
       if (person.pub !== me.pub) throw conflict();
       saved.me = me;
@@ -96,6 +127,7 @@ export async function desktop(front, machine, el) {
       const row = await spaces.get(address);
       if (row) await save([row]);
     },
+    /** @param {SaveOptions['field']} [field] */
     async update(address, field = 'name') { const row = await spaces.get(address); if (row) await save([row], { field }); },
     rename: () => save([], { rename: true }), remove: (address) => save([], { remove: address }),
     held, watching, label, joining, open,

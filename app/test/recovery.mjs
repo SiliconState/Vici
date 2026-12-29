@@ -59,6 +59,37 @@ await check('desktop requests need an object, and a refused first open never cre
   await assert.rejects(open({ me, pub: me.pub, join: true, address: me.pub }), { status: 409 });
   assert(!fs.existsSync(session(dir)));
 });
+await check('malformed options and incomplete directory keys do not change the saved session', async () => {
+  const dir = path.join(tmp, 'invalid'); fs.mkdirSync(dir);
+  const serve = desktop(dir, { pub: (await newKey()).pub, canvases: [] }, new Map());
+  const call = (action, body) => serve(action, Object.assign([Buffer.from(JSON.stringify(body))], { headers: { 'content-type': 'application/json' } }));
+  const me = { ...await newKey(), name: 'Ana', color: '#abc' }, link = await newSpace(me);
+  const row = { link, address: readLink(link).address, name: 'Notes', at: 1, older: [] };
+  await call('save', { me, spaces: [row] });
+  const before = saved(dir);
+  for (const held of [0, null, 'false']) await assert.rejects(call('read', { held }), { status: 400 });
+  await assert.rejects(call('save', { me: { ...me, name: 'Other' }, spaces: [], rename: 'false' }), { status: 400 });
+  await assert.rejects(call('import', { pub: me.pub, spaces: [], rename: true }), { status: 400 });
+  for (const bad of [{ me: '' }, { copy: false }]) await assert.rejects(call('save', { me, spaces: [{ ...row, at: 2, ...bad }] }), { status: 400 });
+  assert.deepEqual(saved(dir), before);
+});
+await check('a misplaced machine identity on disk cannot become the desktop person', async () => {
+  const dir = path.join(tmp, 'machine'); fs.mkdirSync(dir);
+  const me = { ...await newKey(), name: 'Home', color: '#abc' };
+  const serve = desktop(dir, { pub: me.pub, canvases: [] }, new Map());
+  const text = JSON.stringify({ version: 1, me, spaces: [] });
+  fs.writeFileSync(session(dir), text);
+  await assert.rejects(serve('read', Object.assign([Buffer.from('{}')], { headers: { 'content-type': 'application/json' } })), { status: 500 });
+  assert.equal(fs.readFileSync(session(dir), 'utf8'), text);
+  fs.unlinkSync(session(dir));
+  const owner = { ...await newKey(), name: 'Ana', color: '#abc' }, link = await newSpace(owner);
+  const row = { link, address: readLink(link).address, name: 'Notes', at: 1, older: [] };
+  for (const key of ['me', 'copy']) {
+    const body = JSON.stringify({ me: owner, spaces: [{ ...row, [key]: me }] });
+    await assert.rejects(serve('save', Object.assign([Buffer.from(body)], { headers: { 'content-type': 'application/json' } })), { status: 409 });
+  }
+  assert(!fs.existsSync(session(dir)));
+});
 await check('full directory saves keep imported memberships and accept an offline backup key rotation', async () => {
   const dir = path.join(tmp, 'rotation'); fs.mkdirSync(dir);
   const me = { ...await newKey(), name: 'Bea', color: '#5c6052' }, member = await newKey();
@@ -67,6 +98,8 @@ await check('full directory saves keep imported memberships and accept an offlin
   const save = (at, more = {}) => serve('save', Object.assign([Buffer.from(JSON.stringify({ me, spaces: [{ ...row, at, ...more }] }))], { headers: { 'content-type': 'application/json' } }));
   const rotated = await newKey();
   await save(1, { me: member, copy: await newKey() });
+  const list = await serve('read', Object.assign([Buffer.from('{"held":true}')], { headers: { 'content-type': 'application/json' } }));
+  assert.deepEqual(list, { held: [] }, 'polls never return the saved identity or directory');
   await save(2, { copy: rotated }); await save(3);
   await save(1, { copy: await newKey() });
   const [kept] = saved(dir).spaces;
@@ -85,7 +118,9 @@ await check('same-name canvases: newest first, separate counts, and the machine 
       await space.join(); space.home = { saved: true };
       if (n) await space.set({ 'task:1': { text: 'New' } });
     }
-    const { held } = await call('read', {});
+    const { held, me: owner, spaces: directory } = await call('read', {});
+    assert.equal(owner, null); assert.deepEqual(directory, []);
+    assert.deepEqual(await call('read', { held: true }), { held });
     assert.deepEqual(held.map((r) => r.name), ['Projects', 'Projects']);
     assert(held[0].at > held[1].at && held[0].changes > held[1].changes);
     const data = { address: held[0].address, me, pub: me.pub };
@@ -110,7 +145,15 @@ await check('cleared browser, restarted desktop and changed port: same admin, fu
       const { p } = x; await loaded(p);
       assert.deepEqual(await p.run(async () => [app.address, app.space.me.pub, app.space.role, app.space.state.get('task:kept')?.title,
         await app.sheet.kv.get('browser-only'), (await app.sheet.spaces.get(app.address)).recovering]), [address, pub, 'admin', 'Not a blank copy', null, false]);
-      await p.run(() => app.sheet.rename('New name')); assert.equal(saved(dir).me.name, 'New name');
+      const names = await p.run(async () => {
+        const { sheet, space } = app, { rename } = sheet.desktop;
+        // Someone coming online while the save is in flight is not another rename.
+        sheet.desktop.rename = () => { space.tell('people'); return rename(); };
+        try { await sheet.rename('New name'); }
+        finally { sheet.desktop.rename = rename; }
+        return [space.me.name, space.people.get(space.me.pub).called, (await sheet.me()).name];
+      });
+      assert.deepEqual(names, ['New name', 'New name', 'New name']); assert.equal(saved(dir).me.name, 'New name');
       const opened = saved(dir).spaces[0].at;
       // This profile opened earlier. Its title and backup are still new edits.
       await p.run(async () => {
@@ -130,6 +173,20 @@ await check('cleared browser, restarted desktop and changed port: same admin, fu
       await p.run(() => app.sheet.desktop.update(app.address)); assert.equal(saved(dir).spaces.length, 0);
       await until('reopen available', () => p.run(async () => (await app.sheet.desktop.held())[0].ready));
       await p.run(() => app.sheet.spaces.remove(app.address));
+      const wrong = await newSpace(await newKey(), {});
+      assert.deepEqual(await p.run(async (link) => {
+        const { desktop, spaces } = app.sheet, [row] = await desktop.held(), original = window.fetch;
+        window.fetch = async () => Response.json({ link });
+        try {
+          const failed = (p) => p.then(() => false, () => true);
+          const results = [await failed(desktop.open(row)), !await spaces.get(app.address), await failed(desktop.rename())];
+          for (const bad of [{ address: 'invalid' }, { changes: -1 }, { at: 'now' }]) {
+            window.fetch = async () => Response.json({ held: [{ ...row, ...bad }] });
+            results.push(await failed(desktop.held()));
+          }
+          return results;
+        } finally { window.fetch = original; }
+      }, wrong), [true, true, true, true, true, true], 'a different link, a missing acknowledgement and malformed held rows are not success');
       const prefix = await p.run(async () => app.sheet.desktop.open((await app.sheet.desktop.held())[0]));
       assert.equal(prefix, address.slice(0, 12));
       assert(await p.run(async () => (await app.sheet.spaces.get(app.address)).recovering));
@@ -173,24 +230,29 @@ await check('recovery offers the first usable canvas, respects a choice through 
   const h = await server(path.join(tmp, 'picking'), await freePort());
   const x = await visit('picking', { home: h, quick: false, before: () => {
     const original = window.fetch;
-    const row = (address, ready, allowed) => ({ address, name: address, ready, allowed, known: false, changes: 1 });
+    const row = (name, ready, allowed) => ({ address: name[0].repeat(43), name, ready, allowed, known: false, changes: 1, at: 1700000000000 });
     window.held = [row('Invitation needed', true, false), row('Available', true, true), row('Loading', false, false)];
-    window.fetch = (url, init) => url === '/desktop/read' ? Promise.resolve(Response.json({ held: window.held, spaces: [] })) : original(url, init);
+    window.fetch = (url, init) => url === '/desktop/read' ? Promise.resolve(Response.json(JSON.parse(init.body).held ? { held: window.held } : { version: 1, me: null, held: window.held, spaces: [] })) : original(url, init);
   } });
   try {
     const { p } = x;
     const state = () => p.run(() => {
       const list = document.querySelector('#welcome select'), go = document.querySelector('#welcome .primary');
-      return list && [list.value, list.hidden, go.disabled, go.textContent];
+      return list && [list.selectedOptions[0]?.textContent.split(' · ')[0] ?? '', list.hidden, go.disabled, go.textContent];
     });
     await until('list of held canvases', state);
     assert.deepEqual(await state(), ['Available', false, false, 'Join as a member']);
+    assert(await p.run(() => {
+      const labels = [...document.querySelectorAll('#welcome option')].map((o) => o.textContent);
+      const time = new Date(window.held[1].at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+      return labels[1].includes(time) && !labels[2].includes(time);
+    }));
     await x.shot('recovery');
     await p.run(() => {
       const list = document.querySelector('#welcome select'); list.selectedIndex = 0; list.dispatchEvent(new Event('change'));
       window.held.reverse();
     });
-    await until('new order', () => p.run(() => document.querySelector('#welcome option').value === 'Loading'));
+    await until('new order', () => p.run(() => document.querySelector('#welcome option').value === window.held[0].address));
     assert.deepEqual(await state(), ['Invitation needed', false, true, 'Ask for an invitation']);
     await p.run(() => { window.held.pop(); window.held[1].allowed = false; });
     await until('choice gone', () => p.run(() => document.querySelector('#welcome select').length === 2));
@@ -285,6 +347,22 @@ await check('a different browser identity stays local until Switch imports missi
     } finally { await fresh.end(); }
   } finally { await h.close(); }
 }, 45_000);
+await check('a partial desktop reply cannot claim a fresh browser profile', async () => {
+  const dir = path.join(tmp, 'partial'), h = await server(dir, await freePort());
+  const x = await visit('partial', { home: h, quick: false, before: () => {
+    const original = window.fetch;
+    window.fetch = (url, init) => url === '/desktop/read' && !sessionStorage.retry
+      ? Promise.resolve(Response.json({ version: 1, me: { name: 'Incomplete' }, spaces: [], held: [] }))
+      : original(url, init);
+  } });
+  try {
+    const { p } = x;
+    await until('recovery message', () => p.run(() => document.body?.innerText.includes('Nothing was replaced')));
+    await p.run(() => { sessionStorage.retry = '1'; }); await p.afresh();
+    await until('still asked for a name', () => p.run(() => !!document.querySelector('#welcome input')));
+    assert(!fs.existsSync(session(dir)));
+  } finally { await x.end(); await h.close(); }
+}, 25_000);
 await check('an unreadable session is preserved; owner routes reject navigation and ordinary POSTs', async () => {
   const dir = path.join(tmp, 'damaged'), h = await server(dir, await freePort());
   try {
