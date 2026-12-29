@@ -6,7 +6,7 @@ import { el, marksAll, toClipboard } from './dom.mjs';
 import { listed } from './listed.mjs';
 export { el, listed, marksAll, toClipboard };
 import { dressOf } from './theme.mjs'; import { isDark, onLook } from './look.mjs';
-import { make } from './make.mjs'; import { apart, targets, tooMany } from './parts.mjs'; import { Trails } from './trail.mjs';
+import { make } from './make.mjs'; import { apart, canStop, targets, tooMany } from './parts.mjs'; import { Trails } from './trail.mjs';
 import { permission } from './permissions.mjs';
 import { failedRead, sourceFor } from './sources.mjs';
 import { guardExamples } from './examples.mjs';
@@ -898,9 +898,11 @@ export class Canvas {
     const cancel = () => attempt?.abort();
     stop.signal.addEventListener('abort', cancel, { once: true });
     const committing = () => {
-      if (!w.steer) return;
-      w.steer = null;
-      this.chat?.soon(); this.tellAll('work');
+      if (w.committing) return;
+      // After the final queued guard, Stop can no longer prevent publication.
+      w.committing = true; w.steer = null;
+      stop.signal.removeEventListener('abort', cancel);
+      this.chat?.soon(); this.tellAll('work'); this.drawHands();
     };
     if (typed && !checkPermission && !anyone && !createOnly) w.steer = (words) => {
       if (!w.on || !w.steer || stop.signal.aborted || this.gone || this.looking) throw Error('This request can no longer be steered.');
@@ -973,7 +975,8 @@ export class Canvas {
       }
       if (parts) {
         stop.signal.throwIfAborted();
-        show({ room: null, box: null, words: 0 });
+        w.committing = false; // The plan is published; its unfinished children are still cancellable.
+        show({ room: null, box: null, words: 0 }, true);
         const all = await apart(this, w, parts, (p, of, line) => this.build(p.piece ? p.what : p.line, p.piece?.id ?? null, null, just, typed, anyone, p.line, { checkPermission, freeOnly, part: of, line }));
         if (this.gone) return { ok: false, says: interrupted, pieces: [] };
         const { pieces } = all, away = this.went > w.at ? pieces.find((id) => !this.inView(id)) ?? null : null; if (!away && pieces.length) this.lookAt(pieces.at(-1), all.made.some((m) => m.new));
@@ -1056,7 +1059,7 @@ export class Canvas {
     return this.failed(says, asked, id);
   }
   failed(says, asked, id = shortId(6)) { this.addWork({ id, name: null, state: 'Not done', words: 0, says, model: '', on: false, ok: false, at: Date.now(), ...asked }); this.tellAll('work'); this.spare(asked); return { ok: false, says, pieces: [] }; }
-  stopWork(id, frame) { for (const w of this.works) if (w.on && (!id || w.id === id) && (!w.job || !frame || frame === w.frame || (frame === this.bar && this.ours(frame.code)))) w.stop.abort(); }
+  stopWork(id, frame) { for (const w of this.works) if (canStop(w) && (!id || w.id === id) && (!w.job || !frame || frame === w.frame || (frame === this.bar && this.ours(frame.code)))) w.stop.abort(); }
 
   // --- what a piece may ask for
   wrongWrite(v) {
@@ -1331,8 +1334,9 @@ export class Canvas {
     return null;
   }
   /** What a tool hears of one request of this person. */
-  workOf({ id, text, title = text, piece, name, state, words, says, on, ok, took, model, made, away, just, typed, waits, why, of, parts, steer }) {
-    return { id, ...(steer && { steer: true }), text: typed && !on && !ok ? text : title, piece: piece ?? null, name, state, words, says, on, ok: ok ?? null, took: took ?? null, model, made: made ?? [], away: away ?? null, why: why ?? null, mine: !!just, lost: !!typed && !on && !ok && !made?.length && !of && this.fits({ piece, just }), waits: !!waits, ...(parts && { parts: parts.map(this.workOf, this) }) }; // lost: nothing came of what they wrote, and it goes back into the bar
+  workOf(w) {
+    const { id, text, title = text, piece, name, state, words, says, on, ok, took, model, made, away, just, typed, waits, why, of, parts, steer } = w;
+    return { id, ...(on && !canStop(w) && { committing: true }), ...(steer && { steer: true }), text: typed && !on && !ok ? text : title, piece: piece ?? null, name, state, words, says, on, ok: ok ?? null, took: took ?? null, model, made: made ?? [], away: away ?? null, why: why ?? null, mine: !!just, lost: !!typed && !on && !ok && !made?.length && !of && this.fits({ piece, just }), waits: !!waits, ...(parts && { parts: parts.map(this.workOf, this) }) }; // lost: nothing came of what they wrote, and it goes back into the bar
   }
   /** How this person's own requests are being worked out, for a tool that shows it in its own way. What they asked only for themselves is left out, as in the chat, because a tool can write down what it is told
    * where others see it. One that is only being tried out gets an example. */

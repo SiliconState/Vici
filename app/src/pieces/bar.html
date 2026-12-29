@@ -134,7 +134,7 @@
     put(line, now.on ? `${of}…` : now.says || now.state, !!now.on);
     put(side, now.on ? (many > 1 ? `${many} at once` : now.words ? `${now.words.toLocaleString()} characters` : now.model ?? '') : `${now.ok ? now.state + ' · ' : ''}${now.took ? (now.took / 1000).toFixed(now.took < 10000 ? 1 : 0) + ' s · ' : ''}${now.model}`);
     const way = now.on || now.ok ? null : { limit: ['Manage usage', 'plan'], ended: ['Sign in again', 'plan'], away: ['Another model', 'model'], model: ['Another model', 'model'] }[now.why], close = () => { shut = now.id; says.hidden = true; fit(); }; // there is something to be done about it
-    stop.hidden = !now.on && !way; stop.textContent = now.on ? 'Stop' : way?.[0]; stop.onclick = () => { if (now.on) return space.stop(now.id); space.panel(way[1]); close(); };
+    stop.hidden = !!now.committing || (!now.on && !way); stop.textContent = now.on ? 'Stop' : way?.[0]; stop.onclick = () => { if (now.on) return space.stop(now.id); space.panel(way[1]); close(); };
     off.hidden = now.on; off.title = off.ariaLabel = 'Close'; off.onclick = close;
     fit();
   }

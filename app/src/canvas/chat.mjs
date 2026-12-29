@@ -2,7 +2,7 @@
 // somebody else's name. What somebody asked only for themselves, or what came to nothing, is shown to them alone. Folded away it is a small box in its corner that says
 // what is new. It belongs to the canvas itself, so it is there whatever anyone makes of the bar. How one's own requests are worked out (trail.mjs), and what an agent does on the way, can be
 // unfolded over each answer, or over all of them.
-import { el } from './dom.mjs'; import { Floating } from './float.mjs'; import { given, prepare } from './make.mjs'; import { Steps } from './trail.mjs'; import { did } from './work.mjs'; import { linked, written } from './prose.mjs';
+import { el } from './dom.mjs'; import { canStop } from './parts.mjs'; import { Floating } from './float.mjs'; import { given, prepare } from './make.mjs'; import { Steps } from './trail.mjs'; import { did } from './work.mjs'; import { linked, written } from './prose.mjs';
 import { shortId } from '../core/space.mjs'; import { outcome, request } from '../core/jobs.mjs'; import { kindOf, later } from '../core/state.mjs';
 
 /** What the program calls a change of its own accord. Whatever else came with a tool is what somebody asked for. */
@@ -94,13 +94,13 @@ export class Chat {
     const steps = new Map(), jobs = state.list('_job'); if (jobs.length) for (const s of state.list('_step')) if (s.do === 'make' && s.state === 'done' && typeof s.out?.id === 'string') steps.set(s.job, [...(steps.get(s.job) ?? []).filter((m) => m.id !== s.out.id), { id: s.out.id, name: word(s.out.name, 60) || 'A tool', new: null }]);
     for (const j of jobs) { const first = request(state, j.id), { ask, to } = first.v?.[j.id] ?? {}, p = people.get(first.by), who = word(state.get(to)?.name, 60) || 'An agent', { over, says } = outcome(state, j); if (typeof ask === 'string') out.push({ key: j.id, by: p?.machine ? p.owner : space.self(first.by), at: first.at, end: over && Number.isFinite(j.ended) ? Math.min(j.ended, now) : first.at, text: ask.slice(0, 4000), agent: who, planned: !!p?.machine, job: j.id, says: over ? word(says, 4000) : '', state: over ? null : { waiting: `${who} has it`, working: `${who} is on step ${Number(j.step) || 1}`, asking: `${who} has a question` }[j.state] ?? word(j.state, 40), ok: j.state !== 'failed', made: steps.get(j.id) ?? [] }); }
     const has = new Set(out.map((i) => i.key)), more = (id, i) => { const key = `_said:${id}`; if (!has.has(key)) { has.add(key); out.push({ key, made: [], says: '', ...i }); } }, me = space.self(space.me.pub);
-    for (const w of canvas.works) if (w.on && !w.job && !w.parts) more(w.id, { by: me, at: w.at, end: now, text: w.title, live: w.id, steer: !!w.steer, target: w.name, state: w.state, just: w.just, of: w.of ?? null, n: w.n ?? 0 });
+    for (const w of canvas.works) if (w.on && !w.job && !w.parts) more(w.id, { by: me, at: w.at, end: now, text: w.title, live: canStop(w) ? w.id : null, steer: !!w.steer, target: w.name, state: w.state, just: w.just, of: w.of ?? null, n: w.n ?? 0 });
     for (const o of canvas.others.values()) for (const x of o.asks ?? []) more(x.id, { by: space.self(o.by), at: Math.min(x.at, now), end: now, text: x.text, state: x.state || 'Working on it', of: x.of ?? null, n: x.n ?? 0 });
     for (const [id, x] of Object.entries(canvas.mine.asked ?? {})) if (!x.on) more(id, { ...x, by: me, end: x.at + (x.took ?? 0), own: id });
     // What was asked for at once stands under the request it belongs to. Only one's own can: nobody puts a word under somebody else's.
     const all = new Map(out.map((i) => [i.key, i])), top = [];
     for (const i of out.sort((a, b) => a.at - b.at)) { const whole = i.of && all.get(`_said:${i.of}`); if (whole && !whole.of && whole.by === i.by) (whole.parts ??= []).push(i); else top.push(i); }
-    for (const i of top) if (i.parts) { i.parts.sort((a, b) => a.n - b.n); const w = canvas.works.find((x) => x.on && x.parts && i.key === `_said:${x.id}`), on = i.parts.filter((p) => p.state).length; if (w) i.live = w.id; if (w || on) i.state = w?.state ?? `${i.parts.length} at once${on < i.parts.length ? `, ${i.parts.length - on} done` : ''}`; }
+    for (const i of top) if (i.parts) { i.parts.sort((a, b) => a.n - b.n); const w = canvas.works.find((x) => x.on && x.parts && i.key === `_said:${x.id}`), on = i.parts.filter((p) => p.state).length; if (w && canStop(w)) i.live = w.id; if (w || on) i.state = w?.state ?? `${i.parts.length} at once${on < i.parts.length ? `, ${i.parts.length - on} done` : ''}`; }
     return top;
   }
   /** What a model is told of it with the next request, so that "and the same for breakfast" means something: the last things that were said to it, or to all. What somebody asked only for

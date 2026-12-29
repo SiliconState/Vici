@@ -208,6 +208,87 @@ try {
     }, id);
     assert.deepEqual(state, [true, 'Check the evening schedule', true, false]);
   });
+  await check('Stop cannot cancel a plain reply after the final guard while its disk write is pending', async () => {
+    const id = await p.run(() => {
+      calls.length = 0;
+      const { canvas, space } = app, add = space.store.add;
+      space.store.add = async (entries) => {
+        if (entries.some((e) => e.v['_said:' + globalThis.answerId])) {
+          space.store.add = add;
+          await new Promise((ok) => { globalThis.finishWrite = ok; });
+        }
+        return add(entries);
+      };
+      void canvas.build('When is the next train?', null, null, false, true);
+      return globalThis.answerId = canvas.works[0].id;
+    });
+    await count(1); await send(0, 'After noon.');
+    try {
+      await until('writing answer', () => p.run(() => !!globalThis.finishWrite));
+      await until('Stop withdrawn', () => p.inside('Bar', () => document.querySelector('#stop').hidden));
+      assert.equal(await p.run((id) => { app.canvas.stopWork(id); return app.canvas.works[0].stop.signal.aborted; }, id), false);
+    } finally { await p.run(() => globalThis.finishWrite?.()); }
+    await x.idle(); assert((await x.last()).ok);
+    assert.equal(await p.run((id) => app.space.state.get('_said:' + id)?.says, id), 'After noon.');
+  });
+  await check('a split request cannot be stopped once its last part is committing', async () => {
+    const id = await p.run(() => {
+      calls.length = 0;
+      void app.canvas.build('Two answers', null, null, false, true);
+      return app.canvas.works[0].id;
+    });
+    await count(1); await send(0, 'Together.\n```parts\nEast: morning?\nWest: evening?\n```'); await count(3);
+    await send(1, 'Which time?');
+    await until('one answer posted', () => p.run(() => app.canvas.works[0].parts.some((w) => !w.on)));
+    await p.run(() => {
+      const store = app.space.store, add = store.add;
+      store.add = async (entries) => {
+        if (entries.some((e) => Object.keys(e.v).some((k) => k.startsWith('_said:')))) {
+          store.add = add;
+          await new Promise((ok) => { globalThis.releasePart = ok; });
+        }
+        return add(entries);
+      };
+    });
+    await send(2, 'Which day?');
+    try {
+      await until('last part writing', () => p.run(() => !!globalThis.releasePart));
+      assert.deepEqual(await p.run((id) => {
+        const c = app.canvas, w = c.works[0];
+        c.stopWork(id);
+        return [w.stop.signal.aborted, !!c.workOf(w).committing, !!c.chat.items().find((i) => i.key === '_said:' + id)?.live];
+      }, id), [false, true, false]);
+    } finally { await p.run(() => releasePart()); }
+    await x.idle(); assert.equal((await x.last()).state, 'Done');
+  });
+  await check('Stop discards a queued tool and closes its trial before the late save returns', async () => {
+    const before = (await x.piece('Arrivals')).code;
+    const id = await p.run(() => {
+      calls.length = 0;
+      const { canvas, space } = app, set = space.set.bind(space);
+      space.set = (v, why, undo, guard) => {
+        space.set = set;
+        return set(v, why, undo, async () => {
+          globalThis.queuedTrial = canvas.coming.get('_piece:a');
+          await new Promise((ok) => { globalThis.resumeQueued = ok; });
+          return guard();
+        });
+      };
+      void canvas.build('Replace the timetable', '_piece:a', null, false, true);
+      return canvas.works[0].id;
+    });
+    await count(1); await send(0, answer('Arrivals', 'Discard this'));
+    await until('guard queued', () => p.run(() => !!globalThis.resumeQueued));
+    try {
+      assert(await p.run((id) => {
+        app.canvas.stopWork(id);
+        return queuedTrial.dead && !queuedTrial.el.isConnected && !app.canvas.coming.has(queuedTrial.id);
+      }, id));
+    } finally { await p.run(() => resumeQueued()); }
+    await x.idle(); assert.equal((await x.last()).state, 'Stopped');
+    assert.equal((await x.piece('Arrivals')).code, before);
+    assert.equal(await p.run((id) => app.space.state.get('_said:' + id), id), null);
+  });
   await check('steering while a shared save waits in the queue discards it; no steering after the final guard', async () => {
     await p.run(() => {
       const { space, canvas } = app; calls.length = 0;

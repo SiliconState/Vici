@@ -20,6 +20,9 @@ export function targets(canvas, w, parts) {
   });
 }
 
+/** A published plan can still be stopped only while at least one child can be. */
+export const canStop = (w) => w.on && !w.committing && (!w.parts || w.parts.some(canStop));
+
 /** Does all parts of the request `w`. `begin` starts one, as build() does, and gives what came of it. Gives the same for all of them together. */
 export async function apart(canvas, w, all, begin) {
   const line = []; let free = lines(canvas); /* the others wait here, where one sees it */ const how = free >= all.length ? 'at once' : free > 1 ? `things, ${free} at a time` : 'things, one after the other'; const { signal } = w.stop;
@@ -29,7 +32,7 @@ export async function apart(canvas, w, all, begin) {
     const child = begin(p, { id: w.id, n: p.n, of: w.text, others: all.filter((o) => o !== p).map((o) => o.line) }, { turn, over }); tell();
     const r = await child.finally(tell); return { ...r, name: p.name };
   });
-  const stop = () => { for (const x of w.parts) x.stop.abort(); }; if (signal.aborted) stop(); else signal.addEventListener('abort', stop, { once: true });
+  const stop = () => { for (const x of w.parts) if (canStop(x)) x.stop.abort(); }; if (signal.aborted) stop(); else signal.addEventListener('abort', stop, { once: true });
   const came = await Promise.all(got); signal.removeEventListener('abort', stop); signal.throwIfAborted();
   const made = came.flatMap((r) => r.made ?? []), bad = came.filter((r) => !r.ok), of = (is) => listed(made.filter((m) => m.new === is).map((m) => m.name)), said = came.filter((r) => r.ok && !r.made?.length);
   const says = [of(false) && `Changed ${of(false)}.`, of(true) && `Made ${of(true)}.`, ...said.map((r) => r.says), ...bad.map((r) => `${r.name}: ${r.says}`)].filter(Boolean).join(' ');

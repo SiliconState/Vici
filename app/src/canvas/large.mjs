@@ -1,6 +1,7 @@
 // One tool as large as the screen, and back: a game to play, a picture to look at, a list to go through with nothing else around it. That is how one person looks at it. On the canvas the tool keeps
 // its place and its size, nothing of this is saved, and the others go on seeing everything as it was.
 import { el } from './dom.mjs';
+import { canStop } from './parts.mjs';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 /** How long it takes to get there and back; how much larger than usual words are shown at most, where there is much room for few of them; and how small a tool may become so that all of it can be seen at once. */
@@ -22,7 +23,7 @@ export class Large {
     Object.assign(this, { canvas, id: null, how: null, thing: null, first: null, left: 0, turn: 0, motion: null, boxes: new Map(), sizes: new Map(), key: '' });
     const button = (textContent, title, onclick, className = '') => el('button', { textContent, title, ariaLabel: title, onclick, className }), now = () => canvas.piece(this.id);
     this.name = el('b'); this.who = el('span', { className: 'who' }); this.says = el('small', { role: 'status' }); this.marks = el('span', { className: 'marks' });
-    this.change = button('Change', '', () => { const w = this.work; if (w) w.stop.abort(); else canvas.write(now(), this.change.getBoundingClientRect()); });
+    this.change = button('Change', '', () => { const w = this.work; if (w) canvas.stopWork(w.id); else canvas.write(now(), this.change.getBoundingClientRect()); });
     this.more = button('⋯', 'More', () => canvas.openMenu(now(), this.more)); this.back = button('', 'Back to the canvas', () => this.close(), 'fill on');
     this.line = el('div', { id: 'large', role: 'toolbar', hidden: true }, this.name, this.who, this.says, this.marks, this.change, this.more, this.back); canvas.root.append(this.line);
   }
@@ -137,7 +138,7 @@ export class Large {
   /** The line over it. It is drawn anew only where it changes, so that a press on it always counts. */
   draw() {
     const { canvas, id } = this, p = canvas.piece(id), f = canvas.frames.get(id), w = this.work; if (!p || !f) return this.close(); const put = (e, k, v) => { if (e[k] !== v) e[k] = v; };
-    const people = canvas.withIt(id), busy = people.find((o) => o.busy); if (canvas.naming?.id !== id) put(this.name, 'textContent', p.name); put(this.says, 'textContent', w?.state ?? (busy ? `${busy.name} is changing this` : '')); put(this.change, 'textContent', w ? 'Stop' : 'Change'); put(this.change, 'title', w ? 'Leave it as it is' : `Say what ${p.name} should do differently`);
+    const people = canvas.withIt(id), busy = people.find((o) => o.busy); if (canvas.naming?.id !== id) put(this.name, 'textContent', p.name); put(this.says, 'textContent', w?.state ?? (busy ? `${busy.name} is changing this` : '')); put(this.change, 'disabled', !!w && !canStop(w)); put(this.change, 'textContent', w ? 'Stop' : 'Change'); put(this.change, 'title', w ? 'Leave it as it is' : `Say what ${p.name} should do differently`);
     const marks = canvas.marks(p, f), key = JSON.stringify([id, canvas.narrow, people.map((o) => [o.name, o.color]), marks.map((m) => [m.textContent, m.title])]); if (key === this.key) return; this.key = key;
     this.who.replaceChildren(...people.map((o) => { const c = el('span', { textContent: canvas.narrow ? [...o.name][0]?.toUpperCase() : o.name, title: o.name }); c.style.setProperty('--c', o.color); return c; })); this.marks.replaceChildren(...marks);
   }
