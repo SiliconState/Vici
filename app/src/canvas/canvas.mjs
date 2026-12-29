@@ -277,10 +277,37 @@ export class Canvas {
   // --- a version that somebody writes by hand (code.mjs): it runs for them alone, until they save it or give it up
   /** Tries it out of sight. With nothing wrong it takes the tool's place, and what it writes by itself is held back until they touch it. Gives what went wrong, or null if something else came in between. */
   async draft(id, code) {
-    const p = this.piece(id), now = this.frames.get(id); if (!p || this.looking) return null; this.instead(id); const f = (this.drafting = new Frame(this, { ...p, code }, { trial: true })); this.coming.set(id, f); this.stage.append(f.el); f.el.classList.add('trying'); this.lay(p, f);
-    const seen = await f.drawn(8000); if (seen) await new Promise((r) => setTimeout(r, 150)); if (this.drafting === f) this.drafting = null; const begun = await this.begunIn(id); if (this.coming.get(id) !== f || this.looking) { f.close(); if (this.coming.get(id) === f) this.coming.delete(id); return null; } this.coming.delete(id); // some things fail only just after the start
-    const known = new Set(now?.problems.map((x) => x.text)), bad = f.problems.filter((x) => !known.has(x.text)); if (!seen && !f.dead) { bad.push({ text: 'It never finished loading: something in it goes on for ever.', line: null }); this.hurry(); } else if (seen && !seen.things && !p.dock) bad.push({ text: 'It draws nothing.', line: null });
-    if (bad.length) { f.close(); this.due(id); return bad; } const first = !this.written.has(id); this.written.set(id, code); f.stand(); this.settle(p, f, begun); this.tellAll('pieces'); if (first) this.tellOthers(); return [];
+    const p = this.piece(id), now = this.frames.get(id); if (!p || this.looking) return null;
+    this.instead(id);
+    const f = this.drafting = new Frame(this, { ...p, code }, { trial: true, later: true });
+    this.coming.set(id, f);
+    try {
+      f.go(); this.stage.append(f.el); f.el.classList.add('trying'); this.lay(p, f);
+      const seen = await f.drawn(8000);
+      if (seen) await new Promise((r) => setTimeout(r, 150)); // some things fail only just after the start
+      if (this.coming.get(id) !== f || this.looking) return null;
+      const begun = await this.begunIn(id);
+      if (this.coming.get(id) !== f || this.looking) return null;
+      const known = new Set(now?.problems.map((x) => x.text)), bad = f.problems.filter((x) => !known.has(x.text));
+      if (f.dead) return bad.length ? bad : [{ text: 'The preview stopped.', line: null }];
+      if (!seen) { bad.push({ text: 'It never finished loading: something in it goes on for ever.', line: null }); this.hurry(); }
+      else if (!seen.things && !p.dock) bad.push({ text: 'It draws nothing.', line: null });
+      if (bad.length) return bad;
+      const previous = this.written.get(id);
+      this.coming.delete(id); this.written.set(id, code);
+      try { this.settle(p, f, begun, true); }
+      catch (e) {
+        if (this.frames.get(id) !== f) {
+          if (previous === undefined) this.written.delete(id); else this.written.set(id, previous);
+        }
+        throw e;
+      }
+      this.tellAll('pieces'); if (previous === undefined) this.tellOthers(); return [];
+    } finally {
+      if (this.drafting === f) this.drafting = null;
+      if (this.coming.get(id) === f) this.coming.delete(id);
+      if (this.frames.get(id) !== f) { if (!f.dead) f.close(); this.due(id); }
+    }
   }
   /** Back to the one that is saved. */
   undraft(id) { if (this.drafting?.id === id) { this.drafting.close(); if (this.coming.get(id) === this.drafting) this.coming.delete(id); this.drafting = null; } if (this.written.delete(id)) { this.free(id); this.refresh(); this.tellOthers(); } else this.due(id); }
@@ -442,11 +469,17 @@ export class Canvas {
   }
   setAside(id) { const a = this.aside.get(id); this.aside.delete(id); return a && a.until > Date.now() ? a : null; }
   /** It has started, and takes its place: the one it has now, for somebody may have moved or renamed it meanwhile. `begun`: what somebody was in the middle of in the one before. */
-  settle(p, f, begun = null) {
-    const known = !!begun && !begun.secret, a = f.past ? null : this.setAside(p.id); if (a) begun = { rolls: [], page: [0, 0], ...begun, words: [...(begun?.words ?? []), ...a.words], ticks: [...(a.ticks ?? []), ...(begun?.ticks ?? [])], on: begun?.on ?? a.on };
-    const old = this.frames.get(p.id), now = this.piece(p.id) ?? p, { classList: is, style } = f.el, had = !!old && old !== f && this.where === old.el; this.frames.set(p.id, f); f.name = now.name; for (const k of ['tabindex', 'aria-hidden']) f.el.removeAttribute(k);
-    if (is.contains('trying')) { is.replace('trying', 'fresh'); this.lay(now, f); style.transition = 'none'; f.el.getBoundingClientRect(); style.transition = ''; } // it was tried out in a corner, unseen: it appears where it belongs, and does not fly there
-    const large = this.large.id === p.id && old !== f; if (large) is.add('sizing'); is.remove('fresh', 'stood'); this.lay(now, f); if (f.behind) f.post({ kept: this.keptFor(p.id) }); if (begun && old !== f) f.post({ takes: begun }); if (had && known) this.goTo(f.el); /* half a key is not for a version that may be by somebody else, and without an answer nobody knows whether it was one */ if (old && old !== f) old.close(large ? 3000 : this.narrow ? 0 : 300); if (large) this.large.anew(old); if (EDGES.has(now.dock) || this.narrow) this.layAll(); if (f.code === now.code && samePins(f.libs, now.libs)) this.stale.delete(p.id); this.drawHands();
+  settle(p, f, begun = null, preview = false) {
+    const known = !!begun && !begun.secret;
+    const old = this.frames.get(p.id), now = this.piece(p.id) ?? p, { classList: is, style } = f.el, had = !!old && old !== f && this.where === old.el; f.name = now.name; for (const k of ['tabindex', 'aria-hidden']) f.el.removeAttribute(k);
+    if (is.contains('trying')) { is.replace('trying', 'fresh'); this.lay(now, f, true); style.transition = 'none'; f.el.getBoundingClientRect(); style.transition = ''; } // it was tried out in a corner, unseen: it appears where it belongs, and does not fly there
+    const large = this.large.id === p.id && old !== f; if (large) is.add('sizing'); is.remove('fresh', 'stood'); this.lay(now, f, true);
+    // Until layout succeeds the old frame still owns this slot. A failed
+    // installation must not release trial writes or personal preferences.
+    this.frames.set(p.id, f);
+    if (f.trial) f.activate(preview);
+    const a = f.past ? null : this.setAside(p.id); if (a) begun = { rolls: [], page: [0, 0], ...begun, words: [...(begun?.words ?? []), ...a.words], ticks: [...(a.ticks ?? []), ...(begun?.ticks ?? [])], on: begun?.on ?? a.on };
+    if (f.behind) f.post({ kept: this.keptFor(p.id) }); if (begun && old !== f) f.post({ takes: begun }); if (had && known) this.goTo(f.el); /* half a key is not for a version that may be by somebody else, and without an answer nobody knows whether it was one */ if (old && old !== f) old.close(large ? 3000 : this.narrow ? 0 : 300); if (large) this.large.anew(old); if (EDGES.has(now.dock) || this.narrow) this.layAll(); if (f.code === now.code && samePins(f.libs, now.libs)) this.stale.delete(p.id); this.drawHands();
     const l = this.looked; if (l?.id === p.id && this.went <= l.at && Date.now() - l.at < 15_000) this.look_(l.id, l.born);
   }
 
@@ -490,8 +523,8 @@ export class Canvas {
   paper() { const { x, y, k } = this.cam, s = this.stage.style; let by = 80 * k; while (by < 44) by *= 2; while (by > 110) by /= 2; s.backgroundPosition = `${x}px ${y}px, ${x}px ${y}px, 0 0`; s.backgroundSize = `${by}px ${by}px, ${by}px ${by}px, auto`; }
   /** This browser tells the see-through layer on top of every finger, and not the tool that lies under it. So from now on the layers lie under the tools here: less is seen of where the others point, and one can draw and drag. */
   sink() { if (this.sunk) return; this.sunk = true; this.root.classList.add('sunk'); this.layAll(); }
-  lay(p, f) {
-    const s = f.el.style, over = f.at ?? {}, box = { ...p, ...over }; f.dock = p.dock; f.el.dataset.dock = p.dock ?? ''; if (this.large.id === p.id && !f.trial) return this.large.lay(f); f.el.classList.remove('large');
+  lay(p, f, installing = false) {
+    const s = f.el.style, over = f.at ?? {}, box = { ...p, ...over }; f.dock = p.dock; f.el.dataset.dock = p.dock ?? ''; if (this.large.id === p.id && (installing || !f.trial)) return this.large.lay(f); f.el.classList.remove('large');
     if (p.dock === 'back' || p.dock === 'over') { s.cssText = `z-index:${p.dock === 'back' ? (this.sunk ? -2 : 0) : this.sunk ? -1 : 900000}`; return; }
     if (EDGES.has(p.dock)) {
       const m = this.rim, { w, h } = this.roomOf(p, f), side = p.dock === 'left' || p.dock === 'right';
@@ -1324,7 +1357,11 @@ export class Canvas {
     if (!f.dead && f.thinking === approval) f.post({ feed: ['thinking', this.thinkingOf(f), f.activity.id] });
   }
   tellThinkingNow() { for (const f of this.running()) if (f.thinking && !f.trial) void this.sendThinking(f); }
-  tellAll(what, v) { for (const f of this.running()) if (f.feeds.has(what)) f.sendFeed(what, v ??= this.feedOf(what)); }
+  tellAll(what, v) {
+    // Shared changes and private previews both change what a check would run.
+    if (what === 'pieces') this.space.tell('pieces');
+    for (const f of this.running()) if (f.feeds.has(what)) f.sendFeed(what, v ??= this.feedOf(what));
+  }
   trouble(f, p) { if (!f.trial && !f.poke) { console.warn(`[${f.name}]`, p.text, p.line ?? ''); if (this.written.has(f.id)) this.onDraft?.(f.id, p); } }
 
   /** Whether a library is what its name says. It is kept under the fingerprint of its text, and anybody here may write in it. */

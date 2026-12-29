@@ -46,7 +46,7 @@ export class Frame {
       if (this.port || this.dead || this.el !== el) return; if (++this.tries > 4) { this.trouble('This browser could not start it in a sealed frame.'); return this.show(null); }
       this.el = el.cloneNode(); this.el.tool = this; el.replaceWith(this.el); this.again();
     };
-    el.addEventListener('load', () => { if (this.el !== el) return; clearTimeout(this.watch); this.watch = setTimeout(next, 1000 * 2 ** this.tries); }); this.watch = setTimeout(next, 20_000);
+    el.addEventListener('load', () => { if (this.dead || this.el !== el) return; clearTimeout(this.watch); this.watch = setTimeout(next, 1000 * 2 ** this.tries); }); this.watch = setTimeout(next, 20_000);
   }
   /** What it drew, or nothing once it has had its code for this long. The time it waits to be started is not held against it. */
   drawn(ms) { return Promise.race([this.shown, this.began.then(() => new Promise((r) => setTimeout(r, ms, null)))]); }
@@ -73,6 +73,7 @@ export class Frame {
   names(kind) { return ["'", '"', '`'].some((q) => this.code.includes(q + kind)); }
 
   hear(m) {
+    if (this.dead) return;
     const { host } = this; this.heard = Date.now(); if (m.pong) return;
     if (m.hello) { if (this.contained !== null) return; this.contained = m.hello.contained === true; return host.mayRun(this).then((yes) => { if (yes) this.become(); }); }
     if (m.shown) { host.starting(this, false); this.seen = m.shown; if (!this.trial) host.suspect = this.id; return this.show(m.shown); }
@@ -111,7 +112,12 @@ export class Frame {
     if (m.do === 'file') return this.post({ answer: m.id, value: 'file:try' });
     if (m.do === 'type') return this.post({ answer: m.id, value: { text: String(m.args?.[2] ?? ''), wait: 300 } });
     if (m.do === 'bytes' && this.host.state.get(String(m.args?.[0]))) return this.does(m); // only looked at
-    if (m.id && m.do !== 'set') this.post({ answer: m.id, value: null });
+    // Clicks in the disposable copy count for drift checks, never for publication.
+    if (m.do === 'set') {
+      if (this.trial) this.write(m.id, m.args?.[0], m.args?.[1]);
+      return;
+    }
+    if (m.id) this.post({ answer: m.id, value: null });
   }
 
   does(m) {
@@ -193,7 +199,7 @@ export class Frame {
     const { host } = this, bad = host.wrongWrite(v);
     if (bad) { this.trouble(bad); return this.post({ saved: n, records: Object.keys(Object(v)).map((id) => [id, host.row(id)]) }); }
     if (host.looking && !this.trial) { if (Date.now() - this.lastInput < 1500) host.refused(BACK); return this.post({ saved: n, records: Object.keys(v).map((id) => [id, host.row(id)]) }); }
-    if (this.trial || this.quiet) return void this.held.push([v, was]);
+    if (this.trial || this.quiet) return void this.held.push([v, was, n]);
     for (const [id, fields] of Object.entries(v)) { for (const f of Object.keys(fields)) { const k = `${id}|${f}`, x = was?.[id]?.[f]; if (typeof x !== 'string' && typeof x !== 'boolean') this.based.delete(k); else if (!(f in (this.out[id] ?? {}))) this.based.set(k, x); } this.out[id] = { ...this.out[id], ...fields, ...(this.out[id]?.$gone === true && !('$gone' in fields) && { $gone: false }) }; }
     for (const id of Object.keys(v)) if (host.space.state.get(id)) this.knew.add(id); else this.knew.delete(id);
     this.upto = n;
@@ -236,7 +242,7 @@ export class Frame {
   /** Something was typed in a text that others may be typing in too. The answer is the text as it is by then. */
   async type(n, id, f, text, was, caret, unknown) {
     const { host } = this; if (typeof id !== 'string' || typeof f !== 'string' || typeof text !== 'string') return; const bad = f[0] === '$' || f === 'id' ? 'That is not a field.' : host.wrongWrite({ [id]: { [f]: text } });
-    if (this.trial && !bad) { this.held.push([{ [id]: { [f]: text } }, { [id]: { [f]: was } }]); return this.post({ answer: n, value: { text, wait: 300 } }); }
+    if (this.trial && !bad) { this.held.push([{ [id]: { [f]: text } }, { [id]: { [f]: was } }, n]); return this.post({ answer: n, value: { text, wait: 300 } }); }
     if (this.out[id]) this.flush(); // what it wrote before that comes first: it may be the record itself
     try { if (bad) throw Error(bad); if (!this.calm()) throw Error('stuck'); if (!(host.looking && this.past)) await host.space.type(id, f, text, { was: typeof was === 'string' ? was : null, caret: Number.isInteger(caret) ? caret : null, why: this.name, unknown: unknown === true }); this.post({ answer: n, value: { text: host.textOf(id, f), wait: !host.company() ? 900 : [...host.carets.values()].some((c) => c.id === id && c.f === f) ? 300 : 700 } }); }
     catch (e) { if (e.message !== 'stuck') this.trouble('Not saved: ' + e.message); if (!host.space.may('set', { [id]: {} })) host.refused(e.message); this.post({ records: [[id, host.row(id)]] }); this.post({ answer: n, error: e.message }); }
@@ -258,16 +264,17 @@ export class Frame {
     });
   }
   look() { return this.request('look'); }
-  /** A subscription to trial examples is not permission for the real feed. */
-  real() {
+  /** Only after layout: replace the example feed with a real subscription.
+   * An unsaved preview stays quiet until somebody touches it. */
+  activate(preview) {
     this.trial = false;
+    this.quiet = preview;
     this.from = this.host.author?.(this.id) ?? this.from;
     this.post({ real: true });
     if (this.activity) this.feed('thinking', this.activity.id);
+    if (preview) { for (const m of this.waits.splice(0)) this.does(m); }
+    else this.free();
+    if (this.keptHere) this.host.keepFor(this.id, this.keptHere, this);
   }
-  /** The trial went well, and it takes the tool's place, but it is not saved yet. */
-  stand() { this.quiet = true; this.real(); for (const m of this.waits.splice(0)) this.does(m); if (this.keptHere) this.host.keepFor(this.id, this.keptHere, this); }
-  free() { this.quiet = false; const w = this.waits ?? []; this.waits = null; for (const m of w) this.does(m); for (const [v, was] of this.held.splice(0)) this.write(++this.n + 1e9, v, was); }
-  /** The trial went well: it is the real piece now, and what it wrote while being tried is written. */
-  accept() { this.real(); this.free(); if (this.keptHere) this.host.keepFor(this.id, this.keptHere, this); }
+  free() { this.quiet = false; const w = this.waits ?? []; this.waits = null; for (const m of w) this.does(m); for (const [v, was, n] of this.held.splice(0)) this.write(n, v, was, true); }
 }

@@ -23,7 +23,6 @@ class ExampleFrame extends Frame {
     this.el.setAttribute('sandbox', 'allow-scripts');
     this.example = example; this.writes = new Map(); this.actions = new Set(); this.files = new Map();
     this.invalid = (fields) => canvas.wrongWrite(fields);
-    this.go();
   }
   hear(m) {
     if (this.dead) return;
@@ -81,10 +80,10 @@ async function run(canvas, p, example, snapshot, signal) {
   catch (e) { return fail(e.message); }
   signal?.throwIfAborted();
   const frame = new ExampleFrame(canvas, p, example, snapshot, libraries), stop = () => frame.close();
-  frame.el.classList.add('trying'); canvas.stage.append(frame.el); canvas.lay(p, frame);
-  signal?.addEventListener('abort', stop, { once: true });
   let timeout;
   try {
+    frame.go(); frame.el.classList.add('trying'); canvas.stage.append(frame.el); canvas.lay(p, frame);
+    signal?.addEventListener('abort', stop, { once: true });
     signal?.throwIfAborted();
     const drawn = await Promise.race([frame.shown, new Promise((ok) => { timeout = setTimeout(ok, 6500, null); })]);
     if (!drawn) return fail(frame.problems[0]?.text ?? 'Could not render the example.');

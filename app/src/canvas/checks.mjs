@@ -12,12 +12,13 @@ const reports = (results) => results.map(({ example, before, after }) => el('det
   el('b', { textContent: 'Before' }), el('pre', { textContent: describe(before) }),
   el('b', { textContent: 'After' }), el('pre', { textContent: describe(after) })));
 
+function unchanged(canvas, before) {
+  const latest = canvas.piece(before.id);
+  return latest?.code === before.code && latest.saved === before.saved && samePins(latest.libs, before.libs);
+}
+
 export function examplesFor(sheet, p) {
   const { canvas } = sheet, { id } = p;
-  const unchanged = (before) => {
-    const latest = canvas.piece(id);
-    return latest?.code === before.code && latest.saved === before.saved && samePins(latest.libs, before.libs);
-  };
   const examples = canvas.mine.examples ??= {}, list = el('div'), results = el('div'), notice = label('');
   const input = field('Type this into its first field', 'textarea'), button = field('Press this button, if any'), expected = field('Then it must show this'), count = field('Records written (optional)', 'input', { type: 'number', min: 0 });
   const url = field('The address, exactly', 'input', { type: 'url' }), response = field('What the page answers', 'textarea');
@@ -65,7 +66,7 @@ export function examplesFor(sheet, p) {
     try {
       const r = await observe(canvas, now, action(), signal);
       if (signal.aborted) return;
-      if (before !== form() || !unchanged(now)) { notice.textContent = 'Something changed. Try again.'; return; }
+      if (before !== form() || !unchanged(canvas, now)) { notice.textContent = 'Something changed. Try again.'; return; }
       results.append(el('pre', { textContent: describe(r) }));
       const line = r.ok && r.output.split(/\r?\n/).map((s) => s.trim()).findLast(Boolean);
       if (line && !expected.value && line.length <= expected.maxLength) { expected.value = line; exact.firstChild.checked = true; }
@@ -100,7 +101,7 @@ export function examplesFor(sheet, p) {
       const tested = await compareExamples(canvas, { ...now, code: now.saved }, now.code, structuredClone(examples[id]), signal);
       await canvas.refreshRules();
       if (signal.aborted || !current()) return;
-      if (!unchanged(now)) { notice.textContent = 'The tool changed. Test it again.'; return; }
+      if (!unchanged(canvas, now)) { notice.textContent = 'The tool changed. Test it again.'; return; }
       results.replaceChildren(...reports(tested)); notice.textContent = tested.every((r) => r.after.ok) ? 'All of them work' : 'Not all of them work';
     } catch (e) { if (!signal.aborted) notice.textContent = e.message; }
     finally { if (!signal.aborted) { testing = null; tryOne.disabled = false; run.disabled = !examples[id]?.length; } }
@@ -121,26 +122,34 @@ export function checkConnection(sheet, source) {
   const reader = el('select', { ariaLabel: 'Tool to read' }, others.map((p) => el('option', { value: p.id, textContent: `${p.name} · ${p.id.slice(7)}` })));
   const button = field('Button to press'), expected = field('New line the other tool must show');
   const status = el('p', { role: 'status' }), result = el('div'), stop = new AbortController();
+  const stale = 'A tool changed. Check again.';
+  let tested;
+  const clear = (message = '') => { tested = null; result.replaceChildren(); status.textContent = message; };
+  for (const field of [button, reader, expected]) field.oninput = () => clear();
   const run = sheet.button('Try on copies', async () => {
+    clear();
     if (!button.value.trim()) return button.focus();
     if (!expected.value.trim()) return expected.focus();
     const a = canvas.piece(source.id), b = canvas.piece(reader.value);
     if (!a || !b) { status.textContent = 'A tool was removed.'; return; }
+    const current = () => unchanged(canvas, a) && unchanged(canvas, b);
+    tested = current;
     const fields = [run, button, reader, expected];
-    fields.forEach((f) => f.disabled = true); result.replaceChildren(); status.textContent = 'Checking…';
+    fields.forEach((f) => f.disabled = true); status.textContent = 'Checking…';
     try {
       const r = await connection(canvas, a, b, button.value.trim(), expected.value.trim(), stop.signal);
       if (stop.signal.aborted) return;
-      if ([a, b].some((p) => canvas.piece(p.id)?.code !== p.code)) { status.textContent = 'A tool changed. Check again.'; return; }
+      if (tested !== current || !current()) { clear(stale); return; }
       status.textContent = r.ok ? 'The new line appeared.' : 'The expected line did not appear.';
       const show = (name, value) => [el('b', { textContent: name }), el('pre', { textContent: value.slice(0, 1200) })];
       result.append(...show('Before', r.before), ...show('Button result', describe(r.action)), ...show('After', r.after));
-    } catch (e) { status.textContent = e.message; }
+    } catch (e) { if (!stop.signal.aborted) status.textContent = tested === current && current() ? e.message : stale; }
     finally { fields.forEach((f) => f.disabled = false); }
   }, 'primary');
   const d = sheet.dialog('Check a connection', label(`Press one button in ${source.name}, then open the other tool with the changed records. Nothing is saved. Only ordinary additions and updates are supported.`),
     el('div', { className: 'examples' }, button, reader, expected), sheet.row(run), status, result);
-  const close = d.remove; d.remove = () => { stop.abort(); close(); };
+  const off = canvas.space.on('pieces', () => { if (tested && !tested()) clear(stale); });
+  const close = d.remove; d.remove = () => { off(); stop.abort(); close(); };
 }
 
 function neighbors(canvas, p) {

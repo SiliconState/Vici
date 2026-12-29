@@ -243,6 +243,61 @@ try {
     assert.equal((await row(id)).libs[url], latest);
     await until('the latest library runs', async () => (await x.seen('Times')).includes('Tuesday'));
   });
+  await check('a second tool failing during layout closes both pairs, including the already registered trial', async () => {
+    reply = html('First copy', '<b>First</b>') + '\n' + html('Second copy', '<b>Second</b>');
+    const result = await p.run(async () => {
+      const c = app.canvas, lay = c.lay, frames = new Set();
+      c.lay = function (p, f) {
+        if (f.trial && ['First copy', 'Second copy'].includes(f.name)) {
+          frames.add(f);
+          if (f.name === 'Second copy' && f.poke) throw Error('layout failed');
+        }
+        return lay.call(c, p, f);
+      };
+      try {
+        const work = await c.build('make First copy and Second copy');
+        return [work.ok, work.says, frames.size, [...frames].every((f) => f.dead && !f.el.isConnected && !c.coming.has(f.id) && !c.piece(f.id))];
+      } finally { c.lay = lay; }
+    });
+    assert.deepEqual(result, [false, 'layout failed', 4, true]);
+  });
+  await check('a manual preview failing during layout releases the hidden frame and its registration', async () => {
+    const previewAt = (install) => p.run(async (id, install) => {
+      const c = app.canvas, lay = c.lay, before = c.frames.get(id);
+      let preview;
+      c.lay = function (p, f) {
+        if (f.trial && f.id === id) preview = f;
+        if (f === preview && install === !f.el.classList.contains('trying')) throw Error('preview failed');
+        return lay.call(c, p, f);
+      };
+      try {
+        await c.draft(id, '<h2>New preview</h2><script>piece.keep({previewOnly:true})</script>');
+      } catch (e) {
+        return [e.message, preview.dead, preview.el.isConnected, c.coming.has(id), !!c.drafting, c.frames.get(id) === before, c.written.has(id), !!c.keptFor(id).previewOnly];
+      } finally { c.lay = lay; c.undraft(id); }
+    }, a, install);
+    for (const install of [false, true]) assert.deepEqual(await previewAt(install), ['preview failed', true, false, false, false, true, false, false]);
+  });
+  await check('an installation failure cannot release a trial write as well as the replacement’s startup write', async () => {
+    reply = html('Register', '<h2>Register</h2><script>space.add("arrival", {place:"Here"})</script>');
+    const result = await p.run(async () => {
+      const c = app.canvas, lay = c.lay;
+      let trial;
+      c.lay = function (p, f) {
+        if (f.name === 'Register' && f.trial && !f.poke) trial = f;
+        if (f === trial && !f.el.classList.contains('trying')) throw Error('installation failed');
+        return lay.call(c, p, f);
+      };
+      try {
+        const work = await c.build('make Register');
+        return [trial.dead, trial.el.isConnected, c.coming.get(trial.id) === trial, work.ok, work.says];
+      } finally { c.lay = lay; }
+    });
+    assert.deepEqual(result.slice(0, 4), [true, false, false, true]);
+    assert.match(result[4], /was saved.*installation failed/);
+    await until('replacement wrote', () => p.run(() => app.canvas.pieces().some(({ id, name }) => name === 'Register' && app.canvas.frames.get(id)?.seen) && app.space.state.list('arrival').length));
+    assert.equal(await p.run(() => app.space.state.list('arrival').length), 1);
+  });
   await check('a trial superseded just before acceptance cannot release its held writes', async () => {
     const id = '_piece:times';
     const code = (await row(id)).code + '<script>space.set("clock:seen", { day:window.day })</script>';
@@ -412,7 +467,7 @@ try {
     assert.equal((await x.last()).state, 'Tools tried separately');
     const id = (await x.piece('Arrivals')).id, to = (await x.piece('Counter')).id;
     const history = () => p.run(() => app.space.history.log.size);
-    const check = async (expected, status) => {
+    const check = async (expected, status, update) => {
       const n = await history();
       await p.run((id) => app.canvas.openMenu(app.canvas.piece(id), document.body), id);
       await press('Code & checks'); await press('Check a connection');
@@ -421,14 +476,45 @@ try {
         d.querySelector('select').value = to;
         const [button, line] = d.querySelectorAll('input'); button.value = 'Arrive'; line.value = expected;
       }, to, expected);
-      await press('Try on copies'); await shown(status);
-      assert.equal(await history(), n);
-      await p.run(() => document.querySelector('.dialog').remove());
+      await p.run(async (update) => {
+        [...document.querySelectorAll('.dialog button')].find((b) => b.textContent === 'Try on copies').click();
+        if (update) await app.space.set(update);
+      }, update);
+      try {
+        await shown(status);
+        assert.equal(await history(), n + (update ? 1 : 0));
+        if (update) assert.equal(await p.run(() => document.querySelectorAll('.dialog pre').length), 0);
+        if (status === 'The new line appeared.') {
+          const changed = await p.run((id) => {
+            const c = app.canvas, d = document.querySelector('.dialog');
+            try {
+              c.wear(id, c.piece(id).code + '<!-- private revision -->');
+              return [d.querySelector('[role=status]').textContent, d.querySelectorAll('pre').length];
+            } finally { c.wear(id, null); }
+          }, id);
+          assert.deepEqual(changed, ['A tool changed. Check again.', 0]);
+        }
+      } finally { await p.run(() => document.querySelector('.dialog').remove()); }
     };
     await check('5 people', 'The expected line did not appear.');
     await put({ [to]: { code: counter('arrived') }, 'party:existing': { arrived: 9 } });
     await check('14 people', 'The new line appeared.');
     await check('9 people', 'already there before the action');
+    // Same HTML; the reader's pinned script changes while the copies are running.
+    const url = 'https://cdn.jsdelivr.net/counter.js';
+    const code = `<script src="${url}"></script>` + counter('arrived').replace('r.arrived', 'r[window.field]');
+    const version = (field) => p.run(async (url, field, code, id) => {
+      const c = app.canvas, { web, shelf } = c;
+      try {
+        c.shelf = null; c.web = async () => new Response(`window.field="${field}"`);
+        const { hash, text } = await c.library(url);
+        return { [id]: { code, libs: { [url]: hash } }, ['_lib:' + hash]: { url, text } };
+      } finally { c.web = web; c.shelf = shelf; }
+    }, url, field, code, to);
+    await put(await version('arrived'));
+    await check('14 people', 'The new line appeared.');
+    await check('14 people', 'A tool changed. Check again.', await version('present'));
+    await check('14 people', 'The expected line did not appear.');
     await put({ [id]: { code: source + `<script>if (space.me.name==='Example') space.set('party:extra',{arrived:1})</script>` } });
     await check('14 people', 'source writes on startup');
     assert.equal(await p.run(() => app.space.state.list('party').length), 1);

@@ -1,6 +1,6 @@
 // From words to working pieces: a model writes, the host runs the result out of sight and tries it like a person would, what
 // goes wrong is sent back to be mended, and only what works takes its place, for everyone at once.
-import { Frame } from './frame.mjs';
+import { trials } from './trials.mjs';
 import { samePins } from '../core/state.mjs';
 import { guardExamples } from './examples.mjs';
 import { reconnect, session } from './session.mjs';
@@ -8,6 +8,7 @@ import { mergeReply, reverses } from './conflicts.mjs';
 import { DECIDE_REPAIR, EITHER, NO_PIECE, ONE_PART, brief, complaint, drift, edited, readAnswer, speaksOf, wantsWords } from './guide.mjs';
 import { compared } from './diff.mjs'; import { pace } from './parts.mjs'; import { Trail } from './trail.mjs'; import { shortId } from '../core/space.mjs'; import { TOKENS, asLook } from './theme.mjs'; import { listed } from './listed.mjs';
 const ROUNDS = 4, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), same = (a, b) => a?.trim().toLowerCase() === b?.trim().toLowerCase();
+const trialWrites = ({ frame, poke }) => [...frame.held, ...poke.held].map(([v]) => v);
 
 const ended = (s) => (/[.!?…]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
 /** The first words of an answer, up to where a sentence ends. */
@@ -88,7 +89,8 @@ export async function make(host, { text, words = text, target = null, recent = n
   if (target && !here(target)) throw Error('The tool this was for is no longer here.');
   const active = sessionId && await session(host, sessionId, context, { just, recent, near, target }, signal, resume);
   let { messages } = context; target = here(target); recent = here(recent);
-  const box = spotFor(host, near ?? (target && !target.dock ? [target.x + target.w + 24, target.y] : null)); let live = [], asked = false, tried = false, told = '', wears = null, needsWhole = false; const drop = () => { for (const t of live.splice(0)) { t.frame?.close(); t.poke?.close(); if (t.frame && host.coming.get(t.id) === t.frame) host.coming.delete(t.id); host.due(t.id); } };
+  const box = spotFor(host, near ?? (target && !target.dock ? [target.x + target.w + 24, target.y] : null)); let asked = false, tried = false, told = '', wears = null, needsWhole = false;
+  const batch = trials(host), { drop } = batch;
   if (resume) {
     const step = resume.step;
     ({ asked, tried, told, wears, needsWhole = false } = step); messages = [...messages, ...step.extra];
@@ -189,7 +191,10 @@ export async function make(host, { text, words = text, target = null, recent = n
       }
       for (let times = 1; ; times++) { // once more if somebody has changed the same tool meanwhile
         show({ state: 'Trying it out', words: answer.text.length }, true); trail.add('try', listed(plan.map((p) => p.name)), '', { on: true });
-        live = await Promise.all(plan.map((p) => tryOut(host, p, signal, { first: round === 1, pieces }))); signal.throwIfAborted();
+        signal.throwIfAborted();
+        const live = plan.map(batch.start);
+        await Promise.all(live.map((t) => tryOut(host, t, signal, { first: round === 1, pieces })));
+        signal.throwIfAborted();
         const bad = live.filter((t) => t.problems.length), broken = live.filter((t) => t.broken), wrong = bad.flatMap((t) => t.problems.map((x) => x.text));
         trail.rest({ ok: !bad.length, name: `${listed(plan.map((p) => p.name))}: ${bad.length ? `${wrong.length === 1 ? 'one thing goes' : `${wrong.length} things go`} wrong` : 'it works'}`, text: wrong.join('\n') });
         if (bad.length && !schemaOnly && again(`I ran it. This went wrong:\n${bad.map((t) => `In ${t.name}:\n${complaint(t.problems, t.code)}`).join('\n')}\n${DECIDE_REPAIR}`, ROUNDS, 'what went wrong', true)) { drop(); continue rounds; }
@@ -228,7 +233,7 @@ export async function make(host, { text, words = text, target = null, recent = n
             const conflict = conflicts.get(t.id);
             if (conflict && reverses(conflict, t)) throw Error(`The retry would undo a recent edit to ${t.name}. Nothing was changed. Check both versions before trying again.`);
           }
-          live = []; for (const t of now) { t.poke?.close(); if (host.coming.get(t.id) !== t.frame) { t.frame.whole(); t.frame.behind = true; } /* something else was tried in its place meanwhile, and it was told of nothing */ host.coming.set(t.id, t.frame); }
+          now.forEach(batch.ready);
           // The queue can still be busy when Stop is pressed. Check again at the head of it.
           const ready = (notes) => {
             if (notes) checkPermission?.inNotes?.(notes);
@@ -246,22 +251,18 @@ export async function make(host, { text, words = text, target = null, recent = n
             if (!moved.length) committing();
             return !moved.length;
           };
-          let is = false;
-          try {
-            if (Object.keys(v).length) {
-              const current = async () => {
-                if (checkPermission) await checkPermission(); // refreshes the examples too
-                else if (now.some((t) => t.was)) await host.refreshRules();
-                return ready();
-              };
-              await host.space.set({ ...v, ...tells(whole, made) }, words, true, current);
-            }
-            if (just && !moved.length) {
-              await checkPermission?.();
-              await host.savePersonal(worn, ready);
-            }
-            is = !moved.length;
-          } finally { if (!is) live = now; }
+          if (Object.keys(v).length) {
+            const current = async () => {
+              if (checkPermission) await checkPermission(); // refreshes the examples too
+              else if (now.some((t) => t.was)) await host.refreshRules();
+              return ready();
+            };
+            await host.space.set({ ...v, ...tells(whole, made) }, words, true, current);
+          }
+          if (just && !moved.length) {
+            await checkPermission?.();
+            await host.savePersonal(worn, ready);
+          }
         }
         if (moved.length) { // nobody's work is written over by an answer that did not know of it
           for (const t of moved) present(t);
@@ -280,28 +281,33 @@ export async function make(host, { text, words = text, target = null, recent = n
           if (again(moved.map((t) => MOVED(here(t), schemaOnly ? 'Another person' : host.nameOf(by(t, 'code')))).join('\n\n'), ROUNDS + 1, 'that somebody has changed it meanwhile')) continue rounds;
           const [has, they] = who(by(moved[0], 'code')); throw Error(`${has} changed ${moved[0].name} meanwhile. It is as ${they} left it: ask again.`);
         }
+        const failed = [];
         await Promise.all(now.map(async (t) => { // each as soon as nobody is busy in the one before it
-          const begun = t.was ? await host.begunIn(t.id, 1200, 8000) : null, is = host.piece(t.id); if (host.coming.get(t.id) === t.frame) host.coming.delete(t.id);
-          if (t.frame.dead || is?.code !== t.code || !samePins(t.frame.pins, is.libs)) return t.frame.close(); // turned away, changed again or removed meanwhile, or this person sees a version of their own, and that stays
-          if (t.was && t.frame.behind) { t.frame.close(); return host.bring(is, host.frames.get(t.id), { pause: 1200, most: 8000, again: 1 }); } // it is run once more, with all that the one before has kept for them until now
+          const begun = t.was ? await host.begunIn(t.id, 1200, 8000) : null, is = host.piece(t.id);
+          if (t.frame.dead || is?.code !== t.code || !samePins(t.frame.pins, is.libs)) return batch.release(t); // turned away, changed again or removed meanwhile, or this person sees a version of their own, and that stays
+          if (t.was && t.frame.behind) { batch.release(t); return host.bring(is, host.frames.get(t.id), { pause: 1200, most: 8000, again: 1 }); } // it is run once more, with all that the one before has kept for them until now
           t.frame.at = null;
           t.frame.libs = is.libs;
-          t.frame.accept();
-          host.settle(is, t.frame, begun);
+          // The revision is already published. If installation fails, refresh
+          // from that revision instead of offering to submit the same request.
+          try { host.settle(is, t.frame, begun); }
+          catch (e) { failed.push(`${t.name} was saved but could not be displayed here: ${e.message}`); }
+          finally { batch.release(t); }
         }));
         host.refresh(); const born = now.filter((t) => !t.was && !t.dock).at(-1), other = now.find((t) => !t.dock); let away = null;
         if (part) { if (born) away = host.inView(born.id) ? null : born.id; } else if (born ?? (!target && other)) { const { id } = born ?? other; if (!born) back(); stay = true; if (gone()) away = host.inView(id) ? null : id; else host.lookAt(id, !!born); if (born && !gone()) host.focus(id, target?.id ?? null); }
+        if (failed.length) return { ok: true, thinking, outcome: 'Needs attention', says: failed.join(' '), whole, pieces: now.map((t) => t.id), made, away };
         return { ok: true, thinking, outcome: left.length ? 'Needs attention' : now.length > 1 ? 'Tools tried separately' : checked ? 'Done, and your examples work' : 'Done', says, whole, pieces: now.map((t) => t.id), made, away };
       }
     }
   } finally {
+    signal.removeEventListener('abort', drop); drop();
     trail.rest(); if (!stay && !part) back(); active?.close();
     const end = () => { if (!host.gone) talk.end?.(); };
     // Don't delay the next attempt, but let the old engine turn release its
     // thread first. It might even still be opening when the update arrives.
     if (pending && signal.aborted) Promise.resolve(pending).then(end, end);
     else end();
-    drop(); signal.removeEventListener('abort', drop);
   }
 }
 
@@ -380,25 +386,32 @@ async function through(f, signal) {
 }
 
 /** Runs a piece twice, unseen: one copy to look at and keep, one to click through. What either writes goes nowhere yet. */
-async function tryOut(host, p, signal, { first, pieces }) {
-  const ran = p.was && host.frames.get(p.id), old = ran && ran.code === p.was.code && samePins(ran.libs, p.was.libs) ? ran : null, /* or it would be held against another version than the one it grew out of */ frame = new Frame(host, p, { trial: true }), poke = new Frame(host, p, { trial: true, poke: true }); frame.at = p.was ? null : { x: p.x, y: p.y, w: p.w, h: p.h };
-  for (const f of [frame, poke]) { host.stage.append(f.el); f.el.classList.add('trying'); host.lay(p, f); }
-  host.instead(p.id); host.coming.set(p.id, frame); const t = { ...p, frame, poke, problems: [], broken: false };
-  const unless = (p) => Promise.race([p, new Promise((r) => (signal.aborted ? r(null) : signal.addEventListener('abort', () => r(null), { once: true })))]);
-  const [seen, second] = await Promise.all([unless(frame.drawn(9000)), unless(poke.drawn(9000))]);
+async function tryOut(host, t, signal, { first, pieces }) {
+  const { frame, poke } = t, ran = t.was && host.frames.get(t.id);
+  const old = ran && ran.code === t.was.code && samePins(ran.libs, t.was.libs) ? ran : null;
+  // Closing a frame settles drawn() and any outstanding requests.
+  const [seen, second] = await Promise.all([frame.drawn(9000), poke.drawn(9000)]);
   const tried = second ? await through(poke, signal) : [];
-  await unless(Promise.race([Promise.all([frame, poke].flatMap((f) => [...(f.spreads ?? [])].map((job) => job.first))), sleep(6000)])); await sleep(120); // heavy work shows whether it goes well with its first answer
-  if (!tried && !signal.aborted) t.problems.push({ text: `It stopped answering${poke.doing ? ` when I ${poke.doing}` : ''}: something in it goes on for ever.`, line: null });
+  const jobs = [frame, poke].flatMap((f) => [...(f.spreads ?? [])].map((job) => job.first));
+  if (jobs.length && !signal.aborted) {
+    let end, timer;
+    const stopped = new Promise((ok) => { end = ok; signal.addEventListener('abort', end, { once: true }); });
+    try { await Promise.race([Promise.all(jobs), stopped, new Promise((ok) => { timer = setTimeout(ok, 6000); })]); }
+    finally { clearTimeout(timer); signal.removeEventListener('abort', end); }
+  }
+  await sleep(120); signal.throwIfAborted();
+  if (frame.dead && poke.dead) { t.broken = true; return; }
+  if (!tried) t.problems.push({ text: `It stopped answering${poke.doing ? ` when I ${poke.doing}` : ''}: something in it goes on for ever.`, line: null });
   const did = new Set(); for (const x of [...frame.problems, ...poke.problems]) { const words = x.text + (x.doing ? ` This happened when I ${x.doing}.` : ''); if (!did.has(x.text)) { did.add(x.text); t.problems.push({ text: words, line: x.line }); } }
   if (!seen || !tried) { t.broken = !signal.aborted; host.beatAt = Date.now(); for (const f of host.frames.values()) if (f.port) { f.heard = Math.min(f.heard, Date.now() - 6000); f.post({ ping: true }); } } // the others may be held up too: see soon
   if (frame.dead || frame.unavailable || poke.unavailable) t.broken = true; // turned away, and why is among its problems
   else if (!seen) { t.broken = true; t.problems.push({ text: 'It did not finish loading: something in it runs forever, or never lets the page load.', line: null }); }
-  else if (seen.things === 0 && !p.dock) { t.broken = true; t.problems.push({ text: 'The page is empty: nothing was drawn.', line: null }); }
+  else if (seen.things === 0 && !t.dock) { t.broken = true; t.problems.push({ text: 'The page is empty: nothing was drawn.', line: null }); }
   if (seen && frame.problems.length && !seen.text.trim() && seen.things < 3) t.broken = true;
-  for (const x of drift([...frame.held, ...poke.held].map(([v]) => v), (kind) => (host.hidden(kind) ? [] : host.rows(kind, 300)), (kind) => usedBy(pieces.filter((o) => o.id !== p.id), kind))) t.problems.push({ text: x, line: null });
-  if (first && seen && !p.dock && seen.wide > 12) t.problems.push({ text: `What it shows is ${Math.round(seen.wide)} pixels wider than the piece (${p.w} pixels), so part of it is cut off. Make it fit, and scroll only where that is meant.`, line: null });
+  const writes = trialWrites(t);
+  for (const x of drift(writes, (kind) => (host.hidden(kind) ? [] : host.rows(kind, 300)), (kind) => usedBy(pieces.filter((o) => o.id !== t.id), kind))) t.problems.push({ text: x, line: null });
+  if (first && seen && !t.dock && seen.wide > 12) t.problems.push({ text: `What it shows is ${Math.round(seen.wide)} pixels wider than the piece (${t.w} pixels), so part of it is cut off. Make it fit, and scroll only where that is meant.`, line: null });
   if (old && seen) { const before = await old.look(), after = (await frame.look()) ?? seen; if (before) Object.assign(t, compare(host, old, before, after)); }
-  return t;
 }
 
 /** The records a person could see in the old version and cannot in the new one: by their marks where a piece has them, else by their words. */

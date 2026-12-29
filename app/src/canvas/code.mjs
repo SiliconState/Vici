@@ -63,7 +63,9 @@ export class Code {
   /** Runs what stands here, out of sight at first. If all is well it takes the tool's place, for this person alone. */
   async try() {
     clearTimeout(this.soon); this.hold(); const { canvas, id, text } = this; if (this.version || this.clash || this.gone || this.locked) return; if (text === this.base) { canvas.undraft(id); this.tried = text; this.busy = false; this.clean(); return this.tell(); }
-    this.busy = true; const n = (this.turn = (this.turn ?? 0) + 1); setTimeout(() => { if (this.busy && this.turn === n) this.tell(); }, 250); const bad = await canvas.draft(id, text); if (this.turn !== n || this.id !== id) return; this.busy = false; if (bad === null) return this.text === text ? this.later(200) : undefined;
+    this.busy = true; const n = (this.turn = (this.turn ?? 0) + 1); setTimeout(() => { if (this.busy && this.turn === n) this.tell(); }, 250);
+    const bad = await canvas.draft(id, text).catch((e) => [{ text: `Could not preview: ${e.message}`, line: null }]);
+    if (this.turn !== n || this.id !== id) return; this.busy = false; if (bad === null) return this.text === text ? this.later(200) : undefined;
     if (this.text === text) { this.tried = text; this.faults = bad; this.marks(); } this.tell();
   }
   /** Somebody else has changed the tool, or it was changed by a wish while this is open. Both go together where they touched different lines. */
