@@ -205,15 +205,28 @@ export class History {
   }
 
   // --- writing
-  /** Writes a change that follows everything here. `open`: the part that machines may read. */
+  /** Writes a change that follows everything here. `open`: the part that machines may read.
+   * @param {object | null} [open] @param {string | null} [kid] */
   async write(me, what, v, why = '', open = null, kid = null) {
-    await this.ready(); const after = this.heads, t = 1 + after.reduce((m, h) => Math.max(m, this.log.get(h).t), 0), shut = open ? b64(toBytes(JSON.stringify(open))) : '';
+    return this.take(await this.prepare(me, what, v, why, open, kid));
+  }
+  /** Seal a change without applying it. A batch follows its own previous entry.
+   * @param {object | null} open @param {string | null} kid @param {Entry} [previous] */
+  async prepare(me, what, v, why, open, kid, previous) {
+    await this.ready();
+    const after = previous ? [previous.id] : this.heads;
+    const t = 1 + (previous?.t ?? after.reduce((m, h) => Math.max(m, this.log.get(h).t), 0));
+    const shut = open ? b64(toBytes(JSON.stringify(open))) : '';
     const text = JSON.stringify({ v, ...(why && { why }), x: b64(random(9)) }); if (trim(v, text, true)) throw Error(TOO_DEEP); // the grain of salt keeps anyone from guessing erased content by its hash
     const body = JSON.stringify({ by: me.pub, t, at: Date.now(), after, do: what, p: b64(await sha256(toBytes(text))), ...(shut && { c: b64(await sha256(toBytes(shut))) }) }), use = kid ?? this.kid;
     const s = `${await this.wrap(me.seed, 'change', body, use)}.${b64(await seal(this.keys.get(use), toBytes(text)))}${shut && '.' + shut}`;
-    return this.take(await this.read([s], true));
+    return this.read([s], true);
   }
-  async start(me, v) { await this.ready(); return this.write(me, 'join', { ...v, box: await boxKey(me.seed), door: this.door.pub }); }
+  async start(me, v) {
+    await this.ready();
+    if (!this.door) throw Error('No door for this canvas');
+    return this.write(me, 'join', { ...v, box: await boxKey(me.seed), door: this.door.pub });
+  }
 
   /** The numbers of the next card, which every machine has to take. They follow from the cards of the turns that count, read as a machine reads them. Somebody who was taken out may still leave cards with
    * any numbers they like, and going by those, nobody could ever write one again that counts. But a machine that they have led astray a little is led back, as far as a card may skip. */
@@ -242,9 +255,21 @@ export class History {
     return out;
   }
   /** Drops the content of these changes on every copy, also on machines that cannot read them. */
-  async erase(me, ids, why = '', parts = []) {
+  async erase(me, ids, why = '', parts = [], replacements = []) {
     const list = ids.map((id) => this.log.get(id)).filter((e) => e?.do === 'set'), heads = await Promise.all(list.map((e) => headOf(e.s)));
-    return this.write(me, 'erase', { ids: list.map((e) => e.id), ...(parts.length && { parts }) }, why, { erase: await makeOrder(this.address, me, heads), ...(parts.length && { drop: await makeDrop(this.address, me, parts) }) });
+    const order = { erase: await makeOrder(this.address, me, heads), ...(parts.length && { drop: await makeDrop(this.address, me, parts) }) };
+    const v = { ids: list.map((e) => e.id), ...(parts.length && { parts }) };
+    // Nothing, not even the deletion markers, is visible until the entire
+    // sequence fits. In particular the final order can itself be too large.
+    const batch = [];
+    for (const fields of replacements) {
+      const entries = await this.prepare(me, 'set', fields, why, null, null, batch.at(-1));
+      if (entries.length !== 1) throw Error('Could not preserve the other records. Nothing was erased.');
+      batch.push(entries[0]);
+    }
+    const erase = await this.prepare(me, 'erase', v, why, order, null, batch.at(-1));
+    if (erase.length !== 1) throw Error('Could not erase that history. Nothing was erased.');
+    return this.take([...batch, erase[0]]);
   }
 
   /** The door with this name, if one of the keys known here opens it. */

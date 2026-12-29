@@ -27,6 +27,14 @@ const network = (link) => link.kind !== 'tab';
 /** How much one sealed change takes up, roughly, before it is sealed. */
 const weight = (x) => toBytes(JSON.stringify(x)).length, ROOM = 4_300_000;
 
+// Undo and erase both rewrite old values. Pins come from the version that
+// wrote the code, never from a separate, later edit of the libs field.
+function carryPins(id, record, fields) {
+  if (!fields || kindOf(id) !== '_piece' || !('code' in fields)) return;
+  const pins = record?.fields.get('code')?.[0]?.e.v[id].libs;
+  if (pins || 'libs' in fields) fields.libs = pins ?? null;
+}
+
 export class Space {
   /** Opens the copy on this machine at once. Nothing waits for a network. `link` may be a list: the newest first, then others to the same canvas. */
   static async open({ link, me, store = memory(), offers = null, sid = null }) {
@@ -35,8 +43,10 @@ export class Space {
     Object.assign(it, { link: l, me, store, offers, sid: as, mask, proof: [mask.pub, b64(await sign(unb64(mask.seed), whose(l.address, as, me.pub)))], own: new Set(), stands: new Map(), address: l.address, history, starts: (await addressOf(me.pub, (await doorOf(l.key)).pub)) === l.address,
       links: new Set(), sessions: new Map(), asked: new Set(), early: new Map(), calls: [], guests: new Map(), late: new Map(), coming: new Set(), heard: new Map(), hearing: Promise.resolve(), said: Promise.resolve(), hears: new Map(), done: [], undone: [], shut: false, n: Date.now() * 1000, line: Promise.resolve(), seen: new Set(), pulling: null, unsaved: [] });
     const { packs } = store, [saved, kept] = await Promise.all([store.load(), packs && unpacked(history, packs).catch(() => new Map())]), mine = await history.take(await history.read(saved, true, kept));
-    for (const e of mine) it.seen.add(tag(e.s)); if (history.changed.length) await store.add(history.changed.splice(0)).catch(() => {}); // erased just before it was closed
-    it.files = store.parts ? new Files(it, store.parts, store.limits) : null; const freed = history.freed.splice(0); if (freed.length) it.files?.forget(freed);
+    for (const e of mine) it.seen.add(tag(e.s));
+    it.files = store.parts ? new Files(it, store.parts, store.limits) : null;
+    it.unsaved = history.changed.splice(0); // finish an interrupted erase through the normal retry path
+    await it.save();
     if (packs) { const all = [...kept.values()], had = new Set(kept.keys()); if (all.some((e) => e.s === null)) { had.clear(); await packs.drop().catch(() => {}); } it.packing = setTimeout(() => { if (!it.over) it.packed = pack(history, packs, had, (e) => it.mark(e), () => it.over).catch(() => 0); }, 4000); it.packing.unref?.(); } // one that is not on the disk as it was: its content is gone for good
     it.beat = setInterval(() => it.here(), 20_000); it.beat.unref?.(); it.tend();
     return it;
@@ -109,14 +119,28 @@ export class Space {
   /** Whoever belongs to a person: their other devices, their machines and agents. */
   belongings(pub) { const top = this.self(pub); return [...this.people.values()].filter((p) => (p.owner === top || p.pub === top) && p.pub !== pub && p.role !== 'out').map((p) => p.pub); }
   /** Erases records for good: from every copy, from the machines that keep them, and out of the past. What was changed together with
-   * them, and still counts, is written again first. */
+   * them, and still counts, is written again first. False means local storage is still retrying. */
   erase(ids, why = '') {
     return this.next(async () => {
       if (!this.may('erase')) throw Error('Only an admin can erase something for good.'); const want = new Set(ids), hit = new Set(), keep = {};
-      for (const e of this.history.log.values()) if (e.do === 'set' && !e.bare && Object.keys(e.v).some((id) => want.has(id))) hit.add(e); if (!hit.size) return;
-      for (const r of this.state.records.values()) if (!want.has(r.id)) for (const [f, live] of r.fields) if (hit.has(live[0].e) || (live.typed && [...live.typed.all].some((e) => hit.has(e)))) (keep[r.id] ??= {})[f] = this.state.shown(live); for (const id of want) if (this.state.records.has(id)) keep[id] = { $gone: true };
-      for (const list of [this.done, this.undone]) for (let i = list.length; i--;) if (Object.keys(list[i].v).some((id) => want.has(id))) list.splice(i, 1);
-      for (const part of this.split(keep)) await this.put('set', part, why); const parts = [...new Set([...hit].flatMap((e) => Object.entries(e.v).flatMap(([id, r]) => (kindOf(id) === 'file' && want.has(id) ? partsOf(r) : []))))]; await this.came(await this.history.erase(this.me, [...hit].map((e) => e.id), why, parts), null);
+      for (const e of this.history.log.values()) if (e.do === 'set' && !e.bare && Object.keys(e.v).some((id) => want.has(id))) hit.add(e); if (!hit.size) return !this.full;
+      for (const r of this.state.records.values()) {
+        if (want.has(r.id)) continue;
+        for (const [f, live] of r.fields) {
+          if (hit.has(live[0].e) || live.typed && [...live.typed.all].some((e) => hit.has(e))) (keep[r.id] ??= {})[f] = this.state.shown(live);
+        }
+        carryPins(r.id, r, keep[r.id]);
+      }
+      for (const id of want) if (this.state.records.has(id)) keep[id] = { $gone: true };
+      const h = this.history, parts = [...new Set([...hit].flatMap((e) => Object.entries(e.v).flatMap(([id, r]) => (kindOf(id) === 'file' && want.has(id) ? partsOf(r) : []))))];
+      if (h.loose()) await this.came(await h.turn(this.me, {}, 'Changed the lock'), null);
+      const batch = await h.erase(this.me, [...hit].map((e) => e.id), why, parts, this.split(keep));
+      for (const e of batch) if (e.do === 'set') this.own.add(e.id);
+      const erased = [...hit].every((e) => e.gone);
+      if (erased) for (const list of [this.done, this.undone]) for (let i = list.length; i--;) if (Object.keys(list[i].v).some((id) => want.has(id))) list.splice(i, 1);
+      await this.came(batch, null);
+      if (!erased) throw Error('Could not erase that history for good.');
+      return !this.full;
     });
   }
   /** Another device of somebody who is an admin becomes one too. Once: if it is ever given another role, that stands. */
@@ -158,12 +182,7 @@ export class Space {
     for (const [id, fields] of Object.entries(v)) {
       const r = this.state.records.get(id);
       out[id] = Object.fromEntries(Object.keys(fields).map((f) => [f, (r && this.state.value(id, f)) ?? (f === '$gone' ? false : null)]));
-      // Pins belong to the change that wrote the code, not to a separate
-      // last writer of `libs`. Undo and redo must carry the pair together.
-      if (kindOf(id) === '_piece' && 'code' in fields) {
-        const pins = r?.fields.get('code')?.[0]?.e.v[id].libs;
-        if (pins || 'libs' in fields) out[id].libs = pins ?? null;
-      }
+      carryPins(id, r, out[id]);
       if (!r) out[id].$gone = true;
     }
     return out;
@@ -261,7 +280,7 @@ export class Space {
     for (const e of entries) this.unsaved.push(e);
     // An erase can change an entry in this very batch or one still waiting for disk.
     if (changed.length) this.unsaved = [...new Set(this.unsaved.concat(changed))];
-    await this.save(); const freed = h.freed.splice(0); if (freed.length) this.files?.forget(freed);
+    await this.save();
     const list = news.map((e) => e.s), rest = given ? list.filter((s) => !given.has(s)) : [];
     if (list.length) for (const l of this.links) if (l !== from) l.changes(list); else if (rest.length) l.changes(rest);
     if (entries.some((e) => h.hollow.has(e.id))) for (const l of this.links) this.refill(l);
@@ -280,9 +299,25 @@ export class Space {
   /** Puts on this computer's disk whatever is not there yet. If it refuses, everything waits together and is tried again: a later
    * change is never kept without the ones it builds on. */
   async save() {
-    if (!this.unsaved.length) return;
-    try { await this.store.add(this.unsaved); this.unsaved = []; this.full = false; }
-    catch (e) { if (!this.full) this.tell('trouble', `This computer could not save the latest changes: ${e?.message ?? e}. It keeps trying.`); this.full = true; clearTimeout(this.later); this.later = setTimeout(() => this.next(() => this.save()), 5000); this.later.unref?.(); }
+    const { freed } = this.history;
+    if (!this.unsaved.length && !freed.length) return;
+    clearTimeout(this.later);
+    if (!this.full) this.tell('storage');
+    try {
+      if (this.unsaved.length) { await this.store.add(this.unsaved); this.unsaved = []; }
+      // Never discard file bytes before the erase is durable. A committed
+      // erase also reconstructs this list on open if cleanup was interrupted.
+      if (freed.length) { await this.files?.forget(freed); freed.length = 0; }
+      this.full = false;
+    } catch (e) {
+      const first = !this.full; this.full = true;
+      if (first) {
+        const what = this.unsaved.length ? 'save the latest changes' : 'finish erasing files';
+        this.tell('trouble', `This computer could not ${what}: ${e?.message ?? e}. It keeps trying.`);
+      }
+      this.later = setTimeout(() => this.next(() => this.save()), 5000); this.later.unref?.();
+    }
+    this.tell('storage');
   }
 
   /** How far we have read a machine's log. Each copy goes by its own: another tab may have read further than this one knows. */
@@ -291,7 +326,9 @@ export class Space {
   // --- links to other copies. A link has: kind, send(message), changes(list), close(). What it hears comes to arrive().
   attach(link) { this.links.add(link); this.other(); this.tell('links'); return link; }
   detach(link) {
-    if (!this.links.delete(link)) return; this.other();
+    if (!this.links.delete(link)) return;
+    this.files?.lost(link); // a sender waiting for a reply may have no downloads on this link
+    this.other();
     if (this.pulling === link) { this.pulling = null; this.pull(); }
     if (link.peer && this.sessions.has(link.peer) && ![...this.links].some((l) => l.peer === link.peer)) {
       // Losing a direct line need not mean the person left. Keep a route via

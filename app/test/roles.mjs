@@ -97,6 +97,33 @@ sections.erase = async () => {
     const none = (x) => x.p.run(async () => !app.space.state.get('item:p') && !JSON.stringify(app.space.history.order().map((e) => [e.v, e.why])).includes('hunter2')); await until('gone here', () => none(a)); await until('gone there', () => none(b)); await kept(a);
     const heads = await a.p.run(() => app.space.history.order().filter((e) => e.bare).map((e) => e.id)); assert.equal(heads.length, 2); const file = fs.readFileSync(path.join(tmp, 'erase', disk('erase')[0]), 'utf8'); assert.equal(file.split('\n').filter((l) => /^[\w-]{12}\.[\w-]{40,}\.$/.test(l)).length, 2); await b.p.run(() => app.space.undo()).catch(() => {}); await sleep(200); assert(await none(a)); assert.equal(await a.p.run(() => app.space.state.list('item').length), 2); });
   await a.end(); await b.end();
+  await check('a failed erasure stays pending even with a connected machine; a refused file is not reported as saved', async () => {
+    const x = await visit('pending'), { p, home } = x;
+    try {
+      home.hold.files = 500;
+      const header = () => p.run(() => app.sheet.home.querySelector('small').textContent);
+      const summary = () => p.run(() => app.sheet.body.firstElementChild.textContent);
+      await item(x, 'pending', 'Erase me'); await kept(x); await panel(x);
+      await p.run(() => {
+        const s = app.space; globalThis.add = s.store.add;
+        s.store.add = async () => { throw Error('disk full'); };
+        app.sheet.erase(s.history.order().find((e) => e.v['item:pending']));
+      });
+      await tap(x, '.dialog button', 'Erase for good');
+      await until('pending', async () => (await said(x)).includes('Erasure pending'));
+      await kept(x); assert.equal(await header(), 'Not saved here');
+      assert.match(await summary(), /Keep this tab open/); assert.doesNotMatch(await said(x), /Erased\./);
+      await p.run(() => { app.space.store.add = add; });
+      await until('retry clears the warning without another edit', async () => (await header()) === 'Changes on Den', 9000);
+      assert.match(await summary(), /Changes saved here/);
+      await p.run(() => app.space.files.add(new File([new Uint8Array(2500)], 'sample.dat')));
+      await until('refused', async () => (await header()) === 'File transfer failed');
+      assert.match(await summary(), /Den has no room/);
+      assert.match(await part(x, 'machines'), /no room for more files/);
+      await p.afresh(); await until('reopened', () => p.run(() => globalThis.app?.canvas.frames.size >= 5).catch(() => false));
+      assert.equal(await p.run(() => app.space.state.get('item:pending')), null);
+    } finally { await x.end(); }
+  }, 30_000);
 };
 
 sections.backup = async () => {

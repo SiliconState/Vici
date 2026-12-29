@@ -8,6 +8,7 @@ import { b64, unb64 } from './bytes.mjs';
 import { open, random, seal, sha256 } from './crypto.mjs';
 
 export const STEP = 262_144, LONG = 1_048_576, LARGEST = 2_000_000_000; // how much goes in a part, in a part of a long file, and in a file
+const RETRY_FULL = 300_000;
 const HASH = /^[\w-]{43}$/, sleep = (ms) => new Promise((r) => { const t = setTimeout(r, ms); t.unref?.(); });
 export const isPart = (h) => typeof h === 'string' && HASH.test(h);
 /** The parts a record speaks of. Anyone who may write can write nonsense, so nothing is taken for granted. */
@@ -21,10 +22,18 @@ export class Files {
   /** `store` keeps parts: get(hash), put(hash, bytes), has(list), drop(list). small: files up to this size are fetched without anyone asking, `room` bytes in all. */
   constructor(space, store, { small = 25_000_000, room = 1_000_000_000 } = {}) {
     Object.assign(this, { space, store, small, room, coming: new Map(), wants: new Map(), pace: new WeakMap(), over: false, again: null, pause: 1000 });
+    this.erased = new Set(); this.saving = new Map();
     const soon = () => { this.pause = 1000; this.later(300); };
     this.offs = [space.on('ready', (link) => { link.stocked = new Set(); soon(); }), space.on('met', soon), space.on('change', (ids) => { for (const id of ids) if (id.startsWith('file:')) return soon(); }), space.on('links', () => this.lostSome())];
   }
-  later(ms) { if (this.over) return; clearTimeout(this.again); this.again = setTimeout(() => this.tend(), ms); this.again.unref?.(); }
+  later(ms) {
+    // A full machine must not delay another transfer that's due sooner.
+    const at = Date.now() + ms;
+    if (this.over || (this.again && this.due <= at)) return;
+    clearTimeout(this.again); this.due = at;
+    this.again = setTimeout(() => { this.again = null; this.tend(); }, ms);
+    this.again.unref?.();
+  }
   get list() { return this.space.state.list('file').filter((r) => partsOf(r).length); }
 
   // --- putting one in, and getting it out
@@ -32,12 +41,13 @@ export class Files {
   async add(file, { name = file.name || 'file', type = file.type || '', only = null } = {}) {
     const { space } = this; space.check({ 'file:x': {} }); if (file.size > LARGEST) throw Error('A file may be up to 2 GB.');
     const key = random(32), step = file.size > 64_000_000 ? LONG : STEP, parts = [];
-    for (let at = 0; at === 0 || at < file.size; at += step) {
-      const sealed = await seal(key, new Uint8Array(await file.slice(at, at + step).arrayBuffer())), h = b64(await sha256(sealed)); parts.push(h);
-      try { await this.store.put(h, sealed); } catch (e) { await this.store.drop(parts).catch(() => {}); throw Error(`There is no room for “${name}” on this computer.`, { cause: e }); }
-    }
     const id = 'file:' + b64(random(9)).replace(/[-_]/g, 'x');
     try {
+      // The source can disappear between reads, after earlier parts were saved.
+      for (let at = 0; at === 0 || at < file.size; at += step) {
+        const sealed = await seal(key, new Uint8Array(await file.slice(at, at + step).arrayBuffer())), h = b64(await sha256(sealed)); parts.push(h);
+        try { await this.store.put(h, sealed); } catch (e) { throw Error(`There is no room for “${name}” on this computer.`, { cause: e }); }
+      }
       const record = { name: String(name).slice(0, 200), type: String(type).slice(0, 100), size: file.size, step, key: b64(key), parts };
       if (!await space.set({ [id]: record }, `Added ${record.name.slice(0, 80)}`, true, only)) throw Error('That file was not added.');
       return id;
@@ -61,19 +71,28 @@ export class Files {
   // --- parts
   async part(h, signal = null) {
     for (let wait = 400; ; wait = Math.min(wait * 2, 15_000)) { // whoever adds a file writes that down first, so it may still be on its way
-      const found = (await this.store.get(h)) ?? (await this.fetch(h)); if (found) return found;
+      const found = (await this.store.get(h)) ?? (await this.fetch(h));
+      if (this.erased.has(h)) throw Error('This file was erased.');
+      if (found) return found;
       if (this.over || signal?.aborted) throw Error('Stopped.'); this.space.tell('files', { waits: h }); let off; await Promise.race([sleep(wait), new Promise((ok) => { off = ['ready', 'met'].map((e) => this.space.on(e, ok)); })]); off.forEach((f) => f());
     }
   }
   /** Asks those who are here now, the quickest first, and keeps what comes. Null when none of them has it. With `far`, whoever lacks it asks around for us; without, for
    * somebody else's question, they only look on their own disk. The two never wait for each other: people who all lack a part, and ask one another, would wait in a circle. */
   fetch(h, but = null, far = 1) {
+    if (this.erased.has(h)) return Promise.resolve(null);
     const k = far + h, now = this.coming.get(k); if (now) return now; const all = () => [...this.space.links].filter((l) => l !== but && l.pass && (l.kind !== 'holder' || l.state === 'open') && (far || !this.wants.get(l)?.has(h))), tried = new Set();
     const p = (async () => {
       for (;;) {
         const next = all().filter((l) => !tried.has(l)).sort((a, b) => this.cost(a) - this.cost(b))[0]; if (!next || this.over) return far ? null : this.store.get(h).catch(() => null); tried.add(next);
-        const t = Date.now(), bytes = await this.ask(next, h, far), pace = this.pace.get(next) ?? { ms: 0, busy: 0 }; if (!bytes) { this.pace.set(next, { ...pace, ms: pace.ms + 40 }); continue; }
-        this.pace.set(next, { ...pace, ms: pace.ms ? pace.ms * 0.7 + (Date.now() - t) * 0.3 : Date.now() - t }); await this.store.put(h, bytes).catch(() => {}); return bytes; // a full disk does not stop it from being shown
+        const t = Date.now(), bytes = await this.ask(next, h, far), pace = this.pace.get(next) ?? { ms: 0, busy: 0 };
+        if (this.erased.has(h)) return null;
+        if (!bytes) { this.pace.set(next, { ...pace, ms: pace.ms + 40 }); continue; }
+        this.pace.set(next, { ...pace, ms: pace.ms ? pace.ms * 0.7 + (Date.now() - t) * 0.3 : Date.now() - t });
+        // Both local and forwarded requests may be fetching this same part.
+        if (!this.saving.has(h)) this.saving.set(h, this.store.put(h, bytes).catch(() => {}).finally(() => this.saving.delete(h)));
+        await this.saving.get(h);
+        return this.erased.has(h) ? null : bytes; // a full disk does not stop it from being shown
       }
     })().finally(() => this.coming.delete(k)); this.coming.set(k, p); return p;
   }
@@ -96,10 +115,17 @@ export class Files {
       if (!bytes && m.far === 1 && link.kind !== 'holder') { // in the extension only one hidden page has the connections, and it asks for all tabs
         const own = this.coming.get('1' + m.need); if (own) bytes = (await Promise.race([own, sleep(300)])) ?? null; bytes ??= await this.fetch(m.need, link, 0); // on its way here, perhaps; but it may be coming from them
       }
-      link.pass?.({ file: [m.need, bytes ? b64(bytes) : null] });
+      link.pass?.({ file: [m.need, bytes && !this.erased.has(m.need) ? b64(bytes) : null] });
     }
     if (Array.isArray(m.file)) this.wants.get(link)?.get(m.file[0])?.end(m.file[1]);
-    if (Array.isArray(m.stocked) || isPart(m.kept) || isPart(m.full)) { const h = m.kept ?? m.full ?? null, i = (link.answers ?? []).findIndex((x) => x.h === h); const no = (link.refused ??= new Map()); if (m.full) no.set(m.full, Date.now()); else for (const x of m.kept ? [m.kept] : m.stocked) no.delete(x); link.full = no.size > 0; if (i >= 0) link.answers.splice(i, 1)[0].ok(m.stocked ?? !m.full); }
+    if (Array.isArray(m.stocked) || isPart(m.kept) || isPart(m.full)) {
+      const h = m.kept ?? m.full ?? null, i = (link.answers ?? []).findIndex((x) => x.h === h);
+      const no = (link.refused ??= new Map());
+      if (!m.full) { for (const x of m.kept ? [m.kept] : m.stocked) no.delete(x); }
+      else if (!this.erased.has(h)) no.set(h, Date.now());
+      if (i >= 0) link.answers.splice(i, 1)[0].ok(m.stocked ?? !m.full);
+      if (!!link.full !== (no.size > 0)) { link.full = no.size > 0; this.space.tell('links'); }
+    }
   }
 
   // --- making sure they are kept
@@ -110,10 +136,27 @@ export class Files {
   }
   async supply(link) {
     const mine = await this.store.has([...new Set(this.list.flatMap(partsOf))]), there = (link.stocked ??= new Set()), say = (m, h = null) => new Promise((ok) => { (link.answers ??= []).push({ h, ok }); link.pass(m); }), open_ = () => !this.over && link.state === 'open' && this.space.links.has(link);
-    const late = Date.now() - 300_000, ask = mine.filter((h) => !there.has(h) && !(link.refused?.get(h) > late)); link.left = 0; // what it had no room for is offered again only after a while
+    const late = Date.now() - RETRY_FULL, ask = mine.filter((h) => !there.has(h) && !(link.refused?.get(h) > late)); link.left = 0;
     for (let i = 0; i < ask.length && open_(); i += 2000) {
       const some = ask.slice(i, i + 2000), has = await say({ stock: some }); if (!Array.isArray(has)) return; for (const h of has) there.add(h); const lack = some.filter((h) => !there.has(h)); if (!lack.length) continue;
-      link.left = lack.length; this.space.tell('links'); await few(3, lack, async (h) => { if (!open_()) return; const bytes = await this.store.get(h); if (bytes && (await say({ keep: [h, b64(bytes)] }, h))) there.add(h); link.left--; if (!link.left) this.space.tell('links'); });
+      link.left = lack.length; this.space.tell('links');
+      try {
+        await few(3, lack, async (h) => {
+          if (!open_() || this.erased.has(h)) return;
+          const bytes = await this.store.get(h).catch(() => { this.later(5000); return null; });
+          if (bytes && open_() && !this.erased.has(h) && await say({ keep: [h, b64(bytes)] }, h)) there.add(h);
+          link.left--;
+        });
+      } finally { link.left = 0; this.space.tell('links'); }
+    }
+    // The canvas may stay idle. Re-arm after an early check as well as a refusal.
+    if (open_() && link.refused?.size) {
+      let next = Infinity;
+      for (const h of mine) {
+        const at = link.refused.get(h);
+        if (at > late && !this.erased.has(h)) next = Math.min(next, at + RETRY_FULL);
+      }
+      if (next !== Infinity) this.later(Math.max(0, next - Date.now()));
     }
   }
   async complete() {
@@ -123,6 +166,21 @@ export class Files {
     if (missing) { this.later(this.pause); this.pause = Math.min(this.pause * 2, 60_000); } // nobody who is here has it yet
   }
   /** Some were erased for good. */
-  forget(parts) { for (const l of this.space.links) for (const h of parts) { l.stocked?.delete(h); if (l.refused?.delete(h)) l.full = l.refused.size > 0; } return this.store.drop(parts).catch(() => {}); }
+  async forget(parts) {
+    // Stop late replies before touching disk. Wait only for writes already in
+    // progress, never for the network. The erase itself is durable by now.
+    const writing = [];
+    for (const h of parts) {
+      this.erased.add(h);
+      for (const wants of this.wants.values()) wants.get(h)?.end(null);
+      if (this.saving.has(h)) writing.push(this.saving.get(h));
+    }
+    if (writing.length) await Promise.all(writing);
+    await this.store.drop(parts);
+    for (const l of this.space.links) {
+      for (const h of parts) { l.stocked?.delete(h); l.refused?.delete(h); }
+      if (l.full && !l.refused?.size) { l.full = false; this.space.tell('links'); }
+    }
+  }
   close() { this.over = true; clearTimeout(this.again); this.offs.forEach((f) => f()); for (const wants of this.wants.values()) for (const w of [...wants.values()]) w.end(null); for (const l of this.space.links) l.answers?.splice(0).forEach((x) => x.ok(null)); }
 }

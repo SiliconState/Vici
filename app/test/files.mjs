@@ -74,6 +74,146 @@ test('erased for good: gone from every copy and from the machine, which does not
   await until('gone there', () => !shelf(m, a).some((f) => parts.includes(f))); await until('gone at Bo’s', async () => !b.state.get(id) && !(await b.store.parts.has(parts)).length); assert.equal((await a.store.parts.has(parts)).length, 0); assert(await b.files.here(other)); await b.store.parts.put(parts[0], was); b.home.pass({ keep: [parts[0], b64(was)] }); await sleep(200); assert(!shelf(m, a).includes(parts[0])); await until('still in step', () => b.home.saved);
   await close(m, a, b); const again = await machine({ dir: m.dir }), c = await member(link, 'Cy', again); c.home.pass({ keep: [parts[0], b64(was)] }); await sleep(200); assert(!shelf(again, a).includes(parts[0]), 'also after it was started again'); assert(shelf(again, a).length > 0); await close(again, c);
 });
+test('an erase keeps the pins of code saved alongside the erased record, including after reopen', async () => {
+  const { a, own: link, me } = await begin(), { store } = a;
+  const id = '_piece:reader', url = 'https://cdn.jsdelivr.net/fixture.js', libs = { [url]: 'original' };
+  const pins = (s) => s.state.records.get(id).fields.get('code')[0].e.v[id].libs;
+  try {
+    await a.set({ [id]: { code: `<script src="${url}"></script>`, libs }, 'note:old': { body: 'remove' } });
+    await a.set({ [id]: { libs: { [url]: 'unrelated' } } });
+    assert.deepEqual(pins(a), libs);
+    assert(await a.erase(['note:old'])); assert.deepEqual(pins(a), libs);
+  } finally { await a.close(); }
+  const reopened = await Space.open({ link, me, store });
+  try { assert.equal(reopened.state.get('note:old'), null); assert.deepEqual(pins(reopened), libs); }
+  finally { await reopened.close(); }
+});
+test('an erase wins over a late download and an already started write of a part', async () => {
+  const { a } = await begin(), b = await welcome(a);
+  try {
+    const id = await a.files.add(some(STEP + 1)); await give(a, b);
+    const [first, last] = partsOf(a.state.get(id)), store = b.store.parts, put = store.put;
+    const delayed = await a.store.parts.get(last);
+    const reply = Promise.withResolvers(), writing = Promise.withResolvers(), finish = Promise.withResolvers();
+    b.attach({ kind: 'direct', pass() {}, changes() {}, send() {}, close() {} });
+    b.files.ask = (_, h) => h === first ? a.store.parts.get(h) : reply.promise;
+    store.put = async (...args) => { writing.resolve(); await finish.promise; await put(...args); };
+    const started = b.files.fetch(first), late = b.files.fetch(last);
+    await writing.promise; await a.erase([id]); const erase = give(a, b);
+    await until('erase received', () => !b.state.get(id)); finish.resolve(); await erase;
+    assert.equal(await started, null);
+    reply.resolve(delayed); assert.equal(await late, null);
+    assert.deepEqual(await store.has([first, last]), []);
+    await assert.rejects(b.files.part(last), /erased/);
+  } finally { await a.close(); await b.close(); }
+});
+test('a failure preparing the final erase leaves the record, history and undo intact', async () => {
+  const { a, own: link, me } = await begin(), { store, history } = a;
+  try {
+    const id = await a.files.add(some(100));
+    await a.set({ [id]: { name: 'Before' }, 'item:y': { title: 'Keep' } });
+    const heads = history.heads, saved = [...store.saved], undo = [...a.done];
+    const read = history.read.bind(history);
+    for (const refused of [false, true]) {
+      let prepared = 0;
+      history.read = async (...args) => {
+        if (++prepared === 1) return read(...args);
+        if (refused) return [];
+        throw Error('interrupted');
+      };
+      try { await assert.rejects(a.erase([id]), refused ? /could not erase/i : /interrupted/); }
+      finally { history.read = read; }
+      assert.equal(prepared, 2); assert.deepEqual(history.heads, heads);
+      assert.deepEqual(store.saved, saved); assert.deepEqual(a.done, undo);
+      assert.equal(a.state.get(id).name, 'Before'); assert.equal((await a.files.open(id)).size, 100);
+    }
+    const reopened = await Space.open({ link, me, store });
+    try { assert.equal(reopened.state.get(id).name, 'Before'); }
+    finally { await reopened.close(); }
+    assert(await a.erase([id])); assert.equal(a.state.get(id), null);
+    assert.equal(a.state.get('item:y').title, 'Keep');
+  } finally { await a.close(); }
+});
+test('an interrupted erase keeps the old file intact until history is durable and retries cleanup', async () => {
+  const { a, own: link, me } = await begin(), { store } = a, { add } = store, { drop } = store.parts;
+  const file = some(600_000), id = await a.files.add(file), parts = partsOf(a.state.get(id));
+  await a.set({ 'item:x': { title: 'Remove' }, 'item:y': { title: 'Keep' } });
+  const reopen = () => Space.open({ link, me, store });
+  store.add = async () => { throw Error('full'); };
+  assert.equal(await a.erase([id, 'item:x']), false);
+  assert(a.full && a.unsaved.length);
+  const before = await reopen();
+  assert.equal(before.state.get('item:x').title, 'Remove');
+  assert.deepEqual(await bytes(await before.files.open(id)), await bytes(file));
+  await before.close();
+  store.add = add; store.parts.drop = async () => { throw Error('busy'); };
+  await a.next(() => a.save());
+  assert(a.full && !a.unsaved.length); assert.deepEqual(await store.parts.has(parts), parts);
+  await a.close();
+  const after = await reopen();
+  assert.equal(after.state.get(id), null); assert.equal(after.state.get('item:x'), null);
+  assert.equal(after.state.get('item:y').title, 'Keep'); assert(after.full);
+  store.parts.drop = drop;
+  await after.set({ 'item:z': { title: 'Retry' } });
+  assert(!after.full); assert.deepEqual(await store.parts.has(parts), []);
+  await after.close();
+});
+test('file transfer status clears after a failed read and ignores late refusals for erased parts', async () => {
+  const { a } = await begin();
+  try {
+    const id = await a.files.add(some(100)), [h] = partsOf(a.state.get(id));
+    const link = a.attach({ kind: 'holder', state: 'open', changes() {}, send() {}, close() {},
+      pass(m) { if (m.stock) a.files.hear({ stocked: [] }, link); },
+    });
+    const { get } = a.files.store;
+    a.files.store.get = async () => { throw Error('busy'); };
+    await a.files.supply(link); assert.equal(link.left, 0);
+    a.files.store.get = get;
+    await a.files.hear({ full: h }, link); assert(link.full);
+    await a.erase([id]); assert(!link.full);
+    await a.files.hear({ full: h }, link); assert(!link.full);
+  } finally { await a.close(); }
+});
+test('a refused part gets another chance on an idle canvas, without delaying other transfers', async () => {
+  const { a } = await begin(), { files } = a;
+  try {
+    const id = await files.add(some(100)), [h] = partsOf(a.state.get(id));
+    let offers = 0;
+    const link = a.attach({ kind: 'holder', state: 'open', changes() {}, send() {}, close() {},
+      pass(m) {
+        if (m.stock) files.hear({ stocked: [] }, link);
+        if (m.keep) files.hear(++offers === 1 ? { full: h } : { kept: h }, link);
+      },
+    });
+    const waits = []; files.later = (ms) => waits.push(ms);
+    await files.tend(); assert(link.full); assert.equal(offers, 1);
+    assert(waits.some((ms) => ms > 0 && ms <= 300_000));
+    waits.length = 0;
+    await files.tend(); assert.equal(offers, 1); // a new connection or edit ran the check early
+    assert(waits.some((ms) => ms > 0 && ms <= 300_000));
+    link.refused.set(h, Date.now() - 300_001);
+    await files.tend(); assert.equal(offers, 2); assert(!link.full); assert(link.stocked.has(h));
+  } finally { await a.close(); }
+});
+test('detaching a machine during either transfer step releases the queue for the next machine', async () => {
+  const { a } = await begin(), { files } = a;
+  try {
+    const id = await files.add(some(100)), [h] = partsOf(a.state.get(id));
+    for (const stalled of ['stock', 'keep', null]) {
+      const link = a.attach({ kind: 'holder', state: 'open', changes() {}, send() {}, close() {},
+        pass(m) {
+          if (stalled && m[stalled]) a.detach(link);
+          else files.hear(m.stock ? { stocked: [] } : { kept: h }, link);
+        },
+      });
+      const transfer = files.tend();
+      try { await until('queue free', () => !files.tending, 1000); }
+      finally { files.lost(link); await transfer; }
+      assert.equal(link.left, 0); assert.equal(link.answers.length, 0);
+      assert.equal(link.stocked.has(h), !stalled);
+    }
+  } finally { await a.close(); }
+});
 test('a machine that is full says so, keeps what it has, and the rest goes on', async () => {
   const m = await machine({ files: 500_000 }), { a, link } = await begin(m), one = await a.files.add(some(200_000)); await kept(m, a, one); const two = await a.files.add(some(400_000)); await until('told', () => a.home.full); await sleep(150); assert(a.home.full, 'and it stays told'); await a.set({ 'task:1': { title: 'still saved' } }); await until('saved', () => a.home.saved); assert(shelf(m, a).length >= 1); assert.equal((await a.files.open(two)).size, 400_000); const b = await member(link, 'Bo', m); assert.equal(b.state.get('task:1').title, 'still saved'); await close(m, a, b);
 });
@@ -83,6 +223,16 @@ test('nonsense about files stops nothing', async () => {
 });
 test('somebody who only looks can open files, and not add any; a guest can', async () => {
   const m = await machine(), { a } = await begin(m), id = await a.files.add(some(1000)); await kept(m, a, id); const v = await member(await a.invite({ role: 'viewer' }), 'Vi', m), g = await member(await a.invite({ role: 'guest' }), 'Gus', m); assert.equal((await v.files.open(id)).size, 1000); await assert.rejects(v.files.add(some(10)), /not change/); const own = await g.files.add(some(10)); await until('all see it', () => v.state.get(own)); await close(m, a, v, g);
+});
+test('a file that disappears mid-read leaves no parts behind and does not affect earlier files', async () => {
+  const { a } = await begin();
+  try {
+    const kept = await a.files.add(some(20)), file = some(STEP + 1), slice = file.slice.bind(file);
+    file.slice = (at, end) => { if (at) throw Error('Source unavailable'); return slice(at, end); };
+    await assert.rejects(a.files.add(file), /Source unavailable/);
+    assert.deepEqual([...a.store.parts.at.keys()], partsOf(a.state.get(kept)));
+    assert.equal(a.state.list('file').length, 1);
+  } finally { await a.close(); }
 });
 test('a disk that is full: adding says so and leaves nothing behind; looking still works', async () => {
   const { a } = await begin(), full = () => Promise.reject(Error('QuotaExceeded')), b = await welcome(a), id = await a.files.add(some(300_000)); await give(a, b); b.store.parts.put = full; wire(a, b); assert.equal((await b.files.open(id)).size, 300_000); await assert.rejects(b.files.add(some(10, 'x.txt')), /no room for “x.txt”/); assert.equal(b.state.list('file').length, 1); await a.close(); await b.close();

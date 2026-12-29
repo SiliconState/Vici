@@ -25,6 +25,15 @@ const own = () => (location.protocol === 'https:' && wide(location.href) && !FOR
 const webTest = typeof WEB_TEST !== 'undefined' && WEB_TEST;
 const LOOKS = { auto: 'As this device', light: 'Light', dark: 'Dark' };
 const ROLE = { admin: 'admin', member: 'member', guest: 'guest', viewer: 'looks on' };
+// Acknowledging history is not proof that every file is available there.
+function machineStatus(id, link) {
+  if (link?.no) return ['away', link.no];
+  if (link?.state !== 'open') return ['away', 'away'];
+  if (id !== 'link' && link.machine && !id.endsWith(link.machine)) return ['wrong', 'another machine is there now, with a sealed copy'];
+  if (link.full) return ['full', 'has no room for more files'];
+  if (link.left) return ['files', 'taking in files'];
+  return link.saved ? ['saved', 'has the changes'] : ['saving', 'saving changes'];
+}
 /** Whom a link is for, and what they may do then. */
 const PASS = { member: ['Someone who can change everything', 'They can see and change everything here, and let others in.'], guest: ['A guest, who uses the tools', 'They can see everything and use the tools, but not change the tools.'], viewer: ['Someone who only looks', 'They can see everything here and change nothing.'], device: ['Another device of mine', 'Whoever opens this is you, with everything you may do here. Send it to nobody but yourself.'] };
 const copy = async (text, by) => { await toClipboard(text); const c = copied.get(by) ?? { was: by.textContent }; copied.set(by, c); clearTimeout(c.soon); by.textContent = 'Copied'; c.soon = setTimeout(() => { copied.delete(by); by.textContent = c.was; }, 1500); }, copied = new WeakMap(); // what a button said before, though it is pressed twice
@@ -62,6 +71,14 @@ export class Sheet {
     this.house = houseLink(HOUSE.name, true); canvas.work = new Work(this); this.loans = canvas.loans = new Loans(this); this.choice = new Choice(this); Object.assign(this, { copy, when }); this.writing = new Code(this);
     let clock = null; const soon = () => { clearTimeout(clock); clock = setTimeout(() => this.renew(), 150); }, later = () => { if (this.missed) soon(); }, free = () => { this.pressed = false; later(); };
     this.el.addEventListener('focusout', later); this.el.addEventListener('pointerdown', () => { this.pressed = true; }); this.el.addEventListener('pointerleave', free); addEventListener('pointerup', free); addEventListener('pointercancel', free); // a button let go over a tool is not heard of here, but that the pointer has left is
+    // A retry can finish without a change or a network event. Update just
+    // the status, even when typing keeps the rest of the panel from redrawing.
+    let slow;
+    space.on('storage', () => {
+      clearTimeout(slow);
+      if (!space.full && space.unsaved.length) slow = setTimeout(() => this.light(), 150);
+      else if (space.full || this.localPending) this.light();
+    });
     space.on('links', soon); space.on('people', () => { const p = this.inviting?.querySelector('input[readonly]') && this.passes?.get(this.pass); if (p?.id && !space.history.who.invites().some((i) => i.id === p.id)) this.inviting = null; soon(); }); // the link on show has just ended: nobody should copy that one
     space.on('change', (ids) => { if ([...ids].some((id) => id[0] === '_')) soon(); }); models.on('change', soon); this.plans.on(soon); canvas.onTogether = () => { if (this.el.hidden) return; const was = this.el.querySelector('[data-part=heavy]'), now = this.heavy(); if (was && now) was.replaceWith(now); else if (was || now) this.renew(); }; this.light();
     addEventListener('pointerdown', (e) => { if (!this.el.contains(e.target) && !this.home.contains(e.target) && !canvas.cards.contains(e.target)) this.aside(); });
@@ -80,8 +97,30 @@ export class Sheet {
   }
   /** What stands beside the mark: the name of the canvas, and whether it is also kept somewhere else or only here. */
   light() {
-    if (document.documentElement.classList.contains('entering')) return; const { space, net, home } = this, held = [...net.homes.values()], open = held.filter((h) => h.state === 'open'), kept = open.filter((h) => h.saved && !h.left), known = homesOf(space), with_ = space.everyone().filter((p) => p.there && !p.machine && !p.device && !space.isMe(p.pub));
-    const [state, text] = kept.length ? ['kept', kept.length > 1 ? `Kept on ${kept.length} machines` : `Kept on ${kept[0].name ?? 'your machine'}`] : open.length ? ['busy', 'Saving'] : known.length ? ['away', `${known[0].name} is away`] : with_.length ? ['kept', with_.length > 1 ? `Live with ${with_.length} others` : `Live with ${with_[0].name}`] : ['alone', 'On this device'];
+    const { space, net, home } = this, known = homesOf(space);
+    const machines = [...net.homes].map(([id, link]) => ({ name: link.name ?? 'your machine', state: machineStatus(id, link)[0] }));
+    const first = (state) => machines.find((m) => m.state === state), full = first('full'), kept = machines.filter((m) => m.state === 'saved');
+    const with_ = space.everyone().filter((p) => p.there && !p.machine && !p.device && !space.isMe(p.pub));
+    this.localPending = !!(space.full || space.unsaved.length || space.history.freed.length);
+    const [state, text, detail] = space.full ? ['away', space.unsaved.length ? 'Not saved here' : 'Erasure pending', 'Keep this tab open. Retrying local storage.'] :
+      this.localPending ? ['busy', 'Saving here'] :
+      full ? ['away', 'File transfer failed', `${full.name} has no room for more files.`] :
+      first('wrong') ? ['away', 'Different machine'] :
+      first('files') ? ['busy', 'Sending files'] : first('saving') ? ['busy', 'Sending changes'] :
+      kept.length ? ['kept', `Changes on ${kept.length > 1 ? `${kept.length} machines` : kept[0].name}`] :
+      known.length ? ['away', `${known[0].name} is away`] :
+      with_.length ? ['kept', with_.length > 1 ? `Live with ${with_.length} others` : `Live with ${with_[0].name}`] : ['alone', 'On this device'];
+    const role = space.role === 'viewer' ? 'Read only. ' : space.role === 'guest' ? 'Guest: you can edit records, not shared tools. ' : '';
+    if (this.status) {
+      const summary = role + (this.localPending ? '' : 'Changes saved here. ') + (state === 'alone' ? '' : `${text}.`) + (detail ? ` ${detail}` : '');
+      // Replacing even identical text clears a selection. The header stays live.
+      if (this.status.textContent !== summary) {
+        const selection = getSelection();
+        if (!selection.isCollapsed && selection.containsNode(this.status, true)) this.missed = true;
+        else this.status.textContent = summary;
+      }
+    }
+    if (document.documentElement.classList.contains('entering')) return;
     home.dataset.state = state; home.querySelector('b').textContent = this.title; home.querySelector('small').textContent = text;
   }
   row(...kids) { return el('div', { className: 'row' }, ...kids); }
@@ -93,22 +132,26 @@ export class Sheet {
   /** Somebody is writing in here, or is marking something to copy it, or has just hold of something: until they are done, nothing is drawn anew under their hands. */
   get busy() { const at = document.activeElement, s = getSelection(); return !!this.pressed || (this.el.contains(at) && (at.matches('select, textarea, input:not([type=checkbox], [type=radio], [type=range])') || (!s.isCollapsed && this.body.contains(s.anchorNode)))); }
   /** Shows what has changed by itself, as soon as nobody is in the middle of something here. After what somebody has pressed it is `draw`, at once. */
-  renew() { this.light(); if (this.el.hidden) return; if (this.busy) this.missed = true; else this.draw(); }
+  renew() { if (this.el.hidden || this.busy) { this.light(); this.missed = !this.el.hidden; } else this.draw(); }
   /** A field that asks for one thing and says what went wrong in words. */
   field(place, label, run, value = '') { const i = el('input', { placeholder: place, value, spellcheck: false }), why = el('p', { className: 'small bad' }), go = this.button(label, async () => { if (!i.value.trim()) return i.focus(); why.textContent = ''; go.disabled = true; try { await run(i.value.trim()); i.value = ''; } catch (e) { why.textContent = e.message; } go.disabled = false; }, 'primary'); i.onkeydown = (e) => { if (e.key === 'Enter') go.click(); }; return el('div', {}, this.row(i, go), why); }
 
   draw() {
-    this.missed = false; const back = this.place(), { space, canvas, models } = this, scroll = this.body.scrollTop, main = space.state.get('_canvas:main'), homes = homesOf(space), held = [...this.net.homes.values()], may = space.may('set', { '_piece:x': 1 }), boss = space.role === 'admin';
+    this.missed = false; const back = this.place(), { space, canvas, models } = this, scroll = this.body.scrollTop, main = space.state.get('_canvas:main'), homes = homesOf(space), may = space.may('set', { '_piece:x': 1 }), boss = space.role === 'admin';
     this.name.readOnly = !may; if (document.activeElement !== this.name) this.name.value = main?.name ?? 'Canvas';
-    const company = space.everyone().some((p) => !p.machine && !space.isMe(p.pub)), kept = held.filter((h) => h.state === 'open' && h.saved).map((h) => h.name ?? 'a machine'), state = kept.length ? `Kept here and on ${kept.join(' and ')}.` : held.some((h) => h.state === 'open') ? 'Saving to your machine…' : homes.length ? 'Kept here. Your machine cannot be reached now; it will catch up.' : 'Kept on this computer.';
-    const role = space.role === 'viewer' ? 'Read only. ' : space.role === 'guest' ? 'Guest: you can edit records, not shared tools. ' : '';
-    this.body.replaceChildren(el('p', { className: 'small', textContent: role + state }), el('button', { className: 'seek', innerHTML: `${LENS}<span>Find something here</span>`, onclick: () => this.find.toggle(true) }), el('div', { className: 'half' }, ...[
+    const company = space.everyone().some((p) => !p.machine && !space.isMe(p.pub));
+    this.status ??= el('p', { className: 'small' }); this.light();
+    this.body.replaceChildren(this.status, el('button', { className: 'seek', innerHTML: `${LENS}<span>Find something here</span>`, onclick: () => this.find.toggle(true) }), el('div', { className: 'half' }, ...[
       this.part('people', 'People', ...this.crowd(boss), this.inviting ?? (may ? this.row(this.button('Invite someone', () => this.chooseInvite())) : null)),
       may && this.part('ready', 'Ready-made tools', this.cells(3, READY.map((r) => [r.name, () => this.add(r)])), this.button('Review a tool file', () => chooseTool(this), 'plain'), el('p', { className: 'small', textContent: 'Use one as it is, or review a Blueprint file before adding a tool.' })),
       canvas.work.part(),
       this.back()].filter(Boolean)), el('div', { className: 'half' }, ...[
       this.choice.part(company),
-      this.part('machines', 'Machines', ...homes.map((h) => { const l = held.find((x) => x.urls?.some((u) => h.urls.includes(u))) ?? held.find((x) => x.url && h.urls.some((u) => x.url.includes(new URL(u).host))); return this.row(el('span', { className: 'grow' }, el('i', { className: 'light ' + (l?.state === 'open' ? 'on' : '') }), h.name), el('small', { textContent: l?.no ?? (l?.state === 'open' && l.machine && !h.id.endsWith(l.machine) ? 'another machine is there now, with a sealed copy' : l?.state === 'open' ? (l.left ? 'taking in files' : l.full ? 'has no room for more files' : l.saved ? 'has everything' : 'saving') + (this.keyholder(h) ? '' : ', sealed') : 'away') }), may ? this.button('⋯', () => this.machine(h), 'plain') : null); }), this.abroad, homes.length ? null : el('p', { className: 'small', textContent: 'A machine that stays on keeps the canvas reachable when everyone else is away: a PC at home, a cheap cloud box, a Raspberry Pi. It can also lend you its models.' }), !may ? null : this.extras.pair && !homes.length ? this.row(this.button('Use this computer', () => this.pair(this.extras.pair), 'primary')) : this.addingMachine ?? this.row(this.button('Add a machine', () => this.addMachine()), this.extras.abroad && !this.abroad ? this.button('Use this computer elsewhere', () => this.lineOut()) : null),
+      this.part('machines', 'Machines', ...homes.map((h) => {
+        const [state, description] = machineStatus(h.id, this.net.homes.get(h.id));
+        const sealed = state !== 'away' && state !== 'wrong' && !this.keyholder(h);
+        return this.row(el('span', { className: 'grow' }, el('i', { className: 'light ' + (state === 'saved' ? 'on' : '') }), h.name), el('small', { textContent: description + (sealed ? ', sealed' : '') }), may ? this.button('⋯', () => this.machine(h), 'plain') : null);
+      }), this.abroad, homes.length ? null : el('p', { className: 'small', textContent: 'A machine that stays on keeps the canvas reachable when everyone else is away: a PC at home, a cheap cloud box, a Raspberry Pi. It can also lend you its models.' }), !may ? null : this.extras.pair && !homes.length ? this.row(this.button('Use this computer', () => this.pair(this.extras.pair), 'primary')) : this.addingMachine ?? this.row(this.button('Add a machine', () => this.addMachine()), this.extras.abroad && !this.abroad ? this.button('Use this computer elsewhere', () => this.lineOut()) : null),
         this.relay && this.row(this.button('Connection options', () => this.connection()))),
       this.heavy(),
       this.part('permissions', 'Tool permissions', this.tick('Auto-approve my tools', !!automatic(canvas), (on) => this.approvals(on)),
@@ -336,14 +379,12 @@ export class Sheet {
   checkMachine(h) {
     const result = el('p', { role: 'status' });
     const read = () => {
-      const link = this.net.homes.get(h.id);
-      const status = !homesOf(this.space).some((m) => m.id === h.id) ? 'No longer on this canvas.' :
+      const link = this.net.homes.get(h.id), [state, description] = machineStatus(h.id, link);
+      result.textContent = !homesOf(this.space).some((m) => m.id === h.id) ? 'No longer on this canvas.' :
         !link ? 'No connection from here. Check the address and browser settings.' :
-        link.state !== 'open' ? 'Not connected. Check the machine and its address.' :
-        link.no ? link.no : link.machine && !h.id.endsWith(link.machine) ? 'A different machine is answering at this address.' :
-        link.full ? 'The machine has no room for more files.' :
-        !link.saved || link.left ? 'Connected. Still saving changes or files.' : 'Connected. This copy has finished sending its changes.';
-      result.textContent = status;
+        state === 'away' ? link.no || 'Not connected. Check the machine and its address.' :
+        state === 'wrong' ? 'A different machine is answering at this address.' :
+        state === 'saved' ? 'Connected. This copy has finished sending its changes.' : `The machine ${state === 'full' ? '' : 'is '}${description}.`;
     };
     const line = (textContent) => el('p', { className: 'small', textContent });
     const d = this.dialog(`Check ${h.name}`, result,
@@ -486,7 +527,10 @@ export class Sheet {
   /** What one change wrote, with everything that was ever in the same records, is erased from every copy. */
   erase(e) {
     const { space, canvas } = this, ids = e?.do === 'set' ? Object.keys(e.v) : []; if (!ids.length) return canvas.note(e?.bare ? 'What this change wrote is erased already.' : 'There is nothing in this change that could be erased.'); const word = (id) => { const r = space.state.records.get(id), v = r && Object.fromEntries([...r.fields].map(([f, l]) => [f, l[0].v])); return String(v?.name ?? v?.title ?? v?.text ?? id).slice(0, 60); };
-    const boxes = ids.slice(0, 60).map((id) => el('label', { className: 'item' }, el('input', { type: 'checkbox', checked: ids.length === 1, value: id }), el('span', { className: 'grow' }, el('b', { textContent: word(id) }), el('small', { textContent: id.split(':')[0] })))), d = this.dialog('Erase for good', el('p', { textContent: 'Everything that was ever written in these goes from every copy, and from the machines that keep them. It cannot be brought back, by you or anyone else.' }), el('div', { className: 'list' }, boxes), this.row(this.button('Cancel', () => d.remove()), this.button('Erase for good', async () => { const want = boxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value); if (!want.length) return; d.remove(); canvas.look(null); try { await space.erase(want, 'Erased something for good'); canvas.note('Erased. Copies that are away now lose it when they come back.'); } catch (x) { canvas.note(x.message); } this.draw(); }, 'bad')));
+    const boxes = ids.slice(0, 60).map((id) => el('label', { className: 'item' }, el('input', { type: 'checkbox', checked: ids.length === 1, value: id }), el('span', { className: 'grow' }, el('b', { textContent: word(id) }), el('small', { textContent: id.split(':')[0] })))), d = this.dialog('Erase for good', el('p', { textContent: 'Everything that was ever written in these goes from every copy, and from the machines that keep them. It cannot be brought back, by you or anyone else.' }), el('div', { className: 'list' }, boxes), this.row(this.button('Cancel', () => d.remove()), this.button('Erase for good', async () => { const want = boxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value); if (!want.length) return; d.remove(); canvas.look(null); try {
+        const saved = await space.erase(want, 'Erased something for good');
+        canvas.note(saved ? 'Erased. Copies that are away now lose it when they come back.' : 'Erasure pending. Keep this tab open while storage retries.');
+      } catch (x) { canvas.note(x.message); } this.draw(); }, 'bad')));
   }
 
   /** A box in the middle, to read or decide one thing. The keyboard goes into it, and then back to where it was; but it is never taken from somebody who is typing. */
