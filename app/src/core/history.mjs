@@ -1,3 +1,4 @@
+// @ts-check
 // The shared history: every change is signed by its author, names the changes it follows, and is sealed with the canvas's key of the
 // day. A copy trusts nothing it is told; it checks each change by itself, so any copy can refill any other.
 import { b64, toBytes, toText, unb64 } from './bytes.mjs';
@@ -8,6 +9,7 @@ import { holdsInvite, inviteKey } from './invite.mjs';
 import { pause } from './packs.mjs';
 import { State, later } from './state.mjs';
 import { ACTS, LEVEL, Who, needs } from './who.mjs';
+/** @import { Entry } from '../../types/core' */
 
 /** The most characters one sealed change may have. */
 export const MOST = 6_000_000;
@@ -35,9 +37,16 @@ function contentFits(what, v) {
 }
 
 export class History {
-  /** me and the invites in the links: whose boxes this copy can open. `older`: links to the same canvas that this person had before. */
+  /** me and the invites in the links: whose boxes this copy can open. `older`: links to the same canvas that this person had before.
+   * @param {{ address: string, key: Uint8Array, me?: { pub: string, seed: string } | null, invite?: Uint8Array | null, older?: { key: Uint8Array, invite?: Uint8Array | null }[] }} options */
   constructor({ address, key, me = null, invite = null, older = [] }) {
-    Object.assign(this, { address, first: key, links: [{ key, invite }, ...older], me, opening: null, passes: [], mine: [], log: new Map(), refused: [], junk: new Set(), doors: new Map(), waiting: new Map(), held: new Map(), keys: new Map(), locked: new Map(), knowers: new Map(), kid: null, door: null, behind: false, changed: [], freed: [], hollow: new Set() }); // freed: parts of files that were erased. hollow: changes that came without their content, though nobody has erased it
+    this.address = address; this.first = key; this.links = [{ key, invite }, ...older]; this.me = me;
+    this.log = new Map(); this.refused = []; this.junk = new Set(); this.doors = new Map();
+    this.waiting = new Map(); this.held = new Map(); this.keys = new Map(); this.locked = new Map(); this.knowers = new Map();
+    this.opening = null; this.passes = [];
+    /** @type {[string, string][]} */ this.mine = [];
+    this.kid = null; this.door = null; this.behind = false; this.changed = [];
+    this.freed = []; this.hollow = new Set(); // parts of erased files; changes that came without content but were not erased
     this.who = new Who((e, act) => this.before(e, act)); this.state = new State(this.log, this.who);
   }
   get heads() { return [...this.state.heads]; }
@@ -51,6 +60,7 @@ export class History {
     })());
   }
   async learn(key) { const kid = await kidOf(key); if (!this.keys.has(kid)) this.keys.set(kid, key); return kid; }
+  /** @param {string | null} [s] */
   refuse(why, s = null) { this.refused.push(why); if (this.refused.length > 200) this.refused.shift(); if (isText(s) && s.length <= MOST && this.junk.size < 5000) this.junk.add(s); }
 
   // --- sealing and opening
@@ -84,13 +94,15 @@ export class History {
     } catch (x) { this.refuse(x.message, p.s); return null; }
   }
   /** Opens sealed changes side by side: the slow part, and it needs no order. `checked` when this machine checked them before it saved
-   * them, `opened` what it still has of them from the last time (see packs.mjs). Keys come first: an older one is sealed under the newer, and a newer one waits in a box for each who may have it. */
+   * them, `opened` what it still has of them from the last time (see packs.mjs). Keys come first: an older one is sealed under the newer, and a newer one waits in a box for each who may have it.
+   * @param {string[]} list @param {boolean} [checked] @param {Map<string, Entry<string | null>> | null} [opened]
+   * @returns {Promise<Entry[]>} */
   async read(list, checked = false, opened = null) {
     await this.ready(); const out = []; let left = [];
     for (const s of list) {
       if (!isText(s) || s.length > MOST) { this.refuse(isText(s) ? 'too large' : 'malformed', s); continue; }
       const had = opened?.get(tag(s));
-      if (had) { had.s = s; out.push(had); continue; } // a packed entry now has its wire string again
+      if (had) { had.s = s; out.push(/** @type {Entry} */ (had)); continue; } // a packed entry now has its wire string again
       const p = parts(s); if (!p) { this.refuse('malformed', s); continue; }
       if (p.open) try { const text = toText(unb64(p.open)); p.card = JSON.parse(text); trim(p.card, text); } catch { /* not for us */ } left.push(p);
     }
@@ -111,7 +123,8 @@ export class History {
   }
 
   // --- letting changes in
-  /** Lets in every change whose past is here, and then those that waited for it. Returns what came in, in order. One call at a time. */
+  /** Lets in every change whose past is here, and then those that waited for it. Returns what came in, in order. One call at a time.
+   * @param {Entry[]} entries @returns {Promise<Entry[]>} */
   async take(entries) {
     const start = this.log.size, first = start === 0, came = [], filled = [];
     const todo = entries.length > 1 ? [...entries].sort((a, b) => b.t - a.t) : [...entries];
@@ -279,7 +292,8 @@ export class History {
   /** Only of turns that count, and only if they hold: anybody may lay something beside a change of theirs that looks like a card, and a machine takes whoever brings it too many of those for a stranger. */
   async cards() { const out = []; for (const t of [...this.who.valid].sort(later)) if (await cardHolds(this.address, t.card?.card)) { const { r, n, door, admins, by, sig } = t.card.card; out.push({ r, n, door, admins, by, sig }); } return out; } // and only what belongs to a card: whoever made it may have put more beside it
 
-  /** What someone whose newest changes are `heads` does not have. The log keeps the order changes came in, so each one goes after those it follows. */
+  /** What someone whose newest changes are `heads` does not have. The log keeps the order changes came in, so each one goes after those it follows.
+   * @param {string[]} heads @returns {Entry[]} */
   missing(heads) {
     if (!heads.length) return [...this.log.values()]; // first sync: everything, already in order
     // A single settled tip covers the whole log. Only peel a short, unbranched

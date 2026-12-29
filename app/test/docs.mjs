@@ -22,6 +22,30 @@ await check('what a tool can call is in the guide, all of it and nothing else', 
   } });
   for (const [name, there] of Object.entries(made)) { const told = new Set([...guide.matchAll(new RegExp(`\\b${name}\\.(\\w+)`, 'g'))].map((m) => m[1])); assert(there.size > 4, name); assert.deepEqual([...there].filter((w) => !told.has(w)), [], `${name}: not in the guide`); assert.deepEqual([...told].filter((w) => !there.has(w)), [], `${name}: in the guide, and not there`); } return `${made.space.size} of space and ${made.piece.size} of piece`;
 });
+await check('every operation a tool sends has a handler in the canvas, and vice versa', () => {
+  const sent = new Set(), handled = new Set();
+  for (const file of ['runtime.js', 'frame.mjs']) {
+    const code = read('app/src/canvas/' + file), text = (n) => code.slice(n.from, n.to);
+    const operation = (n) => { assert.equal(n?.name, 'String', `${file}: expected a literal operation`); return text(n).slice(1, -1); };
+    parser.parse(code).iterate({ enter({ node: n }) {
+      if (file === 'frame.mjs') {
+        if (n.name === 'SwitchStatement' && text(n.getChild('ParenthesizedExpression').firstChild.nextSibling) === 'm.do') {
+          for (const label of n.getChild('SwitchBody').getChildren('CaseLabel')) handled.add(operation(label.getChild('String')));
+        }
+      } else if (n.name === 'CallExpression') {
+        const fn = text(n.firstChild);
+        if (fn !== 'call' && fn !== 'send' && fn !== 'post') return;
+        const arg = n.getChild('ArgList').firstChild.nextSibling;
+        if (fn === 'call') return void sent.add(operation(arg));
+        const op = arg.getChildren('Property').find((p) => text(p.firstChild) === 'do')?.lastChild;
+        if (op && text(op) !== 'what') sent.add(operation(op)); // call(what, ...) forwards its first argument
+      }
+    } });
+  }
+  assert(sent.has('set') && sent.has('type'));
+  assert.deepEqual(sent, handled);
+  return `${sent.size} operations`;
+});
 await check('the colours, the options and the files that the guides name are real', () => {
   const theme = read('app/src/canvas/theme.mjs') + read('app/src/canvas/runtime.js') + read('app/src/canvas/look.mjs'); for (const [, v] of read('docs/tools.md').matchAll(/`--([\w-]+)`/g)) assert(new RegExp(`['"\`{ ,.]-{0,2}${v}['"\`:, ]`).test(theme), `--${v}`);
   for (const [, o, v] of read('docs/machines.md').matchAll(/^\| `(--[a-z-]+)( [A-Z]+)?`/gm)) options([o, ...(v || o === '--cert' ? [{ '--port': '4800', '--url': 'https://canvas.example.com', '--site': 'https://canvas.example.com', '--model': 'dext' }[o] ?? 'x'] : [])]);

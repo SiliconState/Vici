@@ -1,3 +1,4 @@
+// @ts-check
 // Who is in, and what each may do. It is worked out from the history alone, so every copy that has the same changes gives the same
 // answer, and nobody keeps a list that others have to believe.
 //
@@ -7,8 +8,9 @@
 //   - What someone did at the same moment as they were taken out does not count. Otherwise they could go on, and say it was before.
 //   - When two admins take each other out at the same moment, the one who has been admin longer stays.
 import { kindOf, later } from './state.mjs';
+/** @import { Person } from '../../types/core' */
 
-export const ROLES = ['out', 'viewer', 'guest', 'member', 'admin'];
+export const ROLES = /** @type {const} */ (['out', 'viewer', 'guest', 'member', 'admin']);
 export const LEVEL = Object.fromEntries(ROLES.map((r, i) => [r, i]));
 /** What only members change: the tools themselves, and what the canvas does by itself. Guests use what is there; viewers look. */
 const shapes = (kind) => kind[0] === '_' && kind !== '_job' && kind !== '_said'; // what begins with _ is the canvas itself, for members; asking an agent for something and speaking in the chat are for guests too. Every other word is free: it is what the tools are made of
@@ -22,7 +24,13 @@ const newest = (events, knows) => { const seen = events.filter((x) => knows.has(
 
 export class Who {
   /** `before(e, act)`: whether change `e` is part of the past of `act`. */
-  constructor(before) { Object.assign(this, { before, start: null, turns: [], leaves: [], arrivals: [], joins: new Map(), valid: new Set(), on: new Map(), people: new Map(), waiting: new Map(), known: new Set(), senior: () => false }); }
+  constructor(before) {
+    this.before = before; this.start = null; this.turns = []; this.leaves = []; this.arrivals = [];
+    this.joins = new Map(); this.valid = new Set(); this.on = new Map(); this.known = new Set();
+    /** @type {Map<string, Person>} */ this.people = new Map();
+    /** @type {Map<string, Person>} */ this.waiting = new Map();
+    /** @type {(a: string, b: string) => boolean} */ this.senior = () => false;
+  }
   get root() { return this.start?.by ?? null; }
 
   /** Takes note of a change that decides who is in. Its past is already here. */
@@ -60,6 +68,7 @@ export class Who {
     }
 
     if (start) put(on, root, start, 4); for (const t of turns) if (this.valid.has(t)) for (const [pub, level] of t.names) put(on, pub, t, level); for (const l of this.leaves) put(on, l.by, l, 0);
+    /** @type {Map<string, Person>} */
     const all = new Map();
     for (const e of [...this.arrivals].sort(later)) {
       if (e.do === 'invite') { e.open = this.level(e.by, e) >= needs('invite'); continue; }

@@ -38,6 +38,7 @@ There is no framework and no bundler configuration to learn. [esbuild](https://e
 ## Test it
 
 ```sh
+npm run typecheck          # check the annotated JavaScript without building
 node test/all.mjs          # everything, about five minutes; needs Chrome
 node test/all.mjs quick    # what needs no browser
 node test/canvas.mjs ice   # one part of one suite
@@ -45,6 +46,8 @@ node test/landscape.mjs    # offline tool files, intake and phone handoff
 node test/steer.mjs        # concurrent Make requests and late replies
 node test/sources.mjs      # failed web reads and local choices, with a stand-in site
 ```
+
+The desktop recovery and history modules use `// @ts-check` and share types in `app/types/`. Add that comment to opt another file in. The checker writes nothing and never runs in Vici. Keep validating what arrives from disk, the network and tools.
 
 More than 1,000 checks run the real thing: several people in real browsers, machines that are killed in the middle of a change, simulated home routers, hostile tools that try to get out. A bug that is fixed gets a check that fails without the fix.
 

@@ -1,7 +1,10 @@
+// @ts-check
 // What a history adds up to. Every copy that has the same changes gets the same state, whatever order they came in.
 import { Text } from './text.mjs';
 
-/** The order all copies agree on: later in the history wins; a tie goes by author, then by the change's own name. */
+/** @import { Entry } from '../../types/core' */
+/** The order all copies agree on: later in the history wins; a tie goes by author, then by the change's own name.
+ * @param {Entry} a @param {Entry} b */
 export const later = (a, b) => a.t - b.t || (a.by < b.by ? -1 : a.by > b.by ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 export const kindOf = (id) => id.slice(0, id.indexOf(':') < 0 ? id.length : id.indexOf(':'));
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -17,7 +20,11 @@ export const typedIn = (v) => (v !== null && typeof v === 'object' && '$text' in
 /** A field that somebody has typed into. Its text is put together from all that was typed there. A value that is written as a whole
  * replaces what its writer knew of, and nothing else; of two of those the later one counts, as with any other field. */
 class Typed {
-  constructor(state, id, f, wrote = []) { Object.assign(this, { state, id, f, text: new Text(), base: null, wholes: new Map(), there: new Set(), open: [], all: new Set() }); for (const e of wrote) this.whole(e, true); }
+  constructor(state, id, f, wrote = []) {
+    this.state = state; this.id = id; this.f = f; this.text = new Text(); this.base = null;
+    this.wholes = new Map(); this.there = new Set(); this.open = []; this.all = new Set();
+    for (const e of wrote) this.whole(e, true);
+  }
   whole(e, all = false) {
     this.all.add(e); this.wholes.set(e.id, e); this.open = this.open.filter((t) => { if (!all && !this.state.follows(e, t)) return true; this.text.cover(t.id); return false; });
     if (this.base && later(e, this.base) < 0) return;
@@ -40,12 +47,14 @@ class Typed {
 }
 
 export class State {
-  /** `log` finds a change by its name: needed to tell whether one write knew of another. */
+  /** `log` finds a change by its name: needed to tell whether one write knew of another.
+   * @param {Map<string, Entry>} log @param {import('./who.mjs').Who | null} [who] */
   constructor(log, who = null) { this.log = log; this.who = who; this.records = new Map(); this.sorts = new Map(); this.heads = new Set(); }
   /** Everyone who ever came in, as things stand now. */
   get people() { return this.who?.people ?? new Map(); }
 
-  /** Takes in one change whose own past is already here. Returns the records it touched. */
+  /** Takes in one change whose own past is already here. Returns the records it touched.
+   * @param {Entry} e */
   apply(e) {
     for (const a of e.after) this.heads.delete(a);
     const all = !this.heads.size; // no concurrent head remains, even if a parent was listed twice
