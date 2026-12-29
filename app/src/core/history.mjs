@@ -18,8 +18,8 @@ const boxed = (v) => isText(v.kid) && isText(v.from) && isThing(v.boxes) && Obje
 
 /** Shaped like a change? One malformed change must never stop a copy, for nobody can take it out of the history again. */
 function fits(o) {
-  if (!isThing(o) || !isText(o.by) || !Number.isSafeInteger(o.t) || !texts(o.after) || !isText(o.do) || !isText(o.p)) return false;
-  return true;
+  return isThing(o) && isText(o.by) && Number.isSafeInteger(o.t) && isText(o.do) && isText(o.p) &&
+    Array.isArray(o.after) && o.after.every((id) => isText(id) && id.length > 0);
 }
 function contentFits(what, v) {
   if (!isThing(v)) return false;
@@ -37,7 +37,7 @@ function contentFits(what, v) {
 export class History {
   /** me and the invites in the links: whose boxes this copy can open. `older`: links to the same canvas that this person had before. */
   constructor({ address, key, me = null, invite = null, older = [] }) {
-    Object.assign(this, { address, first: key, links: [{ key, invite }, ...older], me, log: new Map(), refused: [], junk: new Set(), doors: new Map(), waiting: new Map(), held: new Map(), keys: new Map(), locked: new Map(), knowers: new Map(), kid: null, door: null, behind: false, changed: [], freed: [], hollow: new Set() }); // freed: parts of files that were erased. hollow: changes that came without their content, though nobody has erased it
+    Object.assign(this, { address, first: key, links: [{ key, invite }, ...older], me, opening: null, passes: [], mine: [], log: new Map(), refused: [], junk: new Set(), doors: new Map(), waiting: new Map(), held: new Map(), keys: new Map(), locked: new Map(), knowers: new Map(), kid: null, door: null, behind: false, changed: [], freed: [], hollow: new Set() }); // freed: parts of files that were erased. hollow: changes that came without their content, though nobody has erased it
     this.who = new Who((e, act) => this.before(e, act)); this.state = new State(this.log, this.who);
   }
   get heads() { return [...this.state.heads]; }
@@ -45,7 +45,8 @@ export class History {
   /** Learns its own names and first key. Everything else waits for this, once. */
   ready() {
     return (this.opening ??= (async () => {
-      this.kid = await this.learn(this.first); this.door = await doorOf(this.first); this.mine = this.me ? [[this.me.pub, this.me.seed]] : []; this.passes = [];
+      this.kid = await this.learn(this.first); this.door = await doorOf(this.first);
+      if (this.me) this.mine.push([this.me.pub, this.me.seed]);
       for (const l of this.links) { await this.learn(l.key); if (l.invite) { const pub = await inviteKey(l.invite); this.passes.push({ pub, seed: l.invite }); this.mine.push([pub, b64(l.invite)]); } }
     })());
   }
@@ -54,8 +55,12 @@ export class History {
 
   // --- sealing and opening
   said(what, body) { return toBytes(`${this.address}\n${what}\n${body}`); }
-  /** Signs and seals. `what` keeps a live message from ever passing as a change. */
-  async wrap(seed, what, body, kid = this.kid) { await this.ready(); return `${kid}.${b64(await seal(this.keys.get(kid), toBytes(JSON.stringify([body, b64(await sign(unb64(seed), this.said(what, body)))]))))}`; }
+  /** Signs and seals. `what` keeps a live message from ever passing as a change.
+   * @param {string | null} [kid] */
+  async wrap(seed, what, body, kid = null) {
+    await this.ready(); kid ??= this.kid;
+    return `${kid}.${b64(await seal(this.keys.get(kid), toBytes(JSON.stringify([body, b64(await sign(unb64(seed), this.said(what, body)))]))))}`;
+  }
   /** Opens and checks. The name of a change is the hash of what was signed, so a second envelope around it adds nothing. */
   async unwrap(s, what, checked = false) {
     if (!isText(s) || s.length > MOST) throw Error('too large'); await this.ready();
@@ -83,8 +88,10 @@ export class History {
   async read(list, checked = false, opened = null) {
     await this.ready(); const out = []; let left = [];
     for (const s of list) {
-      const had = opened?.get(tag(s)); if (had) { had.s = s; out.push(had); continue; }
-      const p = isText(s) && s.length <= MOST ? parts(s) : null; if (!p) { this.refuse(isText(s) && s.length > MOST ? 'too large' : 'malformed', s); continue; }
+      if (!isText(s) || s.length > MOST) { this.refuse(isText(s) ? 'too large' : 'malformed', s); continue; }
+      const had = opened?.get(tag(s));
+      if (had) { had.s = s; out.push(had); continue; } // a packed entry now has its wire string again
+      const p = parts(s); if (!p) { this.refuse('malformed', s); continue; }
       if (p.open) try { const text = toText(unb64(p.open)); p.card = JSON.parse(text); trim(p.card, text); } catch { /* not for us */ } left.push(p);
     }
     for (;;) {
@@ -106,14 +113,28 @@ export class History {
   // --- letting changes in
   /** Lets in every change whose past is here, and then those that waited for it. Returns what came in, in order. One call at a time. */
   async take(entries) {
-    const came = [], filled = [], todo = entries.length > 1 ? [...entries].sort((a, b) => b.t - a.t) : [...entries], first = !this.log.size; let n = 0; if (first && todo.length > STEP) await pause(); // when it is only being opened, nobody asks anything of it yet
-    while (todo.length) {
+    const start = this.log.size, first = start === 0, came = [], filled = [];
+    const todo = entries.length > 1 ? [...entries].sort((a, b) => b.t - a.t) : [...entries];
+    let n = 0; if (first && todo.length > STEP) await pause(); // when it is only being opened, nobody asks anything of it yet
+    for (let e; (e = todo.pop()) !== undefined;) {
       if (first && ++n % STEP === 0) await pause();
-      const e = todo.pop(), old = this.log.get(e.id);
-      if (old) { if (old.bare && !e.bare && !old.gone) { Object.assign(old, { s: e.s, v: e.v, why: e.why, bare: false, mark: null }); this.hollow.delete(old.id); filled.push(old); } continue; } // somebody still had what was missing here
+      const old = this.log.get(e.id);
+      if (old) {
+        if (old.bare && !e.bare && !old.gone) {
+          Object.assign(old, { s: e.s, v: e.v, why: e.why, bare: false, mark: null });
+          this.hollow.delete(old.id);
+          if (old.i < start) filled.push(old); // otherwise already in came, not yet applied or saved
+        }
+        continue;
+      }
       const missing = e.after.find((a) => !this.log.has(a));
       if (missing) {
-        if (!this.held.has(e.id)) { this.held.set(e.id, e); if (!this.waiting.has(missing)) this.waiting.set(missing, []); this.waiting.get(missing).push(e.id); }
+        const pending = this.held.get(e.id);
+        if (!pending || (pending.bare && !e.bare)) this.held.set(e.id, e);
+        if (!pending) { // a refill replaces the waiting change, not its place in line
+          if (!this.waiting.has(missing)) this.waiting.set(missing, []);
+          this.waiting.get(missing).push(e.id);
+        }
         continue;
       }
       if (!(await this.admit(e))) continue;
@@ -235,9 +256,10 @@ export class History {
 
   /** What someone whose newest changes are `heads` does not have. The log keeps the order changes came in, so each one goes after those it follows. */
   missing(heads) {
+    if (!heads.length) return [...this.log.values()]; // first sync: everything, already in order
     // A single settled tip covers the whole log. Only peel a short, unbranched
     // tail: at a merge, or while take() is ahead of State, use full ancestry.
-    if (heads.length && this.state.heads.size === 1) {
+    if (this.state.heads.size === 1) {
       let e = this.log.get(this.state.heads.values().next().value);
       const tips = new Set(heads), tail = [];
       while (e && e.i === this.log.size - 1 - tail.length && tail.length <= 256) {

@@ -57,9 +57,11 @@ export class Space {
   // --- writing
   /** Comes in: the first time with the link's proof, later just to change name or colour. */
   async join(anew = false) {
-    const h = this.history, done = await this.next(async () => { // looked at and written in one go, so that two who ask at once write it once
-      const looks = { name: this.me.name, ...(this.me.color && { color: this.me.color }) }, p = this.people.get(this.me.pub);
-      if (this.member) return !anew && p.said === this.me.name && p.color === (this.me.color ?? null) ? null : this.put('join', { ...looks, box: p.box });
+    // A presence update can refresh this.me while the requested name waits in line.
+    const { name, color } = this.me;
+    const h = this.history, done = await this.next(async () => { // compare and write in one go
+      const looks = { name, ...(color && { color }) }, p = this.people.get(this.me.pub);
+      if (this.member) return !anew && p.said === name && p.color === (color ?? null) ? null : this.put('join', { ...looks, box: p.box });
       if (this.starts && !h.log.size) return this.came(await h.start(this.me, looks), null);
       const open = h.who.invites(), pass = h.passes.find((x) => open.some((i) => i.v.p === x.pub)); if (!pass) return null; // not heard of yet, or it no longer works
       return this.put('join', { ...looks, box: await boxKey(this.me.seed), via: open.find((i) => i.v.p === pass.pub).id, proof: await proveInvite(this.address, pass.seed, this.me) });
@@ -251,11 +253,15 @@ export class Space {
    * already. Others may have come out of waiting only now, and those it may lack. */
   async came(entries, from, given = null) {
     const h = this.history, changed = h.changed.splice(0); if (!entries.length && !changed.length) return entries;
-    for (const e of [...entries, ...changed]) this.seen.add(tag(e.s)); const acts = entries.some((e) => ACTS.has(e.do));
+    for (const batch of [entries, changed]) for (const e of batch) this.seen.add(tag(e.s));
+    const acts = entries.some((e) => ACTS.has(e.do));
     if (acts) for (const s of [...this.sessions.values()]) if (!this.inside(s.by)) this.gone(s.sid); // before anything new is passed on
     if (entries.some((e) => e.do === 'erase')) for (const list of [this.done, this.undone]) for (let i = list.length; i--;) if (Object.values(list[i].gives).some((f) => Object.values(f).some((id) => h.log.get(id)?.gone))) list.splice(i, 1); // what is erased cannot be brought back by undo either
     const news = [...entries, ...changed.filter((e) => !e.bare)]; // what came without its content, and has it now, is as new to everybody else as it is here
-    this.unsaved.push(...entries, ...changed); await this.save(); const freed = h.freed.splice(0); if (freed.length) this.files?.forget(freed);
+    for (const e of entries) this.unsaved.push(e);
+    // An erase can change an entry in this very batch or one still waiting for disk.
+    if (changed.length) this.unsaved = [...new Set(this.unsaved.concat(changed))];
+    await this.save(); const freed = h.freed.splice(0); if (freed.length) this.files?.forget(freed);
     const list = news.map((e) => e.s), rest = given ? list.filter((s) => !given.has(s)) : [];
     if (list.length) for (const l of this.links) if (l !== from) l.changes(list); else if (rest.length) l.changes(rest);
     if (entries.some((e) => h.hollow.has(e.id))) for (const l of this.links) this.refill(l);
@@ -306,8 +312,18 @@ export class Space {
     if (m.need || m.file) this.files?.hear(m, link);
   }
   give(link, heads, bare = []) {
-    let part = [], size = 0; const whole = bare.map((id) => this.history.log.get(id)).filter((e) => e && !e.bare);
-    for (const e of [...whole, ...this.history.missing(heads)]) { part.push(e.s); if ((size += e.s.length) > CHUNK) { link.send({ has: part }); part = []; size = 0; } }
+    let part = [], size = 0, whole;
+    const add = (e) => {
+      part.push(e.s);
+      if ((size += e.s.length) > CHUNK) { link.send({ has: part }); part = []; size = 0; }
+    };
+    const missing = this.history.missing(heads);
+    if (bare.length) { // Refills first. A change may also be in the ordinary reply.
+      whole = new Set();
+      for (const id of bare) { const e = this.history.log.get(id); if (e && !e.bare) whole.add(e); }
+      for (const e of whole) add(e);
+    }
+    for (const e of missing) if (!whole?.has(e)) add(e);
     link.send({ has: part, end: true });
   }
   /** A machine that is not honest may hand over changes without their content, as if they had been erased. Nobody else would ever send them again, for they are here. So each of the others is asked for them, once. */
@@ -430,7 +446,13 @@ export class Space {
   /** A machine believes a card that the rest of us do not. Only whoever started the canvas can overrule that. */
   stuck() { if (this.starts && this.role === 'admin' && Date.now() - (this.freed ?? 0) > 60_000) { this.freed = Date.now(); this.turn({}, 'Changed the lock').catch(() => {}); } }
   /** The short name of a sealed change, by which a machine without the key lists what it has. */
-  async mark(e) { return (e.mark ??= b64(await sha256(toBytes(e.s))).slice(0, 12)); }
+  async mark(e) {
+    while (e.mark == null) {
+      const s = e.s, mark = b64(await sha256(toBytes(s))).slice(0, 12);
+      if (e.s === s) e.mark = mark; // not erased or refilled while we waited
+    }
+    return e.mark;
+  }
 
   async close() {
     this.over = true; this.files?.close(); clearInterval(this.beat); clearTimeout(this.tending); clearTimeout(this.packing); clearTimeout(this.telling); await Promise.allSettled([...this.coming, this.packed]); await this.next(() => this.save()); clearTimeout(this.later);

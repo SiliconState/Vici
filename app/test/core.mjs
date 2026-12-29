@@ -16,8 +16,16 @@ await check('nearby peer replies agree with complete ancestry, including forks, 
     compare([...h.state.heads]); h.state.apply(e);
     for (const heads of [[], [id], ['1'], ['3', '2'], [id, id], [String(i - 1), 'unknown'], ['6', '0']]) compare(heads);
   }
-  const sent = []; Space.prototype.give.call({ history: h }, { send: (m) => sent.push(m) }, h.heads, ['2']);
-  assert.deepEqual(sent, [{ has: ['entry 2'], end: true }]);
+  const reply = (heads, bare) => {
+    const sent = []; Space.prototype.give.call({ history: h }, { send: (m) => sent.push(m) }, heads, bare);
+    return sent;
+  };
+  assert.deepEqual(reply(h.heads, ['2']), [{ has: ['entry 2'], end: true }]);
+  assert.deepEqual(reply(['338'], ['2', 'unknown']), [{ has: ['entry 2', 'entry 339'], end: true }]);
+  assert.deepEqual(reply(['337'], ['2', '2', '339']), [{ has: ['entry 2', 'entry 339', 'entry 338'], end: true }], 'refills go first, but only once');
+  h.log.get('7').s = 'x'.repeat(200_000);
+  const all = [...h.log.values()].map((e) => e.s);
+  assert.deepEqual(reply([]), [{ has: all.slice(0, 8) }, { has: all.slice(8), end: true }]);
 });
 
 /** A change made by hand, as somebody might who does not use this program: the signed part as it is given, and any content. */
@@ -111,6 +119,40 @@ await check('all devices of a person go by one name, and whoever lost the first 
   assert.deepEqual(rows(a).map(([n, r]) => [n, r]), [['Ana', 'admin'], ['Yara', 'member'], ['Yara', 'device'], ['Yara', 'device']]); await a.turn({ out: [own.me.pub] }, 'Took out a device'); await pass(a, phone, pad); for (const s of [a, phone, pad]) { assert.deepEqual(rows(s), [['Ana', 'admin', a.me.pub], ['Yara', 'member', phone.me.pub], ['Yara', 'device', pad.me.pub]]); assert.deepEqual([own, phone, pad].map((x) => s.takesPart(x.me.pub)), [false, true, true]); assert(s.isMe(phone.me.pub) === (s !== a)); } assert.equal(a.everyone()[2].owner, phone.me.pub);
   await a.turn({ out: [phone.me.pub] }, 'Took out another'); assert.deepEqual(rows(a), [['Ana', 'admin', a.me.pub], ['Yara', 'member', pad.me.pub]]);
 });
+await check('a member returning by a device link keeps the last name chosen on either device', async () => {
+  const a = await Copy.start('Ana'), bo = await a.welcome('Bo'), phone = await bo.welcome('Phone', 'member', 'device');
+  await phone.join('Bobby'); await a.from(phone);
+  await a.h.turn(a.me, { out: [bo.me.pub] });
+  const back = await Copy.open(bo.me, await a.invite('member', 'device'));
+  await back.from(a); await back.join('Inherited');
+  await sync(a, back, phone); same(a, back, phone);
+  for (const c of [a, back, phone]) {
+    const first = c.h.people.get(bo.me.pub);
+    assert.equal(first.name, 'Bobby'); assert.equal(first.named.by, phone.me.pub);
+    assert.equal(first.role, 'member'); assert.equal(first.device, false);
+  }
+  // The next time, the original device chose a name more recently than the phone.
+  const [chosen] = await back.h.write(bo.me, 'join', { name: 'Bea', color: '#abc', box: back.h.people.get(bo.me.pub).box });
+  await a.from(back); await a.h.turn(a.me, { out: [bo.me.pub] });
+  const again = await Copy.open(bo.me, await a.invite('member', 'device'));
+  await again.from(a); await again.join('Inherited');
+  await sync(a, again, phone); same(a, again, phone);
+  for (const c of [a, again, phone]) {
+    const first = c.h.people.get(bo.me.pub);
+    assert.equal(first.said, 'Inherited'); assert.equal(first.named.id, chosen.id);
+    assert.equal(first.name, 'Bea'); assert.equal(c.h.people.get(phone.me.pub).color, '#abc');
+  }
+});
+await check('naming one parent twice never hides a concurrent edit, in either arrival order', () => {
+  const edit = (id, t, after) => ({ id, t, after, by: 'Ana', do: 'set', v: { 'task:1': { title: id } } });
+  const start = edit('start', 1, []), left = edit('left', 2, ['start']), right = edit('right', 2, ['start']);
+  const next = edit('next', 3, ['left', 'left']);
+  for (const order of [[right, next], [next, right]]) {
+    const h = new History({});
+    for (const e of [start, left, ...order]) { h.log.set(e.id, e); h.state.apply(e); }
+    assert.deepEqual(h.state.others('task:1', 'title').map((x) => x.v), ['right']);
+  }
+});
 await check('identical HTML with two concurrent library versions is a choice, not an agreement', async () => {
   const a = await Copy.start('Ana'), b = await a.welcome('Bo'), id = '_piece:chart';
   const code = '<script src="https://cdn.jsdelivr.net/chart.js"></script>';
@@ -137,8 +179,50 @@ await check('a change that is damaged, forged or malformed is refused and stops 
   assert.equal(await take(flip(good, 20), flip(good, good.lastIndexOf('.') + 30), 'x', '', '{}', null, 42, 'A'.repeat(50), good.split('.').slice(0, 2).join('.') + '.', good + '.AAAA'), 10); // damaged in the signed part or in the content, emptied though it is no work, given an open part nobody signed
   assert.equal(await take(await forge(h, eve.seed, { ...at, v: { x: { y: 1 } } }), await forge(h, ana.seed, { ...at, v: { x: { y: 1 } } }, { what: 'say' }), await forge(h, ana.seed, { ...at, v: { x: { y: 1 } } }, { swap: JSON.stringify({ v: { x: { y: 2 } }, x: 'salt' }) })), 3); // someone else's signature; a live message posing as a change; other content than was signed
   const odd = [null, [], 5, { by: ana.pub }, { ...at, after: 'x' }, { ...at, v: null }, { ...at, v: { a: 1 } }, { ...at, v: [] }, { ...at, t: 9 }, { ...at, t: 1.5 }, { ...at, by: 7 }, { ...at, do: 'join', v: {} }, { ...at, do: 'turn', v: { kid: 'x' } }, { ...at, do: 'turn', v: { kid: 'x', past: [], from: 'x', boxes: {}, out: [], cancel: [], role: { a: 'king' } } }, { ...at, do: 'invite', v: { p: 'x', box: 'x', role: 'admin' } }, { ...at, do: 'erase', v: { ids: 5 } }, { ...at, after: [] , t: 1, do: 'join', v: { name: 'x', box: 'x', door: 'x' } }]; for (const o of odd) assert.equal(await take(await forge(h, ana.seed, o)), 1, JSON.stringify(o));
+  assert.equal(await take(await forge(h, ana.seed, { ...at, after: [''] })), 1, 'an empty parent is malformed, not an entry to wait for');
   assert.equal(h.log.size, before); await a.set({ __proto__x: { ok: 1 }, constructor: { toString: 1 } }); await a.set(JSON.parse('{"__proto__":{"__proto__":{"evil":1}}}')); assert.equal({}.evil, undefined); assert.equal(h.log.size, before + 2);
   await h.write(ana, 'from-the-future', { any: 'thing' }); assert.equal(h.log.size, before + 3); const other = new History({ address: h.address, key: C.random(32), me: ana }); assert.equal((await other.read([good])).length, 0); assert.equal(other.locked.size, 1);
+});
+await check('a first live message waits for the history to finish opening', async () => {
+  const { me, link } = await Copy.start('Ana'), h = new History({ ...link, me });
+  const message = { by: me.pub, topic: 'here' };
+  const wire = await h.wrap(me.seed, 'say', JSON.stringify(message));
+  assert.deepEqual((await h.unwrap(wire, 'say')).o, message);
+});
+await check('a full change and its empty copy in one batch are saved and announced only once', async () => {
+  const a = await Copy.start('Ana'), start = a.last.s;
+  await a.set({ 'task:1': { title: 'whole' } });
+  const full = a.last.s, bare = full.slice(0, full.lastIndexOf('.') + 1);
+  for (const batch of [[full, bare], [bare, full]]) {
+    const b = await Space.open({ link: a.link, me: a.me });
+    try {
+      await b.receive([start]);
+      const saved = [], announced = [];
+      b.store.add = async (list) => saved.push(...list.map((e) => e.s));
+      b.on('change', (_, list) => announced.push(...list.map((e) => e.s)));
+      await b.receive(batch);
+      assert.deepEqual(saved, [full]); assert.deepEqual(announced, [full]);
+      assert.equal(b.state.get('task:1').title, 'whole');
+    } finally { await b.close(); }
+  }
+});
+await check('erasing a new change or a refill saves only its final, empty form, once', async () => {
+  const a = await Copy.start('Ana'), start = a.last.s;
+  await a.set({ 'task:1': { title: 'gone' } });
+  const full = a.last.s, id = a.last.id;
+  await a.h.erase(a.me, [id]);
+  const bare = a.h.log.get(id).s, erase = a.last.s;
+  for (const before of [[start], [start, bare]]) {
+    const b = await Space.open({ link: a.link, me: a.me });
+    try {
+      await b.receive(before);
+      const saved = [];
+      b.store.add = async (list) => saved.push(...list.map((e) => e.s));
+      await b.receive([full, erase]);
+      assert.equal(saved.length, 2); assert.deepEqual(new Set(saved), new Set([bare, erase]));
+      assert.equal(b.state.get('task:1'), null); assert.equal(b.history.hollow.size, 0);
+    } finally { await b.close(); }
+  }
 });
 await check('the same change in a second envelope is still one change', async () => {
   const { h, me } = await Copy.start('Ana'), o = { by: me.pub, t: 2, after: h.heads, do: 'set', v: { a: { n: 1 } } }; await h.take(await h.read([await forge(h, me.seed, o)])); const n = h.log.size; assert.equal(n, 2); await h.take(await h.read([await forge(h, me.seed, o)])); assert.equal(h.log.size, n);

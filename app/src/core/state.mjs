@@ -47,8 +47,8 @@ export class State {
 
   /** Takes in one change whose own past is already here. Returns the records it touched. */
   apply(e) {
-    const all = e.after.length === this.heads.size && e.after.every((h) => this.heads.has(h)); // it knew of everything here
     for (const a of e.after) this.heads.delete(a);
+    const all = !this.heads.size; // no concurrent head remains, even if a parent was listed twice
     this.heads.add(e.id);
     if (e.do !== 'set' || e.void || e.bare) return []; // others decide who is in, or are of a kind this version does not know; one that does not count, or was erased, does nothing
     const touched = [];

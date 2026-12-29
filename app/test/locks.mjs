@@ -77,6 +77,18 @@ await check('a change whose content was held back is made whole by the next copy
   const other = parts((await ana.set({ 'task:1': { title: 'other' } }), [...ana.h.log.values()].at(-1).s)), n = bo.h.refused.length; await bo.h.take(await bo.h.read([`${other.kid}.${other.head}.${parts(list.at(-1)).body}`])); assert.equal(bo.h.refused.length, n + 1); assert.equal(bo.title(), 'whole'); // nor can its content be swapped for another's
 });
 
+await check('a refill that arrives before its parent is kept, in either order', async () => {
+  const a = await Copy.start('Ana'), parent = a.last.s;
+  await a.set({ 'task:1': { title: 'whole' } });
+  const full = a.last.s, { kid, head } = parts(full), bare = `${kid}.${head}.`;
+  for (const order of [[bare, full], [full, bare]]) {
+    const b = await a.again();
+    for (const s of [...order, parent]) await b.h.take(await b.h.read([s]));
+    assert.equal(b.title(), 'whole'); assert.equal(b.h.hollow.size, 0);
+    assert.equal(b.h.held.size, 0); assert.equal(b.h.waiting.size, 0);
+  }
+});
+
 // --- what a machine that can read nothing makes of it
 await check('a sealed machine follows the cards to the newest door, whatever order they come in, and believes only admins', async () => {
   const { ana, bo, cy } = await trio(), began = ana.h.began, cards = () => [...ana.h.log.values()].map((e) => e.card?.card).filter(Boolean), follow = async (list, lock = firstLock(began.root, began.door)) => { for (const c of list) lock = (await nextLock(ana.h.address, lock, c)) ?? lock; return lock; };

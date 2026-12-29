@@ -15,6 +15,25 @@ await check('a history that was opened before comes back out of the pieces, and 
   for (const e of b.history.log.values()) { const x = e.mark; if (!x) continue; e.mark = null; assert.equal(await b.mark(e), x); } // the short names for machines are the right ones, too
   await b.set({ 'task:3': { title: 'New' } }); assert.equal(b.state.get('task:3').title, 'New'); const past = b.history.past(200); assert.equal([...past.records.keys()].filter((k) => k.startsWith('task:')).length, 90); await b.close();
 });
+await check('a malformed disk row does not stop the rest of a packed history opening', async () => {
+  const { a, me, link, store } = await long(320);
+  const was = look(a); await put(a); await a.close();
+  store.saved.splice(1, 0, null, 42);
+  const b = await open(link, me, store);
+  try {
+    assert.equal(look(b), was); assert.equal(opened, 0);
+    assert.deepEqual(b.history.refused, ['malformed', 'malformed']);
+  } finally { await b.close(); }
+});
+await check('erasing content while its short name is being computed cannot cache the old name', async () => {
+  const { a } = await long(1);
+  try {
+    const e = a.history.log.get(a.history.heads[0]), pending = a.mark(e);
+    a.history.empty(e);
+    const expected = await a.mark({ s: e.s });
+    assert.equal(await pending, expected); assert.equal(await a.mark(e), expected);
+  } finally { await a.close(); }
+});
 await check('what somebody erased for good is in no piece any more, whoever erased it', async () => {
   const { a, me, link, store } = await long(400), e = [...a.history.log.values()].find((x) => x.v['task:5']?.title === 'Task 5'); await put(a); assert.equal(store.box.size, 1); await a.close();
   // a tab with an older version of the page: it empties the change, and knows nothing of pieces
