@@ -164,7 +164,7 @@ If you pass a port on under your own account, with `ssh -R` for example, the pro
 | `--dir FOLDER` | where it keeps things (`~/.vici`) |
 | `--model WHICH` | one more model to lend: a server's address, or `dext` |
 | `--lend` | lend its models, and its share of heavy work, to everyone in your canvases. Never a ChatGPT plan |
-| `--no-models` | lend no models |
+| `--no-models` | lend no models and disable the local Claude Code option |
 | `--no-heavy` | take no part in heavy work |
 | `--local` | let nothing but this computer reach it, for a laptop on the road |
 | `--open` | let anyone on the internet keep canvases here |

@@ -28,6 +28,6 @@ async function open() {
   navigator.serviceWorker?.register('offline.js').catch(() => {}); // and so does the canvas itself, wherever the browser allows that (over https, and on this computer)
   if (own) { settle(); await give(new Front(document.body, false), own.line, told.site); } // the page on the web wants to use this computer: its owner is asked, and goes back there
   await boot({ frameUrl: FRAME, boxed: true, here: home ? { id: told.id, url: location.origin } : null, guest: !home, site: home ? told.site : undefined, coming: () => soon(coming), tour: home ? null : tour(), extras: { pair: own?.line ?? null, abroad: own?.abroad ?? null,
-    desktop: own?.desktop === 1 && location.hostname === 'localhost' ? (front) => import('./desktop.mjs').then((m) => m.desktop(front, told.id, el)) : null } }); // a machine can be told of another web version for links to lead to, or of none
+    desktop: own?.desktop === 1 && location.hostname === 'localhost' ? (front) => import('./desktop.mjs').then((m) => m.desktop(front, told.id, el, own)) : null } }); // a machine can be told of another web version for links to lead to, or of none
   say?.();
 }

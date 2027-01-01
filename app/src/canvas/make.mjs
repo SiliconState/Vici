@@ -128,6 +128,8 @@ export async function make(host, { text, words = text, target = null, recent = n
       show({ state: round === 1 ? 'Thinking' : 'Mending it' }, true);
       let parsedAt = -Infinity;
       pending = host.models.think({ system, messages, signal, talk, anyone, freeOnly, turn, checkPermission, onRoute,
+        // Account and provider progress belongs in the owner window, not in shared presence.
+        onStatus: (localStatus) => { if (!signal.aborted) show({ localStatus }, true); },
         onThought: (t) => { if (!signal.aborted) { trail.thinks(t); show({}); } },
         onText: (_, all) => {
           if (signal.aborted) return;
@@ -140,7 +142,7 @@ export async function make(host, { text, words = text, target = null, recent = n
       });
       const answer = await untilStopped(pending, signal);
       pending = null;
-      signal.throwIfAborted(); const read = readAnswer(answer.text); trail.writes(answer.text); const did = compared(read, before, drafts); trail.wrote(wrote(read, did), did); show({ by: answer.model, model: host.models.label(talk.route, talk.effort) }); if (read.look) wears = asLook(read.look);
+      signal.throwIfAborted(); const read = readAnswer(answer.text); trail.writes(answer.text); const did = compared(read, before, drafts); trail.wrote(wrote(read, did), did); show({ by: answer.model, model: host.models.label(talk.route, talk.effort, answer.model) }); if (read.look) wears = asLook(read.look);
       // Another round goes on from this answer. A small model has no room for every try so far: then it gets only the last one, and if that is too much, there is none.
       const next = (why, most = ROUNDS, letters = answer.text.length * 1.3) => { const more = [{ role: 'assistant', content: answer.text }, { role: 'user', content: why }]; return round >= most ? null : [[...messages, ...more], [messages[0], ...more]].find((m) => host.models.fits?.({ system, messages: m, talk, letters }) ?? true) ?? null; }, again = (why, most, name, whole = false) => { const m = next(why, most); if (m) { needsWhole = whole; messages = m; trail.add('tell', name, why); } return !!m; };
       const look = (p) => { if (pieces.reduce((n, x) => n + (shown.has(x.id) ? x.code.length : 0), p.code.length) > room || !next(LOOK(p), ROUNDS, p.code.length * 1.3)) return false; shown.add(p.id); return true; };

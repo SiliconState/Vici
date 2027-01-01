@@ -10,6 +10,8 @@ import { FRAME_HEADERS as FRAME, FRAME_KEPT, HEARS, PAGE_CSP } from '../extensio
 import { work } from './work.mjs'; import { Crew } from '../core/crew.mjs'; import { Power } from './power.mjs'; import { peers } from './lines.mjs';
 import { gunzipSync } from 'node:zlib';
 import { desktop } from './desktop.mjs';
+import { toolNetwork } from './tool-network.mjs';
+import { claudeCode } from './claude.mjs';
 import FILES from 'web-files'; // static canvas files only: [path, type, base64, gzip]
 import FRAME_URL from 'frame-url';
 
@@ -28,7 +30,7 @@ export const HELP = `${NAME} ${VERSION}, on a computer that stays on.
   --model WHICH   one more model to lend: a server's address, or dext, or dext:PROVIDER; may be given more than once
   --lend          lend its models and its share of heavy work to everyone in all your canvases. For one canvas you choose that in the
                   canvas itself, under Machines. The terms of paid models may forbid it
-  --no-models     lend no models
+  --no-models     lend no models and disable the local Claude Code option
   --no-heavy      take no part in heavy work; else it helps, in a sealed browser without a window, those it lends to
   --open          let anyone on the internet keep canvases here
   --local         let nothing but this computer itself reach it, for a laptop on the road
@@ -43,6 +45,9 @@ A command reads the question from its input and prints the answer. If it prints 
 if they come bit by bit, which lines have them, "when": { "event": "text_delta" }, and which line ends the answer, "end": { "event": "done" }.
 If it can also use tools, say which lines mean that, "never": { "event": "tool_*" }: then it is stopped, because what others write in a
 canvas could ask it for your files. Dext is lent this way by itself.
+
+Claude Code: in the local desktop window, choose Model → Continue with Claude. The installed Claude Code uses its existing
+sign-in or opens your browser. It is never lent. Plan limits and extra usage charges may apply.
 
 ChatGPT: in the canvas, press the name at the top left and then “Continue with ChatGPT”. A plan answers you alone, whatever else you lend: OpenAI
 wants it so. The same goes for "dext" and "dext:chatgpt", behind which there may be one, and for whatever you write "own": true to.
@@ -231,9 +236,10 @@ async function begin(o) {
   // --- what it serves
   const pages = new Map(FILES.map(([p, type, data, gzip]) => ['/' + p, { type, gzip, body: Buffer.from(data, 'base64') }]));
   const session = o.desktop === false ? null : desktop(dir, me, spaces);
+  const network = session && toolNetwork(), claude = session && o.models && claudeCode();
   function serve(req, res) {
     const url = req.url.split('?')[0], page = req.headers.origin, send = (code, body, head = {}) => { res.writeHead(code, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-opener-policy': 'same-origin', ...head }); res.end(req.method === 'HEAD' ? undefined : body); };
-    const action = session && /^\/desktop\/(read|save|open|import)$/.exec(url)?.[1];
+    const action = session && /^\/desktop\/(read|save|open|import|fetch|claude)$/.exec(url)?.[1];
     if (!action && !['GET', 'HEAD'].includes(req.method)) return send(405, '{}');
     if (url === '/health') { arrived(req); return send(200, JSON.stringify({ ok: true, holds: true, pairBox: 1, id: me.pub.slice(0, 10), name: me.name, version: VERSION, ...(o.site !== undefined && { site: o.site }) }), { vary: 'origin', ...(page && trusts(page) && { 'access-control-allow-origin': page }) }); }
     if (url === '/pair' || action) {
@@ -253,11 +259,28 @@ async function begin(o) {
         if (local !== 'localhost' || !page || req.headers['sec-fetch-site'] !== 'same-origin' ||
             req.headers['sec-fetch-dest'] !== 'empty' || req.headers['sec-fetch-mode'] !== 'same-origin') return send(403, '{}', headers);
         if (req.method !== 'POST') return send(405, '{}', headers);
+        if (action === 'fetch') return void network(req, res, (code, body, meta) => send(code, body, { ...headers, ...meta }));
+        if (action === 'claude') {
+          if (!claude) return send(403, '{}', headers);
+          // A progress response has already sent its HTTP status. Its last
+          // line carries the same final status and body as a single reply.
+          const begin = type => {
+            res.writeHead(202, { ...headers, 'content-type': type, 'x-content-type-options': 'nosniff' });
+            res.flushHeaders();
+          };
+          const finish = (status, body) => res.headersSent ? res.end(`{"status":${status},"body":${body}}\n`) : send(status, body, headers);
+          return void claude(req, res, finish, () => begin('application/json'), () => {
+            begin('application/x-ndjson');
+            return (phase, count) => {
+              if (!res.destroyed && !res.writableNeedDrain) res.write(JSON.stringify({ phase, count }) + '\n');
+            };
+          });
+        }
         return void session(action, req).then((result) => send(200, JSON.stringify(result), headers),
           (e) => send(e.status ?? 500, '{}', headers));
       }
       return send(200, JSON.stringify({ line: pairLine(nearest(port, !!o.cert), me.secret), abroad: abroad(),
-        ...(session && local === 'localhost' && { desktop: 1 }) }), headers);
+        ...(session && local === 'localhost' && { desktop: 1, toolFetch: 1, ...(claude && { claude: 1 }) }) }), headers);
     }
     if (url === CALLBACK) { // the browser of whoever signs in at OpenAI, on this very computer
       const show = (title, text, code = 200) => send(code, plain(title, text), { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" });

@@ -96,7 +96,7 @@ export async function boot({ root = document.body, frameUrl, boxed = false, sour
   const settings = new BroadcastChannel('canvas-model-settings');
   addEventListener('pagehide', () => settings.close(), { once: true });
   const addresses = servers({ saved: async () => (await kv.get('servers')) ?? [], paired: true, knock: doors.may, ...(web && { typed: web }) });
-  const lent = machines(space), plans = new Plans(space, lent.think, extras.plan), models = await new Models({ sources: [addresses, ...sources(space), lent, plans], keep: kv, far: doors.far, inWorker }).open(settings);
+  const lent = machines(space), plans = new Plans(space, lent.think, extras.plan), models = await new Models({ sources: [addresses, ...sources(space), lent, plans, ...(desktop?.claude ? [desktop.claude] : [])], keep: kv, far: doors.far, inWorker }).open(settings);
   if (remembering) await remembering;
   const bar_ = space.state.get('_piece:bar'), takes = typeof bar_?.code === 'string' && renewed(bar_.code).includes('piece.kept.draft'); // somebody may have made another bar of it, or none
   let notice = brings?.problem, separate = false;
@@ -109,7 +109,7 @@ export async function boot({ root = document.body, frameUrl, boxed = false, sour
     }
     return { ...n, kept: { ...n?.kept, '_piece:bar': { ...bar, wanted: null, draft: brings.make } } };
   }); // A link never extends, retargets or submits a draft.
-  const canvas = new Canvas({ space, root, keep: notesFor(address), models, starters: [...STARTERS, ...READY.map((r) => r.code)], shell: SHELL, renewed, isOurs, frameUrl, boxed, web, linux, near, kit: { board, files: FILES, picture: PICTURE } }); await canvas.open();
+  const canvas = new Canvas({ space, root, keep: notesFor(address), models, starters: [...STARTERS, ...READY.map((r) => r.code)], shell: SHELL, renewed, isOurs, frameUrl, boxed, web, toolFetch: desktop?.toolFetch, linux, near, kit: { board, files: FILES, picture: PICTURE } }); await canvas.open();
   const sheet = new Sheet({ canvas, space, desktop, net, relay, models, plans, root, kv, spaces, address, here, beside: here ? (extras.pair ? here : null) : near, extras, doors, site, page: guest, open: go });
   if (fresh && extras.pair) sheet.pair(extras.pair, true).catch(() => {}); // started on the very computer that runs the program: it holds the canvas and lends its models without being asked
   if (joins) sheet.pair(joins.line).then(() => { if (joins.then === 'chatgpt') sheet.choice.gpt.soon(); }, (e) => canvas.note(e.message, null, null, 20_000));

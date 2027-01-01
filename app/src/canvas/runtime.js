@@ -626,7 +626,12 @@ import { weave } from '../core/text.mjs'; import { engine } from './engine.js'; 
       }).finally(() => { stopped = true; signal?.removeEventListener('abort', stop); });
       all.stop = stop; all.partial = () => out.slice(); return all;
     },
-    async fetch(url, options = {}) { const o = options ?? {}, r = await call('fetch', [String(url?.url ?? url), { method: o.method, headers: o.headers ? Object.fromEntries(new Headers(o.headers)) : undefined, body: typeof o.body === 'string' ? o.body : o.body == null ? undefined : String(o.body) }]); return new Response([204, 304].includes(r.status) ? null : r.body, { status: r.status, headers: r.headers }); },
+    async fetch(url, options) {
+      const { method, headers, body } = options ?? {}, verb = String(method ?? 'GET');
+      const r = await call('fetch', [String(url?.url ?? url), { method: verb, headers: headers ? Object.fromEntries(new Headers(headers)) : undefined, body: body == null ? undefined : String(body) }]);
+      const empty = [204, 205, 304].includes(r.status) || verb.toUpperCase() === 'HEAD';
+      return new Response(empty ? null : r.body, { status: r.status, headers: r.headers });
+    },
     open: (url) => send({ do: 'open', args: [String(url)] }),
     /** Files stay with the canvas. Each is a record too: { id: 'file:…', name, type, size }. */
     addFile: (file, name) => { const b = file instanceof Blob ? file : new Blob([typeof file === 'string' || ArrayBuffer.isView(file) || file instanceof ArrayBuffer ? file : JSON.stringify(file)]); return call('file', [b, String(name ?? b.name ?? 'file')]); },

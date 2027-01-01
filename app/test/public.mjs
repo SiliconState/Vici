@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'; import { createHash } from 'node:crypto
 import { until } from './chrome.mjs'; import { check, done } from './check.mjs'; import { cert, flagsFor, host, key } from './web-host.mjs'; import { html, LIST, local, visit, watched } from './visit.mjs';
 const only = process.argv.slice(2), jobs = [], test = (what, run) => jobs.push([what, run]), b64url = (x) => createHash('sha256').update(x).digest('base64url');
 const press = (x, text) => x.p.run((t) => { const b = [...document.querySelectorAll('#sheet button')].find((b) => b.textContent === t); if (!b) throw Error(`no button “${t}”`); b.click(); }, text);
-const model = (x) => x.p.run(() => document.querySelector('#sheet [data-part=model]').innerText), panel = (x) => x.p.run(() => app.sheet.toggle(true)), says = (x) => x.p.inside('Bar', () => (document.querySelector('#says').hidden ? '' : document.querySelector('#says').innerText.trim()));
+const model = (x) => x.p.run(() => document.querySelector('#sheet [data-part=model]').innerText), panel = (x) => x.p.run(() => app.canvas.panel('model')), says = (x) => x.p.inside('Bar', () => (document.querySelector('#says').hidden ? '' : document.querySelector('#says').innerText.trim()));
 const TOOL = html('Shopping | 360x420', LIST());
 /** OpenRouter, Anthropic and OpenAI behind one door, as far as the page uses them. */
 async function providers() {
@@ -161,6 +161,8 @@ test('DeepSeek with a key: one compact row, per-model slider, Max in the request
     assert.deepEqual([body.model, body.thinking, body.reasoning_effort], ['deepseek-v4-pro', { type: 'enabled' }, 'max']);
     await panel(x); await p.run(() => document.querySelector('.deepseek label').click());
     await until('Flash still uses Auto', () => p.run(() => app.models.first.id.endsWith('|deepseek-flash') && app.models.effort() === 'auto'));
+    // The saved addresses arrive asynchronously after the new selection is drawn.
+    await until('one Forget for both models', () => p.run(() => document.querySelectorAll('.deepseek .plain').length === 1));
     await p.run(() => document.querySelector('.deepseek .plain').click());
     await until('both gone', () => p.run(async () => !app.models.all.length && !(await app.sheet.choice.saved()).length));
     assert.deepEqual(await p.run(async () => {

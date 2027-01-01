@@ -37,7 +37,10 @@ try {
   await p.run((id) => app.space.set({ [id]: { name: 'Timetable', code: '<h2>Next train</h2>', x: 60, y: 100, w: 300, h: 200 } }), id);
   await ready(); await mock();
   await check('a failed read suggests choices without forwarding, writing, or including the query in a notice', async () => {
-    await run(); await shown('use trains.example'); await press('Allow'); assert.match(await last(), /CORS/);
+    await run(); await shown('use trains.example'); await press('Allow');
+    const failure = await last();
+    assert.match(failure, /Browser read failed.*CORS.*Vici Desktop/);
+    assert.doesNotMatch(failure, /denied|permission|cancelled|Lake/i);
     assert.equal(await p.run(() => went.length), 1); assert(!await p.run(() => app.canvas.cards.innerText.includes('Lake')));
     await press('Options'); await shown('Use a file once');
     await until('dialog in place', () => p.run(() => !document.querySelector('.dialog').getAnimations().length)); await x.shot('web-options');
@@ -130,6 +133,14 @@ try {
     assert.deepEqual(await get(west), [200, 'back online']);
     assert.deepEqual([both, await choices()], [[west, url], [url]]);
   });
+  await check('a late success from a previous retry cannot clear a more recent failure of the same address', async () => {
+    await p.run(() => { globalThis.fetch = () => new Promise(ok => { globalThis.release = () => ok(new Response('old result')); }); });
+    await run(); await until('earlier retry started', () => p.run(() => !!globalThis.release));
+    await mock(); assert.match(await get(), /CORS/);
+    await p.run(() => { release(); delete globalThis.release; });
+    assert.deepEqual(await last(), [200, 'old result']);
+    assert(await p.run(url => f.failedReads.has(url), url));
+  });
   await check('an identical-code revision retires the old read options without requiring a new frame', async () => {
     await open();
     await p.run(() => app.space.set({ [f.id]: { code: f.code } }));
@@ -156,6 +167,22 @@ try {
     await shown('use trains.example'); await press('Allow'); assert.match(await p.run(() => newer), /CORS/);
     await end(true);
     assert.deepEqual([stale, await p.run(() => !!f.failedReads?.size)], [false, true]);
+  });
+  await check('closing the frame aborts a browser read as well as a desktop one', async () => {
+    const result = await p.run(async () => {
+      const c = app.canvas, frame = c.frames.get(f.id), original = globalThis.fetch;
+      let ready, finish, signal;
+      const started = new Promise(ok => { ready = ok; });
+      globalThis.fetch = (_, options) => new Promise(ok => { signal = options.signal; finish = ok; ready(); });
+      const url = 'https://closing.example/data', key = 'site:https://closing.example';
+      try {
+        await c.changeGrant(f.id, key, undefined, { ...c.whose(frame), ok: true });
+        const pending = read(url, {});
+        await started; frame.close(); finish(new Response('late'));
+        return [!!signal?.aborted, await pending];
+      } finally { globalThis.fetch = original; }
+    });
+    assert.equal(result[0], true); assert.match(result[1], /closed/);
   });
   await check('Chrome enforces CORS on the original read; a compatible source works through the same tool button', async () => {
     const { host, flagsFor } = await import('./web-host.mjs');

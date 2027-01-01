@@ -367,7 +367,7 @@ await check('an unreadable session is preserved; owner routes reject navigation 
   const dir = path.join(tmp, 'damaged'), h = await server(dir, await freePort());
   try {
     fs.writeFileSync(session(dir), '{bad');
-    for (const action of ['read', 'open', 'save', 'import']) for (const method of ['GET', 'POST']) {
+    for (const action of ['read', 'open', 'save', 'import', 'fetch', 'claude']) for (const method of ['GET', 'POST']) {
       const r = await fetch(`${h.own}/desktop/${action}`, { method }); assert.equal(r.status, 403); assert.equal(r.headers.get('cache-control'), 'no-store');
     }
     const x = await visit('damaged', { home: h, quick: false });

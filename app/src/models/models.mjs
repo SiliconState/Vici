@@ -82,6 +82,17 @@ export class Models {
     this.all = all.sort((a, b) => place(a) - place(b) || a.i - b.i); if (only?.checkServer || shown() !== was) for (const run of this.hears) run(); return this.all;
   }
   choose(id) { return this.save(this.keep.set('model', id)); }
+  async chooseOnline(id, was, signal) {
+    const write = this.keep.chooseOnline(id, was, signal);
+    try { await this.save(write); }
+    catch {
+      // A retry must be able to read the old choice. Do not clear a newer
+      // pending write or a failed change to the user's privacy settings.
+      if (this.saving === write) this.saving = null;
+      throw Error('Couldn’t save your model choice. Check the available storage and try again.');
+    }
+    if (this.localOnly || this.chosen !== id) throw Error('Your model settings changed. Check them before switching.');
+  }
   /** The one that was chosen, if it is there now. */
   get picked() { return this.all.find((r) => r.id === this.chosen || r.also.includes(this.chosen)) ?? null; }
   // An explicit choice is a constraint, not an ordering hint. Do not silently
@@ -130,11 +141,11 @@ export class Models {
     if (!r?.efforts?.length) return '';
     return `Effort: ${title(value)}${value === 'auto' && r.defaultEffort ? ` (${title(r.defaultEffort)})` : ''}`;
   }
-  label(r = this.first, effort) { return r ? [r.name, r.where ?? PLACE[r.near], this.effortLabel(r, effort)].filter(Boolean).join(' · ') : 'no model yet'; }
+  label(r = this.first, effort, answeredBy = r?.name) { return r ? [answeredBy, r.where ?? PLACE[r.near], this.effortLabel(r, effort)].filter(Boolean).join(' · ') : 'no model yet'; }
 
   /** `talk`: several questions that belong together, answered by one model; without it, this is the only one. `anyone`: this person did not ask for it just now, so what answers them alone is left out. */
   async think({ talk, ...q }) { if (talk) return this.answer({ ...q, talk }); const once = {}; try { return await this.answer({ ...q, talk: once }); } finally { once.end?.(); } }
-  async answer({ system = '', messages, signal = null, onText = null, onThought = null, talk, anyone = false, freeOnly = false, checkPermission = null, turn = null, onRoute = null }) {
+  async answer({ system = '', messages, signal = null, onText = null, onThought = null, talk, anyone = false, freeOnly = false, checkPermission = null, turn = null, onRoute = null, onStatus = null }) {
     await this.settings();
     const resume = turn?.resume;
     const allowed = (r) => (!anyone || !r.only) && (!freeOnly || r.free === true);
@@ -154,18 +165,18 @@ export class Models {
         if (this.localOnly && r.near !== 0) throw Object.assign(Error('This device only. No further requests sent.'), { interrupted: true });
         if (this.schemaOnly && talk.schemaOnly === false) throw Object.assign(Error('What is in the records is to be left out now. Ask again, and it is.'), { interrupted: true });
         const current = this.all.find((now) => now.id === r.id && now.near === r.near && allowed(now));
-        if ((this.chosen && this.picked?.id !== r.id) || !current || !supports(current)) throw changed();
+        if (!current || !supports(current) || (this.chosen ? this.picked?.id !== r.id : r.alternative || current.alternative)) throw changed();
       };
       try {
         if (!supports(r)) throw changed();
-        const q = { system, messages, ...(effort !== 'auto' && { effort }), signal: quiet.signal, talk, turn, beforeSend, onText: (t) => { all += t; onText?.(t, all); }, onThought: (t) => { if (typeof t === 'string' && t) onThought?.(t); } };
+        const q = { system, messages, ...(effort !== 'auto' && { effort }), signal: quiet.signal, talk, turn, beforeSend, onStatus, onText: (t) => { all += t; onText?.(t, all); }, onThought: (t) => { if (typeof t === 'string' && t) onThought?.(t); } };
         if (turn) await turn.select(r, effort);
         await beforeSend();
         onRoute?.(r, effort);
         const worker = turn && this.inWorker && r.stream;
         if (resume && !worker && !r.resumable) throw Error('That model session is no longer available.');
         const out = await (worker ? this.inWorker(r, q) : r.think(q));
-        talk.route = r; talk.effort = effort; return { text: out.text ?? all, model: r.name };
+        talk.route = r; talk.effort = effort; return { text: out.text ?? all, model: out.answeredBy ?? r.name };
       }
       catch (e) { if (signal?.aborted) throw signal.reason ?? e; if (resume || e.interrupted) throw e; turn?.discard(); why = e; if (all) { begun = true; break; } } // it had begun to answer: another model would answer something else
       finally { signal?.removeEventListener('abort', stop); }

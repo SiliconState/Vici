@@ -304,6 +304,33 @@ try {
       assert.equal(await p.run(() => called), 1); await click('Not now'); assert.equal(await p.run(() => read), false);
     } finally { await tab.close(); }
   }, 25_000);
+  await check('browser reads discard a late response if either origin lost permission', async () => {
+    const errors = await p.run(async id => {
+      const c = app.canvas, f = c.frames.get(id), web = c.web;
+      const start = 'https://from.example', end = 'https://to.example', errors = [];
+      for (const site of [start, end]) {
+        const keys = [...new Set([start, site])].map(s => 'site:' + s);
+        try {
+          for (const key of keys) await c.changeGrant(id, key, undefined, { ok: true, ...c.whose(f) });
+          c.web = async () => {
+            const reply = new Response(new ReadableStream({ async pull(controller) {
+              const key = 'site:' + site;
+              await c.changeGrant(id, key, c.mine.grants[id][key], null);
+              controller.enqueue(new TextEncoder().encode('late')); controller.close();
+            } }, { highWaterMark: 0 }));
+            Object.defineProperty(reply, 'url', { value: site + '/result' });
+            return reply;
+          };
+          errors.push(await c.fetchFor(f, start + '/data', {}).then(() => 'delivered', e => e.message));
+        } finally {
+          c.web = web;
+          for (const key of keys) if (c.mine.grants[id]?.[key]) await c.changeGrant(id, key, c.mine.grants[id][key], null);
+        }
+      }
+      return errors;
+    }, id);
+    for (const error of errors) assert.match(error, /permissions changed/);
+  });
   await check('re-allowing the same version does not reactivate a revoked grant', async () => {
     const ask = async () => {
       await p.run((id) => { globalThis.pendingGrant = app.canvas.allow(app.canvas.frames.get(id), 'run', { title: 'Commands?' }); }, id);
@@ -358,6 +385,30 @@ try {
       assert.deepEqual(await p.run(async (id) => (await app.canvas.keep.get()).grants[id], id), { files: { ok: false, change: 'two' }, run: { ok: false } });
     } finally {
       await p.run((id) => { document.querySelector('.dialog').remove(); return app.canvas.saveNow((n) => { delete n.grants[id]; }); }, id);
+    }
+  });
+  await check('a stale Revoke cannot leave a tool auto-approved; Block stops the next use', async () => {
+    await p.run(async id => {
+      const c = app.canvas;
+      await c.changeGrant(id, 'files', undefined, { ok: true, ...c.whose(c.frames.get(id)) });
+      app.sheet.permissions(c.piece(id));
+      await c.autoApprove(true);
+    }, id);
+    try {
+      await click('Revoke'); await shows('Permissions changed');
+      assert(await p.run(() => document.querySelector('.dialog').innerText.includes('Auto-approval is on')));
+      assert.equal(await p.run(id => app.canvas.mine.grants[id].files.ok, id), true);
+      await click('Block'); await shows('Blocked');
+      assert(await p.run(async id => {
+        const c = app.canvas;
+        return c.allow(c.frames.get(id), 'files', {}).then(() => false, () => true);
+      }, id));
+    } finally {
+      await p.run(async id => {
+        document.querySelector('.dialog').remove();
+        const c = app.canvas; await c.autoApprove(false);
+        await c.changeGrant(id, 'files', c.mine.grants[id].files, null);
+      }, id);
     }
   });
   await check('remembering a new permission cannot restore a different one withdrawn in the meantime', async () => {

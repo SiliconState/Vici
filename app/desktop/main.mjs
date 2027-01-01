@@ -9,7 +9,9 @@ const help = HELP.replace('node home.mjs [options]', `${short} [options]      wi
   ${short} install [--no-login]
   ${short} uninstall
   ${short} status | stop [--dir FOLDER]`);
-const home = folder();
+// Order replacement builds within a release too. Early builds recorded only
+// the version, so opening a corrected file used to reopen the old window.
+const revision = 3, home = folder();
 let logDir = home, brief = /^(?:install|uninstall|status|stop)$/.test(process.argv[2]) || process.argv.slice(2).some((x) => /^(?:--help|-h|--version|-v)$/.test(x));
 // There is no console on Windows, so all it says is written down. What ends at once also answers whoever reads it. What goes on running does not: nobody might take it, and then it would stand still.
 if (process.platform === 'win32') {
@@ -96,7 +98,8 @@ async function main(args) {
       if (!/^https?:\/\/localhost:\d{1,5}\/$/.test(running.url)) throw Error('Cannot read the address of the running copy.');
       // Closing the window leaves the program running, so whoever opens a newer file would get to see the old one.
       // The newer one takes its place, with the options the old one had, unless it was given some. Never the other way round.
-      if (!before(running.version, VERSION)) {
+      const earlierBuild = running.version === VERSION && (running.revision ?? 0) < revision;
+      if (!earlierBuild && !before(running.version, VERSION)) {
         if (o.window) return void window(running.url);
         if (!o.quiet) console.log(`${NAME} is already running at ${running.url}`);
         return;
@@ -121,7 +124,7 @@ async function main(args) {
       throw e;
     }
     const here = url(h.port, !!o.cert);
-    const state = { pid: process.pid, version: VERSION, url: here, cwd: process.cwd(), args };
+    const state = { pid: process.pid, version: VERSION, revision, url: here, cwd: process.cwd(), args };
     fs.writeFileSync(record, JSON.stringify(state), { mode: 0o600, flag: 'wx' });
     let closing = false;
     const close = async () => {

@@ -6,10 +6,18 @@ import { spindle } from '../models/spindle.mjs'; import { plan } from './plan.mj
 import { linux } from './linux.mjs';
 const engine = spindle(), up = startEngine().catch((e) => console.warn('The hidden page did not start:', e));
 /** The web, for a piece the person allowed: as any page would, and where a site does not let pages in, with Chrome's own leave for that one site. */
-async function web(url, o) {
+async function web(url, o, tool = null) {
   try { return await fetch(url, o); } catch (e) {
+    if (tool) await tool.check();
     const u = new URL(url), origins = [`${u.protocol}//${u.hostname}/*`]; if (!(await chrome.permissions.contains({ origins })) && !(await chrome.permissions.request({ origins }).catch(() => false))) throw Error(`Chrome was not allowed to reach ${u.hostname}.`);
-    await letIn(u.hostname); return fetch(url, o);
+    await letIn(u.hostname);
+    // Chrome access can help later, but the first send may have arrived.
+    // Only retry a plain read, and check again after Chrome's own prompt.
+    if (tool) {
+      if (!tool.read) throw e;
+      await tool.check();
+    }
+    return fetch(url, o);
   }
 }
 /** Spindle keeps its agents off the home network. This tab, asked by the person, may reach the one device they named; the agents still may not. */

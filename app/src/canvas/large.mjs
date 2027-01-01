@@ -132,13 +132,14 @@ export class Large {
   /** What came of a wish is said here, for the bar is out of sight. If that is another tool, it is on the canvas. */
   done(w) {
     const { canvas } = this, other = (w.made ?? []).filter((m) => m !== this.id).at(-1); if (other && !w.made.includes(this.id)) return canvas.show(other); if (!w.says) return;
+    if (w.why === 'claude' && canvas.onClaude) return canvas.onRefused({ why: w.why, message: w.says });
     if (w.ok || w.says === 'Stopped.') canvas.note(w.says); else canvas.note(w.says, 'Say it again', () => canvas.write(canvas.piece(w.piece), this.id === w.piece ? this.change.getBoundingClientRect() : null, null, w.just, w.text));
   }
   get work() { return this.canvas.works.find((w) => w.on && w.piece === this.id) ?? null; }
   /** The line over it. It is drawn anew only where it changes, so that a press on it always counts. */
   draw() {
     const { canvas, id } = this, p = canvas.piece(id), f = canvas.frames.get(id), w = this.work; if (!p || !f) return this.close(); const put = (e, k, v) => { if (e[k] !== v) e[k] = v; };
-    const people = canvas.withIt(id), busy = people.find((o) => o.busy); if (canvas.naming?.id !== id) put(this.name, 'textContent', p.name); put(this.says, 'textContent', w?.state ?? (busy ? `${busy.name} is changing this` : '')); put(this.change, 'disabled', !!w && !canStop(w)); put(this.change, 'textContent', w ? 'Stop' : 'Change'); put(this.change, 'title', w ? 'Leave it as it is' : `Say what ${p.name} should do differently`);
+    const people = canvas.withIt(id), busy = people.find((o) => o.busy); if (canvas.naming?.id !== id) put(this.name, 'textContent', p.name); put(this.says, 'textContent', w?.localStatus ?? w?.state ?? (busy ? `${busy.name} is changing this` : '')); put(this.change, 'disabled', !!w && !canStop(w)); put(this.change, 'textContent', w ? 'Stop' : 'Change'); put(this.change, 'title', w ? 'Leave it as it is' : `Say what ${p.name} should do differently`);
     const marks = canvas.marks(p, f), key = JSON.stringify([id, canvas.narrow, people.map((o) => [o.name, o.color]), marks.map((m) => [m.textContent, m.title])]); if (key === this.key) return; this.key = key;
     this.who.replaceChildren(...people.map((o) => { const c = el('span', { textContent: canvas.narrow ? [...o.name][0]?.toUpperCase() : o.name, title: o.name }); c.style.setProperty('--c', o.color); return c; })); this.marks.replaceChildren(...marks);
   }

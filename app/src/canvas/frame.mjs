@@ -57,7 +57,7 @@ export class Frame {
   trouble(text, line = null) { const p = { text: String(text).slice(0, 500), line: line ? this.back(line) : null, doing: this.doing }; if (this.problems.length < 30) this.problems.push(p); this.host.trouble(this, p); }
   /** `linger`: what it shows stays that long under what takes its place, so that nothing blinks. */
   close(linger = 0) { if (this.host.capture?.frame === this) this.host.capture.stop(); this.host.starting?.(this, false); clearTimeout(this.timer); this.timer = -1; if (!this.trial && !this.dead) this.flush(); this.dead = true; // what it wrote last is still saved
-    this.modelCalls?.abort(); this.activity?.cancel.abort();
+    this.modelCalls?.abort(); this.toolRequests?.abort(); this.activity?.cancel.abort();
     for (const finish of this.looks?.values() ?? []) finish(null);
     this.looks?.clear();
     clearTimeout(this.watch); for (const card of this.questions ?? []) card.no(); removeEventListener('message', this.start); for (const job of this.spreads ?? []) job.stop(); this.port?.close(); if (linger) { this.el.style.pointerEvents = 'none'; /* a press is meant for the one that takes its place */ setTimeout(() => this.el.remove(), linger); } else this.el.remove(); this.show(null); }
@@ -163,6 +163,10 @@ export class Frame {
       case 'hand': return answer(() => host.work.hand(this, a[0], a[1]));
       case 'stop': return host.stopWork(a[0], this);
       case 'panel':
+        if (a[0] === 'claude') {
+          if (!this.trial && this.id === BAR && host.ours(this.code) && host.works[0]?.why === 'claude' && pressed()) host.onClaude?.();
+          return;
+        }
         if (String(a[0]).startsWith('steer:') && (this.id !== BAR || !host.ours(this.code))) return;
         return host.panel(a[0]);
       case 'large': return answer(() => host.largeFor(this, a[0] === true));
@@ -190,8 +194,15 @@ export class Frame {
   /** Only the stock bar needs private requests, to restore them for the person
    * who typed them. Other tools can publish anything in their work feed. */
   sendFeed(what, value) {
-    if (what === 'work' && value?.list && (this.id !== BAR || !this.host.ours(this.code)))
-      value = { ...value, list: value.list.filter((w) => !w.mine) };
+    if (what === 'work' && value?.list) {
+      if (this.id !== BAR || !this.host.ours(this.code)) value = { ...value, list: value.list.filter((w) => !w.mine) };
+      else {
+        const first = value.list.find(w => w.on) ?? value.list[0];
+        const own = first && this.host.works.find(w => w.id === first.id);
+        if (own?.resolved || (own?.on && own.localStatus)) value = { ...value, list: value.list.map(w => w !== first ? w :
+          { ...w, state: own.localStatus ?? w.state, resolved: own.resolved }) };
+      }
+    }
     this.post({ feed: [what, value] });
   }
 

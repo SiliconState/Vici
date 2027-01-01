@@ -10,10 +10,10 @@ import { replace } from './shelf.mjs';
 /** @import { Session, Held, RequestArgs, Listing, Opened, Saved } from '../../types/desktop' */
 const LIMIT = 4_000_000;
 /** @param {import('node:http').IncomingMessage} req */
-async function input(req) {
+export async function desktopInput(req, limit = LIMIT) {
   if (req.headers['content-type'] !== 'application/json') fail(415);
   const chunks = []; let size = 0;
-  for await (const b of req) { if ((size += b.length) > LIMIT) fail(413); chunks.push(b); }
+  for await (const b of req) { if ((size += b.length) > limit) fail(413); chunks.push(b); }
   let data;
   try { data = JSON.parse(Buffer.concat(chunks).toString()); } catch { fail(400); }
   if (!data || typeof data !== 'object' || Array.isArray(data)) fail(400);
@@ -120,7 +120,7 @@ export function desktop(dir, machine, spaces) {
     return /** @satisfies {Saved} */ ({ ok: true });
   };
   return async (action, req) => {
-    const body = await input(req);
+    const body = await desktopInput(req);
     const task = queue.then(() => handle(action, body));
     queue = task.then(() => {}, () => {}); // serialize without retaining a whole read response
     return task;

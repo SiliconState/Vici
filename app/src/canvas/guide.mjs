@@ -33,7 +33,7 @@ space.chat(list => ...)                    // all that was asked for and said on
 space.thinking(list => ...)                // how this person's own requests are being worked out, live, oldest first: [{ id, text, on, state, steps: [{ do, name, text, on, ok }] }]. do is read, think, write, try, tell, ask or share. The chat shows this already, and space.panel('thinking') opens it there
 space.say('ping', data); space.hear('ping', (data, from) => ...)  // reaches everyone now, not saved: games, pointers
 await space.ask('Summarise: ' + text)      // this person's model, with permission; ask on user action, handle denial. Add { json: true } to get a value
-await space.fetch('https://...')           // like fetch; ask on user action. Keep exact URLs and filters. Reads and sends need separate consent. On network/CORS failure show the error, retry button and last good result with date. Never invent a proxy or data.
+await space.fetch('https://...') // On user action. Keep URL and filters. Show error/status (not assumed denial), Retry and dated last result. No automatic resends, fake data or proxies.
 LINUX_CAPABILITY
 const id = await space.hand('Scout', text) // give a job to an existing agent by name or id; asks permission first
 space.watch(id, job => draw(job))          // job.state, job.step and job.says.

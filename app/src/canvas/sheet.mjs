@@ -7,7 +7,7 @@ import { homesOf } from '../core/connect.mjs'; import { MEET } from '../core/mee
 import { greet, handOver, readPair } from '../core/pair.mjs';
 import { shortId } from '../core/space.mjs';
 import { later, samePins } from '../core/state.mjs';
-import { automatic, powerName } from './permissions.mjs';
+import { automatic, browserBlocks, canAutoApprove, powerName } from './permissions.mjs';
 import { sourcesFor } from './sources.mjs';
 import { relayServer } from '../core/relay.mjs';
 import { reviewRecords } from './review.mjs';
@@ -41,10 +41,11 @@ const copy = async (text, by) => { await toClipboard(text); const c = copied.get
 export class Sheet {
   constructor(o) {
     Object.assign(this, o); const { canvas, space, models } = this;
-    this.home = Object.assign(this.root.querySelector('#home'), { disabled: false, title: `${NAME}: people, tools, models, machines, looking back`, ariaExpanded: 'false', onclick: () => this.toggle() }); this.el = el('aside', { id: 'sheet', hidden: true, ariaLabel: 'Canvas settings', tabIndex: -1 }, this.head = el('header', { title: 'Drag it where you want it' }), this.body = el('div', { className: 'body' })); this.home.after(this.el); // so that Tab leads from the name into it
+    this.folds = new Map();
+    this.home = Object.assign(this.root.querySelector('#home'), { disabled: false, title: `${NAME}: people, tools, models, machines, looking back`, ariaExpanded: 'false', onclick: () => { this.toggle(); if (!this.el.hidden) this.choice.checkVersions(); } }); this.el = el('aside', { id: 'sheet', hidden: true, ariaLabel: 'Canvas settings', tabIndex: -1 }, this.head = el('header', { title: 'Drag it where you want it' }), this.body = el('div', { className: 'body' })); this.home.after(this.el); // so that Tab leads from the name into it
     this.name = el('input', { className: 'title', maxLength: 60, ariaLabel: 'Name of this canvas', onchange: () => canvas.put({ '_canvas:main': { name: this.name.value.trim() || 'Canvas' } }, 'Renamed the canvas') }); // the top stays the same while all the rest is drawn anew: whoever is writing the name goes on with it
     this.head.append(el('i', { className: 'dots' }), this.name, el('span', { className: 'grow' }), Object.assign(this.button('', () => this.float.widen(), 'plain columns'), { title: 'One or two columns', ariaLabel: 'One or two columns' }), this.button('×', () => { this.toggle(false); this.home.focus(); }, 'plain'));
-    canvas.onDot = () => { this.toggle(true); this.el.focus(); }; canvas.onEscape = () => this.escape(); canvas.onTouch = () => this.aside(); canvas.onHand = () => this.find?.close(); /* a tool that has just been made comes to the front by itself, and must not take the box from whoever types in it */ canvas.onPanel = (what) => { if (what === 'borrow') return void this.loans.borrow(); if (what === 'plan') return void this.choice.gpt.way(); if (what === 'chat') return void this.chat.toggle(true); if (what !== 'back' && this.el.classList.contains('brief')) canvas.look(null); this.toggle(true); if (what === 'who') what = 'people'; else if (what === 'people') return this.chooseInvite(); this.el.querySelector(`[data-part=${what}]`)?.scrollIntoView({ block: 'start' }); }; canvas.onUse = (name) => { const r = READY.find((x) => x.name === name); return r && this.add(r); }; canvas.onTools = () => this.handy(); canvas.onVersions = (p) => this.versions(p); canvas.onCode = (p) => this.writing.open(p); canvas.onBoth = (p, others) => this.both(p, others); canvas.onLost = (d) => this.lost(d);
+    canvas.onDot = () => { this.toggle(true); this.el.focus(); this.choice.checkVersions(); }; canvas.onEscape = () => this.escape(); canvas.onTouch = () => this.aside(); canvas.onHand = () => this.find?.close(); /* a tool that has just been made comes to the front by itself, and must not take the box from whoever types in it */ canvas.onPanel = (what) => { if (what === 'borrow') return void this.loans.borrow(); if (what === 'plan') return void this.choice.gpt.way(); if (what === 'chat') return void this.chat.toggle(true); if (what !== 'back' && this.el.classList.contains('brief')) canvas.look(null); this.toggle(true); if (what === 'who') what = 'people'; else if (what === 'people') return this.chooseInvite(); this.reveal(what); }; canvas.onUse = (name) => { const r = READY.find((x) => x.name === name); return r && this.add(r); }; canvas.onTools = () => this.handy(); canvas.onVersions = (p) => this.versions(p); canvas.onCode = (p) => this.writing.open(p); canvas.onBoth = (p, others) => this.both(p, others); canvas.onLost = (d) => this.lost(d);
     canvas.onPermissions = (p) => this.permissions(p);
     canvas.onPhone = (p) => this.phone(p);
     // Other tabs get a notice only. Permission checks still read the disk.
@@ -53,6 +54,7 @@ export class Sheet {
     rules.onmessage = async ({ data }) => {
       if (data === 'deleted') {
         canvas.forgotten = true;
+        for (const f of canvas.running()) { f.modelCalls?.abort(); f.toolRequests?.abort(); }
         for (const kind of ['helps', 'free', 'paid']) canvas.setSharing(kind, false);
         return;
       }
@@ -125,7 +127,46 @@ export class Sheet {
   }
   row(...kids) { return el('div', { className: 'row' }, ...kids); }
   item(textContent, action) { return el('div', { className: 'item' }, el('span', { className: 'grow', textContent }), action); }
-  part(name, title, ...kids) { const s = el('section', {}, el('h3', { textContent: title }), ...kids); s.dataset.part = name; return s; }
+  // Keep the same fields when folding. A redraw (e.g. somebody arriving) must
+  // remember which sections are open, without moving the keyboard or scroll.
+  fold(name, title, hint, kids, tag = 'div') {
+    const open = this.folds.get(name) ?? false;
+    const box = el(tag, { className: 'fold' });
+    const content = el('div', { id: `settings-${name}`, className: 'inside', hidden: !open }, ...kids);
+    const button = el('button', { className: 'disclose', ariaExpanded: String(open) }, el('span', { textContent: title }), el('small', { textContent: hint, title: hint }));
+    button.setAttribute('aria-controls', content.id);
+    button.onclick = () => {
+      const show = content.hidden;
+      if (name === 'back' && !show) {
+        clearTimeout(this.sliding);
+        if (this.canvas.looking) { this.canvas.look(null); this.folds.set(name, false); this.draw(); return; }
+      }
+      this.folds.set(name, show);
+      button.ariaExpanded = String(show); content.hidden = !show;
+      if (show) this.inSight(box);
+      if (show && name === 'model') this.choice.checkVersions();
+    };
+    box.append(el(tag === 'section' ? 'h3' : 'h4', {}, button), content);
+    return box;
+  }
+  part(name, title, hint, ...kids) {
+    const s = this.fold(name, title, hint, kids, 'section');
+    s.dataset.part = name;
+    return s;
+  }
+  inSight(box) {
+    const r = box.getBoundingClientRect(), view = this.body.getBoundingClientRect();
+    if (r.top < view.top || r.bottom > view.bottom) box.scrollIntoView({ block: r.height > view.height ? 'start' : 'nearest' });
+  }
+  reveal(name) {
+    const s = this.body.querySelector(`[data-part=${name}]`);
+    if (!s) return;
+    const button = s.querySelector('.disclose');
+    // A tool may ask for the panel, but must not start a local process.
+    this.folds.set(name, true);
+    button.ariaExpanded = 'true'; s.lastChild.hidden = false;
+    this.inSight(s);
+  }
   /** Several of one kind, in one box. `on` is the one that is chosen, where one is. */
   cells(n, list, on) { const e = el('div', { className: 'cells' }, list.filter(Boolean).map(([text, run]) => { const b = this.button(text, run); if (on !== undefined) b.ariaPressed = String(text === on); return b; })); e.style.setProperty('--n', n); return e; }
   button(text, run, cls = '') { const says = { '×': 'Close', '⋯': 'More' }[text]; return el('button', { textContent: text, className: cls, ...(says && { title: says, ariaLabel: says }), onclick: (e) => run(e.currentTarget) }); }
@@ -141,29 +182,35 @@ export class Sheet {
     this.name.readOnly = !may; if (document.activeElement !== this.name) this.name.value = main?.name ?? 'Canvas';
     const company = space.everyone().some((p) => !p.machine && !space.isMe(p.pub));
     this.status ??= el('p', { className: 'small' }); this.light();
-    this.body.replaceChildren(this.status, el('button', { className: 'seek', innerHTML: `${LENS}<span>Find something here</span>`, onclick: () => this.find.toggle(true) }), el('div', { className: 'half' }, ...[
-      this.part('people', 'People', ...this.crowd(boss), this.inviting ?? (may ? this.row(this.button('Invite someone', () => this.chooseInvite())) : null)),
-      may && this.part('ready', 'Ready-made tools', this.cells(3, READY.map((r) => [r.name, () => this.add(r)])), this.button('Review a tool file', () => chooseTool(this), 'plain'), el('p', { className: 'small', textContent: 'Use one as it is, or review a Blueprint file before adding a tool.' })),
-      canvas.work.part(),
-      this.back()].filter(Boolean)), el('div', { className: 'half' }, ...[
+    const people = space.everyone().filter(p => !p.machine && !p.device), waiting = boss && [...space.history.who.waiting.values()].some(p => !p.machine);
+    const quick = this.cells(may ? 3 : 2, [['Switch', () => this.pick()], ['Open one', () => {
+      this.opening ??= this.field('Paste an invite', 'Open', async (v) => { readLink(v); this.open(findLink(v)); });
+      this.draw(); this.opening.querySelector('input').focus();
+    }], may && ['Invite someone', () => this.inviting ? (this.reveal('people'), this.inviting.scrollIntoView({ block: 'nearest' })) : this.chooseInvite()]]);
+    const actions = el('div', { className: 'quick' }, quick, this.opening && this.row(this.opening, this.button('×', () => { this.opening = null; this.draw(); }, 'plain')));
+    this.body.replaceChildren(this.status, el('button', { className: 'seek', innerHTML: `${LENS}<span>Find something here</span>`, onclick: () => this.find.toggle(true) }), actions, el('div', { className: 'half' }, ...[
       this.choice.part(company),
-      this.part('machines', 'Machines', ...homes.map((h) => {
+      this.part('people', 'People', waiting ? 'Waiting to join' : people.length === 1 && space.isMe(people[0].pub) ? 'Just you' : `${people.length} total`, ...this.crowd(boss), this.inviting),
+      may && this.part('ready', 'Ready-made tools', `${READY.length} tools`, this.cells(3, READY.map((r) => [r.name, () => this.add(r)])), this.button('Review a tool file', () => chooseTool(this), 'plain')),
+      this.back(),
+      this.part('canvas', 'This canvas', 'Copies & records', this.cells(2, [['New canvas', () => this.create()], ['Leave this canvas', () => this.leave()], ['Save a copy', () => this.confirmSave()], ['Load a copy', () => this.load()], ['Review records', () => reviewRecords(this)], may && !canvas.looking && ['Import table', () => importRecords(this)], space.files.list.length && ['Send a file', () => this.handoff()]]), may && space.state.get(MEET) ? this.tick('Can be found from other places, with a link', space.state.get(MEET).on === true, (on) => canvas.put({ [MEET]: { on } }, on ? 'Can be found from other places' : 'Can no longer be found from other places', false)) : null)
+    ].filter(Boolean)), el('div', { className: 'half' }, ...[
+      this.part('machines', 'Machines', homes.length > 1 ? `${homes.length} machines` : homes[0]?.name ?? (may ? 'Add a machine' : 'None'), ...homes.map((h) => {
         const [state, description] = machineStatus(h.id, this.net.homes.get(h.id));
         const sealed = state !== 'away' && state !== 'wrong' && !this.keyholder(h);
         return this.row(el('span', { className: 'grow' }, el('i', { className: 'light ' + (state === 'saved' ? 'on' : '') }), h.name), el('small', { textContent: description + (sealed ? ', sealed' : '') }), may ? this.button('⋯', () => this.machine(h), 'plain') : null);
       }), this.abroad, homes.length ? null : el('p', { className: 'small', textContent: 'A machine that stays on keeps the canvas reachable when everyone else is away: a PC at home, a cheap cloud box, a Raspberry Pi. It can also lend you its models.' }), !may ? null : this.extras.pair && !homes.length ? this.row(this.button('Use this computer', () => this.pair(this.extras.pair), 'primary')) : this.addingMachine ?? this.row(this.button('Add a machine', () => this.addMachine()), this.extras.abroad && !this.abroad ? this.button('Use this computer elsewhere', () => this.lineOut()) : null),
         this.relay && this.row(this.button('Connection options', () => this.connection()))),
-      this.heavy(),
-      this.part('permissions', 'Tool permissions', this.tick('Auto-approve my tools', !!automatic(canvas), (on) => this.approvals(on)),
-        el('p', { className: 'small', textContent: 'Only on this canvas, in this browser. Other people’s tools, local network requests and live inputs still ask.' })),
-      this.part('canvas', 'This canvas', this.cells(2, [['New canvas', () => this.create()], ['Open one', () => { this.opening = this.field('Paste an invite', 'Open', async (v) => { readLink(v); this.open(findLink(v)); }); this.draw(); }], ['Switch', () => this.pick()], ['Leave this canvas', () => this.leave()], ['Save a copy', () => this.confirmSave()], ['Load a copy', () => this.load()], ['Review records', () => reviewRecords(this)], may && !canvas.looking && ['Import table', () => importRecords(this)], space.files.list.length && ['Send a file', () => this.handoff()]]), this.opening ?? null, may && space.state.get(MEET) ? this.tick('Can be found from other places, with a link', space.state.get(MEET).on === true, (on) => canvas.put({ [MEET]: { on } }, on ? 'Can be found from other places' : 'Can no longer be found from other places', false)) : null),
-      this.part('look', 'Look', this.cells(3, Object.entries(LOOKS).map(([v, text]) => [text, () => { choose(v); this.draw(); }]), LOOKS[chosen()]), may ? this.row(this.button('Plain bar and background', () => canvas.put(SHELL, 'Put back the plain bar and background')), TOKENS.some((k) => typeof space.state.get('_theme:main')?.[k] === 'string') && this.button('Plain colours', () => canvas.put({ '_theme:main': Object.fromEntries(TOKENS.map((k) => [k, null])) }, 'Put back the plain colours'))) : null)].filter(Boolean)),
+      canvas.work.part(), this.heavy(),
+      this.part('permissions', 'Tool permissions', automatic(canvas) ? 'Auto-approve mine' : 'Ask first', this.tick('Auto-approve my tools', !!automatic(canvas), (on) => this.approvals(on)),
+        el('p', { className: 'small', textContent: `Only on this canvas, in this browser. Other people’s tools, local network requests and live inputs still ask.${canvas.toolFetch ? ' Desktop site access needs separate permission.' : ''}` })),
+      this.part('look', 'Look', LOOKS[chosen()], this.cells(3, Object.entries(LOOKS).map(([v, text]) => [text, () => { choose(v); this.draw(); }]), LOOKS[chosen()]), may ? this.row(this.button('Plain bar and background', () => canvas.put(SHELL, 'Put back the plain bar and background')), TOKENS.some((k) => typeof space.state.get('_theme:main')?.[k] === 'string') && this.button('Plain colours', () => canvas.put({ '_theme:main': Object.fromEntries(TOKENS.map((k) => [k, null])) }, 'Put back the plain colours'))) : null)].filter(Boolean)),
       el('footer', {}, el('small', { textContent: `${NAME} ${webTest ? 'web test' : VERSION} · ${space.history.log.size} changes · you are ${canvas.nameOf(space.me.pub)}, ${ROLE[space.role] ?? (space.outside === 'copy' ? 'looking at a copy' : 'no longer in it')}` }), el('span', { className: 'ways' }, this.page ? this.program('Desktop app') : null, el('a', { href: `${SITE}/tour`, target: '_blank', rel: 'noopener', textContent: 'Examples' }), el('a', { href: `${SOURCE}/tree/main/docs`, target: '_blank', rel: 'noopener', textContent: 'Help' }), el('a', { href: `${SOURCE}/tree/v${VERSION}`, target: '_blank', rel: 'noopener', textContent: webTest ? 'Release source' : 'Source' }), el('a', { href: 'licenses.txt', target: '_blank', rel: 'noopener', textContent: 'Apache 2.0' }), this.house)));
     this.body.scrollTop = scroll; back?.(); this.brief();
   }
   /** Where the keyboard is in the panel. What it returns puts it there again once everything is drawn anew: on the same button of the same part. */
   place() {
-    const at = document.activeElement; if (at === this.el || !this.el.contains(at)) return null; const part = at.closest('[data-part]')?.dataset.part, name = (e) => e.ariaLabel ?? e.textContent;
+    const at = document.activeElement; if (at === this.el || !this.el.contains(at)) return null; const part = at.closest('[data-part]')?.dataset.part, name = (e) => e.getAttribute('aria-controls') ?? (e.type === 'radio' ? e.value : e.ariaLabel ?? e.textContent);
     const alike = () => [...((part ? this.el.querySelector(`[data-part=${part}]`) : this.el)?.querySelectorAll(at.tagName) ?? [])].filter((e) => name(e) === name(at)), n = alike().indexOf(at); return () => { const to = at.isConnected ? at : alike()[n] ?? alike()[0] ?? this.el; if (document.activeElement !== to) to.focus({ preventScroll: true }); };
   }
   connection() {
@@ -194,7 +241,7 @@ export class Sheet {
   addMachine() {
     const line = this.field('http://192.168.1.20:4747/#pair=…', 'Add', (v) => this.pair(v)), small = (textContent) => el('p', { className: 'small', textContent });
     this.addingMachine = el('div', {}, ...(this.doors.far ? [small(`On this computer, open ${NAME} and connect it. Your browser and ${NAME} will each ask you once.`), this.thisComputer(), small(`On another one, start ${NAME} there and paste the line it gives you:`)] : [el('p', { className: 'small' }, `Start `, this.program(), ` on it and paste the line it gives you:`)]), line, small('A machine that should only keep a sealed copy, and read nothing, is added by its address alone.'));
-    if (this.doors.far) line.querySelector('button').className = ''; /* one black button at a time */ this.draw(); this.el.querySelector('[data-part=machines]')?.scrollIntoView({ block: 'start' }); (this.doors.far ? this.addingMachine.querySelector('button') : line.querySelector('input')).focus();
+    if (this.doors.far) line.querySelector('button').className = ''; /* one black button at a time */ this.draw(); this.reveal('machines'); (this.doors.far ? this.addingMachine.querySelector('button') : line.querySelector('input')).focus();
   }
   /** Where one gets the program. */
   program(text = NAME) { return el('a', { href: GET, target: '_blank', rel: 'noopener', textContent: text }); }
@@ -212,7 +259,7 @@ export class Sheet {
   /** What is being worked out for the tools right now, and whether this computer does its part for others. Drawn on its own, because it changes all the time. */
   heavy() {
     const { together, mine } = this.canvas, { space } = this; if (!together.lines().length && mine.helps !== true && !space.everyone().some((p) => !p.machine && !space.isMe(p.pub))) return null; // there is nobody to help yet: a word less for whoever has just come
-    return this.part('heavy', 'Heavy work', ...together.lines().map((l) => this.row(el('span', { className: 'grow', textContent: l.text }), el('small', { textContent: l.small }), this.button('Stop', l.stop))), this.tick('This computer helps others until this tab closes or reloads', mine.helps === true, (on) => together.helps(on)), el('p', { className: 'small', textContent: 'When a tool has a lot to work out, the computers that help share it, with up to half their power. The work is sealed off: it cannot see your files or reach the web. Your own devices always help each other. Switching off stops help in all tabs here.' }));
+    return this.part('heavy', 'Heavy work', together.lines().length ? 'In progress' : mine.helps ? 'Helping' : 'Not sharing', ...together.lines().map((l) => this.row(el('span', { className: 'grow', textContent: l.text }), el('small', { textContent: l.small }), this.button('Stop', l.stop))), this.tick('This computer helps others until this tab closes or reloads', mine.helps === true, (on) => together.helps(on)), el('p', { className: 'small', textContent: 'When a tool has a lot to work out, the computers that help share it, with up to half their power. The work is sealed off: it cannot see your files or reach the web. Your own devices always help each other. Switching off stops help in all tabs here.' }));
   }
   async addModel(v) { await this.choice.byAddress(v); this.draw(); }
 
@@ -221,7 +268,7 @@ export class Sheet {
     if (on) {
       this.draw(); // keep the switch off until confirmed
       if (!await canvas.ask({ title: 'Auto-approve your tools here?', yes: 'Enable auto-approval',
-        text: 'Tools saved by this device, including future model edits, can send data to websites, use paid models, see model activity, run sandboxed commands, add files, change the canvas, post messages and start jobs. Shared data can trigger them. Blocks still apply. Turn this off here at any time.' })) return;
+        text: `Tools saved by this device, including future model edits, can send data to websites, use paid models, see model activity, run sandboxed commands, add files, change the canvas, post messages and start jobs. Shared data can trigger them. Blocks still apply.${canvas.toolFetch ? ' Desktop site access still asks.' : ''} Turn this off here at any time.` })) return;
     }
     try { await canvas.autoApprove(on); }
     catch (e) { canvas.note(e.message); }
@@ -229,7 +276,10 @@ export class Sheet {
   }
   permissions({ id, name }) {
     const { canvas } = this, list = el('div', { className: 'list' });
+    const notice = el('p', { textContent: `Auto-approval is on for your tools. Turn it off under Tool permissions to ask again.${canvas.toolFetch ? ' Desktop site access is separate.' : ''}` });
     const refresh = () => {
+      const setting = automatic(canvas);
+      notice.hidden = !setting;
       const grants = canvas.mine.grants[id] ?? {}, paused = canvas.frames.get(id)?.declined;
       const auto = canvas.frames.get(id)?.autoUsed;
       const keys = new Set([...Object.keys(grants), ...(paused?.keys() ?? []), ...(auto?.keys() ?? [])]);
@@ -238,20 +288,25 @@ export class Sheet {
       for (const power of keys) {
         const grant = grants[power], used = auto?.get(power), allowed = power === 'all' || grant?.ok;
         const version = grant && allowed && canvas.versionLabel(id, grant.change);
-        const status = grant && !allowed ? 'Blocked' : version === 'this version' ? 'Allowed'
+        const overridden = grant?.ok && power.startsWith('desktop:') && browserBlocks(grants, power, grant, canvas.space.isMe(grant.by));
+        const status = grant && !allowed ? 'Blocked' : overridden ? 'Blocked by browser rule' : version === 'this version' ? 'Allowed'
           : used ? 'Auto-approved this session' : version ? `Saved for ${version}` : 'Not now';
         // Merely removing an explicit grant would immediately auto-approve it again.
-        const block = (!grant && used) || (automatic(canvas) && allowed && power !== 'all');
-        list.append(this.item(`${powerName(power)} · ${status}`, this.button(block ? 'Block' : allowed ? 'Revoke' : 'Reconsider', async () => {
+        const eligible = canAutoApprove(power);
+        const block = (!grant && used) || (allowed && eligible && setting);
+        const browser = canvas.toolFetch && (power.startsWith('site:') || power.startsWith('send:'));
+        list.append(this.item(`${browser ? 'Browser · ' : ''}${powerName(power)} · ${status}`, this.button(block ? 'Block' : allowed ? 'Revoke' : 'Reconsider', async () => {
           try {
-            if (grant || used) await canvas.changeGrant(id, power, grant, block ? { ...(grant ?? used), ok: false } : null);
+            if (grant || used) await canvas.changeGrant(id, power, grant, block ? { ...(used ?? grant), ok: false } : null,
+              (notes) => !eligible || automatic(canvas, notes) === setting);
             auto?.delete(power); paused?.delete(power);
           } catch (e) { canvas.note(e.message); }
           refresh();
         })));
       }
     };
-    refresh(); this.dialog(`Permissions · ${name}`, sourcesFor(this, id), automatic(canvas) && el('p', { textContent: 'Auto-approval is on for your tools. Turn it off under Tool permissions to ask again.' }), list, el('p', { className: 'small', textContent: 'Reconsider clears a decision. The next request follows your current settings. Revoking permission to run applies the next time the tool opens. This does not undo earlier actions.' }));
+    refresh();
+    this.dialog(`Permissions · ${name}`, sourcesFor(this, id), notice, list, el('p', { className: 'small', textContent: 'Reconsider clears a decision. The next request follows your current settings. Revoking permission to run applies the next time the tool opens. This does not undo earlier actions.' }));
   }
 
   // --- letting others in
@@ -287,7 +342,7 @@ export class Sheet {
     const stronger = this.space.history.who.invites().filter(({ v }) => !['machine', 'agent'].includes(v.kind) && order.indexOf(v.kind === 'device' ? 'device' : v.role) > order.indexOf(role));
     this.inviting = el('div', {}, tool && el('b', { textContent: `Open ${tool.name} Large after joining` }), this.row(pick), el('p', { className: 'small', textContent: `Whole canvas: all records, files and history. ${PASS[role][1]} ${['viewer', 'guest'].includes(role) ? 'They cannot invite others. ' : ''}Existing links stay open until ended.` }),
       stronger.length > 0 && el('p', { className: 'small bad', textContent: `Stronger links still open: ${stronger.length}.` }), this.row(this.button('Cancel', () => { this.inviting = null; this.draw(); }), create), this.space.files.list.length ? this.row(this.button('Send a file instead', () => this.handoff())) : null);
-    this.draw(); pick.focus({ preventScroll: true }); this.inviting.scrollIntoView({ block: 'nearest' });
+    this.draw(); this.reveal('people'); pick.focus({ preventScroll: true }); this.inviting.scrollIntoView({ block: 'nearest' });
   }
   handoff() {
     const files = this.space.files.list;
@@ -528,7 +583,10 @@ export class Sheet {
     const tell = (k) => { range.style.setProperty('--at', `${(100 * (k - 1)) / Math.max(order.length - 1, 1)}%`); const e = order[k - 1]; said.textContent = k >= order.length ? `Now. ${order.length} changes so far.` : `${when(e.at)} · ${space.people.get(e.by)?.name ?? 'Someone'}: ${e.why || (e.do === 'join' ? 'came in' : 'a change')}`; }; tell(n);
     range.oninput = () => { tell(+range.value); clearTimeout(this.sliding); this.sliding = setTimeout(() => { canvas.look(+range.value >= order.length ? null : +range.value, order); this.acts.hidden = !canvas.looking; this.brief(); }, 90); }; range.onchange = () => this.brief();
     const may = space.may('set', { '_piece:x': 1 }), boss = space.role === 'admin'; const acts = this.row(may && this.button('Bring all of it back', () => canvas.bringBack(canvas.looking.n, null, true).then(() => this.draw())), may && this.button('Tools and theme only', () => canvas.bringBack(canvas.looking.n, ['_piece', '_theme']).then(() => this.draw())), boss && this.button('Erase this for good…', () => this.erase(space.history.order().find((e) => e.id === canvas.looking?.last))), this.button('Back to now', () => { clearTimeout(this.sliding); canvas.look(null); this.draw(); }, 'primary')); this.acts = acts; /* it may be drawn anew while the slider is still settling */ acts.hidden = !canvas.looking;
-    return this.part('back', 'Look back', range, said, acts, this.row(this.button('Undo', () => canvas.undo()), this.button('Redo', () => canvas.undo({ again: true }))));
+    if (canvas.looking) this.folds.set('back', true);
+    const back = this.part('back', 'Look back', '', range, said, acts);
+    back.firstChild.append(this.button('Undo', () => canvas.undo(), 'plain'), this.button('Redo', () => canvas.undo({ again: true }), 'plain'));
+    return back;
   }
   /** What one change wrote, with everything that was ever in the same records, is erased from every copy. */
   erase(e) {

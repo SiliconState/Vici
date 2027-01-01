@@ -44,7 +44,7 @@ Tools share what is in the canvas. Ask for a calendar beside the board and it ca
 
 By default, a custom tool asks before it can use your model, contact a website or change other tools. **Allow once** covers one request (or one live subscription). **Allow** remembers your decision for that version. **Not now** pauses the question until you interact with the tool again or reload. To revoke an approval or reconsider a block, open **··· → Permissions** on the tool.
 
-**Tool permissions → Auto-approve my tools** is off by default. Turn it on only if you trust the tools saved here, including future edits made by a model. They can send data to websites, spend money on models, post as you and start jobs, even in response to changes from other people. This setting applies only to this canvas and browser identity at this address. It does not override blocks, approve other authors’ tools, or grant access to live inputs or recognized local-network addresses. [Read the limits first](security.md#what-a-tool-can-do).
+**Tool permissions → Auto-approve my tools** is off by default. Turn it on only if you trust the tools saved here, including future edits made by a model. They can send data to websites, spend money on models, post as you and start jobs, even in response to changes from other people. This setting applies only to this canvas and browser identity at this address. It does not override blocks, approve other authors’ tools, or grant access to live inputs, recognized local-network addresses or direct desktop site requests. [Read the limits first](security.md#what-a-tool-can-do).
 
 When several tools ask at once, answer each one separately. **Permissions** also shows what was auto-approved while that tool has been running. **Block** stops it asking for that action again, even with auto-approval on.
 
@@ -52,13 +52,19 @@ Turn it off in the same panel to stop automatic approvals, including queued acti
 
 ### If a tool cannot read a site
 
-Check the address and your connection first. A site may open in a tab but not let another page read it. Browsers call this rule **CORS** and often report the same error as a lost connection. Vici doesn’t send the request through a proxy. The Chrome extension can ask for site access separately.
+Check the address and your connection first. A site may open in a tab but not let another page read it. Browsers call this rule **CORS** and often report the same error as a lost connection. The Chrome extension can ask for site access separately and retry a plain read. If a send fails, check whether the site received it before sending again.
+
+In your own **Vici Desktop** window, tools can contact public sites directly from your computer. Nothing extra to install. Look for **using Vici Desktop?** on the permission card. Choose **Allow once** to try it, or **Allow** for this version of the tool. Reading and sending are separate. To change your mind, open the tool’s **··· → Permissions** and look for **Desktop**. A browser approval doesn’t grant desktop access, but a browser block stops both. **Reconsider** on that block can reactivate a saved desktop approval.
+
+If the error mentions **browser access (CORS)** for an ordinary public HTTPS address, the request used the browser. It doesn’t mean you denied access. Check the version at the bottom of the canvas menu: Desktop 0.0.12 and earlier only support browser reads. [Open the newer program](machines.md#the-desktop-program) and reload the canvas in its local window. A site returning **HTTP 429** is asking you to slow down, not asking for a new permission.
+
+Use the final HTTPS address. Desktop won’t follow redirects, use browser logins or repeat a failed send. A site may still require sign-in or limit requests. Local devices and custom ports still use the browser. Connecting the web page to your desktop for models doesn’t give web tools desktop network access.
 
 After a failed public HTTPS read, try **Options** in the notice or **··· → Permissions** while the tool is still running. If several reads failed, expand the address with the right filters. This list shows the full queries, so check it before sharing your screen.
 
 - **Ask for a change** starts a draft. For example, ask to keep the last successful result with its date, show a Retry button and let you load a file. Check the draft before sending it.
 - **Use a file once** supplies a saved response (up to 25 MB) on the next identical read in this tab. Retry in the tool. Choose **Forget file** before picking a different file. This doesn’t attach the file to the canvas, but the tool can read and share all of it.
-- **Use a compatible HTTPS source** if you know another address that allows browser reads and returns the same format. For example, a timetable mirror must understand the same station and date filters. Enter the address without a query. Every query for that exact path will go to the new site instead, so use only trusted sites and never include secrets. Retry in the tool. Choose **Remove source** to go back.
+- **Use a compatible HTTPS source** if you know another address that returns the same format. In a browser, it must allow cross-origin reads. For example, a timetable mirror must understand the same station and date filters. Enter the address without a query. Every query for that exact path will go to the new site instead, so use only trusted sites and never include secrets. Retry in the tool. Choose **Remove source** to go back.
 
 This choice stays in this browser for that tool version. A source marked **another version** doesn’t apply to the tool you’re running. Both sites need permission. It applies only to plain GET reads without headers or a body. It won’t change a write, follow a redirect from the alternate site or override addresses pinned in Examples. Other browsers and older versions still ask the original site.
 
@@ -263,7 +269,9 @@ When you offer help to other people from a browser, only this tab helps, until y
 
 ## The panel, the look and the keyboard
 
-The name of the canvas at the top left opens the panel: people, models, machines, ready-made tools, history, copies. Drag it wherever you want it and make it as wide as you like. Where it is wide it shows two columns.
+Click the canvas name at the top left to open settings. **Switch**, **Open one** and **Invite someone** are at the top. Each heading shows a summary. Click it to open or close that section. **Undo** and **Redo** work even with **Look back** closed.
+
+On a computer, drag the panel by its top or resize it by an edge. The button beside **Close** switches between one and two columns.
 
 **Light or dark** follows your device, or what you choose under **Look**. You can also say in the bar how it should look, *make everything look like a blueprint*, and the whole canvas follows, for everyone. **Plain colours**, under **Look**, puts the first ones back.
 

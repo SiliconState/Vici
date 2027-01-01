@@ -16,6 +16,14 @@ const base = () => {
 export const opened = async () => { await base(); };
 const run = async (stores, mode, work, how) => { const db = await base(); return new Promise((ok, no) => { const all = [stores].flat(), tx = db.transaction(all, mode, how), r = work(...all.map((s) => tx.objectStore(s))); tx.oncomplete = () => ok(r?.result); tx.onerror = tx.onabort = () => no(tx.error ?? Error('The browser could not save.')); }); };
 export const kv = { get: (k) => run('kv', 'readonly', (s) => s.get(k)), set: (k, v) => run('kv', 'readwrite', (s) => s.put(v, k)),
+  // A slow sign-in must not overwrite a newer choice in another tab. Read
+  // both settings and conditionally write inside the same transaction.
+  chooseOnline: (id, was, signal) => run('kv', 'readwrite', (s) => {
+    const choice = s.get('model'), policy = s.get('modelPolicy');
+    policy.onsuccess = () => {
+      if (!signal.aborted && (choice.result ?? null) === was && !policy.result?.localOnly) s.put(id, 'model');
+    };
+  }),
   /** Changes a value in one step, so two tabs never undo each other. Gives back what it is now.
    * @template T
    * @param {string} k @param {(old: T | undefined) => T} change @returns {Promise<T>} */

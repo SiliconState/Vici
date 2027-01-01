@@ -21,6 +21,10 @@ function inside(b, start, size) {
   assert.equal(blob.readUInt32LE(), 0x143da20); assert.equal(blob.readUInt32LE(4), 17); // only the source and Node options
   assert.equal(u64(blob, 9), 8); assert.equal(blob.toString('utf8', 17, 25), 'main.cjs');
   const main = blob.subarray(33, 33 + u64(blob, 25)); assert(main.includes(NAME) && main.includes('--no-login') && main.includes('/health'));
+  assert(main.includes('x-vici-reply'), 'the desktop site request handler is bundled');
+  assert(main.includes('--strict-mcp-config') && main.includes('--claudeai'), 'the local Claude Code adapter and browser sign-in are bundled');
+  assert(main.includes('--include-partial-messages') && main.includes('resolvedModel'), 'the local picker and reply progress are bundled');
+  assert(main.includes('claude-opus-5-6'), 'exact Claude requests are bundled');
   const tail = blob.subarray(33 + main.length); assert.equal(u64(tail, 0), 1); assert.equal(u64(tail, 8), tail.length - 16);
   assert.equal(tail.toString('utf8', 16), '--disable-warning=ExperimentalWarning');
   program ??= hash(blob); assert.deepEqual(hash(blob), program);
@@ -224,6 +228,8 @@ async function linuxTests(download) {
       await until('a window', () => called('windows').length === 3);
       const before = await json('health'); assert.equal(before.name, '--window');
       assert((await (await fetch(web)).text()).includes(NAME));
+      assert.equal((await (await fetch(url + 'pair')).json()).toolFetch, 1);
+      assert.equal((await json('pair')).toolFetch, undefined); // only the localhost owner window
       await run(old); await until('second start', () => called('windows').length === 4);
       assert.equal(active().pid, p.pid); assert.equal(called('windows').at(-1), `--app=${url} --window-size=1280,860 --user-data-dir=${path.join(data, 'window', 'chromium')} --no-first-run --no-default-browser-check`);
       // Ana has this canvas open all the while, and goes on working in it.
@@ -271,6 +277,23 @@ async function linuxTests(download) {
       const gone = once(q, 'exit'), r = launch(download, '--port', String(port), '--no-models', '--quiet', '--local'); await gone; await until('the newer one, in the terminal it was started in', () => active()?.pid === r.pid, 3000);
       assert.deepEqual(active().args.at(-1), '--local'); assert.equal((await json('health')).version, VERSION); assert.equal(called('windows').length, windows + 2); const end = once(r, 'exit'); await run(download, 'stop'); await end;
     }, 10_000);
+    await check('opening a newer build of the same version upgrades a legacy Desktop once, keeping its options', async () => {
+      const given = ['--port', String(port), '--local', '--quiet'];
+      const p = launch(download, ...given); await until('first build', () => active()?.pid === p.pid, 3000);
+      try {
+        const { revision, ...legacy } = active();
+        fs.writeFileSync(record, JSON.stringify(legacy)); // previous builds had only the release number
+        await run(download);
+        const previous = active(); assert.notEqual(previous.pid, p.pid); assert(previous.revision > 2);
+        fs.writeFileSync(record, JSON.stringify({ ...previous, revision: previous.revision - 1 }));
+        await run(download);
+        const now = active(); assert.notEqual(now.pid, previous.pid); assert.equal(now.revision, previous.revision);
+        assert.deepEqual(now.args, given); assert.equal(now.url, url);
+        await run(download); assert.equal(active().pid, now.pid);
+        fs.writeFileSync(record, JSON.stringify({ ...now, revision: now.revision + 1 }));
+        await run(download); assert.equal(active().pid, now.pid, 'do not go backwards');
+      } finally { await run(download, 'stop'); }
+    });
     await check('a second data folder has its own status and stop, without taking unrelated files', async () => {
       const other = at('other'); fs.mkdirSync(other); fs.writeFileSync(path.join(other, 'stop'), 'keep');
       const p = launch(download, '--dir', other, '--port', String(port), '--no-models', '--quiet');

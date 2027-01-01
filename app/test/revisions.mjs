@@ -317,7 +317,9 @@ try {
     reply = html('Times', code);
     const result = await x.build('Note the day in Times', id); assert(result.ok, result.says);
     await until('replacement runs', async () => (await row('clock:seen'))?.day === 'Monday');
-    assert.deepEqual(await p.run(() => dayWrites), ['Monday']);
+    // State changes before the save completes and emits 'change'. Wait for
+    // that write to finish before counting the notifications it produced.
+    assert.deepEqual(await p.run(() => app.space.next(() => dayWrites)), ['Monday']);
   });
   await check('a stale retry after a real overlap cannot silently undo the newer version', async () => {
     const base = '<h1>Price</h1>\n<hr>\n<p>20</p>', latest = base.replace('20', '50');

@@ -37,21 +37,29 @@ export function requestFor(action) {
   return { url: u.href, method: method.toUpperCase(), headers: clean, body };
 }
 
-/** Check every answer and connect to just the one checked. Asking by name a second time could give a different address. */
-export async function visit(action, stop) {
-  const { url, method = 'GET', headers, body } = requestFor(action), u = new URL(url), host = u.hostname.replace(/^\[|\]$/g, '');
-  const signal = AbortSignal.any([stop, AbortSignal.timeout(30000)]);
+/** Both desktop tools and agents check every answer and connect to just one
+ * checked address. Keep the original hostname for Host and TLS verification. */
+export async function publicConnection(u, signal) {
   signal.throwIfAborted();
+  const host = u.hostname.replace(/^\[|\]$/g, '');
   const choices = isIP(host) ? [{ address: host, family: isIP(host) }] : await new Promise((ok, no) => {
     const stop = () => no(signal.reason);
     signal.addEventListener('abort', stop, { once: true });
-    dns.lookup(host, { all: true }).then(ok, no).finally(() => signal.removeEventListener('abort', stop));
+    // An absolute name cannot pick up the local network's DNS search suffix.
+    dns.lookup(host.endsWith('.') ? host : host + '.', { all: true }).then(ok, no).finally(() => signal.removeEventListener('abort', stop));
   });
-  if (!choices.length || choices.some((x) => !outside(x.address))) throw Error('That address could be on this network.');
+  if (!choices.length || choices.some((x) => !outside(x.address))) throw Object.assign(Error('That address could be on this network.'), { code: 'NOT_PUBLIC' });
   signal.throwIfAborted();
-  const { address, family } = choices[0], client = u.protocol === 'http:' ? http : https;
+  const { address, family } = choices[0];
+  return { signal, family, agent: false, rejectUnauthorized: true, lookup: (_, options, give) => give(null, address, family) };
+}
+
+export async function visit(action, stop) {
+  const { url, method = 'GET', headers, body } = requestFor(action), u = new URL(url);
+  const connection = await publicConnection(u, AbortSignal.any([stop, AbortSignal.timeout(30000)]));
+  const client = u.protocol === 'http:' ? http : https;
   return new Promise((ok, no) => {
-    const r = client.request(u, { method, headers, signal, family, agent: false, lookup: (_, options, give) => give(null, address, family) }, (res) => {
+    const r = client.request(u, { method, headers, ...connection }, (res) => {
       const parts = []; let size = 0;
       const end = () => ok({ status: res.statusCode, text: Buffer.concat(parts).toString('utf8').slice(0, 24000), ...(res.headers.location && { redirect: res.headers.location }) });
       res.on('data', (d) => { parts.push(d); if ((size += d.length) >= 96000) { end(); res.destroy(); } });

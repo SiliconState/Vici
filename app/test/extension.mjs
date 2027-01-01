@@ -59,6 +59,27 @@ sections.server = async () => {
   let finish;
   const model = await fakeModel([[/shopping list/i, html('Shopping | 400x420', LIST())], [/timetable/i, () => new Promise((ok) => { finish = ok; })]], { key: 'a-secret', cors: false }), a = await visit('server', { extension: allowed('http://127.0.0.1/*') });
   await check('a model server that wants a key and turns web pages away still works, once Chrome may reach it', async () => { await assert.rejects(a.p.run((u) => app.sheet.addModel(u), model.url), /needs a key/); await a.p.run((u) => app.sheet.addModel(u), `${model.url} a-secret`); await until('a model', () => a.p.run(() => app.models.all.some((r) => r.name === 'stand-in' && r.near === 0))); const w = await a.made('A shopping list'); assert(w.ok); assert((await a.seen('Shopping')).includes('Shopping')); assert.equal(await a.p.run(() => JSON.stringify([...app.space.history.log.values()].map((e) => e.v)).includes('a-secret')), false, 'the key stays here'); }, 40_000);
+  await check('Chrome site access never replays a tool send after a network failure', async () => {
+    const result = await a.p.run(async () => {
+      const c = app.canvas, f = c.frames.get('_piece:bar'), original = globalThis.fetch;
+      const site = 'http://127.0.0.1:8080', key = 'send:' + site;
+      let posts = 0;
+      await c.changeGrant(f.id, key, undefined, { ok: true, ...c.whose(f) });
+      try {
+        globalThis.fetch = async (url, options) => {
+          if (url !== site + '/save') return original(url, options);
+          posts++; throw TypeError('connection lost');
+        };
+        const error = await c.fetchFor(f, site + '/save', { method: 'POST', body: 'once' }).catch(e => e.message);
+        return { posts, error };
+      } finally {
+        globalThis.fetch = original;
+        await c.changeGrant(f.id, key, c.mine.grants[f.id][key], null);
+      }
+    });
+    assert.equal(result.posts, 1);
+    assert.match(result.error, /before sending again/);
+  });
   await check('a server in the extension keeps one call through reload, without leaving the key in the receipt', async () => {
     const { p } = a, n = model.asked.length;
     await a.nobody(); await a.say('Make a timetable'); await until('the server is busy', () => !!finish);

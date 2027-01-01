@@ -9,6 +9,7 @@ import { dressOf } from './theme.mjs'; import { isDark, onLook } from './look.mj
 import { make } from './make.mjs'; import { apart, canStop, targets, tooMany } from './parts.mjs'; import { Trails } from './trail.mjs';
 import { permission } from './permissions.mjs';
 import { failedRead, sourceFor } from './sources.mjs';
+import { desktopSite, TOOL_BYTES, TOOL_SLOTS, toolRequest } from '../core/tool-request.mjs';
 import { guardExamples } from './examples.mjs';
 import { MOST, tooLong } from './request.mjs';
 import { forgetTurn, interrupted, receipt } from './session.mjs';
@@ -40,12 +41,35 @@ const briefly = (text) => (text.length > SAID ? `${text.slice(0, SAID - 2)} …`
 const works = (code, kind) => new RegExp(`(?:\\b(?:watch|watchChanges|list|get|add|set|remove)\\(\\s*(?:\\{\\s*\\[)?['"\`]|\\bdata-(?:text|record|field)=["']?)${kind.replace(/[^\w-]/g, '\\$&')}(?=['"\`:])`).test(code);
 
 /** Where libraries come from, and how large one, or an answer from the web, may be. */
-const LIBRARY = 3_500_000, ANSWER = 25_000_000;
+const LIBRARY = 3_500_000;
 /** All of an answer, or none of it once it has become too large: a site that sends without end must not fill the memory first. Most say beforehand how much it will be, and then nobody has to wait for that. `head`: only that was asked for. */
 async function whole(r, most, head = false) {
   const parts = [], from = r.body?.getReader(); let n = 0; if (!from) return new Uint8Array(0); if (!head && +r.headers.get('content-length') > most) { from.cancel().catch(() => {}); throw Error('it is too large'); }
   for (;;) { const { done, value } = await from.read(); if (done) break; n += value.length; if (n > most) { from.cancel().catch(() => {}); throw Error('it is too large'); } parts.push(value); }
   const all = new Uint8Array(n); let at = 0; for (const p of parts) { all.set(p, at); at += p.length; } return all;
+}
+
+// Pace a batch of reads in this window before dispatch, not by retrying a
+// request. The program still limits all windows together. Never queue sends.
+async function desktopSlot(canvas, read, signal) {
+  const slots = canvas.desktopSlots ??= { active: 0, waiting: new Set() };
+  const busy = () => Error('Desktop is busy. Try again later.');
+  if (slots.active < TOOL_SLOTS) slots.active++;
+  else {
+    if (!read || slots.waiting.size >= 16) throw busy();
+    const stop = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
+    stop.throwIfAborted();
+    await new Promise((ok, no) => {
+      const drop = () => { slots.waiting.delete(next); no(signal.aborted ? signal.reason : busy()); };
+      const next = () => { slots.waiting.delete(next); stop.removeEventListener('abort', drop); ok(); };
+      slots.waiting.add(next);
+      stop.addEventListener('abort', drop, { once: true });
+    });
+  }
+  return () => {
+    const next = slots.waiting.values().next().value;
+    if (next) next(); else slots.active--;
+  };
 }
 
 /** What a person's own notes about a canvas are made of. Two tabs may write them, so each part goes by itself. */
@@ -58,7 +82,8 @@ const SAID = 4000;
 export class Canvas {
   /** keep: this person's own notes about this canvas ({ get, set }). models: think() and what there is to choose from. starters: code that came with the product.
    * shell: how the tools every canvas begins with lie at its edges. renewed: today's code for one of our own tools as it was before. */
-  constructor({ space, root, keep, models, starters = [], shell = {}, renewed = (code) => code, isOurs = () => false, frameUrl = 'frame.html', boxed = false, web = null, linux = null, contained = null, kit = null, near = null }) {
+  constructor({ space, root, keep, models, starters = [], shell = {}, renewed = (code) => code, isOurs = () => false, frameUrl = 'frame.html', boxed = false, web = null, toolFetch = null, linux = null, contained = null, kit = null, near = null }) {
+    this.toolFetch = toolFetch;
     this.near = near; this.kit = kit; // built-in pieces: { board, files, picture }
     Object.assign(this, { space, root, keep, models, shell, renewed, isOurs, frameUrl, boxed, web, linux, starters: new Set(starters), frames: new Map(), coming: new Map(), stale: new Map(), aside: new Map(), starts: new Set(), doubt: new Set(), page: shortId(), works: [], trails: new Trails(space.store?.trails), looking: null, others: new Map(), carets: new Map(), asking: [], cam: { x: 0, y: 0, k: 1 }, focused: null, aim: null, went: 0, looked: null, clear: [0, innerHeight], hovered: null, top: 10, contained, written: new Map(), mine: { grants: {}, kept: {}, lens: {}, drafts: {}, asked: {}, cam: null } });
     this.stage = el('div', { id: 'stage' }); this.hand = el('div', { id: 'hand' }); this.cards = el('div', { id: 'cards' }); this.signs = el('div'); this.hand.append(this.signs); this.boxes = new Map(); this.handle = this.naming = this.pressed = null; this.voice = el('div', { className: 'voice', role: 'status' }); // notices, for whoever hears the page instead of seeing it
@@ -153,12 +178,12 @@ export class Canvas {
   }
   /** Change just the permission that was shown. A whole tool's worth of
    * permissions may have changed elsewhere while the card was open. */
-  async changeGrant(id, power, was, next) {
+  async changeGrant(id, power, was, next, valid = null) {
     let changed = false;
     await this.saveNow((notes) => {
       // The original may also be the snapshot follow() compares against.
       const grants = { ...notes.grants[id] };
-      if (JSON.stringify(grants[power]) !== JSON.stringify(was)) return;
+      if (JSON.stringify(grants[power]) !== JSON.stringify(was) || (valid && !valid(notes))) return;
       if (next) grants[power] = next; else delete grants[power];
       if (Object.keys(grants).length) notes.grants[id] = grants; else delete notes.grants[id];
       changed = true;
@@ -201,7 +226,7 @@ export class Canvas {
     this.saved = { ...before, sharing: now.sharing, grants: now.grants, examples: now.examples, sources: now.sources, approvals: now.approvals };
   }
   /** The page goes away. What was changed last is not left to a disk that wants to be asked first. */
-  leave() { this.gone = true; this.capture?.stop(); for (const f of this.running()) f.modelCalls?.abort(); this.starting(); const d = news(this.saved, this.mine, PARTS); if (!this.forgotten && Object.values(d.parts).some((x) => Object.keys(x).length)) this.keep.leave?.(d); return this.saveNow(); }
+  leave() { this.gone = true; this.capture?.stop(); for (const f of this.running()) { f.modelCalls?.abort(); f.toolRequests?.abort(); } this.starting(); const d = news(this.saved, this.mine, PARTS); if (!this.forgotten && Object.values(d.parts).some((x) => Object.keys(x).length)) this.keep.leave?.(d); return this.saveNow(); }
 
   // --- what there is
   /** Whether this person may change the tools for everyone. Guests may still change them for themselves. */
@@ -406,6 +431,7 @@ export class Canvas {
       for (const x of [f, this.coming.get(p.id)]) if (fits(x, p) && !x.trial) {
         const from = this.author(p.id); // the same words, in a newer change
         if (from.change !== x.from.change) {
+          x.toolRequests?.abort(); delete x.toolRequests;
           delete x.sample; delete x.failedReads; delete x.autoUsed;
         }
         x.from = from;
@@ -890,7 +916,7 @@ export class Canvas {
     this.addWork(w); if (typed) this.chat?.behind(true); if (part) this.works.find((x) => x.id === part.id)?.parts?.push(w); let last = 0; const show = (more, now = false) => { const { state } = w; Object.assign(w, more); if (now || Date.now() - last > 90) { last = Date.now(); this.tellAll('work'); this.tellThinking(); this.drawHands(); this.chat?.live(); } if (w.on && w.state !== state) this.tellOthers(); };
     // What came of it goes into the chat, in the same change as the tool. What is only for this person, or came to nothing, is told to nobody else, and is kept in this browser.
     const open = !just && this.space.may('set', { '_said:x': 1 }), say = (says, made = []) => ({ text: w.title, says: String(says).slice(0, 4000), ...(w.by && { model: String(w.by).slice(0, 60) }), took: Date.now() - w.at, made, ...(w.of && { of: w.of, n: w.n }) }), tells = (says, made) => (open ? { [`_said:${w.id}`]: say(says, made) } : null);
-    const keep = (ok, says, made) => { if (!typed && !title && !w.of && !made?.length) return; this.remember(w.id, { ...say(says, made), ...(typed && w.text !== w.title && { whole: w.text }), piece: w.piece, at: w.at, ok, just }); };
+    const keep = (ok, says, made) => { if (!typed && !title && !w.of && !made?.length) return; this.remember(w.id, { ...say(says, made), ...(w.why === 'claude' && { why: w.why }), ...(typed && w.text !== w.title && { whole: w.text }), piece: w.piece, at: w.at, ok, just }); };
     const end = !id && (typed || title) ? this.begun(w) : null;
     // Stop belongs to the request (or its parent). Steering interrupts just
     // one attempt, without releasing a slot, changing audience or losing its ID.
@@ -917,7 +943,7 @@ export class Canvas {
         this.saveNow().catch(() => {});
       }
       cancel();
-      show({ words: 0, box: null, by: null, state: attempt ? 'Updating' : w.state }, true);
+      show({ words: 0, box: null, by: null, localStatus: null, state: attempt ? 'Updating' : w.state }, true);
       this.chat?.soon(); this.tellOthers();
     };
     const trail = await this.trails.begin(w.id, () => show({}), resume?.step.round ?? 0); w.trail = trail; show({}, true); this.tellOthers(); let turns = false;
@@ -1204,36 +1230,91 @@ export class Canvas {
       if (differs(pinned())) throw Error('The method or address differs from the saved example. Check the exact source and filters under Examples.');
     }
     const sources = pinned();
-    const may = (at) => this.allow(f, (read ? 'site:' : 'send:') + at.origin, {
-      title: `Let “${f.name}” use ${at.host}?`,
-      text: `${isNear(at.hostname) ? 'This is a device on your own network. ' : ''}${read ? 'Read from' : 'Send to'} ${at.origin} (${method}). Even a read sends the address and query.`,
-    });
+    // Choose a transport before asking. Never replay a failed request through
+    // the other one. Models and library downloads don't use this capability.
+    const native = (at) => this.toolFetch && desktopSite(at);
+    const direct = native(u);
+    const prepare = (at) => toolRequest({ url: at.href.split('#')[0], method, headers: o.headers, body: o.body });
+    const request = direct && prepare(u);
+    const may = (at, desktop = native(at)) => {
+      const power = (read ? 'site:' : 'send:') + at.origin;
+      if (desktop) return this.allow(f, 'desktop:' + power, {
+        title: `Let “${f.name}” ${read ? 'read from' : 'send to'} ${at.host} using Vici Desktop?`,
+        text: `${method} ${at.origin} · ${read ? 'The site gets the address and query.' : 'The tool can send headers and canvas data.'} Vici contacts the site directly from this computer, without browser cookies. Browser access rules don’t apply.${at.protocol === 'http:' ? ' This connection isn’t encrypted.' : ''}`,
+      });
+      return this.allow(f, power, {
+        title: `Let “${f.name}” use ${at.host}?`,
+        text: `${isNear(at.hostname) ? 'This is a device on your own network. ' : ''}${read ? 'Read from' : 'Send to'} ${at.origin} (${method}). Even a read sends the address and query.`,
+      });
+    };
     const allowed = await may(u);
-    // A site may send whoever asks on to another one, and the browser goes there without a word. Something that is only loaded may go along, but the answer is given to the tool only if the person allows that place too. What
-    // is sent, or carries words meant for the first one, goes nowhere else.
-    await allowed.check();
-    const current = pinned();
-    if (differs(current)) throw Error('The saved source changed. Check Examples and retry.');
-    // Do not follow an automatic approval to an unchecked destination, even
-    // on a read: a redirect can reach the local network before we see its URL.
-    const get = read && method === 'GET', retry = get && f.failedReads?.get(u.href);
-    const alternate = get && !this.web && (f.sample || this.mine.sources) && await sourceFor(this, f, u, allowed, may);
-    const along = !alternate && read && !allowed.automatic && !sources.length && !current.length;
-    let r;
+    let alternate, redirected, r;
+    const check = async () => {
+      await allowed.check();
+      alternate?.check?.();
+      redirected?.check.inNotes(this.mine);
+      const urls = pinned();
+      if (differs(urls) || (urls.length && (redirected || r?.redirected))) throw Error('The saved source changed. Check Examples and retry.');
+    };
+    await check();
+    const get = read && method === 'GET', retry = get && f.failedReads?.get(u.href), attempt = retry?.attempt;
+    if (get && !this.web && (f.sample || this.mine.sources)) alternate = await sourceFor(this, f, u, allowed, may);
+    if (alternate?.to) await check();
+    const expected = alternate?.to ?? u, desktop = native(expected);
+    // Only explicitly approved, unpinned browser reads can follow redirects.
+    const along = !desktop && !alternate && read && !allowed.automatic && !sources.length && !pinned().length;
+    // A tool that closes or changes version has no recipient for a reply,
+    // whether it came through desktop, a browser or an extension retry.
+    const { signal } = f.toolRequests ??= new AbortController();
+    const options = { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal };
+    let body, failure, release;
     try {
-      r = alternate?.response ?? await (this.web ?? fetch)(u.href, { method, headers: o.headers, body: o.body, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: along ? 'follow' : 'manual' });
+      if (alternate?.response) r = alternate.response;
+      else if (desktop) {
+        release = await desktopSlot(this, read, signal);
+        // A grant, saved example or alternate source can change while waiting.
+        await check();
+        signal.throwIfAborted();
+        r = await this.toolFetch(alternate ? prepare(expected) : request, signal);
+      }
+      else if (alternate) r = await fetch(expected.href, { ...options, redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]) });
+      else {
+        const init = { ...options, method, headers: o.headers, body: o.body, redirect: along ? 'follow' : 'manual' };
+        r = this.web ? await this.web(u.href, init, { read, check }) : await fetch(u.href, init);
+      }
+
+      if (r.type === 'opaqueredirect' || (!along && (r.redirected || (r.url && r.url !== expected.href)))) throw Error(`${u.host} sends this on to another address, and what a tool sends goes only where it was meant for. Ask for that address itself.`);
+      const to = r.url ? new URL(r.url) : expected;
+      if (to.origin !== expected.origin) {
+        if (isNear(to.hostname) && !near) throw Error(`${u.host} sent this on to a device on your own network. The tool was not told what that said.`);
+        await check();
+        redirected = await may(to, false);
+        await check();
+      }
+      body = await whole(r, TOOL_BYTES, method === 'HEAD');
     } catch (e) {
-      if (!get || this.web || !(e instanceof TypeError)) throw e;
-      failedRead(this, f, u, allowed);
-      throw Error(`Could not read ${u.host}. Check the connection, address and browser access (CORS). See Permissions in the tool menu.`);
+      if (r?.body && !r.body.locked) r.body.cancel().catch(() => {});
+      failure = e;
+    } finally { release?.(); }
+    // Even a failure discloses information about the site. Check both
+    // origins after the body finishes, before reporting it or saving a query.
+    try {
+      await check();
+      if (failure) {
+        if (r || !get || this.web || (!desktop && !alternate && !(failure instanceof TypeError))) throw failure;
+        failedRead(this, f, u, allowed, expected.host);
+        if (alternate) throw Error(`Could not read the alternate source ${expected.host}. Check Permissions. No other source was tried.`);
+        if (desktop) throw failure;
+        throw Error(`Browser read failed for ${u.host}. Check the connection, address and browser access (CORS).${desktopSite(u) ? ' For a direct read, open this canvas in an updated Vici Desktop window.' : ''}`);
+      }
+    } catch (e) {
+      // A send may have succeeded even if its reply was lost or discarded.
+      if (!read) throw Error(`${e.message} Check whether the site received it before sending again.`);
+      throw e.message === 'it is too large' ? Error('That is too large to load.') : e;
     }
-    const expected = alternate?.to ?? u;
-    if (r.type === 'opaqueredirect' || (!along && (r.redirected || (r.url && r.url !== expected.href)))) throw Error(`${u.host} sends this on to another address, and what a tool sends goes only where it was meant for. Ask for that address itself.`);
-    const to = r.url ? new URL(r.url) : expected; if (to.origin !== expected.origin) { if (isNear(to.hostname) && !near) { r.body?.cancel().catch(() => {}); throw Error(`${u.host} sent this on to a device on your own network. The tool was not told what that said.`); } await (await may(to)).check(); }
-    const body = await whole(r, ANSWER, method === 'HEAD').catch((e) => { throw e.message === 'it is too large' ? Error('That is too large to load.') : e; });
     // An older in-flight read must not clear a newer failure, even when
     // identical code let a newer revision reuse the very same frame.
-    if (retry && r.ok && (!alternate || alternate.to) && f.failedReads?.get(u.href) === retry) f.failedReads.delete(u.href);
+    if (retry && r.ok && (!alternate || alternate.to) && retry.attempt === attempt && f.failedReads?.get(u.href) === retry) f.failedReads.delete(u.href);
     return { status: r.status, headers: Object.fromEntries(r.headers), body: body.buffer };
   }
   /** A tool that asks for the whole screen gets it here, with the way back in sight, once somebody has pressed something in it. */

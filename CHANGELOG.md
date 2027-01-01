@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.13 (2027-01-01)
+
+- Desktop recovery shows the dates and change counts for canvases with the same name. You can add missing canvases from an older browser profile without replacing memberships already on this computer.
+- Tool updates keep Board columns in place. **Stop** disappears once it’s too late to cancel a reply being saved.
+- Canvas settings open as a short list with the current model in view. Unfold **Model** to switch or adjust effort. **Providers**, **Other models** and **Privacy & context** keep less-used choices out of the way.
+- In Desktop, **Model → Exact version** can request Opus 5.6, Sonnet 5.6, Haiku 5.5 or Fable 5.2, even when your installed Claude Code still defaults to an earlier version. Access depends on your plan.
+- Desktop shows version numbers from Claude Code when available. Chat uses the version reported for that answer. The bar shows elapsed time and progress instead of just “Waiting for Claude”. Long answers can continue past ten minutes while Claude is making progress.
+- In your own Desktop window, tools can read public sites directly without browser cookies or CORS. Look for **using Vici Desktop?** on the permission card. This is separate from browser access and auto-approval. A network error doesn’t mean you denied a request.
+- **Model → Continue with Claude** in Desktop uses your existing Claude Code sign-in or opens your browser to sign in. No terminal or pasted codes. If sign-in expires, sign in beside the failed request without losing your draft. Start with Default or pick Opus, Sonnet, Haiku or Fable and set effort up to Max for each. Claude Code is never selected automatically or lent to others. Plan limits and extra usage charges may apply.
+
 ## 0.0.12 (2026-12-27)
 
 - Vici now uses the [Apache License, Version 2.0](LICENSE). Earlier releases keep their original terms.

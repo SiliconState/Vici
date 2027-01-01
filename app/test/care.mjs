@@ -460,6 +460,25 @@ sections.panel = async () => {
     }
     assert.match(await p.run(async () => (await (await fetch('licenses.txt')).text()).split('\n')[0]), /\(Apache-2\.0\)$/);
   });
+  await check('hover leaves a gap above a grid without moving it or shrinking the clickable heading', async () => {
+    await until('panel in place', () => p.run(() => !app.sheet.el.getAnimations().length));
+    for (const name of ['ready', 'canvas', 'look']) {
+      const [x, y, top] = await p.run(name => {
+        app.sheet.reveal(name);
+        const grid = document.querySelector(`#settings-${name} > .cells`), r = grid.getBoundingClientRect();
+        return [r.left + 20, r.top - 2, r.top];
+      }, name);
+      await p.move(x, y);
+      const [edge, gap] = await p.run(name => {
+        const button = document.querySelector(`[aria-controls=settings-${name}]:hover`), style = getComputedStyle(button);
+        const edge = document.querySelector(`#settings-${name} > .cells`).getBoundingClientRect().top;
+        return [edge, edge - button.getBoundingClientRect().bottom + (style.backgroundClip === 'padding-box' ? parseFloat(style.borderBottomWidth) : 0)];
+      }, name);
+      assert.equal(edge, top); assert(gap >= 4, name);
+      await p.click(x, y);
+      assert(await p.run(name => document.getElementById('settings-' + name).hidden, name));
+    }
+  });
   await check('a name is written to its end, whatever the others do meanwhile', async () => {
     await p.run(() => { app.sheet.toggle(true); const i = document.querySelector('#sheet .title'); i.focus(); i.select(); }); await p.type('Ga'); const was = await foot(); await set(p, { '_piece:board': { x: 16 } }); await sleep(400); await p.type('r'); await p.run(() => app.sheet.pair(app.sheet.extras.pair, true)); /* as at the start, when it may take longer than somebody needs to open the panel */ await p.type('de'); await p.run(() => app.sheet.draw()); await p.type('n'); assert.equal(await title(), 'Garden'); await p.run(() => document.querySelector('#sheet .title').blur()); await until('it has the name', () => p.run(() => app.space.state.get('_canvas:main').name === 'Garden')); await until('and then all that is new is shown', async () => (await foot()) !== was);
   });
@@ -505,10 +524,10 @@ sections.float = async () => {
     const was = await left(); assert(was.beside < 0, 'they fit side by side here, so this shows nothing'); assert(was.bar >= 9 && was.box >= 9, JSON.stringify(was)); await says('one\ntwo\nthree\nfour'); await until('it makes room', async () => { const now = await left(); return now.high < was.high - 20 && now.bar >= 9; }); await says(''); await until('and takes it back', async () => Math.abs((await left()).high - was.high) < 2);
   });
   await check('taken by its top the panel goes where one wants it, over a tool too, and nothing else moves', async () => {
-    const was = await rect(), cam = await p.run(() => ({ ...app.canvas.cam })), board = await a.piece('Board'); near(was.slice(0, 3), [14, 66, 356]); await drag(await top(), [520, 90]); near(await rect(), [534, 156, 356, null]); const [, y, , h] = await rect(); assert(y + h <= 800, 'it hangs over the edge'); assert.deepEqual([await p.run(() => ({ ...app.canvas.cam })), await a.piece('Board')], [cam, board]); assert.equal(await p.run(() => document.documentElement.classList.contains('grabbing') || app.canvas.root.classList.contains('grabbing')), false);
+    const was = await rect(), cam = await p.run(() => ({ ...app.canvas.cam })), board = await a.piece('Board'); near(was.slice(0, 3), [14, 66, 400]); await drag(await top(), [520, 90]); near(await rect(), [534, 156, 400, null]); const [, y, , h] = await rect(); assert(y + h <= 800, 'it hangs over the edge'); assert.deepEqual([await p.run(() => ({ ...app.canvas.cam })), await a.piece('Board')], [cam, board]); assert.equal(await p.run(() => document.documentElement.classList.contains('grabbing') || app.canvas.root.classList.contains('grabbing')), false);
   });
   await check('there it stays while one goes on working, on the canvas and in a tool, and is there again next time', async () => {
-    await p.click(200, 760); await p.click(...(await p.find('Board', '.task b'))); await sleep(200); near(await rect(), [534, 156, null, null]); await p.key('Escape'); await p.run(() => app.sheet.toggle(false)); assert.equal(await rect(), null); await sleep(150); await p.afresh(); await until('back', () => p.run(() => globalThis.app?.canvas.frames.size >= 5 && document.querySelector('#home').getBoundingClientRect().left === 14).catch(() => false), 15_000); await a.still(); await name(); near(await rect(), [534, 156, 356, null]);
+    await p.click(200, 760); await p.click(...(await p.find('Board', '.task b'))); await sleep(200); near(await rect(), [534, 156, null, null]); await p.key('Escape'); await p.run(() => app.sheet.toggle(false)); assert.equal(await rect(), null); await sleep(150); await p.afresh(); await until('back', () => p.run(() => globalThis.app?.canvas.frames.size >= 5 && document.querySelector('#home').getBoundingClientRect().left === 14).catch(() => false), 15_000); await a.still(); await name(); near(await rect(), [534, 156, 400, null]);
   });
   await check('every edge and corner can be pulled; the opposite one stays, and it never gets too small to use', async () => {
     const pull = async (from, by, should) => { const [x, y, w, h] = await rect(), X = { w: x, e: x + w }, Y = { n: y, s: y + h }, at = [X[from.at(-1)] ?? x + w / 2, Y[from[0]] ?? y + h / 2]; await drag(at, by); near(await rect(), should([x, y, w, h]), from); };

@@ -173,6 +173,12 @@ These reach outside of the canvas, so the person is asked before a tool may do t
 
 For a web read, preserve the requested address and filters, check the HTTP status and validate the response before replacing a good result. Show when the data was last updated and offer a retry with the same URL. A browser network error can mean a lost connection, a wrong address or a site refusing cross-origin reads (CORS). Never invent a result or forward the URL to a proxy. For public HTTPS GETs without headers or a body, the person using the tool can [supply a file once or choose an equivalent source](using.md#if-a-tool-cannot-read-a-site). Handle that response just like the original one. If the format or query syntax differs, change the tool instead.
 
+In the local owner's desktop window, the same `space.fetch()` call can use the bundled program instead of browser networking. No tool changes or detection are necessary. Use the final URL: desktop does not follow redirects. A site’s HTTP errors are normal responses; a network failure is not proof a send didn’t arrive. Never retry a send automatically.
+
+- Public HTTPS on port 443 supports GET, HEAD, POST, PUT, PATCH and DELETE. Public HTTP on port 80 is limited to plain GET and HEAD. Other ports and recognized local addresses use the browser.
+- Any custom header, body or method other than GET or HEAD needs send permission. Supported headers: Accept, Accept-Language, Content-Type, If-Modified-Since, If-None-Match, Range, Authorization and X-API-Key. Desktop sets its own User-Agent (`Vici/` and the version number). Do not put secrets in tool code, URLs or canvas records.
+- Limits: 1 MB of text sent, 25 MB returned, 20 seconds per request and four concurrent requests per desktop program. A window can hold up to 16 more reads for up to 20 seconds, rechecking permission before dispatch. Sends never wait in this queue. No browser login, cookies or automatic redirects. Desktop accepts uncompressed responses and exposes only Content-Type, Content-Length, Content-Language, Content-Range, Cache-Control, ETag, Expires, Last-Modified and Retry-After.
+
 ## Heavy work
 
 ```js

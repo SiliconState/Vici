@@ -23,13 +23,65 @@ function choices(routes) {
 }
 
 export class Choice {
-  constructor(sheet) { this.sheet = sheet; this.adding = null; this.says = ''; this.gpt = new ChatGPT(sheet); }
+  constructor(sheet) {
+    this.sheet = sheet; this.adding = null; this.says = ''; this.gpt = new ChatGPT(sheet);
+    const { canvas, desktop, models } = sheet;
+    if (desktop?.claude) canvas.onClaude = () => {
+      // An old failed request must not switch a newer choice or discard a key form.
+      if (this.adding || !desktop.claude.routes().some(r => r.id === models.picked?.id)) return canvas.panel('model');
+      this.useClaude(desktop.claude, true);
+    };
+    canvas.onRefused = e => {
+      if (e.why !== 'claude' || !canvas.onClaude) return this.gpt.refused(e);
+      this.refused?.remove();
+      this.refused = canvas.note(e.message, 'Sign in to Claude', canvas.onClaude, 60_000);
+    };
+  }
+  // The picker describes the next request, not a past answer. Never launch
+  // the CLI from route discovery, a repaint or an unsolicited panel request.
+  async checkVersions() {
+    const { desktop, models } = this.sheet, cli = desktop?.claude;
+    if (!cli || models.localOnly || !cli.routes().some(r => r.id === models.picked?.id)) return;
+    if (this.lookup || Date.now() < this.freshUntil) return;
+    const lookup = this.lookup = new AbortController();
+    this.versions = null;
+    this.sheet.renew();
+    const versions = await cli.versions(lookup.signal).catch(() => ({}));
+    if (this.lookup !== lookup) return;
+    this.lookup = null;
+    this.versions = versions;
+    if (Object.keys(versions).length) this.freshUntil = Date.now() + 300_000;
+    this.sheet.renew();
+  }
+  claudeName(alias) {
+    const version = this.versions?.[alias], name = title(alias);
+    return !version ? name : version.startsWith(name + ' ') ? version : `${name} · ${version}`;
+  }
+  family(cli) {
+    const { sheet } = this, { models } = sheet, routes = cli.routes();
+    const families = routes.filter(r => r.alias), pins = routes.filter(r => r.exact);
+    const rows = families.map(({ id, alias }) => this.route(id, this.claudeName(alias), '', `Claude Code · ${this.claudeName(alias)}`));
+    const missing = families.some(r => !this.versions?.[r.alias]);
+    const pick = el('select', { ariaLabel: 'Exact Claude version', disabled: models.localOnly,
+      onchange: () => models.choose(pick.value).then(() => sheet.draw()).catch(e => this.say(e.message)) },
+      el('option', { value: '', textContent: 'Choose a version', disabled: true }),
+      ...pins.map(r => el('option', { value: r.id, textContent: r.exact })));
+    pick.value = models.picked?.exact ? models.picked.id : '';
+    return el('div', { className: 'family', role: 'group', ariaLabel: 'Claude Code' },
+      el('div', { className: 'families' }, ...rows),
+      sheet.models.localOnly ? null : this.lookup ? el('small', { role: 'status', textContent: 'Checking Claude versions…' }) : missing ?
+        el('small', {}, 'Some versions are unknown. ', sheet.button('Check versions', () => { this.freshUntil = 0; this.checkVersions(); }, 'link')) : null,
+      el('label', { className: 'row', title: 'Request a specific version if your plan allows it. Pick a family above to follow Claude Code again.' }, 'Exact version', pick));
+  }
   part(company) {
-    const { sheet } = this, { models, loans, extras, doors, plans } = sheet, all = choices(models.all).slice(0, 14), own = !extras.models, gpt = this.gpt.ways(!all.length); // the extension has keys and sign-ins of its own
-    const nearest = models.localOnly ? models.all.find((r) => r.near === 0) : models.all[0];
-    const automatic = nearest && all[0].Flash && all[0].Pro && nearest === all[0].first ? `DeepSeek ${nearest === all[0].Flash ? 'Flash' : 'Pro'}` : nearest?.name;
+    const { sheet } = this, { models, loans } = sheet;
+    const cli = sheet.desktop?.claude, ids = new Set(cli?.routes().map(r => r.id)), selected = ids.has(models.picked?.id);
+    const all = choices(models.all.filter(r => !ids.has(r.id)));
+    const nearest = models.all.find(r => !r.alternative && (!models.localOnly || r.near === 0));
+    const automatic = nearest && all[0]?.Flash && all[0].Pro && nearest === all[0].first ? `DeepSeek ${nearest === all[0].Flash ? 'Flash' : 'Pro'}` : nearest?.name;
     const current = models.first;
-    const next = !current ? models.lacking() : all.some((row) => Object.values(row).includes(current)) ? '' : `Next: ${models.label(current)}.`;
+    const hint = !current ? models.localOnly ? 'This device only' : models.chosen ? 'Unavailable' : 'Choose a model'
+      : selected ? `Claude · ${current.exact ?? this.claudeName(current.alias)}` : models.chosen ? current.name : `Auto · ${automatic}`;
     // A saved server can be offline or outside the short list. Its key must
     // still be removable. Read the addresses once for the whole panel.
     const routes = all.map(({ first: r, Flash, Pro }) => Flash && Pro ? this.deepSeek(Flash, Pro) : this.route(r.id, r.name, r.where ?? '')), others = el('div', { hidden: true });
@@ -45,21 +97,113 @@ export class Choice {
         }
       }
     });
-    return sheet.part('model', 'Model', ...[
-      all.length ? this.route(null, 'Automatic', !nearest ? 'none on this device' : models.chosen ? 'Nearest available' : `now ${automatic}`) : sheet.canvas.planEnded() ? null : el('p', { className: 'small', textContent: `A model turns what you say into tools. There is none yet.${plans.all.length ? ` Use the ChatGPT plan you have${own && canSignIn() ? ', or OpenRouter, which has free ones' : ', a key, or a model on this computer'}.` : own && canSignIn() ? ' OpenRouter has free ones: sign in there, and you come back here with one.' : ''}` }), ...routes, others, this.gpt.view(),
-      this.effort(current),
-      sheet.tick('Only models on this device', models.localOnly, (localOnly) => models.policy({ localOnly })),
-      sheet.tick('Leave out what is in the records, the chat and who is here', models.schemaOnly, (schemaOnly) => models.policy({ schemaOnly })),
-      models.large === null ? null : sheet.tick('Read more of a large canvas, even if it takes longer', models.large, (on) => models.read(on)),
-      el('p', { className: 'small', textContent: `${next ? next + ' ' : ''}Your words and tool code always go along. Use the eye to preview them. Tools you allow can ask their own questions.` }),
-      ...loans.lenders.map((l) => sheet.row(el('span', { className: 'grow', textContent: `${l.name} has ${quoted(l.models)}` }), l.sids.length ? sheet.button('Ask to use it', () => loans.borrow(l)) : el('small', { textContent: 'away now' }))), ...(company ? loans.mine().filter((x) => !x.pub).flatMap((x) => loans.switches(x)) : []),
-      this.says ? el('p', { className: 'small', textContent: this.says }) : null,
-      this.adding ?? sheet.row(...gpt, ...(own ? [canSignIn() ? sheet.button('Sign in with OpenRouter', () => sheet.canvas.saveNow().then(() => signIn(sheet.kv, `${NAME} in this browser`)).catch((e) => this.say(e.message)), all.length || plans.all.length ? '' : 'primary') : null, sheet.button('Use a key', () => this.show(this.withKey()))] : []), doors.far ? sheet.button('Look on this computer', (b) => this.here(b)) : null, sheet.button('Add one by address', () => this.show(sheet.field('http://127.0.0.1:8080/v1', 'Add', (v) => this.byAddress(v)))), ...(extras.models ?? []).map((x) => sheet.button(x.text, x.run)))].filter(Boolean));
+    const auto = (all.length || models.chosen) ? this.route(null, 'Automatic', !nearest ? (models.localOnly ? 'none on this device' : 'none available') : models.chosen ? 'Nearest available' : `now ${automatic}`) : null;
+    // Keep the current choice within reach even on servers with long catalogs.
+    const limit = selected ? 0 : 4, picked = all.findIndex(row => Object.values(row).includes(current));
+    const front = routes.filter((_, i) => i < limit || i === picked), rest = routes.filter((_, i) => i >= limit && i !== picked);
+    const privacy = [models.localOnly && 'Device only', models.schemaOnly && 'No samples'].filter(Boolean).join(' · ');
+    return sheet.part('model', 'Model', hint,
+      auto, selected && this.family(cli), ...front, this.effort(current),
+      !current && (models.chosen || models.localOnly) && el('p', { className: 'small', textContent: models.lacking() }),
+      rest.length > 0 && sheet.fold('other-models', 'Other models', String(rest.length), rest),
+      others, this.gpt.view(),
+      this.says && el('p', { className: 'small', role: 'status', textContent: this.says }),
+      this.adding ?? this.providers(cli, selected, all.length > 0 || selected),
+      sheet.fold('context', 'Privacy & context', privacy, [
+        sheet.tick('Only models on this device', models.localOnly, (localOnly) => models.policy({ localOnly })),
+        sheet.tick('Leave out what is in the records, the chat and who is here', models.schemaOnly, (schemaOnly) => models.policy({ schemaOnly })),
+        models.large !== null && sheet.tick('Read more of a large canvas, even if it takes longer', models.large, (on) => models.read(on)),
+        el('p', { className: 'small', textContent: 'Your words and tool code always go along. Use the eye to preview them. Tools you allow can ask their own questions.' }),
+      ]),
+      ...loans.lenders.map((l) => sheet.row(el('span', { className: 'grow', textContent: `${l.name} has ${quoted(l.models)}` }), l.sids.length ? sheet.button('Ask to use it', () => loans.borrow(l)) : el('small', { textContent: 'away now' }))),
+      ...(company ? loans.mine().filter((x) => !x.pub).flatMap((x) => loans.switches(x)) : []));
+  }
+  providers(cli, selected, configured) {
+    const { sheet } = this, { extras, doors, plans } = sheet, own = !extras.models;
+    const ways = el('div', { className: 'sign-ins' },
+      ...this.gpt.ways(!configured),
+      cli && sheet.button(selected ? 'Sign in to Claude again' : 'Continue with Claude', () => this.useClaude(cli, selected)),
+      cli && el('small', { textContent: selected ? 'Keeps your model and effort. Plan limits and extra usage charges may apply.' : 'Claude Code sends prompts and context online across canvases here, including waiting requests and tools you allow. Plan limits and extra usage charges may apply.' }),
+      own && canSignIn() && sheet.button('Sign in with OpenRouter', () => sheet.canvas.saveNow().then(() => signIn(sheet.kv, `${NAME} in this browser`)).catch((e) => this.say(e.message)), configured || plans.all.length ? '' : 'primary'),
+      doors.far && sheet.button('Look on this computer', (b) => this.here(b)),
+      ...(extras.models ?? []).map((x) => sheet.button(x.text, x.run)),
+      sheet.cells(own ? 2 : 1, [own && ['Use a key', () => this.show(this.withKey())], ['Add one by address', () => this.show(this.address())]]));
+    return configured ? sheet.fold('providers', 'Providers', 'Accounts, keys & servers', [ways]) : ways;
+  }
+  address() {
+    const field = this.sheet.field('http://127.0.0.1:8080/v1', 'Add', (v) => this.byAddress(v));
+    field.firstChild.append(this.sheet.button('×', () => this.show(null), 'plain'));
+    return field;
+  }
+  useClaude(cli, again = false) {
+    if (this.connecting?.isConnected) return this.connecting.focus();
+    this.lookup?.abort(); this.lookup = null; this.versions = null; this.freshUntil = 0;
+    const stop = new AbortController();
+    const { sheet } = this, { models } = sheet, was = models.chosen;
+    const status = el('p', { role: 'status' }), help = el('p', { className: 'small', hidden: true });
+    const retry = sheet.button('Try again', () => start(), 'primary');
+    const d = this.connecting = sheet.dialog(again ? 'Sign in to Claude again' : 'Continue with Claude', status, help,
+      sheet.row(sheet.button('Cancel', () => d.remove(), 'plain'), retry));
+    d.classList.add('claude');
+    let attempt;
+    const close = d.remove;
+    d.remove = () => {
+      if (stop.signal.aborted) return;
+      stop.abort(); attempt?.abort(); this.connecting = null; close();
+    };
+    addEventListener('pagehide', d.remove, { once: true, signal: stop.signal });
+    const available = async () => {
+      await models.settings();
+      if (models.localOnly) throw Error('Claude runs online. Turn off “Only models on this device” first.');
+      if (was !== models.chosen) throw Error('Your model choice changed. Close this window and check before switching.');
+      return d.isConnected;
+    };
+    const start = async () => {
+      attempt?.abort();
+      const current = attempt = new AbortController();
+      const live = () => !current.signal.aborted && d.isConnected;
+      retry.hidden = help.hidden = true;
+      status.textContent = 'Checking Claude Code on this computer…';
+      const waiting = () => {
+        if (!live()) return;
+        status.textContent = 'Finish signing in to Claude in your browser. This window will update automatically.';
+        help.textContent = 'No tab opened? Check your default browser, then open sign-in again. Use the newest tab.';
+        retry.textContent = 'Open browser again';
+        retry.hidden = help.hidden = false;
+      };
+      try {
+        if (!await available() || !live()) return;
+        await cli.connect(again, current.signal, waiting);
+        if (!live()) return;
+        retry.hidden = help.hidden = true;
+        status.textContent = 'Signed in. Checking your model settings…';
+        if (!await available() || !live()) return;
+        // Reconnecting must not reset a chosen model or resend a failed prompt.
+        if (!again) await models.chooseOnline(cli.routes()[0].id, was, current.signal);
+        if (!live()) return;
+        d.remove(); sheet.folds.set('providers', false); this.show(null);
+        if (models.first && cli.routes().some(r => r.id === models.first.id)) {
+          this.refused?.remove();
+          if (!sheet.el.hidden) this.checkVersions();
+          for (const w of sheet.canvas.works) if (w.why === 'claude') w.resolved = true;
+          sheet.canvas.tellAll('work');
+          sheet.canvas.note(again ? 'Signed in to Claude. Send your request when you’re ready.' : `${models.first.name} answers now.`, 'Model settings', () => sheet.canvas.panel('model'));
+        }
+      } catch (e) {
+        if (!live()) return;
+        help.hidden = true;
+        retry.textContent = 'Try again';
+        status.textContent = e.name === 'TimeoutError' ? 'Sign-in timed out. Try again.' : e.message;
+        if (e.install) status.append(' ', el('a', { href: 'https://code.claude.com/docs/en/setup', target: '_blank', rel: 'noreferrer', textContent: 'Get Claude Code' }));
+        retry.hidden = was !== models.chosen || models.localOnly;
+      }
+    };
+    start();
   }
   deepSeek(Flash, Pro) {
     const { models } = this.sheet, where = Flash.near === 3 ? '' : Flash.where;
     const choice = (r, textContent) => el('label', { title: r.name },
-      el('input', { type: 'radio', name: 'model', ariaLabel: `DeepSeek ${textContent}${where ? ` · ${where}` : ''}`, checked: models.picked === r, disabled: models.localOnly,
+      el('input', { type: 'radio', name: 'model', value: r.id, ariaLabel: `DeepSeek ${textContent}${where ? ` · ${where}` : ''}`, checked: models.picked === r, disabled: models.localOnly,
         onchange: () => models.choose(r.id).then(() => this.sheet.draw()) }), el('span', { textContent }));
     return el('div', { className: 'pick deepseek' }, el('span', { textContent: 'DeepSeek' }), where && el('small', { textContent: where, title: where }),
       el('div', { className: 'days' }, choice(Flash, 'Flash'), choice(Pro, 'Pro')));
@@ -79,8 +223,8 @@ export class Choice {
     if (route.defaultEffort) level.dataset.auto = `Auto (${title(route.defaultEffort)})`;
     return row;
   }
-  route(id, name, where) {
-    const { models } = this.sheet, on = id === null ? !models.chosen : models.picked?.id === id, box = el('label', { className: 'pick' + (on ? ' on' : '') }, el('input', { type: 'radio', name: 'model', checked: on, disabled: !!id && models.localOnly && models.all.find((r) => r.id === id)?.near !== 0, onchange: () => models.choose(id).then(() => this.sheet.draw()) }), el('span', { textContent: name }), el('small', { textContent: where }));
+  route(id, name, where, label = name) {
+    const { models } = this.sheet, on = id === null ? !models.chosen : models.picked?.id === id, box = el('label', { className: 'pick' + (on ? ' on' : '') }, el('input', { type: 'radio', name: 'model', value: id ?? '', ariaLabel: [label, where].filter(Boolean).join(' · '), checked: on, disabled: !!id && models.localOnly && models.all.find((r) => r.id === id)?.near !== 0, onchange: () => models.choose(id).then(() => this.sheet.draw()) }), el('span', { textContent: name, title: name }), where && el('small', { textContent: where, title: where }));
     return box;
   }
   saved = async () => (await this.sheet.kv.get('servers')) ?? [];
@@ -95,7 +239,15 @@ export class Choice {
     await this.sheet.models.serversChanged(); this.sheet.draw();
   }
 
-  show(form) { this.says = ''; this.adding = form; this.sheet.draw(); }
+  show(form) {
+    // A browser sign-in can finish after the owner starts setting up a
+    // different provider. Never let that completion throw away a new form.
+    this.connecting?.remove();
+    this.says = ''; this.adding = form;
+    if (form) this.sheet.folds.set('model', true);
+    this.sheet.draw();
+    if (form && !this.sheet.el.hidden) this.sheet.inSight(form);
+  }
   say(text) { this.says = text; this.sheet.draw(); }
   async take(s, stay = false) {
     const { kv, models } = this.sheet;
@@ -107,7 +259,7 @@ export class Choice {
     const found = (await models.serversChanged(checked)).find((r) => this.is(s, r.id) || r.also.some((id) => this.is(s, id)));
     if (!found) return false;
     if (s.model && (!models.localOnly || found.near === 0)) await models.choose(found.id);
-    if (!stay) this.show(null); return true;
+    if (!stay) { this.sheet.folds.set('providers', false); this.show(null); } return true;
   }
 
   /** A provider and a key, and then which of its models. */
@@ -134,7 +286,7 @@ export class Choice {
     return el('div', {}, el('p', { className: 'small', textContent: now ? `${signed} ${name} has ${list.length} more to choose from.` : `${name} has ${list.length === 1 ? 'this one' : `${list.length} models`} for you. Which one should answer?` }), sheet.row(pick, sheet.button('Use it', async (b) => { b.disabled = true; if (!(await this.take({ base, key, name, model: pick.value }))) this.say(`${name} does not answer.`); }, 'primary'), sheet.button('×', () => this.show(null), 'plain')));
   }
   /** Back from signing in. The first one answers at once, so nobody has to choose who does not want to. Whoever had already pressed the button in the bar sees that being made, and not the panel. */
-  async arrive(key) { const { sheet } = this, { canvas } = sheet, goes = !!canvas.keptFor('_piece:bar').wanted; if (!goes) sheet.toggle(true); try { const list = await offered({ base: OPEN, key }); if (!await this.take({ base: OPEN, key, name: nameOf(OPEN), model: list[0].id }, true)) throw Error('OpenRouter does not answer.'); this.show(this.which(OPEN, key, list.slice(1), list[0].name)); if (goes) return canvas.note(sheet.models.localOnly ? 'Signed in. This device only is on, so OpenRouter cannot answer.' : `You are signed in. “${list[0].name}” answers now.`, 'Choose another', () => canvas.panel('model')); } catch (e) { this.say(e.message); if (goes) return canvas.panel('model'); } sheet.el.querySelector('[data-part=model]')?.scrollIntoView({ block: 'start' }); }
+  async arrive(key) { const { sheet } = this, { canvas } = sheet, goes = !!canvas.keptFor('_piece:bar').wanted; if (!goes) sheet.canvas.panel('model'); try { const list = await offered({ base: OPEN, key }); if (!await this.take({ base: OPEN, key, name: nameOf(OPEN), model: list[0].id }, true)) throw Error('OpenRouter does not answer.'); this.show(this.which(OPEN, key, list.slice(1), list[0].name)); if (goes) return canvas.note(sheet.models.localOnly ? 'Signed in. This device only is on, so OpenRouter cannot answer.' : `You are signed in. “${list[0].name}” answers now.`, 'Choose another', () => canvas.panel('model')); } catch (e) { this.say(e.message); if (goes) return canvas.panel('model'); } sheet.el.querySelector('[data-part=model]')?.scrollIntoView({ block: 'start' }); }
 
   async byAddress(v) { const [at, key] = (/^https?:\/\//.test(v) ? v : 'http://' + v).split(/\s+/); let base = at.replace(/\/+$/, ''); if (!/\/v\d/.test(base)) base += '/v1'; if (!(await this.take({ base, key: key ?? null }))) throw Error((this.sheet.doors.far && isHere(base) && (await this.shy(key))) || 'No models answered there. If it needs a key, type it after the address, with a space between.'); }
   /** On this computer, from a page on the web: only when the person says so, for their browser asks them. */
